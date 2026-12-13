@@ -19,7 +19,7 @@ ci/               # this repository's own checks (not an app)
 - The folder name is the app's name: a lowercase DNS label of at most 59 characters. It must match `metadata.name` in `app.yaml`.
 - The app's namespace is `app-<name>`. Each web entry in `app.yaml` (a Service and its port) gets an address, and core makes its HTTPRoute on the apps door: `https://<name>.apps.<dns suffix>` for the entry with no name, `https://<name>-<entry>.apps.<dns suffix>` for a named one. An app ships no route and keeps its chart's Ingress off; the cluster refuses an Ingress. One whose routing a Service and port cannot express marks its entry `ownRoute: true` and ships that entry's HTTPRoute, with hostname `${app_host}`.
 - Defaults: 500m CPU and 512Mi memory for the whole app, nothing risky, and a closed network: no web address without `network.web`, no LAN port, no egress beyond DNS (no internet, no LAN, no other app), and no other app may call it.
-- The network section of `app.yaml`:
+- The network section of `app.yaml` says what the app serves and what it must reach, in its own words. None of it opens anything: the env decides each opening ([How an app is turned on](#how-an-app-is-turned-on)). An app never names another app, a LAN address or a LAN port number.
 
   ```yaml
   network:
@@ -29,17 +29,18 @@ ci/               # this repository's own checks (not an app)
       - name: admin       # https://<name>-admin.apps.<dns suffix>
         service: admin
         port: 8080
-        hostnames: [wiki.example.org]   # optional; each needs the env's hostname grant
-    ports:                # LAN ports; each needs the env's lan-port line
-      - listen: 25565
-        target: 25565
+    ports:                # named ports: what the app serves, under names it picks
+      - name: game        # a DNS label that says what the port is: http, sql, mqtt-tls, game
+        service: minecraft  # a ClusterIP Service of the app's, with a selector
+        port: 25565       # that Service's port
         protocol: TCP     # or UDP
+    needs: [database]     # what the app must reach; the env says where each comes from
     egress:
-      internet: true      # any port to the internet, never the LAN or the cluster; default false
-      lan: [nas]          # LAN targets the env names and grants, or [all]; default none
-      apps: [notes]       # apps this one calls; each must list this one under callers
-    callers: [web-ui]     # apps that may call this one
+      internet: true      # asks for any port to the internet, never the LAN or the cluster; default false
+      lan: true           # asks for the whole LAN; default false
   ```
+
+  A `deploy/` app reads the address of a need the env provides as `${need_<need>}`, and the LAN number of one of its named ports as `${lan_port_<named port>}`, dashes as underscores, with a default (`${need_database:=db.invalid}`) where an env may provide none. A chart app gets them from the env's `values`.
 - The image and the probes are the app's own concern; the cluster does not check them. This repository's convention is to pin images by digest (`image: <repo>@sha256:...`) and to put probes in the app's own `deploy/` manifests or chart values.
 
 ## Versions
@@ -50,9 +51,9 @@ An env runs an app at a tag, never at `main`: the app's entry in its `values/app
 
 | App | What it proves |
 | --- | --- |
-| [hello-web](hello-web/) | A web app with an init container and ConfigMap config. It calls [notes](notes/) (granted, `egress.apps` + `callers`), is refused calling lan-demo, and has internet egress. No grant. |
-| [notes](notes/) | One volume with `backup: true`, backed up with the app's own credential, seeded by an init container, surviving restarts. Callable by hello-web only. No grant. |
-| [lan-demo](lan-demo/) | One risky item, a port open to the LAN, and no web address. It is refused without the env's grant (`lan-port 8080/TCP`) and admitted with it. Its image runs from a generic upstream chart (bjw-s app-template), with no `deploy/`. |
+| [hello-web](hello-web/) | A web app with an init container and ConfigMap config. It needs `files`, which an env provides from [notes](notes/) (`provide files notes:http`), and asks for the internet. Calling lan-demo, which no env line provides, is refused. Nothing risky. |
+| [notes](notes/) | One volume with `backup: true`, backed up with the app's own credential, seeded by an init container, surviving restarts. It names one port, `http`, which an env can provide to another app's need. Nothing risky. |
+| [lan-demo](lan-demo/) | A named port on the LAN and no web address: it is on the LAN only where the env grants `lan-port http <number>`, at that number. Its image runs from a generic upstream chart (bjw-s app-template), with no `deploy/`. |
 
 All three run restricted: non-root, capabilities dropped, read-only root filesystem, `hosted-app` priority, probes, and memory request equal to limit.
 
@@ -63,20 +64,27 @@ Copy one of these to start a new app.
 Not here. An env runs an app only when **both** of these are true, and both live in the env's own repository:
 
 1. **App hosting is on for the env.** It is an optional Jarvis component and off by default.
-2. **The env lists the app** in `envs/<env>/values/apps.yaml`, one entry per app, pinned to a tag:
+2. **The env lists the app** under `apps` in `envs/<env>/values/apps.yaml`, one entry per app, pinned to a tag:
 
    ```yaml
-   hello-web:
-     version: v0.3.0
-   lan-demo:
-     version: v0.1.1
-     grants:
-       - lan-port 8080/TCP
+   repository: https://github.com/<owner>/jarvis-apps
+   apps:
+     notes:
+       version: v0.4.0
+     hello-web:
+       version: v0.4.0
+       grants:
+         - internet
+         - provide files notes:http
+     lan-demo:
+       version: v0.3.0
+       grants:
+         - lan-port http 8080
    ```
 
 The env then renders its wiring with `jarvis render` and commits the result. Listing an app switches it on and grants it nothing.
 
-If an app asks for something risky (privileged mode, root, host network, host paths, a custom hostname, a LAN port or a LAN target), it also needs the matching grant under its entry, as `lan-demo` has above. The LAN addresses behind a target name live only in the env's repository, never here. An app that asks without a grant is refused. A grant in this repository grants nothing. An app with a `backup: true` volume is backed up with its own credential, which the env mints while it keeps the app's `backups` on (the default).
+Each opening is a grant under the app's entry that matches an ask in its file: `privileged`, `root`, `host-network` or `host-path` for its `risky` items, `internet`, `lan-all` for the whole LAN, `lan-port <named port> <number>` to put a named port on the LAN, and a `provide` line for each need, from another app's named port or a LAN address. LAN addresses and port numbers live only in the env's repository, never here. A risky ask without its grant is refused; an internet, LAN or need ask without one stays closed. A grant in this repository grants nothing. An app with a `backup: true` volume is backed up with its own credential, which the env mints while it keeps the app's `backups` on (the default).
 
 After you merge here, an env that lists the app keeps running its pinned tag. The change reaches it when the env moves the pin ([Versions](#versions)).
 
