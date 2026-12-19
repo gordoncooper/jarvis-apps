@@ -58,8 +58,9 @@ An env runs an app at a tag, never at `main`: the app's entry in its `values/app
 | [hello-web](hello-web/) | A web app with an init container and ConfigMap config. It needs `files`, which an env provides from [notes](notes/) (`provide files notes:http`), and asks for the internet. Calling lan-demo, which no env line provides, is refused. Nothing risky. |
 | [notes](notes/) | One volume with `backup: true`, backed up with the app's own credential, seeded by an init container, surviving restarts. It names one port, `http`, which an env can provide to another app's need. Nothing risky. |
 | [lan-demo](lan-demo/) | A named port on the LAN and no web address: it is on the LAN only where the env grants `lan-port http <number>`, at that number. Its image runs from a generic upstream chart (bjw-s app-template), with no `deploy/`. |
+| [gpu-demo](gpu-demo/) | A GPU by its memory: `gpu: {memory: 16G}`, with each of its two Deployments asking for `nvidia.com/gpu: 1` as GPU charts do. Under the env's `gpu` grant one gets the card and prints it; the other waits on the quota. It needs the env's `gpu` feature and a card of at least 16 GB. |
 
-All three run restricted: non-root, capabilities dropped, read-only root filesystem, `hosted-app` priority, probes, and memory request equal to limit.
+All four run restricted: non-root, capabilities dropped, read-only root filesystem, `hosted-app` priority, and memory request equal to limit. All but gpu-demo, which only prints its card and sleeps, have probes.
 
 Copy one of these to start a new app.
 
@@ -88,7 +89,7 @@ Not here. An env runs an app only when **both** of these are true, and both live
 
 The env then renders its wiring with `jarvis render` and commits the result. Listing an app switches it on and grants it nothing.
 
-Each opening is a grant under the app's entry that matches an ask in its file: `privileged`, `root`, `host-network` or `host-path` for its `risky` items, `internet`, `lan-all` for the whole LAN, `lan-port <named port> <number>` to put a named port on the LAN, and a `provide` line for each need, from another app's named port or a LAN address. LAN addresses and port numbers live only in the env's repository, never here. A risky ask without its grant is refused; an internet, LAN or need ask without one stays closed. A grant in this repository grants nothing. An app with a `backup: true` volume is backed up with its own credential, which the env mints while it keeps the app's `backups` on (the default).
+Each opening is a grant under the app's entry that matches an ask in its file: `privileged`, `root`, `host-network` or `host-path` for its `risky` items, `gpu` for its GPU, `internet`, `lan-all` for the whole LAN, `lan-port <named port> <number>` to put a named port on the LAN, and a `provide` line for each need, from another app's named port or a LAN address. LAN addresses and port numbers live only in the env's repository, never here. A risky ask without its grant is refused; an internet, LAN or need ask without one stays closed. A grant in this repository grants nothing. An app with a `backup: true` volume is backed up with its own credential, which the env mints while it keeps the app's `backups` on (the default).
 
 After you merge here, an env that lists the app keeps running its pinned tag. The change reaches it when the env moves the pin ([Versions](#versions)).
 
