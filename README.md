@@ -60,7 +60,7 @@ An env runs an app at a tag, never at `main`: the app's entry in its `values/app
 | [lan-demo](lan-demo/) | A named port on the LAN and no web address: it is on the LAN only where the env grants `lan-port http <number>`, at that number. Its image runs from a generic upstream chart (bjw-s app-template), with no `deploy/`. |
 | [gpu-demo](gpu-demo/) | A GPU by its memory: `gpu: {memory: 16G}`, with each of its two Deployments asking for `nvidia.com/gpu: 1` as GPU charts do. Under the env's `gpu` grant one gets the card and prints it; the other waits on the quota. It needs the env's `gpu` feature and a card of at least 16 GB. |
 
-All four run restricted: non-root, capabilities dropped, read-only root filesystem, `hosted-app` priority, probes, and memory request equal to limit.
+All four run restricted: non-root, capabilities dropped, read-only root filesystem, `hosted-app` priority, and memory request equal to limit. All but gpu-demo, which only prints its card and sleeps, have probes.
 
 Copy one of these to start a new app.
 
