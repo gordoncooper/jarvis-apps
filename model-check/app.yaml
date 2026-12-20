@@ -1,0 +1,10 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: model-check
+spec:
+  network:
+    # No web: entry and no GPU: calls a model server's OpenAI-compatible API through the env's
+    # provide grant (e.g. provide model llama-cpp:api) and logs the responses.
+    needs: [model]
+  volumes: []
