@@ -51,14 +51,19 @@ spec:
               image:
                 repository: ghcr.io/ggml-org/llama.cpp
                 tag: server-cuda-v1.2.0@sha256:e9f4537d3414ae273e082ca8c75fef8f317d741d4e81a86dc43316c1b2110e33
-              # Container wiring only. With no model set, llama-server starts in router mode and
-              # downloads nothing; an env sets LLAMA_ARG_HF_REPO (running that one model alone)
-              # and all other llama.cpp settings in its values.
+              # Container wiring plus sizing defaults that match the 12Gi memory limit and one-GPU
+              # budget (any env can override them in values). With no model set, llama-server starts
+              # in router mode and downloads nothing; an env sets LLAMA_ARG_HF_REPO (running that
+              # one model alone), LLAMA_ARG_CTX_SIZE, and any other llama.cpp settings in values.
               env:
                 HOME: /tmp
                 LLAMA_CACHE: /models
                 LLAMA_ARG_HOST: "0.0.0.0"
                 LLAMA_ARG_PORT: "8080"
+                LLAMA_ARG_LOAD_MODE: "none"
+                LLAMA_ARG_FIT: "on"
+                LLAMA_ARG_N_PARALLEL: "1"
+                LLAMA_ARG_JINJA: "true"
               probes:
                 # First start may download a multi-GB GGUF before /health flips from 503 to 200.
                 startup:
