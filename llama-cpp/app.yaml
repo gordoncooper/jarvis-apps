@@ -1,0 +1,122 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: llama-cpp
+spec:
+  network:
+    # No web: entry: an OpenAI-compatible API with no key stays off the LAN unless an env
+    # explicitly grants lan-port. Other apps reach it through a provide grant on named port api.
+    ports:
+      - name: api
+        service: llama-cpp
+        port: 8080
+        protocol: TCP
+    egress:
+      # Downloads GGUF models from Hugging Face into the models volume when the env grants internet.
+      internet: true
+  # One GPU of at least 16 GB (16x10^9 bytes, as cards are sold), opened by the env's gpu grant.
+  gpu:
+    memory: 16G
+  # Namespace quota covering the single pod (strategy: Recreate, no backup mover).
+  resources:
+    cpu: "8"
+    memory: 16Gi
+  # Downloaded model cache: re-downloadable, so backup stays off (PVC carries backup: none).
+  volumes:
+    - name: models
+      backup: false
+  # Upstream llama.cpp ships an image with no official Helm chart; run it through bjw-s app-template.
+  chart:
+    url: oci://ghcr.io/bjw-s-labs/helm/app-template
+    version: 5.3.0
+    values:
+      global:
+        # Pods run as the namespace's default account; a hosted app ships no ServiceAccount.
+        createDefaultServiceAccount: false
+      defaultPodOptions:
+        securityContext:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000
+          fsGroup: 1000
+          seccompProfile:
+            type: RuntimeDefault
+      controllers:
+        llama-cpp:
+          # One GPU and a ReadWriteOnce PVC: stop the old pod before starting the replacement.
+          strategy: Recreate
+          containers:
+            llama:
+              # ggml-org/llama.cpp server-cuda v1.2.0: official CUDA OpenAI-compatible server.
+              image:
+                repository: ghcr.io/ggml-org/llama.cpp
+                tag: server-cuda-v1.2.0@sha256:e9f4537d3414ae273e082ca8c75fef8f317d741d4e81a86dc43316c1b2110e33
+              # Container wiring only. With no model set, llama-server starts in router mode and
+              # downloads nothing; an env sets LLAMA_ARG_HF_REPO (running that one model alone)
+              # and all other llama.cpp settings in its values.
+              env:
+                HOME: /tmp
+                LLAMA_CACHE: /models
+                LLAMA_ARG_HOST: "0.0.0.0"
+                LLAMA_ARG_PORT: "8080"
+              probes:
+                # First start may download a multi-GB GGUF before /health flips from 503 to 200.
+                startup:
+                  enabled: true
+                  custom: true
+                  spec:
+                    httpGet: {path: /health, port: 8080}
+                    periodSeconds: 10
+                    timeoutSeconds: 5
+                    failureThreshold: 180
+                readiness:
+                  enabled: true
+                  custom: true
+                  spec:
+                    httpGet: {path: /health, port: 8080}
+                    periodSeconds: 10
+                    timeoutSeconds: 5
+                liveness:
+                  enabled: true
+                  custom: true
+                  spec:
+                    httpGet: {path: /health, port: 8080}
+                    periodSeconds: 30
+                    timeoutSeconds: 5
+                    failureThreshold: 3
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests:
+                  cpu: "1"
+                  memory: 12Gi
+                limits:
+                  cpu: "8"
+                  memory: 12Gi
+                  nvidia.com/gpu: 1
+      service:
+        llama-cpp:
+          controller: llama-cpp
+          type: ClusterIP
+          ports:
+            api:
+              port: 8080
+              targetPort: 8080
+              protocol: TCP
+      persistence:
+        models:
+          type: persistentVolumeClaim
+          forceRename: models
+          accessMode: ReadWriteOnce
+          size: 50Gi
+          annotations:
+            backup: none
+          globalMounts:
+            - path: /models
+        tmp:
+          type: emptyDir
+          globalMounts:
+            - path: /tmp

@@ -6,7 +6,7 @@ The rules an app follows are in Jarvis's `core/feature/app-hosting/CONTRACT.md`,
 
 ## What fits
 
-Most apps fit as they are: their own manifests, a vendor's Helm chart, or a bare image through a generic chart; web pages over HTTPS, kept data with backups, ports on the LAN, other apps, LAN devices and the internet, each opened by the env. Cluster-wide objects, per-node agents and an app's own Ingress or LoadBalancer belong in a core feature instead. NAS volumes, GPUs and an app's own sealed secrets aren't built yet. The full table, with what brings each missing piece and the way round today, is Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/add-a-hosted-app.md#what-fits).
+Most apps fit as they are: their own manifests, a vendor's Helm chart, or a bare image through a generic chart; web pages over HTTPS, kept data with backups, ports on the LAN, other apps, LAN devices and the internet, each opened by the env. Cluster-wide objects, per-node agents and an app's own Ingress or LoadBalancer belong in a core feature instead. NAS volumes and an app's own sealed secrets aren't built yet. The full table, with what brings each missing piece and the way round today, is Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/add-a-hosted-app.md#what-fits).
 
 ## Layout
 
@@ -59,8 +59,10 @@ An env runs an app at a tag, never at `main`: the app's entry in its `values/app
 | [notes](notes/) | One volume with `backup: true`, backed up with the app's own credential, seeded by an init container, surviving restarts. It names one port, `http`, which an env can provide to another app's need. Nothing risky. |
 | [lan-demo](lan-demo/) | A named port on the LAN and no web address: it is on the LAN only where the env grants `lan-port http <number>`, at that number. Its image runs from a generic upstream chart (bjw-s app-template), with no `deploy/`. |
 | [gpu-demo](gpu-demo/) | A GPU by its memory: `gpu: {memory: 16G}`, with each of its two Deployments asking for `nvidia.com/gpu: 1` as GPU charts do. Under the env's `gpu` grant one gets the card and prints it; the other waits on the quota. It needs the env's `gpu` feature and a card of at least 16 GB. |
+| [llama-cpp](llama-cpp/) | An OpenAI-compatible model server (`ghcr.io/ggml-org/llama.cpp` CUDA image through `bjw-s app-template`) asking for a 16 GB GPU, an unbacked `models` cache PVC, and named port `api` with no `web` entry. Downloads nothing by default (router mode); an env chooses the model and `LLAMA_ARG_*` settings in its `values`. |
+| [model-check](model-check/) | A minimal caller with `needs: [model]` and no web entry or GPU: calls `/v1/models` and one short `/v1/chat/completions` through the env's `provide model` grant and logs the answers. |
 
-All four run restricted: non-root, capabilities dropped, read-only root filesystem, `hosted-app` priority, and memory request equal to limit. All but gpu-demo, which only prints its card and sleeps, have probes.
+All run restricted: non-root, capabilities dropped, read-only root filesystem, `hosted-app` priority, and memory request equal to limit. All but gpu-demo, which only prints its card and sleeps, have probes.
 
 Copy one of these to start a new app.
 

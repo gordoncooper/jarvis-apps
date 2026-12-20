@@ -1,0 +1,101 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model-check
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: model-check
+  template:
+    metadata:
+      labels:
+        app: model-check
+    spec:
+      priorityClassName: hosted-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: check
+          # python 3.13-slim: standard-library HTTP client to query /v1/models and /v1/chat/completions.
+          image: docker.io/library/python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+          env:
+            - name: MODEL_URL
+              value: "http://${need_model:=model.invalid}"
+          command:
+            - python3
+            - -u
+            - -c
+            - |
+              import json, os, time, urllib.error, urllib.request
+              from pathlib import Path
+
+              base = os.environ["MODEL_URL"].rstrip("/")
+              print(f"model-check: target {base}", flush=True)
+
+              model_id = None
+              while model_id is None:
+                  try:
+                      with urllib.request.urlopen(f"{base}/v1/models", timeout=15) as resp:
+                          body = json.load(resp)
+                      models = body.get("data") or []
+                      print(f"GET /v1/models -> {resp.status}: {json.dumps(body)}", flush=True)
+                      if models:
+                          model_id = models[0]["id"]
+                          break
+                      print("model-check: server answered with no models yet; waiting 10s", flush=True)
+                  except Exception as exc:
+                      print(f"model-check: waiting for {base}/v1/models ({exc})", flush=True)
+                  time.sleep(10)
+
+              payload = json.dumps({
+                  "model": model_id,
+                  "messages": [{"role": "user", "content": "Reply with one word: pong."}],
+                  "max_tokens": 128,
+                  "temperature": 0,
+              }).encode()
+              req = urllib.request.Request(
+                  f"{base}/v1/chat/completions",
+                  data=payload,
+                  headers={"Content-Type": "application/json"},
+                  method="POST",
+              )
+              while True:
+                  try:
+                      with urllib.request.urlopen(req, timeout=120) as resp:
+                          reply = json.load(resp)
+                      print(f"POST /v1/chat/completions -> {resp.status}: {json.dumps(reply)}", flush=True)
+                      break
+                  except Exception as exc:
+                      print(f"model-check: retrying chat completion ({exc})", flush=True)
+                      time.sleep(10)
+
+              Path("/tmp/ok").write_text("ok\n", encoding="utf-8")
+              print("model-check: done; sleeping", flush=True)
+              while True:
+                  time.sleep(3600)
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/tmp/ok"]
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
