@@ -643,6 +643,7 @@ function commands() {
   if (store.sel && W.hw.byId(selNode())) out.push({ t: store.located.has(selNode()) ? 'Stop locating' : 'Locate the selection', k: 'I', run: () => store.toggleLocate(selNode()) });
   if (store.metrics) out.push({ t: store.paused ? 'Resume live data' : 'Pause live data', k: 'Space', run: togglePause });
   if (store.playT != null) out.push({ t: 'Back to live', k: 'End', run: () => store.setPlay(null) });
+  if (liveSource && store.source.kind !== 'live') out.push({ t: 'Back to live cluster', k: 'Data', run: () => backToLive() });
   if (H.i > 0) out.unshift({ t: 'Back', k: 'Alt+←', run: back });
   if (H.i < H.list.length - 1) out.unshift({ t: 'Forward', k: 'Alt+→', run: forward });
   out.push({ t: 'Reset the camera', k: 'R', run: () => { W.reset(); commit(true); } },
@@ -712,20 +713,27 @@ function openHelp() {
 }
 $('#helpOpen').addEventListener('click', openHelp);
 function openSrc() {
-  const A = store.cluster, own = store.source.kind !== 'sample';
-  $('#srcSub').textContent = own ? `Showing ${store.source.name}. Nothing here left this tab.` : 'Showing the sample: a seven-node home lab running Jarvis, read the way discovery would read it. Telemetry is simulated.';
+  const A = store.cluster, kind = store.source.kind;
+  $('#srcSub').textContent = kind === 'live'
+    ? `Showing live data from ${store.source.name} (read-only via cluster-read).`
+    : kind === 'own'
+      ? `Showing ${store.source.name}. Nothing here left this tab.`
+      : 'Showing the sample: an example seven-node cluster running Jarvis, with simulated telemetry.';
   $('#srcDet').innerHTML = A?.det.map((d) => `<button type="button" data-go="det:${esc(d.id)}"${d.id === 'jarvis' ? ' class="j"' : ''}><i></i>${esc(d.t)}</button>`).join('') || '';
   $('#dumpCmd').textContent = DUMP_COMMAND; $('#loadMsg').textContent = '';
+  $('#liveBtn').hidden = !liveSource || kind === 'live';
+  $('#backBtn').hidden = kind === 'sample';
   $('#srcDlg').showModal();
 }
 if (opts.dataDialog !== false) $('#srcBtn').addEventListener('click', openSrc);
 else { $('#srcBtn').removeAttribute('aria-haspopup'); $('#srcBtn').disabled = true; }
+const liveSource = opts.source?.kind === 'live' ? opts.source : null;
 let source = opts.source || NO_SOURCE;
 async function loadOwn(items, name) {
   try {
     source.stop(); source = { kind: 'own', start: async () => {}, stop() {} };
     store.setMetrics(null); store.setPlay(null);
-    store.lab = null;
+    store.clearLab();
     store.setCluster(items, { kind: 'own', name });
     $('#loadMsg').textContent = `Read ${items.length} objects from ${name}.`;
     setTimeout(() => $('#srcDlg').close(), 700);
@@ -733,9 +741,25 @@ async function loadOwn(items, name) {
 }
 async function backToSample() {
   source.stop(); source = sampleSource();
-  store.lab = null;
+  store.setMetrics(null); store.setPlay(null);
+  store.clearLab();
   await source.start(store);
-  $('#loadMsg').textContent = 'Back on the sample.';
+  $('#loadMsg').textContent = 'Switched to sample data.';
+  setTimeout(() => $('#srcDlg').close(), 400);
+}
+async function backToLive() {
+  if (!liveSource) return;
+  try {
+    $('#loadMsg').textContent = 'Reconnecting to live cluster…';
+    source.stop(); source = liveSource;
+    store.setMetrics(null); store.setPlay(null);
+    store.clearLab();
+    await source.start(store);
+    $('#loadMsg').textContent = 'Back on the live cluster.';
+    setTimeout(() => $('#srcDlg').close(), 400);
+  } catch (e) {
+    $('#loadMsg').textContent = "Couldn't reconnect: " + e.message;
+  }
 }
 async function readFiles(list) { let items = []; const names = []; for (const f of list) { items = items.concat(itemsOf(await f.text())); names.push(f.name); } return { items, name: names.join(', ') }; }
 $('#files').addEventListener('change', async (e) => { try { const r = await readFiles(e.target.files); loadOwn(r.items, r.name); } catch (x) { $('#loadMsg').textContent = "Couldn't read that: " + x.message; } });
@@ -744,6 +768,7 @@ const drop = $('#drop');
 ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('on')));
 drop.addEventListener('drop', async (e) => { e.preventDefault(); try { const r = await readFiles(e.dataTransfer.files); loadOwn(r.items, r.name); } catch (x) { $('#loadMsg').textContent = "Couldn't read that: " + x.message; } });
 $('#loadBtn').addEventListener('click', () => { try { loadOwn(itemsOf($('#paste').value), 'pasted JSON'); } catch (x) { $('#loadMsg').textContent = "Couldn't read that: " + x.message; } });
+$('#liveBtn').addEventListener('click', backToLive);
 $('#backBtn').addEventListener('click', backToSample);
 
 /* ---------------- keys ---------------- */

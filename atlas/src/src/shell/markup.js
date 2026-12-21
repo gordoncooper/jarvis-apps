@@ -54,8 +54,8 @@ export const MARKUP = `
   <div class="drop" id="drop"><label class="note" for="files">Drop the JSON files here, or choose them:</label> <input type="file" id="files" accept=".json,application/json" multiple></div>
   <label class="note" for="paste">Or paste one or more JSON documents:</label>
   <textarea id="paste" spellcheck="false"></textarea>
-  <div class="acts"><button class="btn" type="button" id="loadBtn">Show this cluster</button><button class="btn" type="button" id="backBtn">Back to the sample</button></div>
+  <div class="acts"><button class="btn" type="button" id="loadBtn">Show this cluster</button><button class="btn" type="button" id="liveBtn" hidden>Back to live cluster</button><button class="btn" type="button" id="backBtn">Switch to sample</button></div>
   <p class="note" id="loadMsg" role="status"></p>
-  <p class="note">A cluster you load has no lab layout: its nodes stand on the Floor as generic machines, and the Hardware elevation is off until the env has a layout file. The sample is a seven-node home lab: its addresses, placement, apps, telemetry and the problems Health shows are examples.</p>
+  <p class="note">A cluster without a lab layout gets an inferred Hardware shelf automatically from its Kubernetes nodes and GPUs. The sample is an example seven-node cluster with simulated addresses, placement, apps, telemetry and Health findings.</p>
 </dialog>
 `;

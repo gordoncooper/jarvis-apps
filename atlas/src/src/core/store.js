@@ -53,6 +53,8 @@ export function createStore() {
       S.join();
       S.emit('data', { what: 'lab' });
     },
+    /** Reset any explicit lab before switching data sources (no rebuild emitted until the next setCluster/setLab). */
+    clearLab() { explicitLab = null; S.lab = null; },
     setMetrics(m) { S.metrics = m; S.emit('metrics', m); },
 
     /** Match lab devices to cluster nodes by InternalIP, then by name. */

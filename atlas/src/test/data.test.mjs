@@ -168,6 +168,12 @@ test('the store auto-synthesizes a valid Hardware layout when no lab.json is pro
 
   store.setLab(null);
   assert.equal(store.lab.synthetic, true);
+
+  store.setLab(SAMPLE_LAB);
+  assert.equal(store.lab.synthetic, undefined);
+  store.clearLab();
+  store.setCluster(sampleCluster().items, { kind: 'live', name: 'This cluster' });
+  assert.equal(store.lab.synthetic, true);
 });
 
 test('createStatsAdapter preserves previous counters when kubelet stats are omitted (no counter-reset spike)', () => {
