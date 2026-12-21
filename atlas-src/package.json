@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Jarvis Atlas: the lab and its k3s network as one 3D world at three altitudes, ready to mount in an app",
+  "description": "Jarvis Atlas: the lab and its k3s network as one 3D world at three elevations, ready to mount in an app",
   "license": "UNLICENSED",
   "main": "./dist/lib/atlas.js",
   "module": "./dist/lib/atlas.js",
