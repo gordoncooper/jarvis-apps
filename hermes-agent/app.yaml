@@ -92,7 +92,7 @@ spec:
         - name: tmp-tmpfs
           emptyDir:
             medium: Memory
-            sizeLimit: 64Mi
+            sizeLimit: 256Mi
       extraVolumeMounts:
         - name: run-tmpfs
           mountPath: /run
