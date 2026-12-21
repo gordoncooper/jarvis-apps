@@ -2,7 +2,7 @@
 # so verify.py compares textures by pixel, not by byte.
 numpy==2.5.5
 scipy==1.18.1
-trimesh==5.2.2
+trimesh==5.2.5
 manifold3d==3.5.5
 shapely==2.2.0
 mapbox_earcut==2.1.0
