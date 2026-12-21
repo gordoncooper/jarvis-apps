@@ -178,7 +178,7 @@ export function createStatsAdapter() {
         const rings = getNodeRings(key);
         rings.cpu.push(cpu != null ? cpu : NaN, step);
         rings.mem.push(mem != null ? mem : NaN, step);
-        if (disk != null || rings.disk.len > 0) rings.disk.push(disk != null ? disk : NaN, step);
+        rings.disk.push(disk != null ? disk : NaN, step);
         rings.net.push(hasNet || prev?.physRx != null ? rx + tx : NaN, step);
 
         const gpus = Array.isArray(n.gpus) ? n.gpus : [];
@@ -248,6 +248,7 @@ export function createStatsAdapter() {
           const cap = Number(d.capacityGbps || 8);
           const ports = {};
           let swSum = 0;
+          const wanPorts = [];
           for (const l of lab.links) {
             let rawPort = null, peerKey = null;
             if (l.a?.[0] === d.key) { rawPort = String(l.a[1]); peerKey = l.b?.[0]; }
@@ -262,9 +263,13 @@ export function createStatsAdapter() {
             swSum += gbps;
             ports[swPort] = {
               link: peerDown ? 'off' : linkTag(l.speed),
-              util: Number(clamp(gbps / speedGbps, 0, 1).toFixed(3)),
+              util: Number(clamp(gbps / speedGbps, 0, 1).toFixed(4)),
               peer: peerKey || l.peer || 'uplink',
             };
+            if (!peerKey) wanPorts.push({ swPort, speedGbps });
+          }
+          for (const wp of wanPorts) {
+            ports[wp.swPort].util = Number(clamp(swSum / wp.speedGbps, 0, 1).toFixed(4));
           }
           const tput = clamp((swSum / Math.max(0.1, cap)) * 100, 0, 100);
           const rings = getSwRings(d.key);

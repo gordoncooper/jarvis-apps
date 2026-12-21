@@ -9,7 +9,7 @@ export const MARKUP = `
 
 <header class="top glass" id="top">
   <div class="brand"><i class="logo" aria-hidden="true"></i><b>jarvis</b><span>atlas</span></div>
-  <div class="ctx"><span id="ctxName">k3s</span><button type="button" class="src" id="srcBtn" aria-haspopup="dialog" title="Where this data comes from"><i></i><span id="srcName">SAMPLE DATA</span></button></div>
+  <div class="ctx"><span id="ctxName">k3s</span><button type="button" class="src" id="srcBtn" aria-haspopup="dialog" title="Where this data comes from"><i></i><span id="srcName">SAMPLE CLUSTER</span></button></div>
   <div class="health" title="Health: 100 minus open findings and alerts, weighted by severity"><canvas id="hRing" width="60" height="60"></canvas><div><b id="hScore" class="num">–</b><small>health</small></div></div>
   <div class="kpis" id="kpis"></div>
   <div class="tools">
@@ -54,7 +54,7 @@ export const MARKUP = `
   <div class="drop" id="drop"><label class="note" for="files">Drop the JSON files here, or choose them:</label> <input type="file" id="files" accept=".json,application/json" multiple></div>
   <label class="note" for="paste">Or paste one or more JSON documents:</label>
   <textarea id="paste" spellcheck="false"></textarea>
-  <div class="acts"><button class="btn" type="button" id="loadBtn">Show this cluster</button><button class="btn" type="button" id="liveBtn" hidden>Back to live cluster</button><button class="btn" type="button" id="backBtn">Switch to sample</button></div>
+  <div class="acts"><button class="btn" type="button" id="loadBtn">Show this cluster</button><button class="btn" type="button" id="liveBtn" hidden>Live cluster</button><button class="btn" type="button" id="backBtn">Sample cluster</button></div>
   <p class="note" id="loadMsg" role="status"></p>
   <p class="note">A cluster without a lab layout gets an inferred Hardware shelf automatically from its Kubernetes nodes and GPUs. The sample is an example seven-node cluster with simulated addresses, placement, apps, telemetry and Health findings.</p>
 </dialog>

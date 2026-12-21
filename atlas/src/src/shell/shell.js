@@ -221,6 +221,7 @@ let lastMetricSig = '';
 function activeMetrics() { return metricsFor(store.metrics); }
 function syncMetricMode() {
   const list = activeMetrics();
+  lastMetricSig = list.map((x) => x.id).join(',');
   if (!list.some((x) => x.id === W.st.mode)) {
     const swap = W.st.mode === 'temp' ? 'mem' : W.st.mode === 'power' ? 'disk' : W.st.mode === 'mem' ? 'temp' : W.st.mode === 'disk' ? 'power' : 'cpu';
     W.setMode(list.some((x) => x.id === swap) ? swap : 'cpu');
@@ -288,7 +289,7 @@ function refreshLeft() {
 }
 leftBody.addEventListener('click', (e) => {
   const t = e.target.closest('[data-mode],[data-lens],[data-preset],[data-group],[data-color],[data-go]'); if (!t) return;
-  if (t.dataset.mode) { W.setMode(t.dataset.mode); renderLeft(); tl.draw(); setHash(); commit(); }
+  if (t.dataset.mode) { setModeUI(t.dataset.mode); }
   else if (t.dataset.lens) { W.setLens(t.dataset.lens); }
   else if (t.dataset.group) { const ks = t.dataset.group.split(','), on = !ks.every((k) => W.st.layers[k]); ks.forEach((k) => (W.st.layers[k] = on ? 1 : 0)); W.applyLens(); }
   else if (t.dataset.preset) { const P = W.net.PRESET[t.dataset.preset]; Object.keys(W.st.layers).forEach((k) => (W.st.layers[k] = P.ks.includes(k) ? 1 : 0)); W.applyLens(); }
@@ -463,12 +464,24 @@ rightBody.addEventListener('click', (e) => {
 });
 
 /* ---------------- timeline ---------------- */
+function setModeUI(m) {
+  if (!ALL_METRICS.some((x) => x.id === m)) return;
+  W.setMode(m);
+  if (W.st.alt < 2) renderLeft();
+  tl.draw();
+  setHash();
+  commit();
+}
 function tlValue(d, i, md, text) {
   const H = d.h, f = (v, s, k) => (text ? s : v / k);
   if (d.kind === 'node') {
     if (md === 'temp') { const v = H.temp?.[i]; return v == null ? null : text ? Math.round(v) + ' °C' : (v - 30) / 60; }
     if (md === 'mem') { const v = H.mem?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
-    if (md === 'net') { const v = H.net?.[i]; return v == null ? null : f(v, v.toFixed(2) + ' Gb/s', 5); }
+    if (md === 'net') {
+      const v = H.net?.[i];
+      if (v == null) return null;
+      return text ? (v >= 1 ? v.toFixed(2) + ' Gb/s' : Math.round(v * 1000) + ' Mb/s') : Math.sqrt(clamp(v / 2.5, 0, 1));
+    }
     if (md === 'power') { const v = H.w?.[i]; return v == null ? null : f(v, v.toFixed(1) + ' W', 60); }
     if (md === 'disk') { const v = H.disk?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
     const v = H.cpu?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100);
@@ -478,16 +491,20 @@ function tlValue(d, i, md, text) {
 }
 const tl = createTimeline($('#tl'), store, {
   rows: () => (W.built ? W.hw.devices.filter((d) => store.metrics?.dev[d.key]).map((d) => ({ id: d.id, key: d.key, name: d.nodeRec?.short || d.name })) : []),
-  value: tlValue, mode: () => W.st.mode, describe: (m) => (ALL_METRICS.find((x) => x.id === m) || ALL_METRICS[0]).t + (W.hw?.devices.some((d) => d.kind === 'switch') && m !== 'power' ? ' (switches: throughput)' : ''),
+  value: tlValue,
+  mode: () => W.st.mode,
+  metrics: activeMetrics,
+  onMode: setModeUI,
+  describe: (m) => (ALL_METRICS.find((x) => x.id === m) || ALL_METRICS[0]).t + (W.hw?.devices.some((d) => d.kind === 'switch') && m !== 'power' ? ' (switches: tput)' : ''),
   onSelect: (id) => go(id),
 });
 
 /* ---------------- top bar ---------------- */
 function updateTop() {
-  const A = store.cluster, m = store.metrics, own = store.source.kind !== 'sample';
-  $('#srcName').textContent = own ? store.source.name.toUpperCase() : 'SAMPLE DATA';
+  const A = store.cluster, m = store.metrics, kind = store.source.kind, own = kind !== 'sample';
+  $('#srcName').textContent = kind === 'live' ? 'LIVE CLUSTER' : kind === 'sample' ? 'SAMPLE CLUSTER' : store.source.name.toUpperCase();
   $('#srcBtn').classList.toggle('own', own);
-  $('#ctxName').textContent = 'k3s · ' + ((!store.lab?.synthetic && store.lab?.name) || (own ? 'your cluster' : 'cluster'));
+  $('#ctxName').textContent = 'k3s · ' + ((!store.lab?.synthetic && store.lab?.name) || (kind === 'live' ? 'cluster' : kind === 'own' ? 'loaded' : 'sample'));
   const rBtn = $('#refreshBtn');
   if (rBtn) {
     const liveSrc = store.source.kind === 'live' && typeof source.refresh === 'function';
@@ -566,7 +583,7 @@ store.on('data', async (d = {}) => {
   try { await W.build({ preserve: !!d.preserve }); } finally { stageEl.dataset.loading = ''; }
 });
 store.on('world', ({ what, preserve }) => {
-  if (what === 'built') { renderAlti(); renderLeft(); renderRight(); tl.draw(); updateTop(); layoutInsets(); setHash(); if (!preserve) resetHistory(); }
+  if (what === 'built') { syncMetricMode(); renderAlti(); renderLeft(); renderRight(); tl.draw(); updateTop(); layoutInsets(); setHash(); if (!preserve) resetHistory(); }
   if (what === 'alt') { renderAlti(); renderLeft(); renderRight(); setHash(); navUI(); commit(); }
   if (what === 'lens') { if (W.st.alt === 2) renderLeft(); renderRight(); setHash(); navUI(); commit(); }
 });
@@ -579,8 +596,12 @@ store.on('select', ({ id, from }) => {
 });
 store.on('metrics', () => {
   const sig = activeMetrics().map((x) => x.id).join(',');
-  if (W.built && sig !== lastMetricSig) { syncMetricMode(); if (W.st.alt < 2) renderLeft(); }
-  W.tick(); refreshLeft(); renderRight(true); updateTop();
+  if (W.built && sig !== lastMetricSig) {
+    syncMetricMode();
+    if (W.st.alt < 2) renderLeft();
+    setHash();
+  }
+  W.tick(); refreshLeft(); renderRight(true); tl.draw(); updateTop();
 });
 store.on('playhead', () => { W.tick(); refreshLeft(); renderRight(true); updateTop(); });
 store.on('locate', () => { W.tick(); refreshLeft(); renderRight(); });
@@ -643,7 +664,8 @@ function commands() {
   if (store.sel && W.hw.byId(selNode())) out.push({ t: store.located.has(selNode()) ? 'Stop locating' : 'Locate the selection', k: 'I', run: () => store.toggleLocate(selNode()) });
   if (store.metrics) out.push({ t: store.paused ? 'Resume live data' : 'Pause live data', k: 'Space', run: togglePause });
   if (store.playT != null) out.push({ t: 'Back to live', k: 'End', run: () => store.setPlay(null) });
-  if (liveSource && store.source.kind !== 'live') out.push({ t: 'Back to live cluster', k: 'Data', run: () => backToLive() });
+  if (liveSource && store.source.kind !== 'live') out.push({ t: 'Switch to live cluster', k: 'Data', run: () => backToLive() });
+  if (store.source.kind !== 'sample') out.push({ t: 'Switch to sample cluster', k: 'Data', run: () => backToSample() });
   if (H.i > 0) out.unshift({ t: 'Back', k: 'Alt+←', run: back });
   if (H.i < H.list.length - 1) out.unshift({ t: 'Forward', k: 'Alt+→', run: forward });
   out.push({ t: 'Reset the camera', k: 'R', run: () => { W.reset(); commit(true); } },
@@ -715,10 +737,10 @@ $('#helpOpen').addEventListener('click', openHelp);
 function openSrc() {
   const A = store.cluster, kind = store.source.kind;
   $('#srcSub').textContent = kind === 'live'
-    ? `Showing live data from ${store.source.name} (read-only via cluster-read).`
+    ? 'Showing live cluster data (read-only via cluster-read).'
     : kind === 'own'
       ? `Showing ${store.source.name}. Nothing here left this tab.`
-      : 'Showing the sample: an example seven-node cluster running Jarvis, with simulated telemetry.';
+      : 'Showing the sample cluster: an example seven-node cluster running Jarvis, with simulated telemetry.';
   $('#srcDet').innerHTML = A?.det.map((d) => `<button type="button" data-go="det:${esc(d.id)}"${d.id === 'jarvis' ? ' class="j"' : ''}><i></i>${esc(d.t)}</button>`).join('') || '';
   $('#dumpCmd').textContent = DUMP_COMMAND; $('#loadMsg').textContent = '';
   $('#liveBtn').hidden = !liveSource || kind === 'live';
@@ -744,7 +766,7 @@ async function backToSample() {
   store.setMetrics(null); store.setPlay(null);
   store.clearLab();
   await source.start(store);
-  $('#loadMsg').textContent = 'Switched to sample data.';
+  $('#loadMsg').textContent = 'Switched to sample cluster.';
   setTimeout(() => $('#srcDlg').close(), 400);
 }
 async function backToLive() {
@@ -755,7 +777,7 @@ async function backToLive() {
     store.setMetrics(null); store.setPlay(null);
     store.clearLab();
     await source.start(store);
-    $('#loadMsg').textContent = 'Back on the live cluster.';
+    $('#loadMsg').textContent = 'Switched to live cluster.';
     setTimeout(() => $('#srcDlg').close(), 400);
   } catch (e) {
     $('#loadMsg').textContent = "Couldn't reconnect: " + e.message;
@@ -785,7 +807,7 @@ on(window, 'keydown', (e) => {
   else if (/^[1-9]$/.test(k)) {
     const i = +k - 1;
     if (W.st.alt === 2) { const l = W.net.lensesNow()[i]; if (l) W.setLens(l.id); }
-    else if (activeMetrics()[i]) { W.setMode(activeMetrics()[i].id); renderLeft(); tl.draw(); setHash(); commit(); }
+    else if (activeMetrics()[i]) { setModeUI(activeMetrics()[i].id); }
   }
   else if (k === '/') { e.preventDefault(); openPal(); }
   else if (k === '?') openHelp();
@@ -834,7 +856,7 @@ const started = (async () => {
 const actions = {
   setElevation(a) { W.setAlt(typeof a === 'number' ? a : ALT_IDS.indexOf(a)); },
   setLens(id) { W.setLens(id); },
-  setMode(m) { if (!ALL_METRICS.some((x) => x.id === m)) return; W.setMode(m); renderLeft(); tl.draw(); setHash(); commit(); },
+  setMode(m) { setModeUI(m); },
   setLayers(layers) { for (const [k, v] of Object.entries(layers)) if (k in W.st.layers) W.st.layers[k] = v ? 1 : 0; W.applyLens(); },
   setPreset(name) { const P = W.net?.PRESET[name]; if (!P) return; Object.keys(W.st.layers).forEach((k) => (W.st.layers[k] = P.ks.includes(k) ? 1 : 0)); W.applyLens(); },
   setColorBy(c) { W.st.colorBy = c; W.applyLens(); },
