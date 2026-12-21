@@ -199,18 +199,21 @@ export function createStatsAdapter() {
           const ports = {};
           let swSum = 0;
           for (const l of lab.links) {
-            let swPort = null, peerKey = null;
-            if (l.a?.[0] === d.key) { swPort = String(l.a[1]); peerKey = l.b?.[0]; }
-            else if (l.b?.[0] === d.key) { swPort = String(l.b[1]); peerKey = l.a?.[0]; }
-            if (!swPort) continue;
+            let rawPort = null, peerKey = null;
+            if (l.a?.[0] === d.key) { rawPort = String(l.a[1]); peerKey = l.b?.[0]; }
+            else if (l.b?.[0] === d.key) { rawPort = String(l.b[1]); peerKey = l.a?.[0]; }
+            if (!rawPort) continue;
+            // hardware.js builds `port_${p}_link` and shell.js renders `<td>${p}</td>`, so strip `port_` prefix
+            const swPort = rawPort.replace(/^port_/, '');
             const peer = peerKey ? dev[peerKey] : null;
+            const peerDown = !!(peerKey && alerts[peerKey]?.some((a) => /NotReady/.test(a.t)));
             const speedGbps = parseLinkGbps(l.speed);
             const gbps = peer?.kind === 'node' ? (peer.rx + peer.tx) : 0;
             swSum += gbps;
             ports[swPort] = {
-              link: linkTag(l.speed),
+              link: peerDown ? 'off' : linkTag(l.speed),
               util: Number(clamp(gbps / speedGbps, 0, 1).toFixed(3)),
-              peer: peerKey || 'uplink',
+              peer: peerKey || l.peer || 'uplink',
             };
           }
           const tput = clamp((swSum / Math.max(0.1, cap)) * 100, 0, 100);

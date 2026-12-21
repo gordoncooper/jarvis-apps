@@ -87,7 +87,7 @@ test('createStatsAdapter converts raw /stats counters into Atlas telemetry, pod 
       { key: 'n1', model: 'minipc-1', name: 'Node 1' },
       { key: 'sw1', model: 'switch-8x2g5', name: 'Switch', capacityGbps: 8 },
     ],
-    links: [{ a: ['n1', 'eth0'], b: ['sw1', '1'], speed: '2.5GbE' }],
+    links: [{ a: ['n1', 'eth0'], b: ['sw1', 'port_1'], speed: '2.5g' }],
     byNode: { 'node-a': { key: 'n1' } },
   };
   const s1 = adapter.push({
