@@ -63,6 +63,7 @@ for i in range(1, 9):
 ports = lambda l, a: {**{f"port_{i}_link": l for i in range(1, 9)}, **{f"port_{i}_act": a for i in range(1, 9)}}
 manifest = {
     "schema": "dropin/1", "id": "switch-8p", "name": "8-port Gigabit Switch", "version": "2.1.0",
+    "atlas": {"kind": "switch", "ports": [f"port_{i}" for i in range(1, 9)], "maxPortSpeed": "1g"},
     "description": "Original 8-port desktop gigabit switch in the minipc-1 family style. Eight front RJ45 jacks with "
                    "green link and amber activity LEDs, a round power LED, a throughput light bar set into the lid, "
                    "a plain lid and vertical rear vents. Same base as switch-8x2g5, so every matching feature lines up.",

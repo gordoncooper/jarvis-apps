@@ -16,7 +16,7 @@ import path from 'node:path';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const src = path.join(root, 'src'), mods = path.join(root, 'node_modules');
-const artifact = process.argv.includes('--artifact'), jarvisApp = process.argv.includes('--jarvis-app');
+const artifact = process.argv.includes('--artifact'), jarvisApp = process.argv.includes('--jarvis-app'), appOnly = process.argv.includes('--app-only');
 const common = { bundle: true, splitting: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'none', metafile: true, nodePaths: [mods], logLevel: 'warning', chunkNames: 'chunks/[name]-[hash]' };
 const report = [];
 
@@ -71,10 +71,14 @@ if (jarvisApp) {
   // Hosted jarvis-apps/atlas defaults to live /api (while ?source=sample remains available)
   const idx = path.join(web, 'index.html');
   fs.writeFileSync(idx, fs.readFileSync(idx, 'utf8').replace('<div id="atlas"></div>', '<div id="atlas" data-default-source="/api"></div>'));
-  models(mod, { glb: true, b64: false, raw: false });
   execFileSync('tar', ['-czf', path.join(out, 'app.tar.gz'), '-C', web, '.']);
-  execFileSync('tar', ['-czf', path.join(out, 'models.tar.gz'), '-C', path.join(mod, 'drop-ins'), '.']);
-  for (const name of ['app.tar.gz', 'models.tar.gz']) {
+  const packed = ['app.tar.gz'];
+  if (!appOnly) {
+    models(mod, { glb: true, b64: false, raw: false });
+    execFileSync('tar', ['-czf', path.join(out, 'models.tar.gz'), '-C', path.join(mod, 'drop-ins'), '.']);
+    packed.push('models.tar.gz');
+  }
+  for (const name of packed) {
     const b = fs.statSync(path.join(out, name)).size;
     console.log(`dist/jarvis-app/${name}`.padEnd(48), (b / 1024).toFixed(1) + ' KB');
   }

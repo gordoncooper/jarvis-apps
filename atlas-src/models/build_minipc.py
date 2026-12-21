@@ -427,7 +427,8 @@ LED_LAYERS = lambda p: {f"{p}_die": {"intensity": 1.0, "glow": 1.0},
 manifest = {
     "schema": "dropin/1",
     "id": "minipc-1",
-    "name": "Mini PC 1L",
+    "name": "Mini PC 1",
+    "atlas": {"kind": "node", "ports": ["eth0"]},
     "description": "Original 1-liter small-form-factor PC. Charcoal painted-metal panels with a stipple finish and recessed vent slots, black-chrome port rims, blue USB 3 tongues, "
                    "a power button with a frosted ring and a red center LED, an amber status LED, a CPU-load light bar, "
                    "and rear RJ45 link and activity LEDs.",
