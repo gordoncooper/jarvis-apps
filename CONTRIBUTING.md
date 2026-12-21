@@ -4,7 +4,7 @@ Changes come as pull requests against `main`. The repository owner reviews and m
 
 ## Adding or changing an app
 
-- One folder per app, named after it, holding `app.yaml` and `deploy/` ([README.md](README.md)). Jarvis's `docs/add-a-hosted-app.md` walks through it, and `platform/optional/app-hosting/CONTRACT.md` holds the rules.
+- One folder per app, named after it, holding `app.yaml` and, unless the app is a chart, `deploy/` ([README.md](README.md)). Jarvis's `docs/write-a-hosted-app.md` walks through it, and `core/feature/app-hosting/CONTRACT.md` holds the rules.
 - Ask for nothing the app does not need. An env grants anything risky (root, host paths, LAN, extra hostnames) itself; this repository cannot.
 - Pin images by digest (`image: <repo>@sha256:...`).
 - Bump the app's `VERSION` in any PR that changes the app ([README.md](README.md#versions)).
@@ -15,7 +15,7 @@ Changes come as pull requests against `main`. The repository owner reviews and m
 Run this repository's checks, as CI does:
 
 ```bash
-python3 <jarvis checkout>/tools/app-check --repo . --exclude ci   # needs PyYAML
+mise -C <core> exec -- <core>/.venv/bin/python -m jarvis.apps.check --repo "$PWD" --exclude ci   # <core>: see docs/write-a-hosted-app.md
 python3 ci/check-versions origin/main
 pytest ci
 ```
