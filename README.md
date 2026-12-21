@@ -62,6 +62,7 @@ An env runs an app at a tag, never at `main`: the app's entry in its `values/app
 | [llama-cpp](llama-cpp/) | An OpenAI-compatible model server (`ghcr.io/ggml-org/llama.cpp` CUDA image through `bjw-s app-template`) asking for a 16 GB GPU, an unbacked `models` cache PVC, and named port `api` with no `web` entry. Downloads nothing by default (router mode); an env chooses the model and `LLAMA_ARG_*` settings in its `values`. |
 | [model-check](model-check/) | A minimal caller with `needs: [model]` and no web entry or GPU: calls `/v1/models` and one short `/v1/chat/completions` through the env's `provide model` grant and logs the answers. |
 | [hermes-agent](hermes-agent/) | [Hermes Agent](https://github.com/NousResearch/hermes-agent) via the upstream `hermes-agent-helm` chart (no GPU, no risky grants): reaches its model through `needs: [model]`, exposes its Webapp behind a `web` entry with an optional sealed login Secret, backs up `HERMES_HOME`, and asks for internet egress. |
+| [atlas](atlas/) | 3D k3s network and cluster visualizer served on `nginxinc/nginx-unprivileged` (no volumes, no internet egress, no risky grants): reads live cluster topology and kubelet telemetry through `needs: [cluster]`, provided by core's opt-in `cluster-read` feature (`provide cluster cluster-read:http`). |
 
 All run restricted: non-root, capabilities dropped, read-only root filesystem, `hosted-app` priority, and memory request equal to limit. All but gpu-demo, which only prints its card and sleeps, have probes.
 
