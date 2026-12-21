@@ -40,8 +40,10 @@ data:
         add_header Cache-Control "public, max-age=86400";
       }
 
-      # Optional physical layout (jarvis.lab/1), owned by Atlas rather than core.
+      # Optional per-env physical layout (jarvis.lab/1) from optional Secret atlas-lab (key: lab.json).
       location = /lab.json {
+        root /lab-config;
+        default_type application/json;
         try_files /lab.json =404;
       }
 
@@ -176,6 +178,9 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            - name: lab-config
+              mountPath: /lab-config
+              readOnly: true
       volumes:
         - name: template
           configMap:
@@ -211,6 +216,10 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 16Mi
+        - name: lab-config
+          secret:
+            secretName: atlas-lab
+            optional: true
 ---
 apiVersion: v1
 kind: Service
