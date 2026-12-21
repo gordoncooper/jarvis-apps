@@ -9,12 +9,12 @@ import { rampRGB, esc, clamp } from '../core/util.js';
 const fmt = (s) => { s = Math.max(0, Math.round(s)); return `−${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** rows() → [{ id, key, name }]; value(m, i, mode) → 0..1 for device metrics m at history index i. */
-export function createTimeline(el, store, { rows, value, describe, mode, onSelect }) {
-  el.innerHTML = `<div class="tlh"><b>Last 5 minutes</b><small class="tlm"></small><small class="tls"></small></div>
+export function createTimeline(el, store, { rows, value, describe, mode, metrics = () => [], onMode = null, onSelect }) {
+  el.innerHTML = `<div class="tlh"><div class="tltop"><b>Last 5 min</b><div class="tlmodes" role="group" aria-label="Timeline metric"></div></div><small class="tlm"></small><small class="tls"></small></div>
   <div class="plot"><div class="names"></div><div class="cvw"><canvas></canvas><div class="head live"></div><div class="hov" hidden></div></div>
   <div class="ax"><span>−5:00</span><span>−4:00</span><span>−3:00</span><span>−2:00</span><span>−1:00</span><span>now</span></div></div>
   <div class="side"><button class="btn sm" type="button" data-tl="live" aria-pressed="true" title="Back to now (End)">Live</button><div class="steps"><button class="btn sm" type="button" data-tl="back" title="Step back 5 s (,)" aria-label="Step back 5 seconds">‹ 5s</button><button class="btn sm" type="button" data-tl="fwd" title="Step forward 5 s (.)" aria-label="Step forward 5 seconds">5s ›</button></div></div>`;
-  const cv = el.querySelector('canvas'), cvw = el.querySelector('.cvw'), head = el.querySelector('.head'), hov = el.querySelector('.hov'), names = el.querySelector('.names');
+  const cv = el.querySelector('canvas'), cvw = el.querySelector('.cvw'), head = el.querySelector('.head'), hov = el.querySelector('.hov'), names = el.querySelector('.names'), modesEl = el.querySelector('.tlmodes');
   const off = document.createElement('canvas');
   let R = [], n = 0, dirty = true;
 
@@ -23,6 +23,8 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
     const m = store.metrics;
     R = rows();
     const md = mode();
+    const mList = m ? metrics() : [];
+    modesEl.innerHTML = mList.map((x, i) => `<button type="button" data-tl-mode="${esc(x.id)}" aria-pressed="${md === x.id}" title="${esc(x.t)} (${i + 1})">${esc(x.b || x.t)}</button>`).join('');
     el.querySelector('.tlm').textContent = m ? `${describe(md)} · one row per machine` : 'No telemetry for this cluster';
     names.innerHTML = R.map((r) => `<button type="button" data-id="${esc(r.id)}" aria-current="${store.sel === r.id}" title="${esc(r.name)}">${esc(r.name)}</button>`).join('');
     const W = cvw.clientWidth, H = cvw.clientHeight, pr = Math.min(devicePixelRatio || 1, 2);
@@ -79,6 +81,8 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
   cvw.addEventListener('pointerleave', () => { hov.hidden = true; });
   cvw.addEventListener('dblclick', () => store.setPlay(null));
   el.addEventListener('click', (e) => {
+    const mb = e.target.closest('[data-tl-mode]');
+    if (mb && onMode) { onMode(mb.dataset.tlMode); return; }
     const b = e.target.closest('[data-tl]');
     if (b?.dataset.tl === 'live') store.setPlay(null);
     if (b?.dataset.tl === 'back') step(-5);
@@ -87,7 +91,6 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
   });
   function step(s) { const m = store.metrics; if (!m) return; store.setPlay((store.playT ?? m.t) + s); }
   new ResizeObserver(() => { dirty = true; draw(); }).observe(cvw);
-  store.on('metrics', draw);
   store.on('playhead', placeHead);
   store.on('select', () => names.querySelectorAll('[data-id]').forEach((b) => b.setAttribute('aria-current', String(b.dataset.id === store.sel))));
   return { draw, step, get dirty() { return dirty; } };

@@ -71,23 +71,67 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
   DEV.forEach((d) => { d.d.object.position.sub(shift); d.d.object.updateMatrixWorld(true); d.shelf = { p: d.d.object.position.clone(), q: d.d.object.quaternion.clone() }; });
   const shelfBox = new THREE.Box3(); DEV.forEach((d) => shelfBox.expandByObject(d.d.object));
 
-  /* cables, exactly as cabled: routing from the lab console */
+  /* cables: tidy parallel Cat6 loom matching switch port heights (no X-crossing, no front S-hooks, no floor clipping) */
   const kit = createCableKit(group), cables = [];
-  const ZB = FRONT_Z - 0.187 - 0.045, XR = shelfBox.max.x + 0.03;
+  const ZB = shelfBox.min.z - 0.035, XR = shelfBox.max.x + 0.022;
+  // Rank eth links top-to-bottom by target switch port height so rear rails never cross on the way to the switch.
+  const ethMeta = new Map();
+  const ethLinks = L.links
+    .filter((l) => l.kind === 'eth' && byKey[l.a[0]]?.kind === 'node' && l.b && byKey[l.b[0]])
+    .map((l) => ({ l, py: byKey[l.b[0]].d.anchorWorld(l.b[1]).y }))
+    .sort((u, v) => v.py - u.py);
+  ethLinks.forEach((e, slot) => ethMeta.set(e.l, { slot, total: ethLinks.length }));
+
   for (const l of L.links) {
     const A = byKey[l.a[0]], B = l.b && byKey[l.b[0]];
     if (!A) continue;
     if (l.kind === 'eth' && B && A.kind === 'node') {
-      const i = A.i, y0 = 0.012 + i * 0.0055, z0 = ZB - i * 0.0045, xr = XR + i * 0.0045;
-      const c = kit.connect(A.d, l.a[1], B.d, l.b[1], { color: CAT6, flow: 'duplex', lead: [0.025, 0.012],
-        via: (P, Q) => [V(P.tail.x, y0 + 0.03, z0 + 0.01), V(P.tail.x + 0.02, y0, z0), V(xr - 0.03, y0, z0), V(xr, y0 + 0.01, z0 + 0.03), V(xr, Q.p.y - 0.01, FRONT_Z - 0.04), V(xr - 0.01, Q.p.y, FRONT_Z + 0.055 + i * 0.003), V(Q.tail.x + 0.03, Q.p.y, Q.tail.z + 0.03)] });
+      const { slot, total } = ethMeta.get(l) || { slot: A.i, total: Math.max(1, N) };
+      const y0 = 0.016 + (total - 1 - slot) * 0.007;
+      const z0 = ZB - slot * 0.0055;
+      const xr = XR + slot * 0.005;
+      const swClear = (swDevs.length - 1 - B.i) * 0.012;
+      const c = kit.connect(A.d, l.a[1], B.d, l.b[1], { color: CAT6, flow: 'duplex', lead: [0.018, 0.010],
+        via: (P, Q) => {
+          const zFront = Math.max(Q.tail.z + 0.022, FRONT_Z + 0.028 + swClear);
+          return [
+            V(P.tail.x + 0.014, y0, z0),
+            V(xr - 0.022, y0, z0),
+            V(xr, y0, z0 + 0.024),
+            V(xr, Q.p.y, FRONT_Z - 0.030),
+            V(xr - 0.004, Q.p.y, zFront),
+            V(Q.tail.x + 0.010, Q.p.y, zFront - 0.004),
+          ];
+        } });
       cables.push(Object.assign(c, { kind: 'eth', dev: A, devs: [A, B] }));
     } else if (l.kind === 'uplink' && B) {
-      const c = kit.connect(A.d, l.a[1], B.d, l.b[1], { color: WHITE, flow: 'surge', lead: [0.03, 0.015],
-        via: (P, Q) => [V(P.p.x + 0.03, P.p.y - 0.035, FRONT_Z + 0.10), V(P.p.x + 0.065, P.p.y + 0.01, FRONT_Z + 0.12), V(Q.p.x + 0.045, Q.p.y - 0.03, FRONT_Z + 0.10), V(Q.p.x + 0.02, Q.p.y + 0.005, FRONT_Z + 0.065)] });
+      const c = kit.connect(A.d, l.a[1], B.d, l.b[1], { color: WHITE, flow: 'surge', lead: [0.016, 0.014],
+        via: (P, Q) => {
+          const zMid = FRONT_Z + 0.056;
+          return [
+            V(P.p.x + 0.012, P.p.y - 0.010, zMid),
+            V((P.p.x + Q.p.x) / 2 + 0.024, (P.p.y + Q.p.y) / 2, zMid + 0.012),
+            V(Q.p.x + 0.012, Q.p.y + 0.006, zMid),
+          ];
+        } });
       cables.push(Object.assign(c, { kind: 'uplink', devs: [A, B] }));
     } else if (!B) {
-      const c = kit.stub(A.d, l.a[1], { plugType: 'rj45', color: CAT6, radius: 0.0029, drop: 0.06, back: 0.16, flow: 'duplex', flowOpts: { nDown: 2, nUp: 2 } });
+      // Sweep WAN uplink neatly around the right flank of the switch back behind the shelf (never poking out front or below floor).
+      const c = kit.stub(A.d, l.a[1], {
+        plugType: 'rj45', color: CAT6, radius: 0.0029, fade: 0.42,
+        flow: 'duplex', flowOpts: { nDown: 2, nUp: 2 },
+        path: (P) => {
+          const y = Math.max(0.010, P.p.y);
+          const xr = shelfBox.max.x + 0.015;
+          const zFront = P.tail.z + 0.020;
+          return [
+            V(xr, y, ZB - 0.055),
+            V(xr, y, FRONT_Z - 0.030),
+            V(xr - 0.004, y, zFront),
+            V(P.tail.x + 0.008, P.p.y, zFront - 0.004),
+          ];
+        },
+      });
       cables.push(Object.assign(c, { kind: 'wan', devs: [A] }));
     }
   }
@@ -180,14 +224,26 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
       const h = s === 'locate' ? 'locate' : s === 'down' ? 'down' : s === 'bad' ? 'fault' : 'ok';
       if (dv.d.health !== h) dv.d.setHealth(h);
       if (dv.kind === 'node') {
-        if (!dv.ledInit) { dv.d.applyPreset('busy'); dv.ledInit = 1; }
-        if (x) { dv.d.setLevel('cpu_load', Math.max(10, x.cpu)); dv.d.setState('status_led', x.cpu > 70 ? 'busy' : 'on'); }
+        if (!dv.ledInit) { dv.d.applyPreset('on'); dv.ledInit = 1; }
+        if (x) {
+          const cpu = x.cpu ?? 0;
+          const netGbps = (x.rx || 0) + (x.tx || 0);
+          dv.d.setLevel('cpu_load', clamp(cpu, 0, 100));
+          dv.d.setState('status_led', s === 'down' ? 'off' : s === 'bad' ? 'fault' : cpu > 50 ? 'busy' : 'on');
+          dv.d.setState('eth_led_link', s === 'down' ? 'off' : 'on');
+          dv.d.setState('eth_led_activity', s !== 'down' && netGbps > 0.0002 ? 'traffic' : 'off');
+        }
       } else {
         if (!dv.ledInit) { dv.d.applyPreset('off'); dv.d.setState('power_led', 'on'); dv.ledInit = 1; }
         if (x) {
-          dv.d.setLevel('throughput', x.tput);
+          dv.d.setLevel('throughput', x.tput ?? 0);
           const fast = ['2.5g', '5g', '10g'].includes(modelSpec(dv.model)?.maxPortSpeed);
-          for (const [p, v] of Object.entries(x.ports || {})) { const st = v.link === 'off' ? 'off' : v.link === '2.5g' && fast ? '2.5g' : '1g'; dv.d.setState(`port_${p}_link`, st); dv.d.setState(`port_${p}_act`, st === 'off' ? 'off' : 'traffic'); }
+          for (const [p, v] of Object.entries(x.ports || {})) {
+            const st = v.link === 'off' ? 'off' : v.link === '2.5g' && fast ? '2.5g' : '1g';
+            dv.d.setState(`port_${p}_link`, st);
+            // Blink activity LED only when real traffic is flowing on that port (> ~200 Kb/s)
+            dv.d.setState(`port_${p}_act`, st !== 'off' && (v.util || 0) > 0.00008 ? 'traffic' : 'off');
+          }
         }
       }
     }
@@ -265,11 +321,13 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
         const up = store.metrics?.uplink.util ?? 0, on = flows && !RM;
         cables.forEach((c) => {
           const x = c.dev && store.at(c.dev.key), dn = c.dev && store.status(c.dev.id).base === 'down';
-          c.setFlowVisible(on && show > 0.9 && c.xr > 0.5 && !dn && (c.kind === 'power' ? mode === 'power' || mode === 'cpu' : mode !== 'power'));
-          if (c.kind === 'eth' && x) { c.speed = 0.10 + x.rx / 2.5 * 0.5; c.speedBack = 0.08 + x.tx / 2.5 * 0.5; }
-          else if (c.kind === 'uplink' || c.kind === 'wan') { c.speed = 0.12 + up * 0.35; c.speedBack = 0.1 + up * 0.2; }
-          else if (c.kind === 'power') c.speed = c.dev.kind === 'node' && x ? 0.15 + x.cpu / 100 * 0.55 : 0.14;
-          if (mode === 'net' && c.kind === 'eth' && x) c.setTint(rampCol((x.rx + x.tx) / 5), 0.75); else if (c._tint) c.setTint(null);
+          const hasPower = x?.w != null;
+          const ethActive = c.kind === 'eth' ? ((x?.rx || 0) + (x?.tx || 0) > 0.0001) : up > 0.0001;
+          c.setFlowVisible(on && show > 0.9 && c.xr > 0.5 && !dn && (c.kind === 'power' ? (hasPower && (mode === 'power' || mode === 'cpu')) : (mode !== 'power' && ethActive)));
+          if (c.kind === 'eth' && x) { c.speed = 0.08 + Math.min(1, x.rx / 2.5) * 0.6; c.speedBack = 0.08 + Math.min(1, x.tx / 2.5) * 0.6; }
+          else if (c.kind === 'uplink' || c.kind === 'wan') { c.speed = 0.10 + up * 0.45; c.speedBack = 0.08 + up * 0.3; }
+          else if (c.kind === 'power') c.speed = c.dev.kind === 'node' && x ? 0.15 + (x.cpu || 0) / 100 * 0.55 : 0.14;
+          if (mode === 'net' && c.kind === 'eth' && x) c.setTint(rampCol(Math.sqrt(clamp((x.rx + x.tx) / 2.5, 0, 1))), 0.75); else if (c._tint) c.setTint(null);
           c.setHighlight(sel && c.devs.includes(sel) ? 0x4fd8ff : null);
         });
         kit.update(dt * (store.paused || store.playT != null ? 0 : 1));
