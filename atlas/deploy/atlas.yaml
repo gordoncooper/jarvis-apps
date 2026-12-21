@@ -40,6 +40,11 @@ data:
         add_header Cache-Control "public, max-age=86400";
       }
 
+      # Optional physical layout (jarvis.lab/1), owned by Atlas rather than core.
+      location = /lab.json {
+        try_files /lab.json =404;
+      }
+
       # Same-origin proxy to core's cluster-read service (provide cluster cluster-read:http).
       location /api/ {
         set $upstream http://${need_cluster:=cluster.invalid};
@@ -47,10 +52,8 @@ data:
         proxy_pass $upstream;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
-        proxy_buffering off;
-        proxy_cache off;
         proxy_connect_timeout 5s;
-        proxy_read_timeout 1h;
+        proxy_read_timeout 30s;
       }
 
       location / {

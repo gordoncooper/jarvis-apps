@@ -5,7 +5,7 @@
 ## Behaviour
 
 - **Web:** Serves the prebuilt Atlas UI at `https://atlas.apps.<dns suffix>` with self-hosted fonts and meshopt-compressed 3D models (`app.tar.gz` + `models.tar.gz` unpacked into an `emptyDir` at startup).
-- **Cluster data:** Declares `needs: [cluster]` and reverse-proxies `/api/*` (including Server-Sent Events at `/api/metrics`) to `${need_cluster}`, provided by Jarvis core's opt-in `cluster-read` feature (`provide cluster cluster-read:http`). Opening `/?source=sample` runs on built-in sample data even without a backend.
+- **Cluster data:** Declares `needs: [cluster]` and reverse-proxies `/api/*` (`GET /api/cluster`, `GET /api/stats`) to `${need_cluster}`, provided by Jarvis core's opt-in `cluster-read` feature (`provide cluster cluster-read:http`). All rate calculations, 5-minute history, alerts, and optional physical layout (`/lab.json`) run client-side in the browser. Opening `/?source=sample` runs on built-in sample data even without a backend.
 - **Stateless:** Declares `volumes: []` and needs no backups or secrets.
 
 ## Example env entry
