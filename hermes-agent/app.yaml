@@ -105,25 +105,15 @@ spec:
         limits:
           cpu: "2"
           memory: 3Gi
+      # Readiness only: without a login Secret the Webapp auth gate refuses 0.0.0.0:9120 and
+      # falls back to a private 127.0.0.1 listener, so startup/liveness on /api/health would
+      # crash-loop a gateway running without Webapp login. s6-overlay already supervises the
+      # gateway in-container; keeping /api/health on readiness keeps Ready meaning Webapp serves.
       probes:
-        startup:
-          httpGet:
-            path: /api/health
-            port: webapp
-          periodSeconds: 5
-          timeoutSeconds: 5
-          failureThreshold: 120
         readiness:
           httpGet:
             path: /api/health
             port: webapp
           periodSeconds: 10
-          timeoutSeconds: 5
-          failureThreshold: 3
-        liveness:
-          httpGet:
-            path: /api/health
-            port: webapp
-          periodSeconds: 30
           timeoutSeconds: 5
           failureThreshold: 3
