@@ -1,0 +1,41 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - atlas.yaml
+configMapGenerator:
+  - name: atlas-app-0
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled
+    files:
+      - part=bundle/app.part.0
+  - name: atlas-app-1
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled
+    files:
+      - part=bundle/app.part.1
+  - name: atlas-app-2
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled
+    files:
+      - part=bundle/app.part.2
+  - name: atlas-models-0
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled
+    files:
+      - part=bundle/models.part.0
+  - name: atlas-models-1
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled
+    files:
+      - part=bundle/models.part.1
+  - name: atlas-models-2
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled
+    files:
+      - part=bundle/models.part.2

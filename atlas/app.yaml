@@ -1,0 +1,14 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: atlas
+spec:
+  network:
+    # https://atlas.apps.<dns suffix>: core routes it to Service atlas, port 80.
+    web:
+      - service: atlas
+        port: 80
+    # Read-only cluster topology & telemetry backend (provided via provide cluster cluster-read:http).
+    needs: [cluster]
+  # Stateless static UI + same-origin reverse proxy; default 500m CPU / 512Mi cap is plenty.
+  volumes: []

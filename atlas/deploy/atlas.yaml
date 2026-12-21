@@ -1,0 +1,234 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: atlas-config
+data:
+  # The nginx site. An init container fills in the cluster DNS address (__NS__) and unpacks
+  # the prebuilt static bundles into /www, so the root filesystem stays read-only.
+  default.conf.template: |
+    server {
+      listen 8080;
+      root /www;
+      resolver __NS__ valid=10s;
+      gzip on;
+      gzip_types text/plain text/css application/javascript application/json model/gltf-binary;
+
+      types {
+        text/html              html;
+        text/css               css;
+        application/javascript js mjs;
+        application/json       json;
+        font/woff2             woff2;
+        model/gltf-binary      glb;
+      }
+
+      location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+      }
+
+      location /chunks/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+      }
+
+      location /fonts/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+      }
+
+      location /drop-ins/ {
+        add_header Cache-Control "public, max-age=86400";
+      }
+
+      # Optional per-env physical layout (jarvis.lab/1) from optional Secret atlas-lab (key: lab.json).
+      location = /lab.json {
+        root /lab-config;
+        default_type application/json;
+        try_files /lab.json =404;
+      }
+
+      # Same-origin proxy to core's cluster-read service (provide cluster cluster-read:http).
+      location /api/ {
+        set $upstream http://${need_cluster:=cluster.invalid};
+        rewrite ^/api/(.*)$ /$1 break;
+        proxy_pass $upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+      }
+
+      location / {
+        try_files $uri /index.html;
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlas
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: atlas
+  template:
+    metadata:
+      labels:
+        app: atlas
+    spec:
+      priorityClassName: hosted-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-web
+          image: docker.io/nginxinc/nginx-unprivileged@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              ns=$(awk '/^nameserver/ {print $2; exit}' /etc/resolv.conf)
+              case "$ns" in *:*) ns="[$ns]" ;; esac
+              sed "s/__NS__/$ns/" /template/default.conf.template > /conf/default.conf
+              mkdir -p /www/drop-ins
+              cat /bundles/app-0/part /bundles/app-1/part /bundles/app-2/part | tar -xz -C /www
+              cat /bundles/mod-0/part /bundles/mod-1/part /bundles/mod-2/part | tar -xz -C /www/drop-ins
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: template
+              mountPath: /template
+              readOnly: true
+            - name: app-0
+              mountPath: /bundles/app-0
+              readOnly: true
+            - name: app-1
+              mountPath: /bundles/app-1
+              readOnly: true
+            - name: app-2
+              mountPath: /bundles/app-2
+              readOnly: true
+            - name: mod-0
+              mountPath: /bundles/mod-0
+              readOnly: true
+            - name: mod-1
+              mountPath: /bundles/mod-1
+              readOnly: true
+            - name: mod-2
+              mountPath: /bundles/mod-2
+              readOnly: true
+            - name: conf
+              mountPath: /conf
+            - name: www
+              mountPath: /www
+      containers:
+        - name: web
+          # nginxinc/nginx-unprivileged 1.31.7-alpine-slim: listens on 8080 as a non-root user.
+          image: docker.io/nginxinc/nginx-unprivileged@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: www
+              mountPath: /www
+              readOnly: true
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: lab-config
+              mountPath: /lab-config
+              readOnly: true
+      volumes:
+        - name: template
+          configMap:
+            name: atlas-config
+            items:
+              - key: default.conf.template
+                path: default.conf.template
+        - name: app-0
+          configMap:
+            name: atlas-app-0
+        - name: app-1
+          configMap:
+            name: atlas-app-1
+        - name: app-2
+          configMap:
+            name: atlas-app-2
+        - name: mod-0
+          configMap:
+            name: atlas-models-0
+        - name: mod-1
+          configMap:
+            name: atlas-models-1
+        - name: mod-2
+          configMap:
+            name: atlas-models-2
+        - name: conf
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: www
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: lab-config
+          secret:
+            secretName: atlas-lab
+            optional: true
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlas
+spec:
+  selector:
+    app: atlas
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
