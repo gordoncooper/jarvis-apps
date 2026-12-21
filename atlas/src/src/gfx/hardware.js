@@ -201,7 +201,7 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
     if (mode === 'net') { const g = (x.rx || 0) + (x.tx || 0); return { x: g / 5, txt: g >= 1 ? `${g.toFixed(2)} Gb/s` : `${Math.round(g * 1000)} Mb/s` }; }
     if (mode === 'power') return x.w != null ? { x: x.w / 60, txt: `${x.w.toFixed(1)} W` } : { x: 0, txt: '–' };
     if (mode === 'disk') return x.disk != null ? { x: x.disk / 100, txt: `${Math.round(x.disk)}%` } : { x: 0, txt: '–' };
-    return { x: (x.cpu || 0) / 100, txt: `${Math.round(x.cpu || 0)}%` };
+    return x.cpu != null ? { x: x.cpu / 100, txt: `${Math.round(x.cpu)}%` } : { x: 0, txt: '–' };
   };
     return {
     group, devices: DEV, metric, leds, relink, setRow, shelfBox, hangY,

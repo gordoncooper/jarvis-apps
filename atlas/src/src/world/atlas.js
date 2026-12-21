@@ -18,7 +18,7 @@ import { layout as lay, NZ, S as SCALE, NODE_TOP } from './layout.js';
 import { createNet, LENS, EK, MAKER, BAD, START_LAYERS } from './net.js';
 import { createThings } from '../gfx/things.js';
 import { createArcs } from '../gfx/arcs.js';
-import { DEFAULT_NODE_MODEL, isNodeModel } from '../data/lab.js';
+import { isNodeModel, synthesizeLab } from '../data/lab.js';
 import { createHardware } from '../gfx/hardware.js';
 import { createScenery, createBeacon } from '../gfx/scenery.js';
 import { createLabels } from '../gfx/labels.js';
@@ -59,9 +59,8 @@ const WIDTH = { in: 0.075, lb: 0.06, back: 0.035, mesh: 0.03, dnsq: 0.035, pull:
 const svcColor = (s) => (s.type === 'LoadBalancer' ? COL.yel : s.type === 'NodePort' ? COL.org : s.headless ? COL.mute : COL.deep);
 const TOP = { pod: 0.35, svch: 0.1, gw: 0.62, rt: 0.12, svclb: 0.1, app: 0.45, cert: 0.32, flux: 0.3, pin: 0.28, token: 0.06 };
 
-/** A layout for a cluster that has none: every node a generic machine, nothing cabled. */
-const synthLab = (A) => ({ schema: 'jarvis.lab/1', name: 'cluster', synthetic: true, links: [],
-  devices: A.nodes.map((n) => ({ key: n.name, model: DEFAULT_NODE_MODEL, name: n.name, node: { name: n.name, ip: n.ip } })) });
+/** Fallback when createAtlas is used with a custom store that has no lab set. */
+const synthLab = (A) => synthesizeLab(A);
 
 export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs = null }) {
   const { scene, camera, orbit } = stage;
@@ -86,7 +85,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     const prevCam = preserve && built ? { p: orbit.pos.clone(), t: orbit.tgt.clone() } : null;
     const prevSel = preserve && built ? sel : null;
     built = false;
-    A = store.cluster; hasLab = !!store.lab; lab = store.lab || synthLab(A);
+    A = store.cluster; lab = store.lab || synthLab(A); hasLab = !!(lab && lab.devices.length);
     st.physCount = hasLab ? lab.links.filter((l) => l.b).length : 0;
     L = lay(A, { hardware: hasLab });
     const nextHw = await createHardware(root, store, { layout: lab, scale: SCALE, at: V(0, 0, NZ) });
@@ -476,7 +475,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (!id || !net) return '';
     if (id.startsWith('phys|')) { const a = arcs.list.find((x) => x.key === id); return a ? 'Ethernet · ' + linkName(a) : ''; }
     if (id.startsWith('seg:')) { const a = arcOf(id); return a ? 'Cable · ' + EK[a.k].t + ' · ' + a.edges.length + ' paths' : ''; }
-    if (id === 'lab:router') return 'Router · LAN, from the lab layout';
+    if (id === 'lab:router') return lab?.synthetic ? 'Router · LAN (inferred)' : 'Router · LAN, from the lab layout';
     const dv = hw.byId(id);
     if (dv) { const m = hw.metric(dv, st.mode); return (dv.kind === 'node' ? 'Node' : 'Switch') + ' · ' + dv.name + (store.metrics ? ' · ' + m.txt : ''); }
     const d = net.describe0(id);
