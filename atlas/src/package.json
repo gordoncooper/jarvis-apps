@@ -42,7 +42,7 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "gltfpack": "^0.22.0",
+    "gltfpack": "^0.25.0",
     "three": "0.160.0"
   }
 }
