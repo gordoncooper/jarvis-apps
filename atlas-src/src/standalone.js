@@ -3,7 +3,7 @@
 //   ?source=<url>   a Jarvis backend (docs/DATA.md); without it, the sample lab
 //   ?pr=<n>         a fixed render scale (tests)
 //   ?debug          window.__atlas for the console and tests
-//   #floor-cpu      the altitude and its mode or lens (kept in step as you move)
+//   #floor-cpu      the elevation and its mode or lens (kept in step as you move)
 import { mountAtlas } from './index.js';
 
 const q = new URLSearchParams(location.search), el = document.getElementById('atlas');

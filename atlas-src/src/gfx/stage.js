@@ -99,7 +99,7 @@ export function createStage(el, { onFrame, onPick, onHover, onDouble, pixelRatio
     onFrame(dt, RM ? 0 : now / 1000);
     post.render();
     // A slow device steps down one rung at a time and never back up (that would oscillate).
-    // Not while the world is moving between altitudes: that is a burst, not the steady cost.
+    // Not while the world is moving between elevations: that is a burst, not the steady cost.
     if (Q.adapt && Q.fx && !document.hidden && now > busyUntil) {
       perf.n++; perf.s += dt;
       if (perf.n >= 90) {

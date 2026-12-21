@@ -14,7 +14,7 @@ const atlas = mountAtlas(document.querySelector('#atlas'), {
 });
 atlas.on('select', ({ id, info }) => showDetails(info));
 await atlas.ready;
-atlas.setAltitude('network');
+atlas.setElevation('network');
 atlas.select('node:node-3', { fly: true });
 // later, when the view goes away
 atlas.destroy();
@@ -96,9 +96,9 @@ its own fallback.
 |---|---|---|
 | `source` | `'sample'` | where data comes from: `'sample'` (the built-in seven-node example), a backend base URL (`httpSource`, see DATA.md §4), a source object `{ start(store), stop() }`, or `null` (the app feeds data through the controller) |
 | `keys` | `'focus'` | keyboard shortcuts: `'focus'` (while the pointer is over Atlas or focus is inside it), `'global'`, `'none'` |
-| `hash` | `false` | mirror the altitude and lens in `location.hash` (`#network-exposure`, `#floor-cpu`) and start from it. Leave it off when the app owns routing |
-| `view` | none | where to start: `{ altitude: 'hardware' \| 'floor' \| 'network', lens, mode }` |
-| `chrome` | `'full'` | `'full'`: Atlas's own header, panels, altitude switch, camera tools and timeline. `'bare'`: only the world, for an app that draws its own panels |
+| `hash` | `false` | mirror the elevation and lens in `location.hash` (`#network-exposure`, `#floor-cpu`) and start from it. Leave it off when the app owns routing |
+| `view` | none | where to start: `{ elevation: 'hardware' \| 'floor' \| 'network', lens, mode }` |
+| `chrome` | `'full'` | `'full'`: Atlas's own header, panels, elevation switch, camera tools and timeline. `'bare'`: only the world, for an app that draws its own panels |
 | `dataDialog` | `true` | let the user load a `kubectl` dump from a file (it stays in the tab). Turn off when the app controls the data |
 | `storage` | `'local'` | where preferences live (today: X-ray on or off): `'local'` (localStorage, prefixed), `false` (memory only), or `{ get(key), set(key, value) }` |
 | `storageKey` | `'jarvis.atlas.'` | the localStorage prefix |
@@ -113,14 +113,14 @@ rejects if the source cannot start. With `source: null` it resolves after the fi
 
 | Group | Calls |
 |---|---|
-| Where Atlas looks | `setAltitude(a)` (`'hardware'`, `'floor'`, `'network'` or 0–2), `setLens(id)` (goes up to Network if needed), `setMode('cpu' \| 'temp' \| 'net' \| 'power')`, `resetView()` |
+| Where Atlas looks | `setElevation(a)` (`'hardware'`, `'floor'`, `'network'` or 0–2), `setLens(id)` (goes up to Network if needed), `setMode('cpu' \| 'temp' \| 'net' \| 'power')`, `resetView()` |
 | Network layers | `setLayers({ lb: true, net: false })`, `setPreset('none' \| 'risk' \| 'openings' \| 'inside' \| 'platform' \| 'all')`, `setColorBy('kind' \| 'health' \| 'policy' \| 'maker')` |
 | Selection | `select(id \| null, { fly })`, `flyTo(id)`, `locate(id)` (blink a machine blue; again to stop), `back()`, `forward()`, `describe(id)` → `{ id, kind, name, namespace?, model? }` |
 | Display | `setXray(on)`, `setLabels(on)`, `setEffects(on)` (bloom and glow), `setPanels(show)` (Atlas's own panels) |
 | Time | `setPaused(p)`, `replay(t)` (telemetry time `t`; `null` for live) |
 | Data | `loadCluster(items, { name })`, `setLab(layout \| null)`, `pushMetrics(sample)`, `setSource(source)` |
 | Life | `on(event, fn)` → unsubscribe, `resize()`, `openSearch()`, `openHelp()`, `destroy()` |
-| Read | `state` (altitude, lens, mode, colorBy, layers, xray, labels, selection, paused, replaying, built, hasLab, source), `version`, `root` |
+| Read | `state` (elevation, lens, mode, colorBy, layers, xray, labels, selection, paused, replaying, built, hasLab, source), `version`, `root` |
 
 `internals` exposes the store, stage and world for tooling; it is not a stable API.
 
@@ -143,10 +143,10 @@ the others.
 
 | Event | Detail |
 |---|---|
-| `built` | `{ altitude, hasLab }`, after every (re)build of the world |
+| `built` | `{ elevation, hasLab }`, after every (re)build of the world |
 | `select` | `{ id, from, info }`; `id` is `null` when the selection clears |
 | `hover` | `{ id, info }` |
-| `altitude` | `{ altitude }` |
+| `elevation` | `{ elevation }` |
 | `lens` | `{ lens }` |
 | `data` | `{ what: 'cluster' \| 'lab', source }` |
 | `metrics` | `{ t }`, once per telemetry sample |
@@ -170,20 +170,20 @@ place.
 
 ## 9. With chrome 'bare'
 
-The world alone: no header, panels, altitude switch, camera tools or timeline. Hover labels and the tooltip
+The world alone: no header, panels, elevation switch, camera tools or timeline. Hover labels and the tooltip
 stay. The app builds its own controls from the controller and events, for example:
 
 ```js
 const atlas = mountAtlas(el, { chrome: 'bare', source: null, dataDialog: false, keys: 'none' });
 atlas.on('select', ({ info }) => panel.show(info));
-atlas.on('altitude', ({ altitude }) => tabs.set(altitude));
+atlas.on('elevation', ({ elevation }) => tabs.set(elevation));
 atlas.loadCluster(items, { name: 'my-env' });
 ```
 
 ## 10. Keyboard
 
 With `keys: 'focus'` the shortcuts act only while the pointer is over Atlas or focus is inside it, and never
-while the user types in a field. They are listed in Atlas's own help (`?`): ↑/↓ altitude, 1–9 lens or color
+while the user types in a field. They are listed in Atlas's own help (`?`): ↑/↓ elevation, 1–9 lens or color
 mode, `/` or Ctrl/⌘ K search, `f` fly to the selection, `r` reset, `x` X-ray, `i` locate, `e` effects,
 `l` labels, `\` panels, Space pause, `,` `.` step the replay, Esc clear, Backspace or Alt ← back.
 

@@ -16,7 +16,7 @@ export function createScenery(scene) {
   const SHU = [];
   const shader = (o) => { const m = new THREE.ShaderMaterial(o); if (m.uniforms?.t) SHU.push(m); return m; };
   /* The floor: a fine grid fading into the dark, laid so its major lines run through the nodes, under every
-     altitude. On the Floor and Network each node sends out rings that light the grid as they roll past, and
+     elevation. On the Floor and Network each node sends out rings that light the grid as they roll past, and
      racers: comets running out along the grid lines from it, faster and brighter the more traffic the node
      carries. Rings and racers glow (the shader draws itself in the bloom pass, uBloom, with only the light in it). */
   const floorM = shader({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, cc: { value: new THREE.Vector2() }, go: { value: new THREE.Vector2() }, np: { value: 0 },
@@ -99,7 +99,7 @@ export function createScenery(scene) {
     return { cz };
   }
   const tmpC = new THREE.Color(), pkGoal = new Array(16).fill(0.3);
-  // a wide, soft pool of light on the ground under the shelf, at the Hardware altitude
+  // a wide, soft pool of light on the ground under the shelf, at the Hardware elevation
   const POOLTEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
     [[0, 1], [0.18, 0.82], [0.4, 0.46], [0.62, 0.2], [0.82, 0.06], [1, 0]].forEach(([o, a]) => g.addColorStop(o, `rgba(255,255,255,${a})`)); x.fillStyle = g; x.fillRect(0, 0, 256, 256); return new THREE.CanvasTexture(c); })();
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: POOLTEX, color: 0x7cc2e4, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -115,14 +115,14 @@ export function createScenery(scene) {
       const h = hits.find((x) => up(x.object) !== 'ext:outside') || hits[0];
       return h ? { id: up(h.object), d: h.distance + (up(h.object) === 'ext:outside' ? 1e3 : 0) } : null;
     },
-    /** The shelf's world box (the Hardware altitude's pose): the pool of light spreads under it. */
+    /** The shelf's world box (the Hardware elevation's pose): the pool of light spreads under it. */
     shelf(box) {
       if (!box) { pool.scale.set(0.001, 0.001, 1); return; }
       const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), r = Math.max(sz.x, sz.z);
       pool.position.set(c.x, 0, c.z); pool.scale.set(r * 6.5, r * 5.5, 1);
     },
-    /** ground: 0..1, the grid (every altitude); floor: 0..1, the Floor's life on it (rings, racers, pads,
-        shadows: Floor and up); net: 0..1, the Network's scenery; gy: the ground's height. At the Hardware altitude
+    /** ground: 0..1, the grid (every elevation); floor: 0..1, the Floor's life on it (rings, racers, pads,
+        shadows: Floor and up); net: 0..1, the Network's scenery; gy: the ground's height. At the Hardware elevation
         the ground sinks below the cables that hang under the shelf, so nothing ever cuts them. */
     fade({ ground = 1, floor: kf, net, gy = 0 }) {
       floorM.uniforms.fade.value = ground; floorM.uniforms.act.value = kf;

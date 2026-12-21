@@ -1,4 +1,4 @@
-// world/layout.js: where everything sits, in world units, on the Floor and Network altitudes.
+// world/layout.js: where everything sits, in world units, on the Floor and Network elevations.
 //
 // Pure: it reads the cluster model and returns positions (and writes the deck geometry onto the
 // namespace records, so descriptions can use it). Servers stand in a row at the front; namespace decks sit on

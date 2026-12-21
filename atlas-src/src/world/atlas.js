@@ -1,10 +1,10 @@
-// world/atlas.js: the one world, at three altitudes.
+// world/atlas.js: the one world, at three elevations.
 //
 //   Hardware  the boxes on the shelf, cabled as they are, with LEDs, loads and status frames (the lab console)
 //   Floor     the same boxes laid out in a row; the pods each node runs stand on it; its load glows underneath
 //   Network   the pods rise to their namespaces; Services, routes, policies; the paths in and out, by lens
 //
-// Nothing is swapped between altitudes: the same machines lie down and stand up, the same pods fly from
+// Nothing is swapped between elevations: the same machines lie down and stand up, the same pods fly from
 // their node to their namespace and back. So whatever is selected stays selected and in view, and where
 // a thing runs and what it talks to are never two separate pictures.
 //
@@ -71,7 +71,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   const st = { alt: 0, want: 0, lens: 'combined', mode: 'cpu', colorBy: 'kind', layers: { ...START_LAYERS }, dnsEdges: false, xray: XRAY0(), flows: true, labels: true };
   let A = null, L = null, lab = null, hw = null, net = null, hasLab = false, built = false, buildN = 0;
   let FL = [], HI = new Set(), arcsAt = 0, endsUntil = 0, sel = null, hov = null, selLabel = null;
-  const arcFade = { k: 1, out: false, alt: 1 };   // paths leaving an altitude fade out before they are cleared
+  const arcFade = { k: 1, out: false, alt: 1 };   // paths leaving an elevation fade out before they are cleared
   /* X-ray: while something is selected, everything it does not touch turns see-through, so the selection and
      its cables stand out and stay visible behind the rest. On by default; X turns it off and on, remembered in
      this browser. */
@@ -152,7 +152,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     return out;
   }
 
-  /** Is the object part of the world (whether or not it shows at this altitude)? */
+  /** Is the object part of the world (whether or not it shows at this elevation)? */
   function has(id) {
     if (!id) return false;
     if (id.startsWith('out:')) return !!A.R[id.slice(4)];
@@ -177,7 +177,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (r.t === 'deck') out.y += 0.3; else out.y += (r.t === 'svc' || r.t === 'lbsvc' ? r.h / 2 + 0.06 : TOP[r.t] ?? 0.3) * Math.max(r.s, 0.3);
     return out;
   }
-  /** Which altitude shows an object: 0 any, 1 Floor or Network, 2 Network only. */
+  /** Which elevation shows an object: 0 any, 1 Floor or Network, 2 Network only. */
   function needs(id) {
     if (!id) return 0;
     if (/^(node|dev):/.test(id) || !placed(id)) return 0;
@@ -188,7 +188,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     return 2;
   }
 
-  /* ---------------- altitude ---------------- */
+  /* ---------------- elevation ---------------- */
   function pose(a, from, instant) {
     const go = (id, to, o) => things.go(id, to, instant ? { dur: 0 } : o);
     const up = a === 2, rising = from < a;
@@ -249,13 +249,13 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     const c = camFor(a), d = stage.fit(c.pts, c.t, c.dir), p = c.t.clone().addScaledVector(c.dir, d);
     orbit.limits({ min: c.min, max: Math.max(c.max, d * 1.6), polar: c.polar });     // take hold when the flight lands
     // Down to the shelf, land as the boxes finish standing up, not before: they would swing in at close range.
-    // pan along the ground where there is one; keep the pivot inside what this altitude shows
+    // pan along the ground where there is one; keep the pivot inside what this elevation shows
     orbit.groundPan = a !== 0;
     const bb = new THREE.Box3().setFromPoints(c.pts);
     if (a === 2) for (const id of ['ext:public', 'ext:resolver', 'lab:router', ...L.ext.cidrs.map((x) => x.id)]) { const g = scenery.reg(id); if (g) bb.expandByPoint(g.position); }
     bb.expandByVector(a === 0 ? V(5, 3, 5) : V(10, 4, 10)); bb.min.y = Math.max(bb.min.y, a === 0 ? -2 : 0);
     orbit.bounds = bb;
-    const P = to ? to.p : p, Tg = to ? to.t : c.t;      // a remembered camera (going back), or this altitude's view
+    const P = to ? to.p : p, Tg = to ? to.t : c.t;      // a remembered camera (going back), or this elevation's view
     if (instant) orbit.set(P, Tg);
     else if (a === 0 && from !== 0) orbit.flyTo(P, Tg, from === 2 ? 1900 : 1700, from === 2 ? 420 : 220);
     else orbit.flyTo(P, Tg, a === from ? 1000 : 1500);
@@ -279,7 +279,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     emit('alt');
   }
 
-  /* ---------------- lenses: what the Network altitude lights ---------------- */
+  /* ---------------- lenses: what the Network elevation lights ---------------- */
   function pinsFor(n) {
     const Lz = st.lens, y = st.layers, pid = (p) => 'pin:' + n.name + '/' + p.port + '/' + p.proto;
     const sysP = (f) => (n.sys || []).filter(f).map((s) => ({ id: pid(s), c: COL.plumb }));
@@ -558,7 +558,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     fade.net += ((st.alt === 2 ? 1 : 0) - fade.net) * Math.min(1, rdt * (st.alt === 2 ? 1.5 : 3.2));
     for (const k of ['floor', 'net']) if (Math.abs(fade[k] - (k === 'floor' ? +(st.alt >= 1) : +(st.alt === 2))) < 0.004) fade[k] = k === 'floor' ? +(st.alt >= 1) : +(st.alt === 2);
     if (RM) { fade.floor = st.alt >= 1 ? 1 : 0; fade.net = st.alt === 2 ? 1 : 0; }
-    // the landscape: there at every altitude, its ground lowered under the shelf's hanging cables at Hardware
+    // the landscape: there at every elevation, its ground lowered under the shelf's hanging cables at Hardware
     fade.ground = Math.min(1, fade.ground + rdt / 0.8);
     const gy = st.alt === 0 && hasLab ? Math.min(-0.5, hw.hangY - 0.7) : 0;
     fade.gy += (gy - fade.gy) * Math.min(1, rdt * (st.alt === 0 ? 4 : 2.2)); if (Math.abs(gy - fade.gy) < 0.005 || RM) fade.gy = gy;
@@ -590,7 +590,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     st, build, has, placed, setAlt, setLens, applyLens, pick, tip, select, flyTo, reset, tick, update, isolate, relit, paint, posOf, needs,
     get A() { return A; }, get L() { return L; }, get net() { return net; }, get hw() { return hw; }, get lab() { return lab; },
     get hasLab() { return hasLab; }, arcOf,
-    /** Anything still moving between places (an altitude change, paths about to appear)? */
+    /** Anything still moving between places (an elevation change, paths about to appear)? */
     get busy() { return things.busy || hw?.busy || !!arcsAt || arcFade.out; },
     camState: () => ({ p: camera.position.clone(), t: orbit.controls.target.clone() }), get built() { return built; }, get pending() { return pending; }, get FL() { return FL; },
     arcs, things, labels, scenery,

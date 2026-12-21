@@ -1,9 +1,9 @@
 // gfx/hardware.js: the lab's real boxes, at both of their poses.
 //
-// On the Hardware altitude they stand on edge on the shelf, cabled exactly as the layout says, with the
+// On the Hardware elevation they stand on edge on the shelf, cabled exactly as the layout says, with the
 // lab console's metric bars and status frames. Going up, they lie down and spread into the node row that
-// the Floor and Network altitudes stand on, and the switches move to the front. The same objects (and the
-// same LEDs, driven by telemetry and health) carry through every altitude.
+// the Floor and Network elevations stand on, and the switches move to the front. The same objects (and the
+// same LEDs, driven by telemetry and health) carry through every elevation.
 // Built in meters at identity (the drop-in cable kit works in world space), then scaled to world units.
 import * as THREE from 'three';
 import { dropIn } from '../core/assets.js';
@@ -124,7 +124,7 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
   DEV.forEach((dv) => dv.d.object.traverse((o) => { if (o.isMesh && !o.layers.isEnabled(GLOW_LAYER) && o.material.emissive && o !== dv.edge) { o.material.emissive.setHex(0x0a1320); o.material.emissiveIntensity = 1; } }));
 
   group.scale.setScalar(scale); group.position.copy(at); group.updateMatrixWorld(true);
-  // how far below the shelf the cables hang: the ground sits under this at the Hardware altitude
+  // how far below the shelf the cables hang: the ground sits under this at the Hardware elevation
   const hangY = (() => { const b = new THREE.Box3(); DEV.forEach((d) => b.expandByObject(d.d.object)); cables.forEach((c) => c.objs.forEach((o) => b.expandByObject(o))); return b.min.y; })();
 
   /* the flat row: nodes where the layout says, switches at the front */

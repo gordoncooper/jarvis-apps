@@ -1,18 +1,18 @@
 # Jarvis Atlas
 
-The home AI lab and its k3s network as **one 3D world at three altitudes**, packaged as a library an app
+The home AI lab and its k3s network as **one 3D world at three elevations**, packaged as a library an app
 mounts into one of its own elements.
 
-| Altitude | What it shows | Needs |
+| Elevation | What it shows | Needs |
 |---|---|---|
 | **Hardware** | the real boxes on the shelf, cabled as they are; LEDs, metric bars and status frames from live telemetry | the lab layout + telemetry |
 | **Floor** | the same boxes lying in a row; the pods each node runs stand on it; load glows underneath; cables pulse with traffic | the cluster (+ layout, telemetry) |
 | **Network** | pods rise to their namespaces; Services, routes, policies and every path in and out, by lens and layer, colored by risk | the cluster |
 
-Nothing is swapped between altitudes: the machines lie down and stand up, pods fly from their node to their
+Nothing is swapped between elevations: the machines lie down and stand up, pods fly from their node to their
 namespace and back, and the selection stays selected and in view. A timeline along the bottom replays the last
 five minutes of telemetry across the whole world. Discovery is k3s-universal; the only input Kubernetes cannot
-supply is the lab layout (`jarvis.lab/1`), and without it the Hardware altitude is simply off.
+supply is the lab layout (`jarvis.lab/1`), and without it the Hardware elevation is simply off.
 
 Version 0.1.0 · runs on the built-in sample (seven nodes, simulated telemetry) until a Jarvis backend exists.
 
@@ -28,7 +28,7 @@ const atlas = mountAtlas(document.querySelector('#atlas'), {
 });
 atlas.on('select', ({ id, info }) => console.log(id, info));
 await atlas.ready;
-atlas.setAltitude('network');
+atlas.setElevation('network');
 atlas.destroy();                            // frees the element, the GPU context and every listener
 ```
 
@@ -49,7 +49,7 @@ npm test                    # unit tests: data, lab layout, layers (node:test, n
 npm run serve               # serves this folder on :8766; leave it running, then in another shell:
 npm run check:embed         # Atlas inside a host page, driven through the API, destroyed and remounted
 npm run check               # every flow of the standalone page, with screenshots in shots/
-npm run smoke               # a quick look at the three altitudes
+npm run smoke               # a quick look at the three elevations
 ```
 
 The browser checks need Python 3 with Playwright and Chrome (`CHROME=/path/to/chrome` to point at one); they
@@ -57,7 +57,7 @@ render with SwiftShader, so they show how things look, not how fast they run. Ea
 or a page error.
 
 - **Standalone page**: `dist/app/index.html` (served, not opened as a file). URL parameters: `?source=<url>`
-  for a live backend, `?pr=1` to pin the render scale, `?debug` for `window.__atlas`. It keeps the altitude
+  for a live backend, `?pr=1` to pin the render scale, `?debug` for `window.__atlas`. It keeps the elevation
   and lens in the hash (`#network-exposure`).
 - **Development without a build**: `npm run dev` serves `src/` as plain ES modules on :8000, with three.js
   from a CDN through the import map in `src/index.html`.
@@ -73,9 +73,9 @@ src/
   standalone.js       the standalone page's boot (index.html)
   shell/              the panels around the world: shell.js (wiring, keys, hash, history), markup.js,
                       atlas.css (scoped under .atlas), timeline.js, widgets.js
-  world/atlas.js      the one world: altitudes, choreography, lenses, color, picking, labels, camera
+  world/atlas.js      the one world: elevations, choreography, lenses, color, picking, labels, camera
   world/layout.js     where everything sits (pure)
-  world/net.js        what the Network altitude means: layers, presets, lenses, descriptions
+  world/net.js        what the Network elevation means: layers, presets, lenses, descriptions
   world/key.js        the shapes key for Help
   gfx/                stage (renderer, bloom, camera, loop), things (instanced objects), arcs (GPU paths),
                       hardware (the drop-in boxes), scenery (ground, pool, racers, the outside), labels

@@ -5,7 +5,7 @@ Atlas draws three inputs. Only the first is needed; each of the others switches 
 | Input | What it is | Without it |
 |---|---|---|
 | **Cluster** | Kubernetes objects, as `kubectl get -o json` returns them | nothing to draw |
-| **Lab layout** | `jarvis.lab/1`: which box is which and what is cabled where | the Hardware altitude is off; nodes stand on the Floor as generic machines |
+| **Lab layout** | `jarvis.lab/1`: which box is which and what is cabled where | the Hardware elevation is off; nodes stand on the Floor as generic machines |
 | **Telemetry** | one sample per second: CPU, temperature, network, power, switch ports | no loads, heat colors, sparklines, alerts or replay |
 
 All three reach Atlas through a **source** (`{ start(store), stop() }`), or directly through the controller
@@ -185,7 +185,7 @@ check what a schema cannot (ports exist on the model, a port is cabled once, lin
 
 A layout with any error is refused as a whole (Atlas will not draw a lab that is not there): `setLab()` throws
 an `Error` whose `.errors` lists every problem by path (`links[8].b[1]: switch-8p has no port "port_9"`), and
-`httpSource` reports it on the `error` event and carries on without the Hardware altitude.
+`httpSource` reports it on the `error` event and carries on without the Hardware elevation.
 
 ---
 

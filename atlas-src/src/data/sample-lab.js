@@ -3,8 +3,8 @@
 // Which box is which and what is cabled where can't be read from Kubernetes on any k3s cluster, so it
 // comes from the operator, per env (data/lab.js has the contract and its validator). A device with `node`
 // is matched to a cluster node by InternalIP (or by name) and shares that node's id, selection and health
-// at every altitude. Devices without one (switches) are physical only. Leave the layout out and the
-// Hardware altitude is simply off.
+// at every elevation. Devices without one (switches) are physical only. Leave the layout out and the
+// Hardware elevation is simply off.
 export const SAMPLE_LAB = {
   schema: 'jarvis.lab/1',
   name: 'home-ai-lab',

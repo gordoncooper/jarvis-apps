@@ -11,7 +11,7 @@
 //   - a pivot that stays inside the world (rig.bounds, a Box3): zooms aim inside it, the pivot settles only
 //     inside it, and anything that still strays is eased back, never snapped, so the view cannot jump;
 //   - eased camera flights, which may start after a delay. A flight is never clamped by the distance and angle
-//     limits (rig.limits): they take hold when it lands, so flying between altitudes with different limits is
+//     limits (rig.limits): they take hold when it lands, so flying between elevations with different limits is
 //     one smooth move, not a snap to the new limit followed by the flight.
 // Mouse: left drag turns, right or middle drag (or Shift + left) pans, the wheel zooms. Touch: OrbitControls' own.
 import * as THREE from 'three';

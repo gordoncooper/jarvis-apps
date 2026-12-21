@@ -3,7 +3,7 @@
 // Holds the data snapshot (cluster objects and their analysis, the lab layout, live metrics), joins lab
 // devices to Kubernetes nodes, and carries the selection, hover, located machines and the replay playhead.
 //
-// Ids are global and the same at every altitude:
+// Ids are global and the same at every elevation:
 //   node:<k8s name>   a cluster node; a lab device matched to it uses this id too
 //   dev:<layout key>  a lab device with no cluster node (switches, a NAS outside k3s, …)
 //   pod:/svc:/ns:/…   cluster objects, as data/analyze.js names them
@@ -89,7 +89,7 @@ export function createStore() {
     },
 
     /**
-     * One state for a device or node, used at every altitude to light the objects the same way:
+     * One state for a device or node, used at every elevation to light the objects the same way:
      * 'locate' (blue blink), 'down' (NotReady or unreachable), 'bad' (critical), 'warn', 'ok'.
      */
     status(id) {

@@ -1,4 +1,4 @@
-// Jarvis Atlas: the lab and its network as one world at three altitudes. This is the public API: an app
+// Jarvis Atlas: the lab and its network as one world at three elevations. This is the public API: an app
 // mounts Atlas into one of its own elements, feeds it data (or lets a source do that), drives it, listens to
 // it, and takes it down again. docs/INTEGRATION.md walks through it; src/atlas.d.ts has the types.
 //
@@ -7,7 +7,7 @@
 //   const atlas = mountAtlas(document.querySelector('#atlas'), { source: 'https://cluster.example/api/atlas' });
 //   atlas.on('select', ({ id, info }) => …);
 //   await atlas.ready;
-//   atlas.setAltitude('network'); atlas.select('node:node-3', { fly: true });
+//   atlas.setElevation('network'); atlas.select('node:node-3', { fly: true });
 //   atlas.destroy();
 import { createShell, NO_SOURCE } from './shell/shell.js';
 import { sampleSource, httpSource, itemsOf, DUMP_COMMAND } from './data/source.js';
@@ -18,18 +18,18 @@ import { ALTS, METRICS, NET_LENSES } from './world/atlas.js';
 export const VERSION = '0.1.0';
 export { sampleSource, httpSource, itemsOf, DUMP_COMMAND, validateLab, assertLab, LAB_SCHEMA, LAB_MODELS, DEFAULT_NODE_MODEL, registerModel, registerCatalog, modelSpec };
 
-/** The three altitudes, lowest first. */
-export const ALTITUDES = ALTS.map((a) => a.id);
+/** The three elevations, lowest first. */
+export const ELEVATIONS = ALTS.map((a) => a.id);
 /** What the machines can be colored by on Hardware and the Floor. */
 export const MODES = METRICS.map((m) => m.id);
-/** The Network altitude's lenses. */
+/** The Network elevation's lenses. */
 export const LENSES = NET_LENSES.map((l) => l.id);
 
 const DEFAULTS = {
   source: 'sample',        // 'sample' | a backend URL (string) | a source object { start(store), stop() } | null
   keys: 'focus',           // 'focus': while the pointer is over Atlas or focus is inside it · 'global' · 'none'
-  hash: false,             // keep the altitude and lens in location.hash (#network-exposure)
-  view: null,              // where to start: { altitude, lens, mode }
+  hash: false,             // keep the elevation and lens in location.hash (#network-exposure)
+  view: null,              // where to start: { elevation, lens, mode }
   chrome: 'full',          // 'full': Atlas's own panels · 'bare': only the world, for an app with its own panels
   dataDialog: true,        // let the user load a kubectl dump from a file (stays in the tab)
   storage: 'local',        // where preferences live (X-ray): 'local' (localStorage), false (memory), or { get, set }
@@ -53,13 +53,13 @@ export function mountAtlas(root, options = {}) {
   const emit = (ev, d) => listeners[ev]?.forEach((fn) => { try { fn(d); } catch (e) { console.error(e); } });
   const shell = createShell(root, { ...o, source: sourceOf(o.source), prefs: prefsOf(o), onError: (e) => emit('error', e) });
   const { store, world: W, actions } = shell;
-  const alt = () => ALTITUDES[W.st.alt];
+  const alt = () => ELEVATIONS[W.st.alt];
 
   store.on('select', ({ id, from }) => emit('select', { id, from, info: id ? describe(id) : null }));
   store.on('hover', (id) => emit('hover', { id, info: id ? describe(id) : null }));
   store.on('world', ({ what }) => {
-    if (what === 'built') emit('built', { altitude: alt(), hasLab: W.hasLab });
-    if (what === 'alt') emit('altitude', { altitude: alt() });
+    if (what === 'built') emit('built', { elevation: alt(), hasLab: W.hasLab });
+    if (what === 'alt') emit('elevation', { elevation: alt() });
     if (what === 'lens') emit('lens', { lens: W.st.lens });
   });
   store.on('data', ({ what }) => emit('data', { what, source: { ...store.source } }));
@@ -87,7 +87,7 @@ export function mountAtlas(root, options = {}) {
     get state() {
       const st = W.st;
       return {
-        altitude: alt(), lens: st.lens, mode: st.mode, colorBy: st.colorBy, layers: { ...st.layers },
+        elevation: alt(), lens: st.lens, mode: st.mode, colorBy: st.colorBy, layers: { ...st.layers },
         xray: st.xray, labels: st.labels, selection: store.sel, paused: !!store.paused, replaying: store.playT != null,
         built: !!W.built, hasLab: !!W.hasLab, source: { ...store.source },
       };
@@ -95,7 +95,7 @@ export function mountAtlas(root, options = {}) {
 
     /* ----- where Atlas looks ----- */
     /** 'hardware' | 'floor' | 'network' (or 0, 1, 2). */
-    setAltitude: (a) => actions.setAltitude(a),
+    setElevation: (a) => actions.setElevation(a),
     /** A Network lens (LENSES); goes up to the Network if needed. */
     setLens: (id) => actions.setLens(id),
     /** What Hardware and the Floor color the machines by (MODES). */
@@ -115,7 +115,7 @@ export function mountAtlas(root, options = {}) {
     select: (id, opts) => actions.select(id, opts),
     flyTo: (id) => actions.flyTo(id),
     resetView: () => actions.reset(),
-    /** Blink a machine blue at every altitude (again to stop). */
+    /** Blink a machine blue at every elevation (again to stop). */
     locate: (id) => actions.locate(id),
     back: () => actions.back(),
     forward: () => actions.forward(),
@@ -135,7 +135,7 @@ export function mountAtlas(root, options = {}) {
     setSource: (s) => actions.setSource(sourceOf(s)),
 
     /* ----- events and life ----- */
-    /** Events: 'built', 'select', 'hover', 'altitude', 'lens', 'data', 'metrics', 'error'. Returns an unsubscribe. */
+    /** Events: 'built', 'select', 'hover', 'elevation', 'lens', 'data', 'metrics', 'error'. Returns an unsubscribe. */
     on(ev, fn) { (listeners[ev] ??= new Set()).add(fn); return () => listeners[ev].delete(fn); },
     /** Re-measure after the host moved or resized panels around Atlas (resizes of the root are seen already). */
     resize: () => actions.layout(),

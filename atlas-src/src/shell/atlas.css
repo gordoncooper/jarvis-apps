@@ -1,6 +1,6 @@
 @import './fonts.css';
 /* VOICE   an operator's console: calm, exact, color only where it carries state
-   IDEA    one world at three altitudes: the boxes, the floor they stand on, the network above it
+   IDEA    one world at three elevations: the boxes, the floor they stand on, the network above it
    PICTURE the 3D world fills its element; glass panels float over its edges; the timeline runs along the bottom
    SCOPE   every rule sits under .atlas (the root mountAtlas fills); size classes w-lg/w-md/w-sm follow the root's width
    COLOR  near-black void, panel blues; ok green, warn amber, hot orange, crit red, info cyan, violet for Jarvis
@@ -126,7 +126,7 @@
 .atlas button.kpi{text-align:left;border-radius:6px}
 .atlas button.kpi:hover{background:#111824}
 .atlas .health{cursor:pointer}
-/* the altimeter: three stops, the world's three heights */
+/* the elevation rail: three stops, the world's three heights */
 .atlas .alti{position:absolute;z-index:9;left:calc(var(--gap)*2 + var(--leftW));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:0;padding:8px 6px;border-radius:22px;background:#070b12b8;border:1px solid var(--rule2);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
 .atlas .alti button{position:relative;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:var(--dim)}
 .atlas .alti button i{width:10px;height:10px;border-radius:50%;border:1.5px solid currentColor;transition:all .25s}

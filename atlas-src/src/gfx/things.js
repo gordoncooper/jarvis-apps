@@ -1,4 +1,4 @@
-// gfx/things.js: every cluster object on the Floor and Network altitudes, GPU-instanced.
+// gfx/things.js: every cluster object on the Floor and Network elevations, GPU-instanced.
 //
 // One InstancedMesh per shape (pods, Service columns, gateways, routes, decks, …), so a cluster of
 // thousands of objects is still a few dozen draw calls. Each object can carry glowing parts (a pod's

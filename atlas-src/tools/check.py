@@ -1,4 +1,4 @@
-"""Headless check of the built app: the three altitudes, transitions, selection across them, lenses,
+"""Headless check of the built app: the three elevations, transitions, selection across them, lenses,
 replay, search, isolate, another cluster, a phone.
 
   python3 tools/check.py [URL] [--out shots]
@@ -39,7 +39,7 @@ async def main():
         print('hash:', await pg.evaluate('location.hash'), '| sel:', await pg.evaluate('__atlas.store.sel'))
         await pg.keyboard.press('2'); await wait(1500); await shot('04-hardware-temp.png')
         await pg.keyboard.press('Escape'); await pg.keyboard.press('1')
-        # up two altitudes in one go
+        # up two elevations in one go
         await pg.keyboard.press('ArrowUp'); await wait(400); await pg.keyboard.press('ArrowUp'); await wait(700); await shot('05-rising.png')
         await wait(5000); await shot('06-network.png')
         print('lenses:', ' | '.join((await pg.inner_text('#leftBody .lenses')).split('\n')))

@@ -3,15 +3,15 @@
 ## One world, not two views
 
 An operator who sees a slow pod wants its node, that node's heat, its cable and what may reach it, all at
-once. Linked tabs make you rebuild that picture in your head, so Atlas is one scene with altitudes instead
+once. Linked tabs make you rebuild that picture in your head, so Atlas is one scene with elevations instead
 of tabs. The mini-PC model is the node at every height: it stands on the shelf at **Hardware**, then lies down
-to become part of the node row on the **Floor**, which the **Network** altitude stands on.
+to become part of the node row on the **Floor**, which the **Network** elevation stands on.
 
 The Floor answers the question between the shelf and the network: which pods run where, and how loaded each
 machine is.
 
-The camera belongs to the altitude, not to the lens: changing lens never moves the view. Flights between
-altitudes are one eased move, whatever order they come in; the camera's limits for the new altitude take hold
+The camera belongs to the elevation, not to the lens: changing lens never moves the view. Flights between
+elevations are one eased move, whatever order they come in; the camera's limits for the new elevation take hold
 only when it lands.
 
 ## Weight
@@ -19,8 +19,8 @@ only when it lands.
 Every cluster object is drawn with GPU instancing (one draw per shape, however many pods there are). Every
 path is one instanced ribbon whose curve, pulses and sway run in the vertex and fragment shaders, so the CPU
 only touches a path when its ends move. Boxes lying flat skip the shadow pass. A quality ladder steps the
-render scale and effects down on slow devices, but never during an altitude change. On the sample the Network
-altitude needs about 870 draw calls per frame, shadows and bloom included, and the world's per-frame update
+render scale and effects down on slow devices, but never during an elevation change. On the sample the Network
+elevation needs about 870 draw calls per frame, shadows and bloom included, and the world's per-frame update
 takes under 0.4 ms.
 
 ## Layout of the screen
@@ -33,7 +33,7 @@ width (size classes), so Atlas fits a side pane as well as a full window.
 
 ## The look
 
-- **One ground under all three altitudes**, nothing on walls or a ceiling: a fine grid whose major lines run
+- **One ground under all three elevations**, nothing on walls or a ceiling: a fine grid whose major lines run
   through the nodes, fading into the dark. At Hardware the ground sinks below the cables that hang under the
   shelf, so nothing cuts them, and a wide, soft pool of pale teal-blue light spreads under the shelf. Going up,
   the ground rises to meet the boxes as they lie down and the pool fades.
@@ -54,7 +54,7 @@ width (size classes), so Atlas fits a side pane as well as a full window.
   Openings (every way in or out), Inside (Services to pods, policy, DNS), Platform (control plane, webhooks,
   pod network, DNS, image pulls, Flux, alerts, certificates, cabling) and All. Each group heading turns its
   whole group on or off.
-- **X-ray**, at every altitude: while something is selected, whatever it does not touch turns see-through.
+- **X-ray**, at every elevation: while something is selected, whatever it does not touch turns see-through.
   Other boxes become glass shells, their lights and bars dim, and unrelated cables, pods, paths and labels
   fade; the selection's own cables stay solid and show through the glass. On by default, remembered per
   browser (or per the host's `storage`).
@@ -66,8 +66,8 @@ width (size classes), so Atlas fits a side pane as well as a full window.
 ## Using it
 
 - **Back and forward** (the arrows at the top, Alt+← and Alt+→, Backspace, or the mouse's back button): every
-  step remembers the altitude, lens, layers and colors, the selection, the findings panel and the camera. The
-  breadcrumb beside the arrows shows where you are; click the altitude to clear the selection and reset the
+  step remembers the elevation, lens, layers and colors, the selection, the findings panel and the camera. The
+  breadcrumb beside the arrows shows where you are; click the elevation to clear the selection and reset the
   view, or a parent (namespace or node) to go to it.
 - **Camera tools** (bottom right): zoom in, zoom out, reset, fly to the selection, X-ray, labels, glow and
   shadows.
@@ -79,8 +79,8 @@ width (size classes), so Atlas fits a side pane as well as a full window.
   a pan it settles on whatever is in the middle of the view, and it stays inside the world.
 - **Timeline**: the last five minutes of every machine as a heat strip. Drag across it and the whole world
   replays that moment; LEDs, glows, bars, labels and the inspector all read the telemetry at the playhead.
-- **Keys**: ↑ ↓ (or PageUp, PageDown, or the altimeter) altitude · 1–9 lenses on Network, CPU / temperature /
+- **Keys**: ↑ ↓ (or PageUp, PageDown, or the elevation rail) elevation · 1–9 lenses on Network, CPU / temperature /
   network / power on Hardware and Floor · ⌘K or / search and commands · F fly to the selection · X X-ray ·
-  I locate (blinks blue at every altitude) · J K next or previous machine · , . step the replay 5 s · End
+  I locate (blinks blue at every elevation) · J K next or previous machine · , . step the replay 5 s · End
   live · Space pause · W findings · L labels · E effects · \ hide the panels · ? help and the shapes key.
 

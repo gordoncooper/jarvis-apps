@@ -1,4 +1,4 @@
-"""Quick look: boot, the three altitudes, a selection. python3 tools/smoke.py [URL] [--out shots]"""
+"""Quick look: boot, the three elevations, a selection. python3 tools/smoke.py [URL] [--out shots]"""
 import asyncio, sys, pathlib, os
 from playwright.async_api import async_playwright
 args = sys.argv[1:]

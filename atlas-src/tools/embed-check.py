@@ -34,11 +34,11 @@ async def main():
         # 1. mount with the sample, in a div, keys only while the pointer is over it
         await pg.evaluate('''() => {
           const el = document.getElementById('host'); window.log = [];
-          window.A = AtlasLib.mountAtlas(el, { assetsBase: '/dist/lib/drop-ins/', pixelRatio: 1, view: { altitude: 'floor' } });
-          for (const ev of ['built', 'select', 'altitude', 'lens', 'data', 'error']) A.on(ev, (d) => log.push([ev, JSON.parse(JSON.stringify(d && d.message ? { message: d.message } : d ?? null))]));
+          window.A = AtlasLib.mountAtlas(el, { assetsBase: '/dist/lib/drop-ins/', pixelRatio: 1, view: { elevation: 'floor' } });
+          for (const ev of ['built', 'select', 'elevation', 'lens', 'data', 'error']) A.on(ev, (d) => log.push([ev, JSON.parse(JSON.stringify(d && d.message ? { message: d.message } : d ?? null))]));
           return A.ready; }''')
         st = await pg.evaluate('A.state')
-        check(st['built'] and st['hasLab'] and st['altitude'] == 'floor', f"mounts and builds, starting on the Floor ({st['altitude']})")
+        check(st['built'] and st['hasLab'] and st['elevation'] == 'floor', f"mounts and builds, starting on the Floor ({st['elevation']})")
         check(await pg.evaluate("document.getElementById('host').classList.contains('atlas') && !!document.querySelector('#host canvas')"), 'draws into the host element')
         hostAfter = await pg.evaluate("getComputedStyle(document.getElementById('hostBtn')).cssText || ['color','background-color','border-top-color','padding-left','font-size'].map(k => getComputedStyle(document.getElementById('hostBtn'))[k]).join()")
         check(hostBefore == hostAfter, "the host's own .row button looks the same (CSS is scoped)")
@@ -46,15 +46,15 @@ async def main():
         await pg.screenshot(path=str(out / 'e1-embedded-floor.png'))
 
         # 2. driven through the API, heard through events
-        await pg.evaluate("A.setAltitude('network')"); await pg.wait_for_timeout(5000)
+        await pg.evaluate("A.setElevation('network')"); await pg.wait_for_timeout(5000)
         await pg.evaluate("A.setPreset('all'); A.select('node:node-3', { fly: true })"); await pg.wait_for_timeout(3000)
         log = await pg.evaluate('log')
-        alts = [d['altitude'] for e, d in log if e == 'altitude']
+        alts = [d['elevation'] for e, d in log if e == 'elevation']
         sel = [d for e, d in log if e == 'select' and d['id'] == 'node:node-3']
-        check('network' in alts, f'altitude events ({alts})')
+        check('network' in alts, f'elevation events ({alts})')
         check(bool(sel) and sel[-1]['info']['kind'] == 'Node', f"select event with info ({sel[-1]['info'] if sel else None})")
         st = await pg.evaluate('A.state')
-        check(st['altitude'] == 'network' and st['selection'] == 'node:node-3' and all(st['layers'].values()), 'state reflects altitude, selection and the All preset')
+        check(st['elevation'] == 'network' and st['selection'] == 'node:node-3' and all(st['layers'].values()), 'state reflects elevation, selection and the All preset')
         await pg.screenshot(path=str(out / 'e2-embedded-network.png'))
         # the ids a picked path carries: seg:<key> (a shared stretch), edge:<key>, or phys|<key> (a cable)
         paths = await pg.evaluate('''() => { const L = A.internals.world.arcs.list.slice(0, 40), ids = L.map(a => a.edges.length > 1 ? 'seg:' + a.key : a.edges[0] ? 'edge:' + a.edges[0] : a.key);
@@ -63,9 +63,9 @@ async def main():
 
         # 3. keys act only while the pointer is over Atlas (keys: 'focus')
         await pg.mouse.move(100, 400); await pg.keyboard.press('ArrowDown'); await pg.wait_for_timeout(600)
-        check((await pg.evaluate('A.state.altitude')) == 'network', 'keys ignored while the pointer is over the host app')
+        check((await pg.evaluate('A.state.elevation')) == 'network', 'keys ignored while the pointer is over the host app')
         await pg.mouse.move(900, 500); await pg.keyboard.press('ArrowDown'); await pg.wait_for_timeout(600)
-        check((await pg.evaluate('A.state.altitude')) == 'floor', 'keys act while the pointer is over Atlas')
+        check((await pg.evaluate('A.state.elevation')) == 'floor', 'keys act while the pointer is over Atlas')
 
         # 4. destroy leaves nothing behind
         await pg.evaluate('A.destroy()'); await pg.wait_for_timeout(1500)
@@ -83,7 +83,7 @@ async def main():
           try { A.setLab({ schema: 'jarvis.lab/1', devices: [{ key: 'n1', model: 'nuc' }], links: [] }); } catch (e) { refused = e.errors; }
           return { st: A.state, refused, panels: [...document.querySelectorAll('#host .panel, #host .top, #host .tl')].filter(e => e.getClientRects().length).length };
         }''')
-        check(r['st']['built'] and not r['st']['hasLab'] and r['st']['altitude'] == 'floor' and r['st']['source']['name'] == 'stock k3s', 'bare mount builds from data the host loaded (no lab: starts on the Floor)')
+        check(r['st']['built'] and not r['st']['hasLab'] and r['st']['elevation'] == 'floor' and r['st']['source']['name'] == 'stock k3s', 'bare mount builds from data the host loaded (no lab: starts on the Floor)')
         check(r['panels'] == 0, "chrome 'bare' shows no panels")
         check(bool(r['refused']) and any('model' in e for e in r['refused']), f"setLab refuses a bad layout and says why ({r['refused']})")
         await pg.wait_for_timeout(1500)

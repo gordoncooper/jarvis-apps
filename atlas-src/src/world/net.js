@@ -1,4 +1,4 @@
-// world/net.js: what the Network altitude shows, as data and text. Nothing here draws.
+// world/net.js: what the Network elevation shows, as data and text. Nothing here draws.
 //
 //   const net = createNet(A, { state, has, edges, pinInfo });
 //   net.lensEdges(lens)   → [{ k, ids:[from,…,to], meta }]   paths a lens draws

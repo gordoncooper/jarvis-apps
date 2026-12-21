@@ -1,7 +1,7 @@
 // Types for Jarvis Atlas's public API (src/index.js). The data contracts are described in docs/DATA.md.
 
 export const VERSION: string;
-export type Altitude = 'hardware' | 'floor' | 'network';
+export type Elevation = 'hardware' | 'floor' | 'network';
 export type Mode = 'cpu' | 'temp' | 'mem' | 'net' | 'power' | 'disk';
 export type Lens = 'combined' | 'exposure' | 'reach' | 'egress' | 'dns' | 'control' | 'health' | 'jarvis';
 export type Preset = 'none' | 'risk' | 'openings' | 'inside' | 'platform' | 'all';
@@ -12,7 +12,7 @@ export type Layer =
   | 'reach' | 'dnsq'                                       // inside
   | 'open' | 'net' | 'lan' | 'pull' | 'fwd' | 'src' | 'alert' | 'acme'   // out of the cluster
   | 'ctl' | 'hook' | 'mesh' | 'phys';                      // platform
-export const ALTITUDES: Altitude[];
+export const ELEVATIONS: Elevation[];
 export const MODES: Mode[];
 export const LENSES: Lens[];
 
@@ -109,10 +109,10 @@ export interface AtlasOptions {
   source?: 'sample' | string | AtlasSource | null;
   /** Keyboard shortcuts: 'focus' (default; while the pointer is over Atlas or focus is inside it), 'global', 'none'. */
   keys?: 'focus' | 'global' | 'none';
-  /** Keep the altitude and lens in location.hash (#network-exposure). Default false. */
+  /** Keep the elevation and lens in location.hash (#network-exposure). Default false. */
   hash?: boolean;
   /** Where to start. */
-  view?: { altitude?: Altitude | 0 | 1 | 2; lens?: Lens; mode?: Mode };
+  view?: { elevation?: Elevation | 0 | 1 | 2; lens?: Lens; mode?: Mode };
   /** 'full' (default): Atlas's own panels and timeline · 'bare': only the world. */
   chrome?: 'full' | 'bare';
   /** Let the user load a kubectl dump from a file (it stays in the tab). Default true. */
@@ -131,15 +131,15 @@ export interface AtlasOptions {
 
 export interface AtlasInfo { id: string; kind: string; name: string; namespace?: string | null; model?: string }
 export interface AtlasState {
-  altitude: Altitude; lens: Lens; mode: Mode; colorBy: ColorBy; layers: Record<Layer, 0 | 1>;
+  elevation: Elevation; lens: Lens; mode: Mode; colorBy: ColorBy; layers: Record<Layer, 0 | 1>;
   xray: boolean; labels: boolean; selection: string | null; paused: boolean; replaying: boolean;
   built: boolean; hasLab: boolean; source: { kind: string; name: string };
 }
 export interface AtlasEvents {
-  built: { altitude: Altitude; hasLab: boolean };
+  built: { elevation: Elevation; hasLab: boolean };
   select: { id: string | null; from?: string; info: AtlasInfo | null };
   hover: { id: string | null; info: AtlasInfo | null };
-  altitude: { altitude: Altitude };
+  elevation: { elevation: Elevation };
   lens: { lens: Lens };
   data: { what: 'cluster' | 'lab'; source: { kind: string; name: string } };
   metrics: { t: number | null };
@@ -152,7 +152,7 @@ export interface Atlas {
   /** Resolves once the world is first built; rejects if the source cannot start. */
   readonly ready: Promise<Atlas>;
   readonly state: AtlasState;
-  setAltitude(a: Altitude | 0 | 1 | 2): void;
+  setElevation(a: Elevation | 0 | 1 | 2): void;
   setLens(lens: Lens): void;
   setMode(mode: Mode): void;
   setLayers(layers: Partial<Record<Layer, boolean>>): void;

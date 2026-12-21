@@ -2,7 +2,7 @@
 //
 // The layout is the one piece Atlas cannot discover from Kubernetes: which box is which, what is cabled to
 // which port, and where the router is. It comes from the operator, per env. Without it Atlas still works on
-// any k3s cluster: nodes stand on the Floor as generic machines and the Hardware altitude is off.
+// any k3s cluster: nodes stand on the Floor as generic machines and the Hardware elevation is off.
 // The full description is in docs/DATA.md; schema/jarvis.lab.v1.schema.json is the same contract as JSON Schema.
 
 export const LAB_SCHEMA = 'jarvis.lab/1';

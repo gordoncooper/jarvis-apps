@@ -20,7 +20,7 @@ export const MARKUP = `
   </div>
 </header>
 
-<nav class="alti" id="alti" aria-label="Altitude"></nav>
+<nav class="alti" id="alti" aria-label="Elevation"></nav>
 <nav class="nav glass" id="nav" aria-label="Where you are">
   <button type="button" class="nb" id="navBack" title="Back (Alt+←, Backspace, mouse back button)" aria-label="Back" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button><button type="button" class="nb" id="navFwd" title="Forward (Alt+→)" aria-label="Forward" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
   <ol class="crumbs" id="crumbs"></ol>
@@ -56,6 +56,6 @@ export const MARKUP = `
   <textarea id="paste" spellcheck="false"></textarea>
   <div class="acts"><button class="btn" type="button" id="loadBtn">Show this cluster</button><button class="btn" type="button" id="backBtn">Back to the sample</button></div>
   <p class="note" id="loadMsg" role="status"></p>
-  <p class="note">A cluster you load has no lab layout: its nodes stand on the Floor as generic machines, and the Hardware altitude is off until the env has a layout file. The sample is a seven-node home lab: its addresses, placement, apps, telemetry and the problems Health shows are examples.</p>
+  <p class="note">A cluster you load has no lab layout: its nodes stand on the Floor as generic machines, and the Hardware elevation is off until the env has a layout file. The sample is a seven-node home lab: its addresses, placement, apps, telemetry and the problems Health shows are examples.</p>
 </dialog>
 `;

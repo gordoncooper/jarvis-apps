@@ -1,4 +1,4 @@
-// shell/shell.js: the interface around the world: the altimeter, the floating panels and inspector, the
+// shell/shell.js: the interface around the world: the elevation rail, the floating panels and inspector, the
 // timeline, the top bar, search and commands, keys, back and forward, help and the data dialog.
 //
 // createShell(root, options) builds all of it inside one root element, starts the data source, and returns
@@ -21,7 +21,7 @@ import { MARKUP } from './markup.js';
 export const NO_SOURCE = { kind: 'none', async start() {}, stop() {} };
 
 /**
- * opts (resolved by src/index.js): source, keys ('global' | 'focus' | 'none'), hash, view ({ altitude, lens,
+ * opts (resolved by src/index.js): source, keys ('global' | 'focus' | 'none'), hash, view ({ elevation, lens,
  * mode }), prefs ({ get, set }), pixelRatio, dataDialog, chrome ('full' | 'bare'), debug, onError.
  */
 export function createShell(root, opts) {
@@ -107,8 +107,8 @@ root.classList.add('noright');
 if (root.getBoundingClientRect().width <= 760) { root.classList.add('noleft'); root.querySelector('.unfold.left').hidden = false; }
 
 /* ---------------- back and forward: every step remembers what the world showed ----------------
-   A step is the altitude, lens, layers and colors, the machines' metric, the selection, whether the findings
-   were open, and the camera (X-ray is a setting, not a step). Navigating (changing altitude or lens, selecting, flying) makes a
+   A step is the elevation, lens, layers and colors, the machines' metric, the selection, whether the findings
+   were open, and the camera (X-ray is a setting, not a step). Navigating (changing elevation or lens, selecting, flying) makes a
    new step once things settle; turning or zooming the camera by hand updates the current step's camera, so going
    back and then forward returns to exactly where you were looking. */
 const H = { list: [], i: -1, t: 0, restoring: false };
@@ -158,7 +158,7 @@ $('#navFwd').addEventListener('click', forward);
 // the mouse's own back and forward buttons
 on(window, 'mouseup', (e) => { if ((e.button === 3 || e.button === 4) && keysOn()) { e.preventDefault(); e.button === 3 ? back() : forward(); } });
 
-/** The breadcrumb: the altitude (and lens), what the selection sits in, the selection. */
+/** The breadcrumb: the elevation (and lens), what the selection sits in, the selection. */
 function crumbs() {
   if (!W.built) return [];
   const a = W.st.alt, A = W.A, lens = W.net.lensesNow().find((l) => l.id === W.st.lens);
@@ -204,14 +204,14 @@ $('#camtools').addEventListener('click', (e) => {
 stage.canvas.addEventListener('pointerup', camTouch);
 stageEl.addEventListener('wheel', camTouch, { passive: true });
 
-/* ---------------- the altimeter ---------------- */
+/* ---------------- the elevation rail ---------------- */
 function renderAlti() {
   const a = W.st.alt;
   $('#alti').innerHTML = [2, 1, 0].map((i, k) => `${k ? '<span class="rail" aria-hidden="true"></span>' : ''}<button type="button" data-alt="${i}" aria-current="${a === i}" ${i === 0 && !W.hasLab ? 'disabled title="No lab layout for this cluster"' : `title="${esc(ALTS[i].t)} (${i === 2 ? '↑' : i === 0 ? '↓' : '↑↓'})"`}><i></i><span>${esc(ALTS[i].t)}</span></button>`).join('') + '<kbd>↑↓</kbd>';
 }
 $('#alti').addEventListener('click', (e) => { const b = e.target.closest('[data-alt]'); if (b && !b.disabled) W.setAlt(+b.dataset.alt); });
 
-/* ---------------- left panel: what this altitude is about, and its controls ---------------- */
+/* ---------------- left panel: what this elevation is about, and its controls ---------------- */
 const modelLabel = (dv) => modelSpec(dv.model)?.label || dv.d?.manifest?.name || dv.model;
 const STX = { ok: 'OK', warn: 'WARN', bad: 'CRITICAL', down: 'DOWN', locate: 'LOCATING' };
 function devRows(list) {
@@ -671,17 +671,17 @@ root.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) =
 }));
 function openHelp() {
   const ls = W.net ? W.net.lensesNow() : NET_LENSES;
-  $('#helpBody').innerHTML = `<p class="made">One world, three altitudes. Nothing is swapped when you move between them: the same machines lie down and stand up, the same pods fly from their node to their namespace and back, and whatever you selected stays selected.</p>
+  $('#helpBody').innerHTML = `<p class="made">One world, three elevations. Nothing is swapped when you move between them: the same machines lie down and stand up, the same pods fly from their node to their namespace and back, and whatever you selected stays selected.</p>
   <div class="alts3">${[0, 1, 2].map((i) => `<div><b>${esc(ALTS[i].t)}</b><p>${esc(ALTS[i].d)}</p></div>`).join('')}</div>
   <h3>Keys</h3><dl class="keys">
     <dt>Mouse</dt><dd>drag to turn · right or middle drag (or Shift + drag) to pan · wheel to zoom toward the pointer · double-click to fly to something</dd>
-    <dt><span class="kbd">Alt</span> <span class="kbd">←</span> <span class="kbd">→</span></dt><dd>back and forward through what you looked at: altitude, lens, selection and camera (Backspace and the mouse's back button go back too)</dd>
-    <dt><span class="kbd">↑</span> <span class="kbd">↓</span></dt><dd>rise or descend an altitude (PageUp, PageDown too)</dd>
+    <dt><span class="kbd">Alt</span> <span class="kbd">←</span> <span class="kbd">→</span></dt><dd>back and forward through what you looked at: elevation, lens, selection and camera (Backspace and the mouse's back button go back too)</dd>
+    <dt><span class="kbd">↑</span> <span class="kbd">↓</span></dt><dd>rise or descend an elevation (PageUp, PageDown too)</dd>
     <dt><span class="kbd">1</span>–<span class="kbd">9</span></dt><dd>Network: lenses · Hardware and Floor: CPU, temperature, network, power</dd>
     <dt><span class="kbd">⌘K</span> <span class="kbd">/</span></dt><dd>search everything and run commands</dd>
     <dt><span class="kbd">F</span></dt><dd>fly to the selection</dd>
     <dt><span class="kbd">X</span></dt><dd>X-ray on or off: while something is selected, what it does not touch turns see-through</dd>
-    <dt><span class="kbd">I</span></dt><dd>locate: blink the selected machine blue, at every altitude</dd>
+    <dt><span class="kbd">I</span></dt><dd>locate: blink the selected machine blue, at every elevation</dd>
     <dt><span class="kbd">J</span> <span class="kbd">K</span></dt><dd>next or previous machine</dd>
     <dt><span class="kbd">,</span> <span class="kbd">.</span> <span class="kbd">End</span></dt><dd>replay: step back or forward 5 seconds, back to live</dd>
     <dt><span class="kbd">R</span></dt><dd>reset the camera</dd>
@@ -773,9 +773,9 @@ on(window, 'keydown', (e) => {
 import('../core/assets.js').then((a) => a.loadCatalog().finally(() => Object.keys(LAB_MODELS).forEach((m) => a.dropIn(m).catch(() => {}))));
 if (opts.hash && readHash()) applyHash(readHash(), true);
 else if (opts.view) applyHash(viewOf(opts.view), true);
-/** { altitude: 'hardware'|'floor'|'network'|0|1|2, lens, mode } → the hash's shape. */
+/** { elevation: 'hardware'|'floor'|'network'|0|1|2, lens, mode } → the hash's shape. */
 function viewOf(v) {
-  const i = typeof v.altitude === 'number' ? v.altitude : ALT_IDS.indexOf(v.altitude ?? '');
+  const i = typeof v.elevation === 'number' ? v.elevation : ALT_IDS.indexOf(v.elevation ?? '');
   return i < 0 && !v.lens && !v.mode ? null : { alt: i < 0 ? (v.lens ? 2 : W.st.alt) : i, lens: v.lens ?? null, mode: ALL_METRICS.some((m) => m.id === v.mode) ? v.mode : null };
 }
 const built = new Promise((res) => store.on('world', ({ what }) => what === 'built' && res()));
@@ -791,7 +791,7 @@ const started = (async () => {
 
 /** What the API can do: the same steps the interface takes, so panels, history and hash stay in step. */
 const actions = {
-  setAltitude(a) { W.setAlt(typeof a === 'number' ? a : ALT_IDS.indexOf(a)); },
+  setElevation(a) { W.setAlt(typeof a === 'number' ? a : ALT_IDS.indexOf(a)); },
   setLens(id) { W.setLens(id); },
   setMode(m) { if (!ALL_METRICS.some((x) => x.id === m)) return; W.setMode(m); renderLeft(); tl.draw(); setHash(); commit(); },
   setLayers(layers) { for (const [k, v] of Object.entries(layers)) if (k in W.st.layers) W.st.layers[k] = v ? 1 : 0; W.applyLens(); },
