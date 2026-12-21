@@ -40,10 +40,15 @@ spec:
       persistence:
         # Subdirectory owned by uid 10000 (0700) under a root-owned local-path PVC root.
         subPath: hermes-home
+      extraEnv:
+        - name: HERMES_MODEL_BASE_URL
+          value: http://${need_model:=model.invalid}/v1
+        - name: HERMES_WEBAPP_PUBLIC_URL
+          value: https://${app_host}
       config:
         providers:
           model:
-            base_url: http://${need_model:=model.invalid}/v1
+            base_url: $${HERMES_MODEL_BASE_URL}
             key_env: OPENAI_API_KEY
             discover_models: true
         model:
@@ -52,7 +57,7 @@ spec:
           enabled: true
           host: "0.0.0.0"
           port: 9120
-          public_url: https://${app_host}
+          public_url: $${HERMES_WEBAPP_PUBLIC_URL}
       # Optional sealed Secret for Webapp login (HERMES_DASHBOARD_BASIC_AUTH_USERNAME,
       # HERMES_DASHBOARD_BASIC_AUTH_PASSWORD, HERMES_DASHBOARD_BASIC_AUTH_SECRET) and any
       # provider or messenger tokens; pod starts without it.
