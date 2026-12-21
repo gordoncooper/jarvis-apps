@@ -6,7 +6,7 @@ The rules an app follows are in Jarvis's `core/feature/app-hosting/CONTRACT.md`,
 
 ## What fits
 
-Most apps fit as they are: their own manifests, a vendor's Helm chart, or a bare image through a generic chart; web pages over HTTPS, kept data with backups, ports on the LAN, other apps, LAN devices and the internet, each opened by the env. Cluster-wide objects, per-node agents and an app's own Ingress or LoadBalancer belong in a core feature instead. NAS volumes and an app's own sealed secrets aren't built yet. The full table, with what brings each missing piece and the way round today, is Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/add-a-hosted-app.md#what-fits).
+Most apps fit as they are: their own manifests, a vendor's Helm chart, or a bare image through a generic chart; web pages over HTTPS, kept data with backups, ports on the LAN, other apps, LAN devices and the internet, each opened by the env. Cluster-wide objects, per-node agents and an app's own Ingress or LoadBalancer belong in a core feature instead. NAS volumes aren't built yet. The full table, with what brings each missing piece and the way round today, is Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/add-a-hosted-app.md#what-fits).
 
 ## Layout
 
