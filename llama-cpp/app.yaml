@@ -29,6 +29,7 @@ spec:
   chart:
     url: oci://ghcr.io/bjw-s-labs/helm/app-template
     version: 5.3.0
+    digest: sha256:0e13b145656490310ada364d8eb708e5f4f6384c7deb60d3f5f0fa56950ff63a
     values:
       global:
         # Pods run as the namespace's default account; a hosted app ships no ServiceAccount.
@@ -64,6 +65,7 @@ spec:
                 LLAMA_ARG_FIT: "on"
                 LLAMA_ARG_N_PARALLEL: "1"
                 LLAMA_ARG_JINJA: "true"
+                LLAMA_ARG_CACHE_RAM: "2048"
               probes:
                 # First start may download a multi-GB GGUF before /health flips from 503 to 200.
                 startup:
