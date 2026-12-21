@@ -145,6 +145,7 @@ test('createStatsAdapter converts raw /stats counters into Atlas telemetry, pod 
   assert.equal(s2.dev.n1.rx, 0.1);
   assert.equal(s2.totals.ew, 0.02);
   assert.equal(s2.dev.n1.h.cpu.length, 16);
+  assert.equal(s2.dev.n1.h.disk.length, 16);
   assert.equal(s2.dev.sw1.kind, 'switch');
   assert.equal(s2.dev.sw1.ports['1'].peer, 'n1');
   assert.ok(s2.dev.sw1.ports['1'].util > 0.03);

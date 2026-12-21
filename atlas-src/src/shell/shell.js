@@ -11,7 +11,7 @@ import { row as rowHTML, cardHTML, tilesHTML, drawSparks, copyText } from './wid
 import { sampleSource, itemsOf, DUMP_COMMAND } from '../data/source.js';
 import { LAB_MODELS, modelSpec } from '../data/lab.js';
 import { createStage } from '../gfx/stage.js';
-import { createAtlas, ALTS, METRICS, NET_LENSES } from '../world/atlas.js';
+import { createAtlas, ALTS, ALL_METRICS, METRICS, metricsFor, NET_LENSES } from '../world/atlas.js';
 import { EK } from '../world/net.js';
 import { KEY_HTML } from '../world/key.js';
 import { createTimeline } from './timeline.js';
@@ -217,9 +217,21 @@ const STX = { ok: 'OK', warn: 'WARN', bad: 'CRITICAL', down: 'DOWN', locate: 'LO
 function devRows(list) {
   return `<div class="devlist">${list.map((dv) => `<button type="button" class="dev" data-go="${esc(dv.id)}" aria-current="${store.sel === dv.id}"><span class="dot"></span><b>${esc(dv.nodeRec?.short || dv.name)}<small>${esc(dv.kind === 'node' ? dv.ip : modelLabel(dv))}</small></b><em class="num"></em><span class="mb"><i></i></span></button>`).join('')}</div>`;
 }
+let lastMetricSig = '';
+function activeMetrics() { return metricsFor(store.metrics); }
+function syncMetricMode() {
+  const list = activeMetrics();
+  if (!list.some((x) => x.id === W.st.mode)) {
+    const swap = W.st.mode === 'temp' ? 'mem' : W.st.mode === 'power' ? 'disk' : W.st.mode === 'mem' ? 'temp' : W.st.mode === 'disk' ? 'power' : 'cpu';
+    W.setMode(list.some((x) => x.id === swap) ? swap : 'cpu');
+  }
+  return list;
+}
 function metricSeg() {
-  const m = METRICS.find((x) => x.id === W.st.mode);
-  return `<h3>Color by</h3><div class="seg" role="group" aria-label="Metric">${METRICS.map((x, i) => `<button type="button" data-mode="${x.id}" aria-pressed="${W.st.mode === x.id}" title="${esc(x.t)} (${i + 1})">${esc(x.b || x.t)}</button>`).join('')}</div>
+  const list = syncMetricMode();
+  lastMetricSig = list.map((x) => x.id).join(',');
+  const m = list.find((x) => x.id === W.st.mode) || list[0];
+  return `<h3>Color by</h3><div class="seg" role="group" aria-label="Metric">${list.map((x, i) => `<button type="button" data-mode="${x.id}" aria-pressed="${W.st.mode === x.id}" title="${esc(x.t)} (${i + 1})">${esc(x.b || x.t)}</button>`).join('')}</div>
   <div class="ramp"><div class="g" style="background:${rampGradient()}"></div><div class="ax"><span>${esc(m.axis[0])}</span><span>${esc(m.axis[1])}</span></div></div>`;
 }
 const sw = (id, t, sub, on) => `<label class="sw"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span class="knob"></span><span>${esc(t)}<small>${esc(sub)}</small></span></label>`;
@@ -439,8 +451,10 @@ function tlValue(d, i, md, text) {
   const H = d.h, f = (v, s, k) => (text ? s : v / k);
   if (d.kind === 'node') {
     if (md === 'temp') { const v = H.temp?.[i]; return v == null ? null : text ? Math.round(v) + ' °C' : (v - 30) / 60; }
+    if (md === 'mem') { const v = H.mem?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
     if (md === 'net') { const v = H.net?.[i]; return v == null ? null : f(v, v.toFixed(2) + ' Gb/s', 5); }
     if (md === 'power') { const v = H.w?.[i]; return v == null ? null : f(v, v.toFixed(1) + ' W', 60); }
+    if (md === 'disk') { const v = H.disk?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
     const v = H.cpu?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100);
   }
   if (md === 'power') { const v = H.w?.[i]; return v == null ? null : f(v, v.toFixed(1) + ' W', 60); }
@@ -448,7 +462,7 @@ function tlValue(d, i, md, text) {
 }
 const tl = createTimeline($('#tl'), store, {
   rows: () => (W.built ? W.hw.devices.filter((d) => store.metrics?.dev[d.key]).map((d) => ({ id: d.id, key: d.key, name: d.nodeRec?.short || d.name })) : []),
-  value: tlValue, mode: () => W.st.mode, describe: (m) => METRICS.find((x) => x.id === m).t + (m === 'cpu' || m === 'temp' ? '' : ' (switches: throughput)'),
+  value: tlValue, mode: () => W.st.mode, describe: (m) => (ALL_METRICS.find((x) => x.id === m) || ALL_METRICS[0]).t + (m === 'net' || m === 'power' ? ' (switches: throughput)' : ''),
   onSelect: (id) => go(id),
 });
 
@@ -547,7 +561,11 @@ store.on('select', ({ id, from }) => {
   leftBody.querySelectorAll('[data-go]').forEach((b) => b.hasAttribute('aria-current') && b.setAttribute('aria-current', String(b.dataset.go === id)));
   syncRight();
 });
-store.on('metrics', () => { W.tick(); refreshLeft(); renderRight(true); updateTop(); });
+store.on('metrics', () => {
+  const sig = activeMetrics().map((x) => x.id).join(',');
+  if (W.built && sig !== lastMetricSig) { syncMetricMode(); if (W.st.alt < 2) renderLeft(); }
+  W.tick(); refreshLeft(); renderRight(true); updateTop();
+});
 store.on('playhead', () => { W.tick(); refreshLeft(); renderRight(true); updateTop(); });
 store.on('locate', () => { W.tick(); refreshLeft(); renderRight(); });
 
@@ -561,7 +579,7 @@ function readHash() {
   if (!opts.hash) return null;
   const [a, r] = location.hash.slice(1).split('-'), i = ALT_IDS.indexOf(a);
   if (i < 0) return null;
-  return { alt: i, lens: i === 2 && r ? r : null, mode: i < 2 && METRICS.some((m) => m.id === r) ? r : null };
+  return { alt: i, lens: i === 2 && r ? r : null, mode: i < 2 && ALL_METRICS.some((m) => m.id === r) ? r : null };
 }
 function applyHash(h, initial) {
   if (!h) return;
@@ -604,7 +622,7 @@ function commands() {
   const a = W.st.alt, out = [];
   ALTS.forEach((x, i) => { if (i !== a && (i || W.hasLab)) out.push({ t: `Go to ${x.t}`, k: i > a ? '↑' : '↓', run: () => W.setAlt(i) }); });
   W.net?.lensesNow().forEach((l, i) => out.push({ t: `Lens: ${l.t}`, k: a === 2 ? String(i + 1) : 'Network', run: () => W.setLens(l.id) }));
-  METRICS.forEach((m, i) => out.push({ t: `Color machines by ${m.t.toLowerCase()}`, k: a < 2 ? String(i + 1) : 'Floor', run: () => { W.setMode(m.id); if (a === 2) W.setAlt(1); renderLeft(); tl.draw(); setHash(); } }));
+  activeMetrics().forEach((m, i) => out.push({ t: `Color machines by ${m.t.toLowerCase()}`, k: a < 2 ? String(i + 1) : 'Floor', run: () => { W.setMode(m.id); if (a === 2) W.setAlt(1); renderLeft(); tl.draw(); setHash(); } }));
   if (store.sel) out.push({ t: 'Fly to the selection', k: 'F', run: () => W.flyTo(store.sel) }, { t: W.st.xray ? 'Turn X-ray off' : 'Turn X-ray on', k: 'X', run: toggleXray });
   if (store.sel && W.hw.byId(selNode())) out.push({ t: store.located.has(selNode()) ? 'Stop locating' : 'Locate the selection', k: 'I', run: () => store.toggleLocate(selNode()) });
   if (store.metrics) out.push({ t: store.paused ? 'Resume live data' : 'Pause live data', k: 'Space', run: togglePause });
@@ -726,7 +744,7 @@ on(window, 'keydown', (e) => {
   else if (/^[1-9]$/.test(k)) {
     const i = +k - 1;
     if (W.st.alt === 2) { const l = W.net.lensesNow()[i]; if (l) W.setLens(l.id); }
-    else if (METRICS[i]) { W.setMode(METRICS[i].id); renderLeft(); tl.draw(); setHash(); commit(); }
+    else if (activeMetrics()[i]) { W.setMode(activeMetrics()[i].id); renderLeft(); tl.draw(); setHash(); commit(); }
   }
   else if (k === '/') { e.preventDefault(); openPal(); }
   else if (k === '?') openHelp();
@@ -758,7 +776,7 @@ else if (opts.view) applyHash(viewOf(opts.view), true);
 /** { altitude: 'hardware'|'floor'|'network'|0|1|2, lens, mode } → the hash's shape. */
 function viewOf(v) {
   const i = typeof v.altitude === 'number' ? v.altitude : ALT_IDS.indexOf(v.altitude ?? '');
-  return i < 0 && !v.lens && !v.mode ? null : { alt: i < 0 ? (v.lens ? 2 : W.st.alt) : i, lens: v.lens ?? null, mode: METRICS.some((m) => m.id === v.mode) ? v.mode : null };
+  return i < 0 && !v.lens && !v.mode ? null : { alt: i < 0 ? (v.lens ? 2 : W.st.alt) : i, lens: v.lens ?? null, mode: ALL_METRICS.some((m) => m.id === v.mode) ? v.mode : null };
 }
 const built = new Promise((res) => store.on('world', ({ what }) => what === 'built' && res()));
 const started = (async () => {
@@ -775,7 +793,7 @@ const started = (async () => {
 const actions = {
   setAltitude(a) { W.setAlt(typeof a === 'number' ? a : ALT_IDS.indexOf(a)); },
   setLens(id) { W.setLens(id); },
-  setMode(m) { if (!METRICS.some((x) => x.id === m)) return; W.setMode(m); renderLeft(); tl.draw(); setHash(); commit(); },
+  setMode(m) { if (!ALL_METRICS.some((x) => x.id === m)) return; W.setMode(m); renderLeft(); tl.draw(); setHash(); commit(); },
   setLayers(layers) { for (const [k, v] of Object.entries(layers)) if (k in W.st.layers) W.st.layers[k] = v ? 1 : 0; W.applyLens(); },
   setPreset(name) { const P = W.net?.PRESET[name]; if (!P) return; Object.keys(W.st.layers).forEach((k) => (W.st.layers[k] = P.ks.includes(k) ? 1 : 0)); W.applyLens(); },
   setColorBy(c) { W.st.colorBy = c; W.applyLens(); },

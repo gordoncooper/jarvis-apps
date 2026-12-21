@@ -73,7 +73,7 @@ export function createStatsAdapter() {
 
   function getNodeRings(key) {
     let r = nodeRings.get(key);
-    if (!r) { r = { cpu: new Ring(), mem: new Ring(), net: new Ring() }; nodeRings.set(key, r); }
+    if (!r) { r = { cpu: new Ring(), mem: new Ring(), disk: new Ring(), net: new Ring() }; nodeRings.set(key, r); }
     return r;
   }
   function getSwRings(key) {
@@ -142,6 +142,7 @@ export function createStatsAdapter() {
         const rings = getNodeRings(key);
         rings.cpu.push(cpu, step);
         rings.mem.push(mem, step);
+        if (disk != null) rings.disk.push(disk, step);
         rings.net.push(rx + tx, step);
 
         const gpus = Array.isArray(n.gpus) ? n.gpus : [];
@@ -156,7 +157,7 @@ export function createStatsAdapter() {
           w: null,
           gpu: gpus.length > 0,
           gpus,
-          h: { cpu: rings.cpu.slice(), mem: rings.mem.slice(), net: rings.net.slice() },
+          h: { cpu: rings.cpu.slice(), mem: rings.mem.slice(), ...(rings.disk.len ? { disk: rings.disk.slice() } : {}), net: rings.net.slice() },
         };
         if (n.ready !== false) { cpuSum += cpu; cpuCount++; }
         else (alerts[key] ??= []).push({ sev: 'bad', t: `${nodeName} is NotReady` });

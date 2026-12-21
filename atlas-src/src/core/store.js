@@ -78,6 +78,7 @@ export function createStore() {
           ...m,
           cpu: H.cpu ? H.cpu[i] : m.cpu,
           mem: H.mem ? H.mem[i] : m.mem,
+          disk: H.disk ? H.disk[i] : (m.disk ?? null),
           temp: H.temp ? H.temp[i] : (m.temp ?? null),
           rx: net * 0.62,
           tx: net * 0.38,

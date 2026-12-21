@@ -2,7 +2,7 @@
 
 export const VERSION: string;
 export type Altitude = 'hardware' | 'floor' | 'network';
-export type Mode = 'cpu' | 'temp' | 'net' | 'power';
+export type Mode = 'cpu' | 'temp' | 'mem' | 'net' | 'power' | 'disk';
 export type Lens = 'combined' | 'exposure' | 'reach' | 'egress' | 'dns' | 'control' | 'health' | 'jarvis';
 export type Preset = 'none' | 'risk' | 'openings' | 'inside' | 'platform' | 'all';
 export type ColorBy = 'kind' | 'health' | 'policy' | 'maker';

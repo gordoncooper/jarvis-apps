@@ -33,12 +33,26 @@ export const ALTS = [
   { id: 'floor', t: 'Floor', d: 'The machines in a row, each with the pods it runs standing on it and its load glowing underneath.' },
   { id: 'network', t: 'Network', d: 'The pods rise to their namespaces: Services, routes, policies, and the paths in and out.' },
 ];
-export const METRICS = [
+export const ALL_METRICS = [
   { id: 'cpu', t: 'CPU', axis: ['0%', '100%'] },
   { id: 'temp', t: 'Temperature', b: 'Temp', axis: ['30 °C', '90 °C'] },
+  { id: 'mem', t: 'Memory', b: 'Mem', axis: ['0%', '100%'] },
   { id: 'net', t: 'Network', b: 'Net', axis: ['0', '5 Gb/s'] },
   { id: 'power', t: 'Power', axis: ['0', '60 W'] },
+  { id: 'disk', t: 'Disk', axis: ['0%', '100%'] },
 ];
+export const METRICS = [ALL_METRICS[0], ALL_METRICS[1], ALL_METRICS[3], ALL_METRICS[4]];
+export function metricsFor(sample) {
+  const nodes = Object.values(sample?.dev || {}).filter((d) => d.kind === 'node');
+  const hasTemp = !nodes.length || nodes.some((d) => d.temp != null);
+  const hasPower = !nodes.length || nodes.some((d) => d.w != null);
+  return [
+    ALL_METRICS[0],
+    hasTemp ? ALL_METRICS[1] : ALL_METRICS[2],
+    ALL_METRICS[3],
+    hasPower ? ALL_METRICS[4] : ALL_METRICS[5],
+  ];
+}
 /** Placement is what the Floor shows, so it is not a Network lens here. */
 export const NET_LENSES = LENS;
 const WIDTH = { in: 0.075, lb: 0.06, back: 0.035, mesh: 0.03, dnsq: 0.035, pull: 0.035, phys: 0.06 };
