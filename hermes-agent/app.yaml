@@ -1,0 +1,126 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: hermes-agent
+spec:
+  network:
+    # Hermes Webapp on port 9120, reached at https://hermes-agent.apps.<dns suffix>.
+    web:
+      - service: hermes-agent
+        port: 9120
+    # Model endpoint provided by the env (for example llama-cpp:api).
+    needs:
+      - model
+    egress:
+      # Asks for internet egress (for upstream APIs, tools, or plugin updates); the env decides.
+      internet: true
+  # Namespace quota covering the single 3Gi pod (strategy: Recreate) plus a backup mover.
+  resources:
+    cpu: "3"
+    memory: 4Gi
+  # Persistent HERMES_HOME (config.yaml, state.db, sessions, skills, SOUL.md).
+  volumes:
+    - name: hermes-agent
+      backup: true
+  # Upstream Hermes Agent Helm chart, pinned by digest.
+  chart:
+    url: oci://ghcr.io/jyje/hermes-agent-helm/hermes-agent
+    version: 1.34.0
+    digest: sha256:3ed3fc7e9d3ccfd0131d8cb05d9b2c221b426583c9c1a9590e79c313953161c8
+    values:
+      fullnameOverride: hermes-agent
+      image:
+        repository: nousresearch/hermes-agent
+        tag: v1.0.7@sha256:23c880e74ba785f7a6a39455a712bf2a1d4c798d63aa29034919a1464383c68f
+      serviceAccount:
+        create: false
+        automountServiceAccountToken: false
+      tests:
+        enabled: false
+      persistence:
+        # Subdirectory owned by uid 10000 (0700) under a root-owned local-path PVC root.
+        subPath: hermes-home
+      extraEnv:
+        - name: HERMES_MODEL_BASE_URL
+          value: http://${need_model:=model.invalid}/v1
+        - name: HERMES_WEBAPP_PUBLIC_URL
+          value: https://${app_host}
+      config:
+        providers:
+          model:
+            base_url: $${HERMES_MODEL_BASE_URL}
+            key_env: OPENAI_API_KEY
+            discover_models: true
+        model:
+          provider: model
+        webapp:
+          enabled: true
+          host: "0.0.0.0"
+          port: 9120
+          public_url: $${HERMES_WEBAPP_PUBLIC_URL}
+      # Optional sealed Secret for Webapp login (HERMES_DASHBOARD_BASIC_AUTH_USERNAME,
+      # HERMES_DASHBOARD_BASIC_AUTH_PASSWORD, HERMES_DASHBOARD_BASIC_AUTH_SECRET) and any
+      # provider or messenger tokens; pod starts without it.
+      extraEnvFrom:
+        - secretRef:
+            name: hermes-agent-webapp-secrets
+            optional: true
+      service:
+        enabled: true
+        type: ClusterIP
+        ports:
+          - name: webapp
+            port: 9120
+            targetPort: 9120
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 10000
+        runAsGroup: 10000
+        fsGroup: 10000
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      extraVolumes:
+        - name: run-tmpfs
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: tmp-tmpfs
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+      extraVolumeMounts:
+        - name: run-tmpfs
+          mountPath: /run
+        - name: tmp-tmpfs
+          mountPath: /tmp
+      resources:
+        requests:
+          cpu: 100m
+          memory: 3Gi
+        limits:
+          cpu: "2"
+          memory: 3Gi
+      probes:
+        startup:
+          exec:
+            command: ["hermes", "gateway", "status"]
+          periodSeconds: 10
+          timeoutSeconds: 10
+          failureThreshold: 60
+        readiness:
+          exec:
+            command: ["hermes", "gateway", "status"]
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
+        liveness:
+          exec:
+            command: ["hermes", "gateway", "status"]
+          periodSeconds: 30
+          timeoutSeconds: 10
+          failureThreshold: 3
