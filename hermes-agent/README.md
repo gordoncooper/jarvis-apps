@@ -14,7 +14,7 @@
 ```yaml
 apps:
   hermes-agent:
-    version: v0.1.0
+    version: v0.1.1
     resources:
       cpu: "3"
       memory: 4Gi
