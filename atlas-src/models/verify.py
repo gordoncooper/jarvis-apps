@@ -3,6 +3,9 @@
     python verify.py              compare: exits 1 when a model or manifest really differs
     python verify.py --install    copy the built model.glb and manifest.json into src/drop-ins
 
+Auto-discovers every model folder matching models/<model-id>/build.py so contributors adding new
+models (e.g. models/minipc-2/build.py) need no edits here.
+
 A rebuild is not byte-identical everywhere: PNG textures compress differently with different zlib builds
 (Pillow wheels use zlib-ng), so this compares what matters. Every geometry, material and node buffer must
 match byte for byte, textures must match pixel for pixel, and manifests must match except "bytes" (the
@@ -20,7 +23,7 @@ from PIL import Image
 
 HERE = Path(__file__).resolve().parent
 SHIPPED = HERE.parent / 'src' / 'drop-ins'
-BUILT = {'minipc-1': HERE / 'minipc', 'switch-8p': HERE / 'switch', 'switch-8x2g5': HERE / 'switch25'}
+BUILT = {p.parent.name: p.parent for p in sorted(HERE.glob('*/build.py'))}
 
 
 def glb(path):
@@ -75,8 +78,10 @@ def main():
         sys.exit(f'not built yet: {", ".join(missing)} (see README.md)')
     if '--install' in sys.argv:
         for name, d in BUILT.items():
+            dest = SHIPPED / name
+            dest.mkdir(parents=True, exist_ok=True)
             for f in ('model.glb', 'manifest.json'):
-                shutil.copyfile(d / f, SHIPPED / name / f)
+                shutil.copyfile(d / f, dest / f)
             print(f'installed {name}')
         return
     bad = 0

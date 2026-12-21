@@ -9,3 +9,5 @@ models/switch/manifest.json
 models/switch25/*.glb
 models/switch25/manifest.json
 __pycache__/
+models/*/model.glb
+models/*/manifest.json

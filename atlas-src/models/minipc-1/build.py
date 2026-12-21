@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from dropin_build import rj45, rj45_materials   # the family's shared Ethernet jack
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "minipc")   # writes model.glb + manifest.json here
+OUT = os.path.dirname(os.path.abspath(__file__))   # writes model.glb + manifest.json here
 os.makedirs(OUT, exist_ok=True)
 
 W, D = 0.180, 0.182          # footprint

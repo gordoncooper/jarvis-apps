@@ -33,7 +33,7 @@ if [ "$REBUILD_MODELS" -eq 1 ]; then
   echo "Rebuilding 3D models from models/*.py in python:3.13-slim..."
   docker run --rm -e HOME=/tmp -u "$(id -u):$(id -g)" \
     -v "$SRC_DIR:/work" -w /work/models python:3.13-slim \
-    sh -c 'python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r requirements.txt && /tmp/venv/bin/python build_minipc.py && (cd switch && /tmp/venv/bin/python build_switch.py) && (cd switch25 && /tmp/venv/bin/python build_switch25.py) && /tmp/venv/bin/python verify.py --install'
+    sh -c 'python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r requirements.txt && for s in */build.py; do echo "  building $s"; /tmp/venv/bin/python "$s"; done && /tmp/venv/bin/python verify.py --install'
 fi
 
 HAS_GLBS=1
