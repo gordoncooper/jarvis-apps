@@ -11,7 +11,7 @@ import { row as rowHTML, cardHTML, tilesHTML, drawSparks, copyText } from './wid
 import { sampleSource, itemsOf, DUMP_COMMAND } from '../data/source.js';
 import { LAB_MODELS, modelSpec } from '../data/lab.js';
 import { createStage } from '../gfx/stage.js';
-import { createAtlas, ALTS, ALL_METRICS, METRICS, metricsFor, NET_LENSES } from '../world/atlas.js';
+import { createAtlas, ALTS, ALL_METRICS, metricsFor, NET_LENSES } from '../world/atlas.js';
 import { EK } from '../world/net.js';
 import { KEY_HTML } from '../world/key.js';
 import { createTimeline } from './timeline.js';
@@ -240,15 +240,22 @@ function renderLeft() {
   const a = W.st.alt, A = W.A, hw = W.hw;
   let h = `<h1 class="ph">${esc(ALTS[a].t)}</h1><p class="pd">${esc(ALTS[a].d)}</p>`;
   if (a === 0) {
-    h += metricSeg() + `<h3>On the shelf</h3>` + devRows(hw.devices) +
+    const synth = !!W.lab?.synthetic;
+    h += metricSeg() + `<h3>${synth ? 'Logical shelf (inferred)' : 'On the shelf'}</h3>` + devRows(hw.devices) +
       `<div class="toggles">${sw('tFlows', 'Flows', 'Traffic on the Ethernet, power on the cords', W.st.flows)}${sw('tLabels', 'Labels', 'Names and readings over each box', W.st.labels)}</div>
-      <p class="note">Cabling and which box is which come from the env's lab layout file: they cannot be read from Kubernetes.</p>`;
+      <p class="note">${synth ? 'Logical shelf inferred from Kubernetes nodes and GPUs. Physical cabling cannot be read from the cluster.' : 'Cabling and which box is which come from the env\'s lab layout file: they cannot be read from Kubernetes.'}</p>`;
   } else if (a === 1) {
     const nodes = hw.devices.filter((d) => d.kind === 'node'), sws = hw.devices.filter((d) => d.kind !== 'node');
+    const activeM = ALL_METRICS.find((x) => x.id === W.st.mode) || ALL_METRICS[0];
+    const cableNote = W.lab?.synthetic
+      ? 'The lines show logical switch links inferred from the cluster\'s nodes, pulsing with each node\'s traffic.'
+      : W.hasLab
+        ? 'The lines are the real cables, pulsing with each link\'s traffic.'
+        : 'This cluster has no lab layout, so its nodes are drawn as generic machines.';
     h += metricSeg() + `<h3>Nodes</h3>` + devRows(nodes) + (sws.length ? `<h3>Switches</h3>` + devRows(sws) : '') +
       (W.pending.length ? `<h3>Not scheduled</h3>${W.pending.map((p) => rowHTML(p.id, p.name, p.ns + (p.phase ? ' · ' + p.phase : ''), '', 'warn')).join('')}` : '') +
       `<div class="toggles">${sw('tLabels', 'Labels', 'Node names and readings', W.st.labels)}</div>
-      <p class="note">Each pod stands on the node that runs it: white, pink on the host network, amber or red when it is unhealthy. The glow under a node is its ${esc(METRICS.find((x) => x.id === W.st.mode).t.toLowerCase())}. ${W.hasLab ? 'The lines are the real cables, pulsing with each link\'s traffic.' : 'This cluster has no lab layout, so its nodes are drawn as generic machines.'}</p>`;
+      <p class="note">Each pod stands on the node that runs it: white, pink on the host network, amber or red when it is unhealthy. The glow under a node is its ${esc(activeM.t.toLowerCase())}. ${cableNote}</p>`;
   } else {
     const ls = W.net.lensesNow();
     const badge = (l) => {
@@ -312,8 +319,11 @@ function card(id) {
       actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   if (id === 'lab:router') {
-    const l = W.lab.links.find((x) => x.kind === 'wan');
-    return { kind: 'From the lab layout', title: 'Router · LAN', made: 'Where the lab meets the rest of the network. Traffic from outside comes in here and down the switches to the node that publishes the port. Kubernetes cannot see it; the layout names it.',
+    const l = W.lab.links.find((x) => x.kind === 'wan'), synth = !!W.lab?.synthetic;
+    return { kind: synth ? 'Inferred from cluster' : 'From the lab layout', title: 'Router · LAN',
+      made: synth
+        ? 'Logical LAN uplink inferred from the cluster. Physical cabling cannot be read from Kubernetes.'
+        : 'Where the lab meets the rest of the network. Traffic from outside comes in here and down the switches to the node that publishes the port. Kubernetes cannot see it; the layout names it.',
       rows: l ? [['Cabled to', `${W.hw.devices.find((d) => d.key === l.a[0])?.name || l.a[0]} ${l.a[1]}`], ['Link', l.speed], ['Peer', l.peer || 'not named']] : [], actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   if (id.startsWith('seg:')) {
@@ -323,7 +333,13 @@ function card(id) {
       made: 'One stretch of cable that several paths share. Selecting it lights every path that runs through it.',
       rows: [['Carries', fs.map((f) => f.meta.t).join('\n')], ['Read from', 'The lab layout for the cabling; ' + (fs[0] ? W.net.RF[fs[0].k] : '')]], actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
-  const d = dv && !dv.nodeRec ? { k: 'Switch', t: dv.name, made: 'A physical device from the lab layout. It is not part of Kubernetes, so only the layout and its own telemetry describe it.', rows: [] } : W.net.describe(id);
+  const d = dv && !dv.nodeRec
+    ? { k: W.lab?.synthetic ? 'Switch (inferred)' : 'Switch', t: dv.name,
+        made: W.lab?.synthetic
+          ? 'A logical LAN switch inferred to connect the cluster\'s nodes. Port load reflects each connected node\'s live NIC traffic.'
+          : 'A physical device from the lab layout. It is not part of Kubernetes, so only the layout and its own telemetry describe it.',
+        rows: [] }
+    : W.net.describe(id);
   const c = { kind: d.k, title: d.t, made: d.made, rows: (d.rows || []).slice(), cmd: d.cmd, actions: [], sections: [] };
   if (dv || r?.kind === 'Node') {
     const s = store.status(id); c.status = { s: s.s, t: r?.kind === 'Node' && s.s === 'ok' ? 'READY' : STX[s.s] };
@@ -332,7 +348,7 @@ function card(id) {
   } else if (A.st[id]) c.status = { s: A.st[id], t: STATUS_TEXT[A.st[id]] };
   const a = W.st.alt;
   if (dv) {
-    c.rows.unshift(['Hardware', modelLabel(dv) + ' · ' + dv.key + (dv.layout.extras ? ', ' + dv.layout.extras.map((e) => e.name).join(', ') : '') + (W.lab.synthetic ? ' (generic: no lab layout)' : '')]);
+    c.rows.unshift(['Hardware', modelLabel(dv) + ' · ' + dv.key + (dv.layout.extras ? ', ' + dv.layout.extras.map((e) => e.name).join(', ') : '') + (W.lab.synthetic ? ' (inferred)' : '')]);
     c.tiles = tiles(dv);
     if (dv.kind === 'node' && r) {
       const pods = r.pods.filter((p) => !p.svclb), lb = r.pods.length - pods.length;
@@ -462,7 +478,7 @@ function tlValue(d, i, md, text) {
 }
 const tl = createTimeline($('#tl'), store, {
   rows: () => (W.built ? W.hw.devices.filter((d) => store.metrics?.dev[d.key]).map((d) => ({ id: d.id, key: d.key, name: d.nodeRec?.short || d.name })) : []),
-  value: tlValue, mode: () => W.st.mode, describe: (m) => (ALL_METRICS.find((x) => x.id === m) || ALL_METRICS[0]).t + (m === 'net' || m === 'power' ? ' (switches: throughput)' : ''),
+  value: tlValue, mode: () => W.st.mode, describe: (m) => (ALL_METRICS.find((x) => x.id === m) || ALL_METRICS[0]).t + (W.hw?.devices.some((d) => d.kind === 'switch') && m !== 'power' ? ' (switches: throughput)' : ''),
   onSelect: (id) => go(id),
 });
 
@@ -471,7 +487,7 @@ function updateTop() {
   const A = store.cluster, m = store.metrics, own = store.source.kind !== 'sample';
   $('#srcName').textContent = own ? store.source.name.toUpperCase() : 'SAMPLE DATA';
   $('#srcBtn').classList.toggle('own', own);
-  $('#ctxName').textContent = 'k3s · ' + (store.lab?.name || (own ? 'your cluster' : 'cluster'));
+  $('#ctxName').textContent = 'k3s · ' + ((!store.lab?.synthetic && store.lab?.name) || (own ? 'your cluster' : 'cluster'));
   const rBtn = $('#refreshBtn');
   if (rBtn) {
     const liveSrc = store.source.kind === 'live' && typeof source.refresh === 'function';

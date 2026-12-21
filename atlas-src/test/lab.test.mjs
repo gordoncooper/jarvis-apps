@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { validateLab, assertLab, LAB_MODELS, LAB_SCHEMA, registerModel } from '../src/data/lab.js';
+import { validateLab, assertLab, LAB_MODELS, LAB_SCHEMA, registerModel, synthesizeLab } from '../src/data/lab.js';
 import { SAMPLE_LAB } from '../src/data/sample-lab.js';
 
 const copy = () => structuredClone(SAMPLE_LAB);
@@ -68,4 +68,50 @@ test('contributors can register additional hardware models such as minipc-2', ()
   } finally {
     delete LAB_MODELS['minipc-2'];
   }
+});
+
+test('synthesizeLab builds a valid logical Hardware layout for 1..7 nodes with GPUs and optional model labels', () => {
+  registerModel('minipc-2', { kind: 'node', label: 'Mini PC 2', ports: ['eth0'] });
+  try {
+    const A = {
+      nodes: [
+        { name: 'node7.lan', short: 'node7', ip: '192.168.8.17', labels: { 'atlas.jarvis.io/model': 'minipc-2' }, gpus: [{ product: 'RTX 5060 Ti', memory: '16311Mi' }] },
+        { name: 'node1.lan', short: 'node1', ip: '192.168.8.11', labels: { 'atlas.jarvis.io/model': 'nonexistent' }, gpus: [] },
+        { name: 'node2.lan', short: 'node2', ip: '192.168.8.12', labels: {}, gpus: [{ product: 'RTX A1000', memory: '8188Mi' }] },
+      ],
+    };
+    const lab = synthesizeLab(A);
+    assert.deepEqual(validateLab(lab), { ok: true, errors: [] });
+    assert.equal(lab.synthetic, true);
+    const nodes = lab.devices.filter((d) => d.node);
+    const sws = lab.devices.filter((d) => !d.node);
+    assert.deepEqual(nodes.map((d) => d.name), ['node1', 'node2', 'node7']);
+    assert.equal(nodes[0].model, 'minipc-1');
+    assert.equal(nodes[2].model, 'minipc-2');
+    assert.deepEqual(nodes[2].extras, [{ name: 'RTX 5060 Ti (16311Mi)' }]);
+    assert.equal(sws.length, 1);
+    assert.equal(lab.links.filter((l) => l.kind === 'eth').length, 3);
+    assert.equal(lab.links.filter((l) => l.kind === 'wan').length, 1);
+  } finally {
+    delete LAB_MODELS['minipc-2'];
+  }
+});
+
+test('synthesizeLab chains switches automatically when a cluster has more than 7 nodes', () => {
+  const A = {
+    nodes: Array.from({ length: 10 }, (_, i) => ({
+      name: `node${i + 1}.lan`,
+      short: `node${i + 1}`,
+      ip: `192.168.8.${11 + i}`,
+      labels: {},
+      gpus: [],
+    })),
+  };
+  const lab = synthesizeLab(A);
+  assert.deepEqual(validateLab(lab), { ok: true, errors: [] });
+  const sws = lab.devices.filter((d) => !d.node);
+  assert.equal(sws.length, 2);
+  assert.equal(lab.links.filter((l) => l.kind === 'eth').length, 10);
+  assert.equal(lab.links.filter((l) => l.kind === 'uplink').length, 1);
+  assert.equal(lab.links.filter((l) => l.kind === 'wan').length, 1);
 });

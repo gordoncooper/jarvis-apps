@@ -13,7 +13,7 @@ import { createShell, NO_SOURCE } from './shell/shell.js';
 import { sampleSource, httpSource, itemsOf, DUMP_COMMAND } from './data/source.js';
 import { validateLab, assertLab, LAB_SCHEMA, LAB_MODELS, DEFAULT_NODE_MODEL, registerModel, registerCatalog, modelSpec } from './data/lab.js';
 import { setDropInRoot } from './core/assets.js';
-import { ALTS, METRICS, NET_LENSES } from './world/atlas.js';
+import { ALTS, ALL_METRICS, NET_LENSES } from './world/atlas.js';
 
 export const VERSION = '0.1.0';
 export { sampleSource, httpSource, itemsOf, DUMP_COMMAND, validateLab, assertLab, LAB_SCHEMA, LAB_MODELS, DEFAULT_NODE_MODEL, registerModel, registerCatalog, modelSpec };
@@ -21,7 +21,7 @@ export { sampleSource, httpSource, itemsOf, DUMP_COMMAND, validateLab, assertLab
 /** The three elevations, lowest first. */
 export const ELEVATIONS = ALTS.map((a) => a.id);
 /** What the machines can be colored by on Hardware and the Floor. */
-export const MODES = METRICS.map((m) => m.id);
+export const MODES = ALL_METRICS.map((m) => m.id);
 /** The Network elevation's lenses. */
 export const LENSES = NET_LENSES.map((l) => l.id);
 
