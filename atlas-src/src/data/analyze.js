@@ -250,7 +250,7 @@ export function analyze(items){
  const pick=re=>pods.find(p=>!p.svclb&&(re.test(p.name)||p.images.some(i=>re.test(i))));
  const idOf=(n,re)=>{const s=svcs.find(v=>v.name===n);if(s)return s.id;const p=pick(re);return p?p.id:null};
  const fluxSrc=idOf('source-controller',/source-controller/),fluxNotif=idOf('notification-controller',/notification-controller/),cmp=pick(/cert-manager-controller|^cert-manager-[a-z0-9]+-[a-z0-9]+$/),cmPod=cmp?cmp.id:null;
- const traefikSvc=svcs.find(s=>s.type==='LoadBalancer'&&s.backs.some(p=>p.images.some(i=>/traefik/.test(i))))||svcs.find(s=>s.type==='LoadBalancer'&&s.name==='traefik')||null;
+ const traefikSvc=svcs.find(s=>s.type==='LoadBalancer'&&s.name==='traefik')||svcs.find(s=>s.type==='LoadBalancer'&&s.backs.some(p=>p.images.some(i=>/(?:^|\/)traefik(?::|@|$)/.test(i))))||null;
  return{R,nodes,nsList,nsMap,pods,svcs,pols,gws,routes,ings,hooks,apis,zones,events,pub,sys,reach,openPairs,egress,outIn,cidrs,ext,issues:iss,st,apiSvc,svcBy,nodeByIp,
   det,detect,fx,certs,issuers,kgSvc,kgNames,kgZones,japps,admitPolicies,backups,fluxSrc,fluxNotif,cmPod,traefikSvc}}
 
