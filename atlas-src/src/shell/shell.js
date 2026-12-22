@@ -260,7 +260,7 @@ function renderLeft() {
   if (a === 0) {
     const synth = !!W.lab?.synthetic;
     h += metricSeg() + `<h3>${synth ? 'Logical shelf (inferred)' : 'On the shelf'}</h3>` + devRows(hw.devices) +
-      `<div class="toggles">${sw('tFlows', 'Flows', store.metrics?.totals.watts != null ? 'Traffic on the Ethernet, power on the cords' : 'Traffic on the Ethernet cables', W.st.flows)}${sw('tLabels', 'Labels', 'Names and readings over each box', W.st.labels)}</div>
+      `<div class="toggles">${sw('tFlows', 'Flows', 'Traffic on the Ethernet, power on the cords', W.st.flows)}${sw('tLabels', 'Labels', 'Names and readings over each box', W.st.labels)}</div>
       <p class="note">${synth ? 'Logical shelf inferred from Kubernetes nodes and GPUs. Physical cabling cannot be read from the cluster.' : 'Cabling and which box is which come from the env\'s lab layout file: they cannot be read from Kubernetes.'}</p>`;
   } else if (a === 1) {
     const nodes = hw.devices.filter((d) => d.kind === 'node'), sws = hw.devices.filter((d) => d.kind !== 'node');

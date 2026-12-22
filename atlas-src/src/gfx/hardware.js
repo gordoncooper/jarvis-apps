@@ -333,9 +333,8 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
         const up = store.metrics?.uplink.util ?? 0, on = flows && !RM;
         cables.forEach((c) => {
           const x = c.dev && store.at(c.dev.key), dn = c.dev && store.status(c.dev.id).base === 'down';
-          const hasPower = x?.w != null;
           const ethActive = c.kind === 'eth' ? ((x?.rx || 0) + (x?.tx || 0) > ACTIVE_NET_GBPS) : up > ACTIVE_NET_GBPS;
-          c.setFlowVisible(on && show > 0.9 && c.xr > 0.5 && !dn && (c.kind === 'power' ? (hasPower && (mode === 'power' || mode === 'cpu')) : (mode !== 'power' && ethActive)));
+          c.setFlowVisible(on && show > 0.9 && c.xr > 0.5 && !dn && (c.kind === 'power' ? true : (mode !== 'power' && ethActive)));
           if (c.kind === 'eth' && x) { c.speed = 0.08 + Math.min(1, x.rx / 2.5) * 0.6; c.speedBack = 0.08 + Math.min(1, x.tx / 2.5) * 0.6; }
           else if (c.kind === 'uplink' || c.kind === 'wan') { c.speed = 0.10 + up * 0.45; c.speedBack = 0.08 + up * 0.3; }
           else if (c.kind === 'power') c.speed = c.dev.kind === 'node' && x ? 0.15 + (x.cpu || 0) / 100 * 0.55 : 0.14;
