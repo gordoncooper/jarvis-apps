@@ -29,7 +29,7 @@ jobs:
       # Every top-level folder but ci/ against the app rules of the pinned jarvis release
       # (core/feature/app-hosting/CONTRACT.md there). Move the pin with each core release.
       - name: App-file check over every app folder
-        uses: gordoncooper/jarvis/.github/actions/app-check@fbb0ca1492c6cdc9b361dad2b9581a25ce804f99 # v0.12.1
+        uses: gordoncooper/jarvis/.github/actions/app-check@186fbbb8717e4cec907841700e96e9e972f70186 # v0.13.0
 
       - name: Each app has a VERSION, bumped when a tagged app changes
         env:
