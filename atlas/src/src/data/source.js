@@ -87,8 +87,7 @@ export function createStatsAdapter() {
     return r;
   }
 
-  return {
-    push(raw, { cluster = null, lab = null } = {}) {
+  function pushOne(raw, { cluster = null, lab = null } = {}) {
       const sampleT = Number(raw?.t || Math.floor(Date.now() / 1000));
       const interval = Math.max(1, Number(raw?.intervalSeconds || 15));
       const dt = prevSampleT != null && sampleT > prevSampleT ? sampleT - prevSampleT : interval;
@@ -330,6 +329,21 @@ export function createStatsAdapter() {
         },
         uplink: { util: Number(clamp(physSumGbps / 1.0, 0, 1).toFixed(3)) },
       };
+    }
+
+  return {
+    get lastSampleT() { return prevSampleT; },
+    push: pushOne,
+    /** Replay a chronological batch of raw /stats samples (skipping already-ingested timestamps). */
+    pushMany(samples, ctx = {}) {
+      let last = null;
+      for (const s of samples || []) {
+        if (!s || typeof s !== 'object') continue;
+        const st = Number(s.t || 0);
+        if (prevSampleT != null && st > 0 && st <= prevSampleT) continue;
+        last = pushOne(s, ctx);
+      }
+      return last;
     },
   };
 }
@@ -355,10 +369,32 @@ export function sampleSource({ tickMs = 1000 } = {}) {
  *   GET <base>/stats     → raw kubelet node/pod counters + DRA GPU inventory (polled every ~15s)
  *   GET ./lab.json       → optional jarvis.lab/1 served by Atlas itself (404 when unconfigured)
  */
+const MAX_SESSION_SAMPLES = 25;
+const MAX_SESSION_AGE_S = 600;
+
+function readSessionStats(key) {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const cutoff = Math.floor(Date.now() / 1000) - MAX_SESSION_AGE_S;
+    return parsed.filter((s) => s && typeof s === 'object' && (!s.t || s.t >= cutoff)).slice(-MAX_SESSION_SAMPLES);
+  } catch { return []; }
+}
+
+function writeSessionStats(key, samples) {
+  try {
+    globalThis.sessionStorage?.setItem(key, JSON.stringify(samples.slice(-MAX_SESSION_SAMPLES)));
+  } catch { /* quota or private browsing */ }
+}
+
 export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-ins/catalog.json' } = {}) {
   const root = base.replace(/\/+$/, '');
+  const storageKey = 'jarvis-atlas-stats:' + root;
   let clusterEtag = null, statsEtag = null, clusterTimer = null, statsTimer = null, stopped = false;
   let adapter = createStatsAdapter();
+  let sessionRing = [];
 
   async function loadCluster(store, { force = false, preserve = false } = {}) {
     const headers = (!force && clusterEtag) ? { 'If-None-Match': clusterEtag } : {};
@@ -376,6 +412,31 @@ export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-i
     return true;
   }
 
+  function rememberSample(raw) {
+    if (!raw || typeof raw !== 'object') return;
+    if (sessionRing.length && raw.t && sessionRing[sessionRing.length - 1].t === raw.t) return;
+    sessionRing = [...sessionRing, raw].slice(-MAX_SESSION_SAMPLES);
+    writeSessionStats(storageKey, sessionRing);
+  }
+
+  async function hydrateStatsHistory(store) {
+    let samples = [];
+    try {
+      const res = await fetch(root + '/stats/history');
+      if (res.ok && (res.headers.get('Content-Type') || '').includes('json')) {
+        const body = await res.json();
+        if (Array.isArray(body?.samples) && body.samples.length) samples = body.samples;
+      }
+    } catch { /* older cluster-read without /stats/history falls back cleanly */ }
+    if (!samples.length) samples = readSessionStats(storageKey);
+    if (!samples.length || stopped) return null;
+    sessionRing = samples.slice(-MAX_SESSION_SAMPLES);
+    writeSessionStats(storageKey, sessionRing);
+    const latest = adapter.pushMany(sessionRing, { cluster: store.cluster, lab: store.lab });
+    if (latest && !stopped) store.setMetrics(latest);
+    return sessionRing[sessionRing.length - 1] || null;
+  }
+
   async function loadStats(store) {
     if (stopped || store.paused) return null;
     const headers = statsEtag ? { 'If-None-Match': statsEtag } : {};
@@ -385,6 +446,8 @@ export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-i
     statsEtag = res.headers.get('ETag') || statsEtag;
     const raw = await res.json();
     if (stopped || store.paused) return raw;
+    if (adapter.lastSampleT != null && raw?.t && raw.t <= adapter.lastSampleT) return raw;
+    rememberSample(raw);
     store.setMetrics(adapter.push(raw, { cluster: store.cluster, lab: store.lab }));
     return raw;
   }
@@ -411,7 +474,10 @@ export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-i
         store.emit('error', e);
       }
       if (stopped) return;
-      const firstStats = await loadStats(store).catch(() => null);
+      sessionRing = [];
+      const histLast = await hydrateStatsHistory(store).catch(() => null);
+      if (stopped) return;
+      const firstStats = (await loadStats(store).catch(() => null)) || histLast;
       if (stopped) return;
       const statsMs = Math.max(5000, ((firstStats?.intervalSeconds || 15) * 1000));
       statsTimer = setInterval(() => {

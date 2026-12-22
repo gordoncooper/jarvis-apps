@@ -226,4 +226,114 @@ function lensPanel(L=state.lens){const ln=LENS.find(x=>x.id===L);let h='<h2>'+ln
  if(L==='health'&&A.fx.length){const nss=[...new Set(A.fx.map(f=>f.ns||'flux-system'))];h+='<h3>Flux</h3>'+nss.map(ns=>{const fs=A.fx.filter(f=>(f.ns||'flux-system')===ns),nb=fs.filter(f=>f.ready==='False').length;return row('flux:'+ns,'Flux objects in '+ns,fs.length+(fs.length===1?' object; ':' objects; ')+(nb?nb+' not Ready':'all Ready'),'',A.st['flux:'+ns])}).join('')}
  const mi=h.indexOf(MK),ctl=mi<0?h:h.slice(0,mi),fnd=mi<0?'':h.slice(mi+MK.length);
  return{ctl,fnd}}
-return{lensesNow,edgeKinds,colorMode,lensEdges,neighbors,touchIds,edgesFor,describe,describe0,lensPanel,colorLegend,worth,row,PRESET,LD,RF,BADK,edgeOf}}
+function tracePath(id){
+ const r=A.R[id];if(!r)return null;
+ const okKinds=new Set(['App','Namespace','Pod','Service','HTTPRoute','GRPCRoute','TLSRoute','TCPRoute','UDPRoute','Ingress']);
+ if(!okKinds.has(r.kind))return null;
+ const nsName=r.kind==='Namespace'?r.name:r.ns;
+ const ns=A.nsMap[nsName];if(!ns)return null;
+ const ids=new Set([id,ns.id]);
+ const hops=[],seenHop=new Set(),edgesOut=[],seenEdge=new Set();
+ const addHop=(hid,label,sub,kind='')=>{const k=(hid||'')+'|'+label;if(seenHop.has(k))return;seenHop.add(k);hops.push({id:hid,label,sub,kind})};
+ const addEdge=(k,eids,t)=>{
+  if(!eids.every(x=>x&&(x.startsWith('out:')||has(x))))return;
+  const key=k+'|'+eids.join('>');
+  if(seenEdge.has(key))return;seenEdge.add(key);
+  edgesOut.push({k,key,ids:eids,meta:{t,ts:[t]}});
+  eids.forEach(x=>ids.add(x));
+ };
+ // Upstream ingress chain: Router/LAN -> edge Node -> LoadBalancer/Traefik -> Gateway -> Route/Ingress -> Service
+ const routesInNs=A.routes.filter(rt=>rt.ns===nsName&&!rt.redirect);
+ const ingsInNs=A.ings.filter(ing=>ing.ns===nsName);
+ const lbSvcsInNs=ns.svcs.filter(s=>s.type==='LoadBalancer');
+ const hasIngress=routesInNs.length||ingsInNs.length||lbSvcsInNs.length;
+ if(hasIngress){
+  ids.add('lab:router');
+  addHop('lab:router','Router · LAN','External / LAN ingress','ingress');
+  const addLbIngress=(lbSvc)=>{
+   ids.add(lbSvc.id);
+   lbSvc.lb.forEach(ip=>{
+    const n=A.nodeByIp[ip];if(!n)return;
+    ids.add(n.id);
+    addEdge('in',['out:'+n.id,n.id],'LAN to '+n.short);
+    addEdge('lb',[n.id,lbSvc.id],n.short+' publishes '+lbSvc.ns+'/'+lbSvc.name);
+   });
+  };
+  if(routesInNs.length||ingsInNs.length){
+   if(A.traefikSvc){
+    addLbIngress(A.traefikSvc);
+    A.traefikSvc.backs.forEach(p=>{ids.add(p.id);if(p.node)ids.add(p.node.id)});
+   }
+   routesInNs.forEach(rt=>{
+    ids.add(rt.id);
+    rt.parents.forEach(pr=>{
+     const gw=A.R['gw:'+pr.ns+'/'+pr.name];
+     if(gw){
+      ids.add(gw.id);ids.add('ns:'+gw.ns);
+      addHop(gw.id,'Gateway · '+gw.name,pr.section||'HTTPS','gw');
+      if(A.traefikSvc)addEdge('web',[A.traefikSvc.id,gw.id],'Gateway '+gw.name);
+      rt.backs.forEach(b=>{const s=A.svcBy(b.ns,b.svc);if(s){ids.add(s.id);addEdge('web',[gw.id,s.id],(rt.hosts[0]||rt.name)+' to '+s.name)}});
+     }
+    });
+    addHop(rt.id,rt.hosts[0]||rt.name,rt.kind,'route');
+   });
+   ingsInNs.forEach(ing=>{
+    ids.add(ing.id);addHop(ing.id,ing.hosts[0]||ing.name,'Ingress','route');
+    ing.backs.forEach(b=>{const s=A.svcBy(b.ns,b.svc);if(s){ids.add(s.id);if(A.traefikSvc)addEdge('web',[A.traefikSvc.id,s.id],(ing.hosts[0]||ing.name)+' to '+s.name)}});
+   });
+  }
+  lbSvcsInNs.forEach(s=>{
+   addLbIngress(s);
+   addHop(s.id,'LAN Service · '+s.name,s.ports.map(p=>':'+p.port).join(', '),'svc');
+   s.backs.forEach(p=>addEdge('back',[s.id,p.id],'Endpoint '+p.name));
+  });
+ }
+ // Target namespace's App, Services, Pods, Nodes, GPUs
+ (ns.apps||[]).forEach(app=>ids.add(app.id));
+ const targetSvcs=r.kind==='Service'?[r]:ns.svcs.filter(s=>s.type!=='LoadBalancer');
+ targetSvcs.forEach(s=>{
+  ids.add(s.id);
+  addHop(s.id,'Service · '+s.name,s.ports.map(p=>':'+p.port).join(', ')||s.type,'svc');
+  s.backs.forEach(p=>addEdge('back',[s.id,p.id],'Endpoint '+p.name));
+ });
+ const targetPods=(r.kind==='Pod'?[r]:ns.pods.filter(p=>!p.svclb));
+ targetPods.forEach(p=>{
+  ids.add(p.id);if(p.node)ids.add(p.node.id);
+  addHop(p.id,p.name.replace(/-[a-z0-9]{8,10}-[a-z0-9]{5}$/,''),p.node?'on '+p.node.short:p.phase,'pod');
+  if(p.gpuClaim)addHop(p.node?p.node.id:p.id,'GPU · '+p.gpuClaim.product,[p.gpuClaim.memory,p.node?p.node.short:''].filter(Boolean).join(' · '),'gpu');
+ });
+ // Downstream dependencies: follow env-need-* policies transitively (cycle-safe, max depth 4)
+ const visitedNs=new Set([nsName]);
+ const queue=[{ns,fromPods:targetPods,depth:0}];
+ while(queue.length){
+  const cur=queue.shift();if(cur.depth>=4)continue;
+  for(const pol of cur.ns.pols||[]){
+   if(!pol.name.startsWith('env-need-'))continue;
+   const need=pol.name.slice(9);
+   const cf=pol.ann&&pol.ann['hosting.jarvis.io/copied-from'];
+   if(!cf)continue;
+   const m=cf.match(/^([^/]+)\/([^:]+)(?::(.+))?$/);if(!m)continue;
+   const[,provNsName,provSvcName,provPort]=m;
+   const provNs=A.nsMap[provNsName],provSvc=A.svcBy(provNsName,provSvcName);
+   addHop(provSvc?provSvc.id:(provNs?provNs.id:cur.ns.id),'Need · '+need,pol.name+' → '+cf,'need');
+   if(provNs)ids.add(provNs.id);
+   if(provSvc){
+    ids.add(provSvc.id);
+    if(cur.fromPods.length)cur.fromPods.forEach(fp=>addEdge('reach',[fp.id,provSvc.id],cur.ns.name+' needs '+need+' ('+provSvc.ns+'/'+provSvc.name+')'));
+    else addEdge('reach',[cur.ns.id,provSvc.id],cur.ns.name+' needs '+need+' ('+provSvc.ns+'/'+provSvc.name+')');
+    addHop(provSvc.id,'Service · '+provSvc.name,provNsName+(provPort?':'+provPort:''),'svc');
+    (provSvc.backs||[]).forEach(bp=>{
+     ids.add(bp.id);if(bp.node)ids.add(bp.node.id);
+     addEdge('back',[provSvc.id,bp.id],'Endpoint '+bp.name);
+     addHop(bp.id,bp.name.replace(/-[a-z0-9]{8,10}-[a-z0-9]{5}$/,''),bp.node?'on '+bp.node.short:bp.phase,'pod');
+     if(bp.gpuClaim)addHop(bp.node?bp.node.id:bp.id,'GPU · '+bp.gpuClaim.product,[bp.gpuClaim.memory,bp.node?bp.node.short:''].filter(Boolean).join(' · '),'gpu');
+    });
+   }
+   if(provNs&&!visitedNs.has(provNsName)){visitedNs.add(provNsName);queue.push({ns:provNs,fromPods:provSvc?.backs||[],depth:cur.depth+1})}
+  }
+ }
+ const edgeKeys=new Set(edgesOut.map(f=>f.key));
+ const title=r.kind==='App'?r.name:r.kind==='Namespace'?r.name:r.name;
+ return{rootId:id,ns:nsName,title,ids,edgeKeys,edges:edgesOut,hops};
+}
+return{lensesNow,edgeKinds,colorMode,lensEdges,neighbors,touchIds,edgesFor,tracePath,describe,describe0,lensPanel,colorLegend,worth,row,PRESET,LD,RF,BADK,edgeOf}}
