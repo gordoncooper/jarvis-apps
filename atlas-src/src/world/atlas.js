@@ -221,8 +221,10 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   const corners = (x0, x1, y0, y1, z0, z1) => [V(x0, y0, z0), V(x1, y0, z0), V(x0, y1, z0), V(x1, y1, z0), V(x0, y0, z1), V(x1, y0, z1), V(x0, y1, z1), V(x1, y1, z1)];
   function camFor(a) {
     if (a === 0) {
-      const b = hw.shelfBox.clone().applyMatrix4(hw.group.matrixWorld), c = b.getCenter(V());
-      return { t: c.clone().add(V(0, 0.6, 0)), dir: V(0.2, 0.26, 1).normalize(), pts: corners(b.min.x - 0.6, b.max.x + 1.6, b.min.y - 0.3, b.max.y + 3.2, b.min.z, b.max.z + 1), min: 2.5, max: 60, polar: Math.PI };
+      const b = hw.shelfBox.clone().applyMatrix4(hw.group.matrixWorld);
+      const pts = corners(b.min.x - 0.4, b.max.x + 1.0, b.min.y - 0.1, b.max.y + 1.4, b.min.z, b.max.z + 0.8);
+      const c = new THREE.Box3().setFromPoints(pts).getCenter(V());
+      return { t: c, dir: V(0.16, 0.24, 1).normalize(), pts, min: 2.5, max: 60, polar: Math.PI };
     }
     // Floor and Network fit the things themselves (not their bounding box), so a 3/4 view stays tight
     const pts = [], rect = (x, z, hx, hz, y0, y1) => { for (const y of [y0, y1]) for (const [dx, dz] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]) pts.push(V(x + dx, y, z + dz)); };
@@ -231,19 +233,22 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (a === 1) {
       if (pending.length) rect(FLOOR.pendingAt.x - 0.7, NZ, 1.6, 2.2, 0, 1.4);
       if (A.nodes.length < 3) rect(0, NZ, 10, 3, 0, 1);
-      const c = pts.reduce((s, p) => s.add(p), V()).multiplyScalar(1 / pts.length); c.y = 0.4;
-      return { t: c, dir: V(0.34, 0.56, 0.76).normalize(), pts, min: 4, max: 220, polar: 1.48 };
+      const c = new THREE.Box3().setFromPoints(pts).getCenter(V()); c.y = 0.4;
+      return { t: c, dir: V(0.32, 0.54, 0.78).normalize(), pts, min: 4, max: 220, polar: 1.48 };
     }
     for (const d of L.decks) rect(d.x, d.z, d.w / 2, d.d / 2, d.y, d.y + 1.4);
     if (scenery.reg('lab:router')) pts.push(scenery.reg('lab:router').position.clone());
-    const c = pts.reduce((s, p) => s.add(p), V()).multiplyScalar(1 / pts.length);
-    // the outside destinations and their labels must fit too (they do not move the pivot): the planet, the ranges, DNS
+    const coreBox = new THREE.Box3().setFromPoints(pts);
+    // Include external destinations so the full pyramid (nodes -> decks -> DNS/Public) frames centered in view
     for (const id of ['ext:public', 'ext:resolver', ...L.ext.cidrs.map((x) => x.id)]) {
       const g = scenery.reg(id); if (!g) continue;
-      const p = g.position, r = id === 'ext:public' ? 5.8 : id === 'ext:resolver' ? 1.2 : 1.8, up = id === 'ext:public' ? 8 : 3.4;
+      const p = g.position, r = id === 'ext:public' ? 5.2 : id === 'ext:resolver' ? 1.2 : 1.8, up = id === 'ext:public' ? 6.5 : 3.0;
       pts.push(V(p.x - r, p.y - r, p.z - r), V(p.x + r, p.y + up, p.z + r));
     }
-    return { t: c, dir: V(0.1, 0.56, 0.82).normalize(), pts, min: 4, max: 320, polar: 1.5 };
+    const fullBox = new THREE.Box3().setFromPoints(pts), c = fullBox.getCenter(V());
+    // Blend X lightly toward the cluster decks so the red public globe doesn't pull the cluster too far left
+    c.x = coreBox.getCenter(V()).x * 0.45 + c.x * 0.55;
+    return { t: c, dir: V(0.1, 0.54, 0.84).normalize(), pts, min: 4, max: 320, polar: 1.5 };
   }
   function camTo(a, instant, from = a, to = null) {
     const c = camFor(a), d = stage.fit(c.pts, c.t, c.dir), p = c.t.clone().addScaledVector(c.dir, d);
@@ -469,14 +474,14 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       const v = dv.label?.el.querySelector('.v');
       if (v) v.textContent = store.metrics && st.alt < 2 ? m.txt : '';
     }
-    // Live pod activity scaling on the Floor (subtle height response to CPU + network rate)
+    // Live pod activity growth on the Floor (grows uniformly bigger upwards with CPU + network rate)
     const podStats = store.metrics?.pods;
     if (podStats) {
       for (const p of A.pods) {
         if (p.svclb) continue;
         const pm = podStats[`${p.ns}/${p.name}`];
-        const act = st.alt === 1 && pm ? Math.min(1, (pm.cpu_m || 0) / 450 + ((pm.rx_kbps || 0) + (pm.tx_kbps || 0)) / 4000) : 0;
-        things.activity(p.id, act);
+        const raw = st.alt === 1 && pm ? Math.min(1, (pm.cpu_m || 0) / 300 + ((pm.rx_kbps || 0) + (pm.tx_kbps || 0)) / 2500) : 0;
+        things.activity(p.id, raw > 0.01 ? Math.sqrt(raw) : 0);
       }
     }
     if (st.alt >= 1) arcs.speed((a) => (a.link ? physSpeed(a.link) : a.speed ?? 1));
@@ -601,7 +606,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     }
     orbit.flyToPoint(t, d, 1100);
   }
-  const reset = () => camTo(st.alt);
+  const reset = (instant = false) => { if (built) camTo(st.alt, instant); };
 
   /** For the wheel: the point on whatever object is under the cursor. */
   orbit.pickPoint = (r) => {

@@ -107,7 +107,7 @@ export function createThings(parent) {
       root.add(mesh); pools[pn] = { mesh, n: 0 };
     }
     for (const it of list) {
-      const rec = { ...it, parts: [], p: new THREE.Vector3(it.x ?? 0, it.y ?? 0, it.z ?? 0), s: 0, ay: 1, a: null, c: new THREE.Color(it.color ?? 0xffffff), w: it.w ?? 1, d: it.d ?? 1, h: it.h ?? 1 };
+      const rec = { ...it, parts: [], p: new THREE.Vector3(it.x ?? 0, it.y ?? 0, it.z ?? 0), s: 0, ak: 1, a: null, c: new THREE.Color(it.color ?? 0xffffff), w: it.w ?? 1, d: it.d ?? 1, h: it.h ?? 1 };
       for (const [pn, local, f, tint] of KINDS[it.t]) { const P = pools[pn], i = P.n++; P.mesh.userData.ids[i] = it.id; rec.parts.push({ P, i, local: local(rec), f: f ?? 1, tint: tint != null ? new THREE.Color(tint) : null }); }
       items.push(rec); byId.set(it.id, rec);
       write(rec); paint(rec);
@@ -116,8 +116,8 @@ export function createThings(parent) {
   }
   const mT = new THREE.Matrix4(), mS = new THREE.Matrix4();
   function write(r) {
-    const s = Math.max(r.s, 1e-4), ay = r.ay || 1;
-    mT.makeTranslation(r.p.x, r.p.y + (ay > 1 ? 0.33 * s * (ay - 1) : 0), r.p.z); mS.makeScale(s, s * ay, s);
+    const s = Math.max(r.s, 1e-4), ak = r.ak || 1, eff = s * ak;
+    mT.makeTranslation(r.p.x, r.p.y + (ak > 1 ? 0.33 * s * (ak - 1) : 0), r.p.z); mS.makeScale(eff, eff, eff);
     for (const pt of r.parts) {
       tmp.multiplyMatrices(mT, mS).multiply(pt.local); pt.P.mesh.setMatrixAt(pt.i, tmp); pt.P.mesh.instanceMatrix.needsUpdate = true;
       // three.js caches an instanced mesh's bounding sphere on its first raycast and skips rays that miss it:
@@ -144,12 +144,12 @@ export function createThings(parent) {
     },
     get busy() { return moving.size > 0; },
     color(id, hex) { const r = byId.get(id); if (!r) return; r.c.set(hex); paint(r); },
-    /** Subtle vertical activity scaling (0..1) for live Floor pods. */
+    /** Uniform upward activity growth (0..1) for live Floor pods (grows bigger proportionally while base stays seated). */
     activity(id, level) {
       const r = byId.get(id); if (!r) return;
-      const ay = 1 + Math.max(0, Math.min(1, level || 0)) * 0.48;
-      if (Math.abs((r.ay || 1) - ay) < 0.01) return;
-      r.ay = ay; write(r);
+      const ak = 1 + Math.max(0, Math.min(1, level || 0)) * 0.36;
+      if (Math.abs((r.ak || 1) - ak) < 0.01) return;
+      r.ak = ak; write(r);
     },
     dim(set) { dimSet = set; for (const r of items) paint(r); },
     pos(id, out = new THREE.Vector3()) { const r = byId.get(id); return r ? out.copy(r.p) : null; },
