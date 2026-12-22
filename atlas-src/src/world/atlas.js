@@ -242,16 +242,16 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     // Include external destinations so the full pyramid (nodes -> decks -> DNS/Public) frames centered in view
     for (const id of ['ext:public', 'ext:resolver', ...L.ext.cidrs.map((x) => x.id)]) {
       const g = scenery.reg(id); if (!g) continue;
-      const p = g.position, r = id === 'ext:public' ? 5.2 : id === 'ext:resolver' ? 1.2 : 1.8, up = id === 'ext:public' ? 6.5 : 3.0;
+      const p = g.position, r = id === 'ext:public' ? 3.4 : id === 'ext:resolver' ? 1.0 : 1.5, up = id === 'ext:public' ? 3.8 : 2.4;
       pts.push(V(p.x - r, p.y - r, p.z - r), V(p.x + r, p.y + up, p.z + r));
     }
     const fullBox = new THREE.Box3().setFromPoints(pts), c = fullBox.getCenter(V());
     // Blend X lightly toward the cluster decks so the red public globe doesn't pull the cluster too far left
     c.x = coreBox.getCenter(V()).x * 0.45 + c.x * 0.55;
-    return { t: c, dir: V(0.1, 0.54, 0.84).normalize(), pts, min: 4, max: 320, polar: 1.5 };
+    return { t: c, dir: V(0.36, 0.46, 0.81).normalize(), pts, margin: 0.025, zoom: 0.90, min: 4, max: 320, polar: 1.5 };
   }
   function camTo(a, instant, from = a, to = null) {
-    const c = camFor(a), d = stage.fit(c.pts, c.t, c.dir), p = c.t.clone().addScaledVector(c.dir, d);
+    const c = camFor(a), d = stage.fit(c.pts, c.t, c.dir, { margin: c.margin ?? 0.06 }) * (c.zoom ?? 1), p = c.t.clone().addScaledVector(c.dir, d);
     orbit.limits({ min: c.min, max: Math.max(c.max, d * 1.6), polar: c.polar });     // take hold when the flight lands
     // Down to the shelf, land as the boxes finish standing up, not before: they would swing in at close range.
     // pan along the ground where there is one; keep the pivot inside what this elevation shows
