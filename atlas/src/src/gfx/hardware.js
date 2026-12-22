@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { dropIn } from '../core/assets.js';
 import { isNodeModel, isSwitchModel, modelSpec } from '../data/lab.js';
+import { ACTIVE_NET_GBPS } from '../data/source.js';
 import { createCableKit } from '../drop-ins/dropin-cables.js';
 import { findDropIn, GLOW_LAYER } from '../drop-ins/dropin.js';
 import { rampRGB, clamp } from '../core/util.js';
@@ -231,7 +232,7 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
           dv.d.setLevel('cpu_load', clamp(cpu, 0, 100));
           dv.d.setState('status_led', s === 'down' ? 'off' : s === 'bad' ? 'fault' : cpu > 50 ? 'busy' : 'on');
           dv.d.setState('eth_led_link', s === 'down' ? 'off' : 'on');
-          dv.d.setState('eth_led_activity', s !== 'down' && netGbps > 0.0002 ? 'traffic' : 'off');
+          dv.d.setState('eth_led_activity', s !== 'down' && netGbps > ACTIVE_NET_GBPS ? 'traffic' : 'off');
         }
       } else {
         if (!dv.ledInit) { dv.d.applyPreset('off'); dv.d.setState('power_led', 'on'); dv.ledInit = 1; }
@@ -240,9 +241,9 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
           const fast = ['2.5g', '5g', '10g'].includes(modelSpec(dv.model)?.maxPortSpeed);
           for (const [p, v] of Object.entries(x.ports || {})) {
             const st = v.link === 'off' ? 'off' : v.link === '2.5g' && fast ? '2.5g' : '1g';
+            const portActive = v.active != null ? v.active : (v.util || 0) > 0.00005;
             dv.d.setState(`port_${p}_link`, st);
-            // Blink activity LED only when real traffic is flowing on that port (> ~200 Kb/s)
-            dv.d.setState(`port_${p}_act`, st !== 'off' && (v.util || 0) > 0.00008 ? 'traffic' : 'off');
+            dv.d.setState(`port_${p}_act`, st !== 'off' && portActive ? 'traffic' : 'off');
           }
         }
       }
@@ -322,7 +323,7 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
         cables.forEach((c) => {
           const x = c.dev && store.at(c.dev.key), dn = c.dev && store.status(c.dev.id).base === 'down';
           const hasPower = x?.w != null;
-          const ethActive = c.kind === 'eth' ? ((x?.rx || 0) + (x?.tx || 0) > 0.0001) : up > 0.0001;
+          const ethActive = c.kind === 'eth' ? ((x?.rx || 0) + (x?.tx || 0) > ACTIVE_NET_GBPS) : up > ACTIVE_NET_GBPS;
           c.setFlowVisible(on && show > 0.9 && c.xr > 0.5 && !dn && (c.kind === 'power' ? (hasPower && (mode === 'power' || mode === 'cpu')) : (mode !== 'power' && ethActive)));
           if (c.kind === 'eth' && x) { c.speed = 0.08 + Math.min(1, x.rx / 2.5) * 0.6; c.speedBack = 0.08 + Math.min(1, x.tx / 2.5) * 0.6; }
           else if (c.kind === 'uplink' || c.kind === 'wan') { c.speed = 0.10 + up * 0.45; c.speedBack = 0.08 + up * 0.3; }

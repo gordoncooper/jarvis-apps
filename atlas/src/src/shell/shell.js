@@ -243,7 +243,7 @@ function renderLeft() {
   if (a === 0) {
     const synth = !!W.lab?.synthetic;
     h += metricSeg() + `<h3>${synth ? 'Logical shelf (inferred)' : 'On the shelf'}</h3>` + devRows(hw.devices) +
-      `<div class="toggles">${sw('tFlows', 'Flows', 'Traffic on the Ethernet, power on the cords', W.st.flows)}${sw('tLabels', 'Labels', 'Names and readings over each box', W.st.labels)}</div>
+      `<div class="toggles">${sw('tFlows', 'Flows', store.metrics?.totals.watts != null ? 'Traffic on the Ethernet, power on the cords' : 'Traffic on the Ethernet cables', W.st.flows)}${sw('tLabels', 'Labels', 'Names and readings over each box', W.st.labels)}</div>
       <p class="note">${synth ? 'Logical shelf inferred from Kubernetes nodes and GPUs. Physical cabling cannot be read from the cluster.' : 'Cabling and which box is which come from the env\'s lab layout file: they cannot be read from Kubernetes.'}</p>`;
   } else if (a === 1) {
     const nodes = hw.devices.filter((d) => d.kind === 'node'), sws = hw.devices.filter((d) => d.kind !== 'node');
@@ -356,7 +356,7 @@ function card(id) {
       if (pods.length) c.sections.push({ h: `Pods (${pods.length}${lb ? ` and ${lb} svclb` : ''})`, html: `<div class="pods">${pods.map((p) => `<button type="button" class="pod" data-go="${esc(p.id)}" title="${esc(p.ns + '/' + p.name)}"><i style="background:${A.st[p.id] === 'bad' ? '#ff4d5e' : A.st[p.id] === 'warn' ? '#ffc233' : p.hostNet ? '#ff6fb5' : '#dde5f0'}"></i>${esc(p.name.replace(/-[a-z0-9]{8,10}-[a-z0-9]{5}$/, ''))}</button>`).join('')}</div>` });
     }
     const x = store.at(dv.key);
-    if (x?.ports) c.sections.push({ h: 'Ports', html: `<table class="pt"><thead><tr><th>Port</th><th>To</th><th>Link</th><th class="r">Load</th></tr></thead><tbody>${Object.entries(x.ports).map(([p, v]) => `<tr><td>${p}</td><td>${esc(hw.devices.find((q) => q.key === v.peer)?.name || v.peer || '')}</td><td>${esc(v.link)}</td><td class="r"><span class="ub"><i style="width:${(clamp(v.util, 0, 1) * 100).toFixed(0)}%;background:${rampCSS(v.util)}"></i></span>${Math.round(v.util * 100)}%</td></tr>`).join('')}</tbody></table>` });
+    if (x?.ports) c.sections.push({ h: 'Ports', html: `<table class="pt"><thead><tr><th>Port</th><th>To</th><th>Link</th><th class="r">Load</th></tr></thead><tbody>${Object.entries(x.ports).map(([p, v]) => { const pct = Math.round(v.util * 100); const lbl = pct > 0 ? `${pct}%` : v.active && v.gbps != null ? (v.gbps >= 0.001 ? `${Math.round(v.gbps * 1000)} Mb/s` : '<1%') : '0%'; return `<tr><td>${p}</td><td>${esc(hw.devices.find((q) => q.key === v.peer)?.name || v.peer || '')}</td><td>${esc(v.link)}</td><td class="r"><span class="ub"><i style="width:${(clamp(v.util, 0, 1) * 100).toFixed(0)}%;background:${rampCSS(v.util)}"></i></span>${lbl}</td></tr>`; }).join('')}</tbody></table>` });
     c.actions.push({ act: 'locate', t: store.located.has(id) ? 'Stop locating' : 'Locate', pressed: store.located.has(id) });
     if (a !== 0 && W.hasLab) c.actions.push({ act: 'alt0', t: 'See the box' });
     if (a !== 1) c.actions.push({ act: 'alt1', t: 'On the Floor' });
@@ -402,13 +402,14 @@ function tiles(dv) {
     const t2 = x.temp != null
       ? { k: 'Temp', v: x.temp.toFixed(0), u: '°C', spark: m.h.temp, max: 100, color: '#ff8a1f' }
       : { k: 'Memory', v: x.mem != null ? Math.round(x.mem) : '–', u: x.mem != null ? '%' : '', spark: m.h.mem, max: 100, color: '#7a8bff' };
+    const netG = (x.rx || 0) + (x.tx || 0);
     const t4 = x.w != null
       ? { k: 'Power', v: x.w.toFixed(1), u: 'W', spark: m.h.w, color: '#ff9f43' }
-      : { k: 'Disk', v: x.disk != null ? Math.round(x.disk) : '–', u: x.disk != null ? '%' : '', color: '#ff9f43' };
+      : { k: 'Disk', v: x.disk != null ? Math.round(x.disk) : '–', u: x.disk != null ? '%' : '', spark: m.h.disk, max: 100, color: '#ff9f43' };
     return [
-      { k: 'CPU', v: Math.round(x.cpu || 0), u: '%', spark: m.h.cpu, max: 100, color: '#3ddc84' },
+      { k: 'CPU', v: x.cpu != null ? Math.round(x.cpu) : '–', u: x.cpu != null ? '%' : '', spark: m.h.cpu, max: 100, color: '#3ddc84' },
       t2,
-      { k: 'Network', v: ((x.rx || 0) + (x.tx || 0)).toFixed(2), u: 'Gb/s', spark: m.h.net, max: 5, color: '#4fd8ff' },
+      { k: 'Network', v: netG >= 1 ? netG.toFixed(2) : Math.round(netG * 1000), u: netG >= 1 ? 'Gb/s' : 'Mb/s', spark: m.h.net, max: 2.5, color: '#4fd8ff' },
       t4,
     ];
   }
@@ -716,7 +717,7 @@ function openHelp() {
     <dt>Mouse</dt><dd>drag to turn · right or middle drag (or Shift + drag) to pan · wheel to zoom toward the pointer · double-click to fly to something</dd>
     <dt><span class="kbd">Alt</span> <span class="kbd">←</span> <span class="kbd">→</span></dt><dd>back and forward through what you looked at: elevation, lens, selection and camera (Backspace and the mouse's back button go back too)</dd>
     <dt><span class="kbd">↑</span> <span class="kbd">↓</span></dt><dd>rise or descend an elevation (PageUp, PageDown too)</dd>
-    <dt><span class="kbd">1</span>–<span class="kbd">9</span></dt><dd>Network: lenses · Hardware and Floor: CPU, temperature, network, power</dd>
+    <dt><span class="kbd">1</span>–<span class="kbd">9</span></dt><dd>Network: lenses · Hardware and Floor: ${esc(activeMetrics().map((m) => m.t.toLowerCase()).join(', '))}</dd>
     <dt><span class="kbd">⌘K</span> <span class="kbd">/</span></dt><dd>search everything and run commands</dd>
     <dt><span class="kbd">F</span></dt><dd>fly to the selection</dd>
     <dt><span class="kbd">X</span></dt><dd>X-ray on or off: while something is selected, what it does not touch turns see-through</dd>

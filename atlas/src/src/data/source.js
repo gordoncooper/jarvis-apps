@@ -15,6 +15,8 @@ import { isSwitchModel, registerCatalog } from './lab.js';
 
 const VIRTUAL_IFACE_RE = /^(lo|flannel|cni|veth|docker|tailscale|kube-ipvs|cilium|wg|virbr|br-|cali)/;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** Minimum traffic (Gb/s, ~50 Kb/s) treated as active on a node NIC, switch port, or uplink LED. */
+export const ACTIVE_NET_GBPS = 0.00005;
 
 class Ring {
   constructor(n = HISTORY) { this.a = new Float32Array(n); this.n = n; this.len = 0; this.i = 0; }
@@ -188,8 +190,8 @@ export function createStatsAdapter() {
           mem: mem != null ? Number(mem.toFixed(1)) : null,
           disk: disk != null ? Number(disk.toFixed(1)) : null,
           temp: null,
-          rx: Number(rx.toFixed(4)),
-          tx: Number(tx.toFixed(4)),
+          rx: Number(rx.toFixed(5)),
+          tx: Number(tx.toFixed(5)),
           w: null,
           gpu: gpus.length > 0,
           gpus,
@@ -241,14 +243,25 @@ export function createStatsAdapter() {
         };
       }
 
-      // Optional unmanaged-switch port utilization derived from connected nodes
+      // Switch port utilization & activity derived 1:1 from connected nodes, inter-switch uplinks, and combined WAN traffic
       if (lab?.devices && lab?.links) {
-        for (const d of lab.devices) {
-          if (!isSwitchModel(d.model)) continue;
+        const swDevs = lab.devices.filter((d) => isSwitchModel(d.model));
+        const swKeys = new Set(swDevs.map((d) => d.key));
+        const swNodeSum = new Map(swDevs.map((d) => [d.key, 0]));
+        for (const l of lab.links) {
+          if (l.kind !== 'eth' || !l.b) continue;
+          const nKey = l.a?.[0], sKey = l.b?.[0];
+          const nd = nKey ? dev[nKey] : null;
+          if (nd?.kind === 'node' && swNodeSum.has(sKey)) {
+            swNodeSum.set(sKey, swNodeSum.get(sKey) + (nd.rx || 0) + (nd.tx || 0));
+          }
+        }
+        const totalSwTraffic = [...swNodeSum.values()].reduce((a, b) => a + b, 0);
+
+        for (const d of swDevs) {
           const cap = Number(d.capacityGbps || 8);
           const ports = {};
-          let swSum = 0;
-          const wanPorts = [];
+          let swSum = swNodeSum.get(d.key) || 0;
           for (const l of lab.links) {
             let rawPort = null, peerKey = null;
             if (l.a?.[0] === d.key) { rawPort = String(l.a[1]); peerKey = l.b?.[0]; }
@@ -259,17 +272,24 @@ export function createStatsAdapter() {
             const peer = peerKey ? dev[peerKey] : null;
             const peerDown = !!(peerKey && alerts[peerKey]?.some((a) => /NotReady/.test(a.t)));
             const speedGbps = parseLinkGbps(l.speed);
-            const gbps = peer?.kind === 'node' ? (peer.rx + peer.tx) : 0;
-            swSum += gbps;
+            let gbps = 0;
+            if (peer?.kind === 'node') {
+              gbps = (peer.rx || 0) + (peer.tx || 0);
+            } else if (!peerKey) {
+              // WAN uplink carries combined traffic across all connected switches/nodes
+              gbps = totalSwTraffic;
+            } else if (swKeys.has(peerKey)) {
+              // Inter-switch uplink carries traffic traversing between the peer switch and this switch
+              gbps = (swNodeSum.get(peerKey) || 0);
+              swSum += gbps;
+            }
             ports[swPort] = {
               link: peerDown ? 'off' : linkTag(l.speed),
               util: Number(clamp(gbps / speedGbps, 0, 1).toFixed(4)),
+              gbps: Number(gbps.toFixed(5)),
+              active: !peerDown && gbps > ACTIVE_NET_GBPS,
               peer: peerKey || l.peer || 'uplink',
             };
-            if (!peerKey) wanPorts.push({ swPort, speedGbps });
-          }
-          for (const wp of wanPorts) {
-            ports[wp.swPort].util = Number(clamp(swSum / wp.speedGbps, 0, 1).toFixed(4));
           }
           const tput = clamp((swSum / Math.max(0.1, cap)) * 100, 0, 100);
           const rings = getSwRings(d.key);

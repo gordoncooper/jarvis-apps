@@ -148,6 +148,7 @@ test('createStatsAdapter converts raw /stats counters into Atlas telemetry, pod 
   assert.equal(s2.dev.n1.h.disk.length, 16);
   assert.equal(s2.dev.sw1.kind, 'switch');
   assert.equal(s2.dev.sw1.ports['1'].peer, 'n1');
+  assert.equal(s2.dev.sw1.ports['1'].active, true);
   assert.ok(s2.dev.sw1.ports['1'].util > 0.03);
   assert.equal(s2.pods['app-a/web-0'].cpu_m, 200);
   assert.equal(s2.pods['app-a/web-0'].rx_kbps, 100);
@@ -265,4 +266,45 @@ test('analyze recognizes Jarvis rendered grants (env-need-*, env-internet, env-l
   assert.ok(A.japps[0].grants.some((g) => g.line === 'lan-all'));
   assert.ok(A.japps[0].grants.some((g) => g.line === 'lan-port http'));
   assert.ok(A.japps[0].grants.some((g) => g.line === 'gpu n1'));
+});
+
+test('switch port activity mirrors connected node NICs 1:1 and propagates to chained uplinks and WAN', () => {
+  const adapter = createStatsAdapter();
+  const lab = {
+    devices: [
+      { key: 'n1', model: 'minipc-1', name: 'Node 1' },
+      { key: 'n2', model: 'minipc-1', name: 'Node 2' },
+      { key: 'sw1', model: 'switch-8x2g5', name: 'Switch 1', capacityGbps: 20 },
+      { key: 'sw2', model: 'switch-8x2g5', name: 'Switch 2', capacityGbps: 20 },
+    ],
+    links: [
+      { kind: 'eth', a: ['n1', 'eth0'], b: ['sw1', 'port_1'], speed: '2.5g' },
+      { kind: 'eth', a: ['n2', 'eth0'], b: ['sw2', 'port_1'], speed: '2.5g' },
+      { kind: 'uplink', a: ['sw1', 'port_7'], b: ['sw2', 'port_8'], speed: '2.5g' },
+      { kind: 'wan', a: ['sw1', 'port_8'], speed: '2.5g', peer: 'LAN (inferred)' },
+    ],
+    byNode: { 'node-1': { key: 'n1' }, 'node-2': { key: 'n2' } },
+  };
+  adapter.push({
+    t: 1000, intervalSeconds: 15,
+    nodes: {
+      'node-1': { ready: true, cores: 4, memBytes: 8e9, cpuTime: '2026-01-01T00:00:00Z', cpuNanoSeconds: 1e9, interfaces: [{ name: 'eno1', rxBytes: 1_000_000, txBytes: 0 }] },
+      'node-2': { ready: true, cores: 4, memBytes: 8e9, cpuTime: '2026-01-01T00:00:00Z', cpuNanoSeconds: 1e9, interfaces: [{ name: 'eno1', rxBytes: 1_000_000, txBytes: 0 }] },
+    },
+    pods: {},
+  }, { lab });
+  // Only node-2 has traffic (+3.75MB over 15s = 2 Mb/s); node-1 is silent
+  const s2 = adapter.push({
+    t: 1015, intervalSeconds: 15,
+    nodes: {
+      'node-1': { ready: true, cores: 4, memBytes: 8e9, cpuTime: '2026-01-01T00:00:15Z', cpuNanoSeconds: 2e9, interfaces: [{ name: 'eno1', rxBytes: 1_000_000, txBytes: 0 }] },
+      'node-2': { ready: true, cores: 4, memBytes: 8e9, cpuTime: '2026-01-01T00:00:15Z', cpuNanoSeconds: 2e9, interfaces: [{ name: 'eno1', rxBytes: 1_000_000 + 3_750_000, txBytes: 0 }] },
+    },
+    pods: {},
+  }, { lab });
+  assert.equal(s2.dev.sw1.ports['1'].active, false);   // node-1 idle -> port_1 inactive
+  assert.equal(s2.dev.sw2.ports['1'].active, true);    // node-2 active -> sw2 port_1 active
+  assert.equal(s2.dev.sw1.ports['7'].active, true);    // sw1->sw2 uplink active (carries sw2's traffic)
+  assert.equal(s2.dev.sw1.ports['8'].active, true);    // WAN port active (carries combined cluster traffic)
+  assert.ok(s2.dev.sw1.ports['8'].gbps >= 0.0019);
 });
