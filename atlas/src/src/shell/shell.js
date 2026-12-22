@@ -80,16 +80,22 @@ function onHover(e) {
 labelsEl.addEventListener('click', (e) => { const b = e.target.closest('.lb[data-id]'); if (b && !/^(band:|pending)/.test(b.dataset.id)) store.select(b.dataset.id, { from: 'label' }); });
 
 /* ---------------- panels and the camera's free space ---------------- */
-function layoutInsets() {
+function layoutInsets(instant = false) {
   const rr = root.getBoundingClientRect(), w = rr.width, h = rr.height;
   // the interface's breakpoints follow the root's own width, not the window's
   root.classList.toggle('w-lg', w <= 1380); root.classList.toggle('w-md', w <= 1100); root.classList.toggle('w-sm', w <= 760);
   const small = w <= 760, rect = (sel) => { const r = $(sel).getBoundingClientRect(); return { left: r.left - rr.left, right: r.right - rr.left, top: r.top - rr.top, bottom: r.bottom - rr.top }; };
   const shown = (sel) => $(sel).getClientRects().length > 0;
   const L = root.classList.contains('noleft') || !shown('#left') ? null : rect('#left'), R = root.classList.contains('noright') || !shown('#right') ? null : rect('#right');
-  const al = shown('#alti') ? rect('#alti') : { right: 0, top: h }, top = shown('#top') ? rect('#top').bottom : 0, tl = shown('#tl') ? rect('#tl').top : h;
+  const al = shown('#alti') ? rect('#alti') : { right: 0, top: h }, cam = shown('#camtools') ? rect('#camtools') : { left: w };
+  const top = shown('#top') ? rect('#top').bottom : 0, tl = shown('#tl') ? rect('#tl').top : h;
   // the back/forward pill floats in the world: it does not push the middle down
-  stage.insets({ l: small ? 0 : Math.max(L ? L.right : 0, al.right), r: R && !small ? w - R.left : 0, t: top, b: h - (small ? Math.min(tl, al.top) : tl) });
+  stage.insets({
+    l: small ? 0 : Math.max(L ? L.right : 0, al.right),
+    r: small ? 0 : Math.max(R ? w - R.left : 0, w - cam.left),
+    t: top,
+    b: h - (small ? Math.min(tl, al.top) : tl),
+  }, { instant });
   W.labels.resetSizes();
 }
 const ro = new ResizeObserver(() => !dead && layoutInsets());
@@ -610,7 +616,7 @@ store.on('data', async (d = {}) => {
   try { await W.build({ preserve: !!d.preserve }); } finally { stageEl.dataset.loading = ''; }
 });
 store.on('world', ({ what, preserve }) => {
-  if (what === 'built') { syncMetricMode(); renderAlti(); renderLeft(); renderRight(); tl.draw(); updateTop(); layoutInsets(); setHash(); if (!preserve) resetHistory(); }
+  if (what === 'built') { syncMetricMode(); renderAlti(); renderLeft(); renderRight(); tl.draw(); updateTop(); layoutInsets(!preserve); if (!preserve) { W.reset(true); resetHistory(); } setHash(); }
   if (what === 'alt') { renderAlti(); renderLeft(); renderRight(); setHash(); navUI(); commit(); }
   if (what === 'lens') { if (W.st.alt === 2) renderLeft(); renderRight(); setHash(); navUI(); commit(); }
   if (what === 'trace') { renderRight(); navUI(); }
