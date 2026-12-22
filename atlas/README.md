@@ -6,8 +6,8 @@
 
 - **Web:** Serves the prebuilt Atlas UI at `https://atlas.apps.<dns suffix>` with self-hosted fonts and meshopt-compressed 3D models (`app.tar.gz` + `models.tar.gz`, including `drop-ins/catalog.json` for extensible drop-in hardware models such as `minipc-1`, `switch-8x2g5`, `switch-8p`, and future contributor models like `minipc-2`).
 - **Cluster data:** Declares `needs: [cluster]` and reverse-proxies `/api/*` (`GET /api/cluster`, `GET /api/stats`) to `${need_cluster}`, provided by Jarvis core's opt-in `cluster-read` feature (`provide cluster cluster-read:http`). All rate calculations, 5-minute history, alerts, and switch estimates run client-side in the browser. Opening `/?source=sample` runs on built-in sample data even without a backend.
-- **Works out of the box (no hardware layout required):** Without a physical layout, `/lab.json` returns `404` and Atlas renders all cluster nodes on the Floor and Network elevations automatically.
-- **Optional physical layout (`lab.json`):** Any env can enable the Hardware elevation by sealing an optional Secret named `atlas-lab` (key `lab.json`, schema `jarvis.lab/1`) in `secrets/app-atlas/atlas-lab.sops.yaml` with `jarvis encrypt --folder app-atlas`. Mounted read-only at `/lab-config` (`optional: true`), it serves at `/lab.json` and updates automatically without rebuilding `atlas`.
+- **Works out of the box (all 3 elevations, zero layout config):** Without a physical layout, `/lab.json` returns `404` and Atlas dynamically synthesizes a logical **Hardware** shelf directly from Kubernetes `Node`s and DRA `ResourceSlice` GPUs (with inferred `switch-8x2g5` LAN switch(es) and live NIC-driven port telemetry), alongside the **Floor** and **Network** elevations. Nodes render as `minipc-1` by default, or use any registered model named by an optional `atlas.jarvis.io/model` Node label.
+- **Optional physical layout override (`lab.json`):** If an env wants exact physical rack/port cabling instead of the inferred shelf, seal an optional Secret named `atlas-lab` (key `lab.json`, schema `jarvis.lab/1`) in `secrets/app-atlas/atlas-lab.sops.yaml` with `jarvis encrypt --folder app-atlas`. Mounted read-only at `/lab-config` (`optional: true`), it serves at `/lab.json` and overrides the inferred layout without rebuilding `atlas`.
 - **Stateless:** Declares `volumes: []` and needs no backups.
 
 ## Example env entry
@@ -17,7 +17,7 @@ Enable `cluster-read` under `features` in `values/switches.yaml`, then add `atla
 ```yaml
 apps:
   atlas:
-    version: v0.1.0
+    version: v0.1.1
     grants:
       - provide cluster cluster-read:http
 ```

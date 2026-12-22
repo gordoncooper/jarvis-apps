@@ -12,10 +12,13 @@
 // 'playhead', 'select' ({ id, from }), 'hover' (id), 'locate' (id), 'world' (from the world: { what: 'built' |
 // 'alt' | 'lens' }), 'error' (a source's non-fatal problem).
 import { analyze } from '../data/analyze.js';
-import { assertLab } from '../data/lab.js';
+import { assertLab, synthesizeLab } from '../data/lab.js';
 
 export function createStore() {
   const fns = {};
+  let explicitLab = null;
+  const cloneLab = (layout) => ({ ...layout, devices: layout.devices.map((d) => ({ ...d })) });
+  const resolveLab = (A) => (explicitLab ? cloneLab(explicitLab) : (A?.nodes?.length ? synthesizeLab(A) : null));
   const S = {
     cluster: null,        // analysis of the cluster objects (data/analyze.js); null until loaded
     items: null,          // the raw objects it came from
@@ -35,14 +38,23 @@ export function createStore() {
       const prevSel = preserve ? S.sel : null;
       S.items = items; S.cluster = A;
       if (source) S.source = source;
+      if (!explicitLab) S.lab = resolveLab(A);
       S.join();
       if (prevSel && (A.R[prevSel] || S.lab?.byId?.[prevSel])) S.sel = prevSel;
       else S.sel = null;
       S.emit('data', { what: 'cluster', preserve });
       if (!preserve) S.select(null);
     },
-    /** Load the lab layout (jarvis.lab/1), or null for none. Throws, listing every problem, if it is not valid. */
-    setLab(layout) { if (layout) assertLab(layout); S.lab = layout ? { ...layout, devices: layout.devices.map((d) => ({ ...d })) } : null; S.join(); S.emit('data', { what: 'lab' }); },
+    /** Load an explicit lab layout (jarvis.lab/1), or null to synthesize one from the cluster's nodes. Throws if invalid. */
+    setLab(layout) {
+      if (layout) assertLab(layout);
+      explicitLab = layout ? cloneLab(layout) : null;
+      S.lab = resolveLab(S.cluster);
+      S.join();
+      S.emit('data', { what: 'lab' });
+    },
+    /** Reset any explicit lab before switching data sources (no rebuild emitted until the next setCluster/setLab). */
+    clearLab() { explicitLab = null; S.lab = null; },
     setMetrics(m) { S.metrics = m; S.emit('metrics', m); },
 
     /** Match lab devices to cluster nodes by InternalIP, then by name. */

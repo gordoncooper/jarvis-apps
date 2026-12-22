@@ -7,6 +7,7 @@
 
 export const LAB_SCHEMA = 'jarvis.lab/1';
 export const DEFAULT_NODE_MODEL = 'minipc-1';
+export const DEFAULT_SWITCH_MODEL = 'switch-8x2g5';
 
 /**
  * Known drop-in models and the ports a cable can plug into on each.
@@ -132,6 +133,98 @@ export function validateLab(lab) {
   if (wans > 1) err('links', `at most one wan link is supported (found ${wans})`);
 
   return { ok: errors.length === 0, errors };
+}
+
+function sanitizeKey(raw, fallback, used) {
+  let k = String(raw || '').replace(/[^a-z0-9_-]/gi, '-').replace(/^[^a-z0-9]+/i, '').slice(0, 56);
+  if (!k) k = fallback;
+  let out = k, n = 2;
+  while (used.has(out)) { out = `${k.slice(0, 52)}-${n++}`; }
+  used.add(out);
+  return out;
+}
+
+/**
+ * Dynamically synthesize a valid jarvis.lab/1 layout from live Kubernetes Nodes (and DRA GPUs)
+ * whenever no explicit lab layout is configured.
+ *
+ * - Each Node becomes a shelf box (using node label `atlas.jarvis.io/model` if it names a
+ *   registered node model, otherwise DEFAULT_NODE_MODEL) with GPU extras from ResourceSlice.
+ * - Minimal logical 8-port 2.5G switch(es) are inferred to connect the nodes and a LAN uplink,
+ *   chaining extra switches automatically when a cluster has more than 7 nodes.
+ */
+export function synthesizeLab(A, { name = 'cluster' } = {}) {
+  const rawNodes = Array.isArray(A?.nodes) ? A.nodes.slice() : [];
+  rawNodes.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' }));
+
+  const usedKeys = new Set();
+  const devices = [];
+  const links = [];
+
+  const nodeDevs = rawNodes.map((n, idx) => {
+    const labelModel = n.labels?.['atlas.jarvis.io/model'];
+    const model = (labelModel && LAB_MODELS[labelModel]?.kind === 'node') ? labelModel : DEFAULT_NODE_MODEL;
+    const key = sanitizeKey(n.short || n.name, `node-${idx + 1}`, usedKeys);
+    const extras = (n.gpus || []).map((g) => ({
+      name: g.product + (g.memory ? ` (${g.memory})` : ''),
+    }));
+    const dev = {
+      key,
+      model,
+      name: n.short || n.name,
+      node: { name: n.name, ...(n.ip && IPV4.test(n.ip) ? { ip: n.ip } : {}) },
+      ...(extras.length ? { extras } : {}),
+    };
+    devices.push(dev);
+    return dev;
+  });
+
+  if (nodeDevs.length > 0) {
+    const swSpec = LAB_MODELS[DEFAULT_SWITCH_MODEL];
+    const swPortCount = swSpec?.ports?.length || 8;
+    // Reserve port_8 for WAN on the first switch (or incoming uplink on chained switches),
+    // and port_7 for outgoing uplink whenever more nodes remain than fit on the current switch.
+    const switches = [];
+    let cursor = 0;
+    let swIdx = 0;
+    while (cursor < nodeDevs.length) {
+      swIdx++;
+      const remaining = nodeDevs.length - cursor;
+      const needsNext = remaining > (swPortCount - 1);
+      const nodeSlots = needsNext ? (swPortCount - 2) : (swPortCount - 1);
+      const swKey = sanitizeKey(`sw-${swIdx}`, `sw-${swIdx}`, usedKeys);
+      const swDev = {
+        key: swKey,
+        model: DEFAULT_SWITCH_MODEL,
+        name: swIdx === 1 && !needsNext ? 'LAN switch' : `LAN switch ${swIdx}`,
+        capacityGbps: 20,
+      };
+      devices.push(swDev);
+      switches.push(swDev);
+
+      const batch = nodeDevs.slice(cursor, cursor + nodeSlots);
+      batch.forEach((nd, i) => {
+        const nodePort = LAB_MODELS[nd.model]?.ports?.[0] || 'eth0';
+        links.push({ kind: 'eth', a: [nd.key, nodePort], b: [swKey, `port_${i + 1}`], speed: '2.5g' });
+      });
+      if (swIdx === 1) {
+        links.push({ kind: 'wan', a: [swKey, `port_${swPortCount}`], speed: '2.5g', peer: 'LAN (inferred)' });
+      } else {
+        const prevSw = switches[swIdx - 2];
+        links.push({ kind: 'uplink', a: [prevSw.key, `port_${swPortCount - 1}`], b: [swKey, `port_${swPortCount}`], speed: '2.5g' });
+      }
+      cursor += batch.length;
+    }
+  }
+
+  return {
+    schema: LAB_SCHEMA,
+    name,
+    arrangement: 'shelf-on-edge',
+    synthetic: true,
+    devices,
+    links,
+  };
 }
 
 /** Validate a layout or throw one Error listing every problem. */

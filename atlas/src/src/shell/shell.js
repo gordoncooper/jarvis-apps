@@ -11,7 +11,7 @@ import { row as rowHTML, cardHTML, tilesHTML, drawSparks, copyText } from './wid
 import { sampleSource, itemsOf, DUMP_COMMAND } from '../data/source.js';
 import { LAB_MODELS, modelSpec } from '../data/lab.js';
 import { createStage } from '../gfx/stage.js';
-import { createAtlas, ALTS, ALL_METRICS, METRICS, metricsFor, NET_LENSES } from '../world/atlas.js';
+import { createAtlas, ALTS, ALL_METRICS, metricsFor, NET_LENSES } from '../world/atlas.js';
 import { EK } from '../world/net.js';
 import { KEY_HTML } from '../world/key.js';
 import { createTimeline } from './timeline.js';
@@ -221,6 +221,7 @@ let lastMetricSig = '';
 function activeMetrics() { return metricsFor(store.metrics); }
 function syncMetricMode() {
   const list = activeMetrics();
+  lastMetricSig = list.map((x) => x.id).join(',');
   if (!list.some((x) => x.id === W.st.mode)) {
     const swap = W.st.mode === 'temp' ? 'mem' : W.st.mode === 'power' ? 'disk' : W.st.mode === 'mem' ? 'temp' : W.st.mode === 'disk' ? 'power' : 'cpu';
     W.setMode(list.some((x) => x.id === swap) ? swap : 'cpu');
@@ -240,15 +241,22 @@ function renderLeft() {
   const a = W.st.alt, A = W.A, hw = W.hw;
   let h = `<h1 class="ph">${esc(ALTS[a].t)}</h1><p class="pd">${esc(ALTS[a].d)}</p>`;
   if (a === 0) {
-    h += metricSeg() + `<h3>On the shelf</h3>` + devRows(hw.devices) +
-      `<div class="toggles">${sw('tFlows', 'Flows', 'Traffic on the Ethernet, power on the cords', W.st.flows)}${sw('tLabels', 'Labels', 'Names and readings over each box', W.st.labels)}</div>
-      <p class="note">Cabling and which box is which come from the env's lab layout file: they cannot be read from Kubernetes.</p>`;
+    const synth = !!W.lab?.synthetic;
+    h += metricSeg() + `<h3>${synth ? 'Logical shelf (inferred)' : 'On the shelf'}</h3>` + devRows(hw.devices) +
+      `<div class="toggles">${sw('tFlows', 'Flows', store.metrics?.totals.watts != null ? 'Traffic on the Ethernet, power on the cords' : 'Traffic on the Ethernet cables', W.st.flows)}${sw('tLabels', 'Labels', 'Names and readings over each box', W.st.labels)}</div>
+      <p class="note">${synth ? 'Logical shelf inferred from Kubernetes nodes and GPUs. Physical cabling cannot be read from the cluster.' : 'Cabling and which box is which come from the env\'s lab layout file: they cannot be read from Kubernetes.'}</p>`;
   } else if (a === 1) {
     const nodes = hw.devices.filter((d) => d.kind === 'node'), sws = hw.devices.filter((d) => d.kind !== 'node');
+    const activeM = ALL_METRICS.find((x) => x.id === W.st.mode) || ALL_METRICS[0];
+    const cableNote = W.lab?.synthetic
+      ? 'The lines show logical switch links inferred from the cluster\'s nodes, pulsing with each node\'s traffic.'
+      : W.hasLab
+        ? 'The lines are the real cables, pulsing with each link\'s traffic.'
+        : 'This cluster has no lab layout, so its nodes are drawn as generic machines.';
     h += metricSeg() + `<h3>Nodes</h3>` + devRows(nodes) + (sws.length ? `<h3>Switches</h3>` + devRows(sws) : '') +
       (W.pending.length ? `<h3>Not scheduled</h3>${W.pending.map((p) => rowHTML(p.id, p.name, p.ns + (p.phase ? ' · ' + p.phase : ''), '', 'warn')).join('')}` : '') +
       `<div class="toggles">${sw('tLabels', 'Labels', 'Node names and readings', W.st.labels)}</div>
-      <p class="note">Each pod stands on the node that runs it: white, pink on the host network, amber or red when it is unhealthy. The glow under a node is its ${esc(METRICS.find((x) => x.id === W.st.mode).t.toLowerCase())}. ${W.hasLab ? 'The lines are the real cables, pulsing with each link\'s traffic.' : 'This cluster has no lab layout, so its nodes are drawn as generic machines.'}</p>`;
+      <p class="note">Each pod stands on the node that runs it: white, pink on the host network, amber or red when it is unhealthy. The glow under a node is its ${esc(activeM.t.toLowerCase())}. ${cableNote}</p>`;
   } else {
     const ls = W.net.lensesNow();
     const badge = (l) => {
@@ -281,7 +289,7 @@ function refreshLeft() {
 }
 leftBody.addEventListener('click', (e) => {
   const t = e.target.closest('[data-mode],[data-lens],[data-preset],[data-group],[data-color],[data-go]'); if (!t) return;
-  if (t.dataset.mode) { W.setMode(t.dataset.mode); renderLeft(); tl.draw(); setHash(); commit(); }
+  if (t.dataset.mode) { setModeUI(t.dataset.mode); }
   else if (t.dataset.lens) { W.setLens(t.dataset.lens); }
   else if (t.dataset.group) { const ks = t.dataset.group.split(','), on = !ks.every((k) => W.st.layers[k]); ks.forEach((k) => (W.st.layers[k] = on ? 1 : 0)); W.applyLens(); }
   else if (t.dataset.preset) { const P = W.net.PRESET[t.dataset.preset]; Object.keys(W.st.layers).forEach((k) => (W.st.layers[k] = P.ks.includes(k) ? 1 : 0)); W.applyLens(); }
@@ -312,8 +320,11 @@ function card(id) {
       actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   if (id === 'lab:router') {
-    const l = W.lab.links.find((x) => x.kind === 'wan');
-    return { kind: 'From the lab layout', title: 'Router · LAN', made: 'Where the lab meets the rest of the network. Traffic from outside comes in here and down the switches to the node that publishes the port. Kubernetes cannot see it; the layout names it.',
+    const l = W.lab.links.find((x) => x.kind === 'wan'), synth = !!W.lab?.synthetic;
+    return { kind: synth ? 'Inferred from cluster' : 'From the lab layout', title: 'Router · LAN',
+      made: synth
+        ? 'Logical LAN uplink inferred from the cluster. Physical cabling cannot be read from Kubernetes.'
+        : 'Where the lab meets the rest of the network. Traffic from outside comes in here and down the switches to the node that publishes the port. Kubernetes cannot see it; the layout names it.',
       rows: l ? [['Cabled to', `${W.hw.devices.find((d) => d.key === l.a[0])?.name || l.a[0]} ${l.a[1]}`], ['Link', l.speed], ['Peer', l.peer || 'not named']] : [], actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   if (id.startsWith('seg:')) {
@@ -323,7 +334,13 @@ function card(id) {
       made: 'One stretch of cable that several paths share. Selecting it lights every path that runs through it.',
       rows: [['Carries', fs.map((f) => f.meta.t).join('\n')], ['Read from', 'The lab layout for the cabling; ' + (fs[0] ? W.net.RF[fs[0].k] : '')]], actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
-  const d = dv && !dv.nodeRec ? { k: 'Switch', t: dv.name, made: 'A physical device from the lab layout. It is not part of Kubernetes, so only the layout and its own telemetry describe it.', rows: [] } : W.net.describe(id);
+  const d = dv && !dv.nodeRec
+    ? { k: W.lab?.synthetic ? 'Switch (inferred)' : 'Switch', t: dv.name,
+        made: W.lab?.synthetic
+          ? 'A logical LAN switch inferred to connect the cluster\'s nodes. Port load reflects each connected node\'s live NIC traffic.'
+          : 'A physical device from the lab layout. It is not part of Kubernetes, so only the layout and its own telemetry describe it.',
+        rows: [] }
+    : W.net.describe(id);
   const c = { kind: d.k, title: d.t, made: d.made, rows: (d.rows || []).slice(), cmd: d.cmd, actions: [], sections: [] };
   if (dv || r?.kind === 'Node') {
     const s = store.status(id); c.status = { s: s.s, t: r?.kind === 'Node' && s.s === 'ok' ? 'READY' : STX[s.s] };
@@ -332,14 +349,14 @@ function card(id) {
   } else if (A.st[id]) c.status = { s: A.st[id], t: STATUS_TEXT[A.st[id]] };
   const a = W.st.alt;
   if (dv) {
-    c.rows.unshift(['Hardware', modelLabel(dv) + ' · ' + dv.key + (dv.layout.extras ? ', ' + dv.layout.extras.map((e) => e.name).join(', ') : '') + (W.lab.synthetic ? ' (generic: no lab layout)' : '')]);
+    c.rows.unshift(['Hardware', modelLabel(dv) + ' · ' + dv.key + (dv.layout.extras ? ', ' + dv.layout.extras.map((e) => e.name).join(', ') : '') + (W.lab.synthetic ? ' (inferred)' : '')]);
     c.tiles = tiles(dv);
     if (dv.kind === 'node' && r) {
       const pods = r.pods.filter((p) => !p.svclb), lb = r.pods.length - pods.length;
       if (pods.length) c.sections.push({ h: `Pods (${pods.length}${lb ? ` and ${lb} svclb` : ''})`, html: `<div class="pods">${pods.map((p) => `<button type="button" class="pod" data-go="${esc(p.id)}" title="${esc(p.ns + '/' + p.name)}"><i style="background:${A.st[p.id] === 'bad' ? '#ff4d5e' : A.st[p.id] === 'warn' ? '#ffc233' : p.hostNet ? '#ff6fb5' : '#dde5f0'}"></i>${esc(p.name.replace(/-[a-z0-9]{8,10}-[a-z0-9]{5}$/, ''))}</button>`).join('')}</div>` });
     }
     const x = store.at(dv.key);
-    if (x?.ports) c.sections.push({ h: 'Ports', html: `<table class="pt"><thead><tr><th>Port</th><th>To</th><th>Link</th><th class="r">Load</th></tr></thead><tbody>${Object.entries(x.ports).map(([p, v]) => `<tr><td>${p}</td><td>${esc(hw.devices.find((q) => q.key === v.peer)?.name || v.peer || '')}</td><td>${esc(v.link)}</td><td class="r"><span class="ub"><i style="width:${(clamp(v.util, 0, 1) * 100).toFixed(0)}%;background:${rampCSS(v.util)}"></i></span>${Math.round(v.util * 100)}%</td></tr>`).join('')}</tbody></table>` });
+    if (x?.ports) c.sections.push({ h: 'Ports', html: `<table class="pt"><thead><tr><th>Port</th><th>To</th><th>Link</th><th class="r">Load</th></tr></thead><tbody>${Object.entries(x.ports).map(([p, v]) => { const pct = Math.round(v.util * 100); const lbl = pct > 0 ? `${pct}%` : v.active && v.gbps != null ? (v.gbps >= 0.001 ? `${Math.round(v.gbps * 1000)} Mb/s` : '<1%') : '0%'; return `<tr><td>${p}</td><td>${esc(hw.devices.find((q) => q.key === v.peer)?.name || v.peer || '')}</td><td>${esc(v.link)}</td><td class="r"><span class="ub"><i style="width:${(clamp(v.util, 0, 1) * 100).toFixed(0)}%;background:${rampCSS(v.util)}"></i></span>${lbl}</td></tr>`; }).join('')}</tbody></table>` });
     c.actions.push({ act: 'locate', t: store.located.has(id) ? 'Stop locating' : 'Locate', pressed: store.located.has(id) });
     if (a !== 0 && W.hasLab) c.actions.push({ act: 'alt0', t: 'See the box' });
     if (a !== 1) c.actions.push({ act: 'alt1', t: 'On the Floor' });
@@ -385,13 +402,14 @@ function tiles(dv) {
     const t2 = x.temp != null
       ? { k: 'Temp', v: x.temp.toFixed(0), u: '°C', spark: m.h.temp, max: 100, color: '#ff8a1f' }
       : { k: 'Memory', v: x.mem != null ? Math.round(x.mem) : '–', u: x.mem != null ? '%' : '', spark: m.h.mem, max: 100, color: '#7a8bff' };
+    const netG = (x.rx || 0) + (x.tx || 0);
     const t4 = x.w != null
       ? { k: 'Power', v: x.w.toFixed(1), u: 'W', spark: m.h.w, color: '#ff9f43' }
-      : { k: 'Disk', v: x.disk != null ? Math.round(x.disk) : '–', u: x.disk != null ? '%' : '', color: '#ff9f43' };
+      : { k: 'Disk', v: x.disk != null ? Math.round(x.disk) : '–', u: x.disk != null ? '%' : '', spark: m.h.disk, max: 100, color: '#ff9f43' };
     return [
-      { k: 'CPU', v: Math.round(x.cpu || 0), u: '%', spark: m.h.cpu, max: 100, color: '#3ddc84' },
+      { k: 'CPU', v: x.cpu != null ? Math.round(x.cpu) : '–', u: x.cpu != null ? '%' : '', spark: m.h.cpu, max: 100, color: '#3ddc84' },
       t2,
-      { k: 'Network', v: ((x.rx || 0) + (x.tx || 0)).toFixed(2), u: 'Gb/s', spark: m.h.net, max: 5, color: '#4fd8ff' },
+      { k: 'Network', v: netG >= 1 ? netG.toFixed(2) : Math.round(netG * 1000), u: netG >= 1 ? 'Gb/s' : 'Mb/s', spark: m.h.net, max: 2.5, color: '#4fd8ff' },
       t4,
     ];
   }
@@ -447,12 +465,24 @@ rightBody.addEventListener('click', (e) => {
 });
 
 /* ---------------- timeline ---------------- */
+function setModeUI(m) {
+  if (!ALL_METRICS.some((x) => x.id === m)) return;
+  W.setMode(m);
+  if (W.st.alt < 2) renderLeft();
+  tl.draw();
+  setHash();
+  commit();
+}
 function tlValue(d, i, md, text) {
   const H = d.h, f = (v, s, k) => (text ? s : v / k);
   if (d.kind === 'node') {
     if (md === 'temp') { const v = H.temp?.[i]; return v == null ? null : text ? Math.round(v) + ' °C' : (v - 30) / 60; }
     if (md === 'mem') { const v = H.mem?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
-    if (md === 'net') { const v = H.net?.[i]; return v == null ? null : f(v, v.toFixed(2) + ' Gb/s', 5); }
+    if (md === 'net') {
+      const v = H.net?.[i];
+      if (v == null) return null;
+      return text ? (v >= 1 ? v.toFixed(2) + ' Gb/s' : Math.round(v * 1000) + ' Mb/s') : Math.sqrt(clamp(v / 2.5, 0, 1));
+    }
     if (md === 'power') { const v = H.w?.[i]; return v == null ? null : f(v, v.toFixed(1) + ' W', 60); }
     if (md === 'disk') { const v = H.disk?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
     const v = H.cpu?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100);
@@ -462,16 +492,20 @@ function tlValue(d, i, md, text) {
 }
 const tl = createTimeline($('#tl'), store, {
   rows: () => (W.built ? W.hw.devices.filter((d) => store.metrics?.dev[d.key]).map((d) => ({ id: d.id, key: d.key, name: d.nodeRec?.short || d.name })) : []),
-  value: tlValue, mode: () => W.st.mode, describe: (m) => (ALL_METRICS.find((x) => x.id === m) || ALL_METRICS[0]).t + (m === 'net' || m === 'power' ? ' (switches: throughput)' : ''),
+  value: tlValue,
+  mode: () => W.st.mode,
+  metrics: activeMetrics,
+  onMode: setModeUI,
+  describe: (m) => (ALL_METRICS.find((x) => x.id === m) || ALL_METRICS[0]).t + (W.hw?.devices.some((d) => d.kind === 'switch') && m !== 'power' ? ' (switches: tput)' : ''),
   onSelect: (id) => go(id),
 });
 
 /* ---------------- top bar ---------------- */
 function updateTop() {
-  const A = store.cluster, m = store.metrics, own = store.source.kind !== 'sample';
-  $('#srcName').textContent = own ? store.source.name.toUpperCase() : 'SAMPLE DATA';
+  const A = store.cluster, m = store.metrics, kind = store.source.kind, own = kind !== 'sample';
+  $('#srcName').textContent = kind === 'live' ? 'LIVE CLUSTER' : kind === 'sample' ? 'SAMPLE CLUSTER' : store.source.name.toUpperCase();
   $('#srcBtn').classList.toggle('own', own);
-  $('#ctxName').textContent = 'k3s · ' + (store.lab?.name || (own ? 'your cluster' : 'cluster'));
+  $('#ctxName').textContent = 'k3s · ' + ((!store.lab?.synthetic && store.lab?.name) || (kind === 'live' ? 'cluster' : kind === 'own' ? 'loaded' : 'sample'));
   const rBtn = $('#refreshBtn');
   if (rBtn) {
     const liveSrc = store.source.kind === 'live' && typeof source.refresh === 'function';
@@ -550,7 +584,7 @@ store.on('data', async (d = {}) => {
   try { await W.build({ preserve: !!d.preserve }); } finally { stageEl.dataset.loading = ''; }
 });
 store.on('world', ({ what, preserve }) => {
-  if (what === 'built') { renderAlti(); renderLeft(); renderRight(); tl.draw(); updateTop(); layoutInsets(); setHash(); if (!preserve) resetHistory(); }
+  if (what === 'built') { syncMetricMode(); renderAlti(); renderLeft(); renderRight(); tl.draw(); updateTop(); layoutInsets(); setHash(); if (!preserve) resetHistory(); }
   if (what === 'alt') { renderAlti(); renderLeft(); renderRight(); setHash(); navUI(); commit(); }
   if (what === 'lens') { if (W.st.alt === 2) renderLeft(); renderRight(); setHash(); navUI(); commit(); }
 });
@@ -563,8 +597,12 @@ store.on('select', ({ id, from }) => {
 });
 store.on('metrics', () => {
   const sig = activeMetrics().map((x) => x.id).join(',');
-  if (W.built && sig !== lastMetricSig) { syncMetricMode(); if (W.st.alt < 2) renderLeft(); }
-  W.tick(); refreshLeft(); renderRight(true); updateTop();
+  if (W.built && sig !== lastMetricSig) {
+    syncMetricMode();
+    if (W.st.alt < 2) renderLeft();
+    setHash();
+  }
+  W.tick(); refreshLeft(); renderRight(true); tl.draw(); updateTop();
 });
 store.on('playhead', () => { W.tick(); refreshLeft(); renderRight(true); updateTop(); });
 store.on('locate', () => { W.tick(); refreshLeft(); renderRight(); });
@@ -627,6 +665,8 @@ function commands() {
   if (store.sel && W.hw.byId(selNode())) out.push({ t: store.located.has(selNode()) ? 'Stop locating' : 'Locate the selection', k: 'I', run: () => store.toggleLocate(selNode()) });
   if (store.metrics) out.push({ t: store.paused ? 'Resume live data' : 'Pause live data', k: 'Space', run: togglePause });
   if (store.playT != null) out.push({ t: 'Back to live', k: 'End', run: () => store.setPlay(null) });
+  if (liveSource && store.source.kind !== 'live') out.push({ t: 'Switch to live cluster', k: 'Data', run: () => backToLive() });
+  if (store.source.kind !== 'sample') out.push({ t: 'Switch to sample cluster', k: 'Data', run: () => backToSample() });
   if (H.i > 0) out.unshift({ t: 'Back', k: 'Alt+←', run: back });
   if (H.i < H.list.length - 1) out.unshift({ t: 'Forward', k: 'Alt+→', run: forward });
   out.push({ t: 'Reset the camera', k: 'R', run: () => { W.reset(); commit(true); } },
@@ -677,7 +717,7 @@ function openHelp() {
     <dt>Mouse</dt><dd>drag to turn · right or middle drag (or Shift + drag) to pan · wheel to zoom toward the pointer · double-click to fly to something</dd>
     <dt><span class="kbd">Alt</span> <span class="kbd">←</span> <span class="kbd">→</span></dt><dd>back and forward through what you looked at: elevation, lens, selection and camera (Backspace and the mouse's back button go back too)</dd>
     <dt><span class="kbd">↑</span> <span class="kbd">↓</span></dt><dd>rise or descend an elevation (PageUp, PageDown too)</dd>
-    <dt><span class="kbd">1</span>–<span class="kbd">9</span></dt><dd>Network: lenses · Hardware and Floor: CPU, temperature, network, power</dd>
+    <dt><span class="kbd">1</span>–<span class="kbd">9</span></dt><dd>Network: lenses · Hardware and Floor: ${esc(activeMetrics().map((m) => m.t.toLowerCase()).join(', '))}</dd>
     <dt><span class="kbd">⌘K</span> <span class="kbd">/</span></dt><dd>search everything and run commands</dd>
     <dt><span class="kbd">F</span></dt><dd>fly to the selection</dd>
     <dt><span class="kbd">X</span></dt><dd>X-ray on or off: while something is selected, what it does not touch turns see-through</dd>
@@ -696,20 +736,27 @@ function openHelp() {
 }
 $('#helpOpen').addEventListener('click', openHelp);
 function openSrc() {
-  const A = store.cluster, own = store.source.kind !== 'sample';
-  $('#srcSub').textContent = own ? `Showing ${store.source.name}. Nothing here left this tab.` : 'Showing the sample: a seven-node home lab running Jarvis, read the way discovery would read it. Telemetry is simulated.';
+  const A = store.cluster, kind = store.source.kind;
+  $('#srcSub').textContent = kind === 'live'
+    ? 'Showing live cluster data (read-only via cluster-read).'
+    : kind === 'own'
+      ? `Showing ${store.source.name}. Nothing here left this tab.`
+      : 'Showing the sample cluster: an example seven-node cluster running Jarvis, with simulated telemetry.';
   $('#srcDet').innerHTML = A?.det.map((d) => `<button type="button" data-go="det:${esc(d.id)}"${d.id === 'jarvis' ? ' class="j"' : ''}><i></i>${esc(d.t)}</button>`).join('') || '';
   $('#dumpCmd').textContent = DUMP_COMMAND; $('#loadMsg').textContent = '';
+  $('#liveBtn').hidden = !liveSource || kind === 'live';
+  $('#backBtn').hidden = kind === 'sample';
   $('#srcDlg').showModal();
 }
 if (opts.dataDialog !== false) $('#srcBtn').addEventListener('click', openSrc);
 else { $('#srcBtn').removeAttribute('aria-haspopup'); $('#srcBtn').disabled = true; }
+const liveSource = opts.source?.kind === 'live' ? opts.source : null;
 let source = opts.source || NO_SOURCE;
 async function loadOwn(items, name) {
   try {
     source.stop(); source = { kind: 'own', start: async () => {}, stop() {} };
     store.setMetrics(null); store.setPlay(null);
-    store.lab = null;
+    store.clearLab();
     store.setCluster(items, { kind: 'own', name });
     $('#loadMsg').textContent = `Read ${items.length} objects from ${name}.`;
     setTimeout(() => $('#srcDlg').close(), 700);
@@ -717,9 +764,25 @@ async function loadOwn(items, name) {
 }
 async function backToSample() {
   source.stop(); source = sampleSource();
-  store.lab = null;
+  store.setMetrics(null); store.setPlay(null);
+  store.clearLab();
   await source.start(store);
-  $('#loadMsg').textContent = 'Back on the sample.';
+  $('#loadMsg').textContent = 'Switched to sample cluster.';
+  setTimeout(() => $('#srcDlg').close(), 400);
+}
+async function backToLive() {
+  if (!liveSource) return;
+  try {
+    $('#loadMsg').textContent = 'Reconnecting to live cluster…';
+    source.stop(); source = liveSource;
+    store.setMetrics(null); store.setPlay(null);
+    store.clearLab();
+    await source.start(store);
+    $('#loadMsg').textContent = 'Switched to live cluster.';
+    setTimeout(() => $('#srcDlg').close(), 400);
+  } catch (e) {
+    $('#loadMsg').textContent = "Couldn't reconnect: " + e.message;
+  }
 }
 async function readFiles(list) { let items = []; const names = []; for (const f of list) { items = items.concat(itemsOf(await f.text())); names.push(f.name); } return { items, name: names.join(', ') }; }
 $('#files').addEventListener('change', async (e) => { try { const r = await readFiles(e.target.files); loadOwn(r.items, r.name); } catch (x) { $('#loadMsg').textContent = "Couldn't read that: " + x.message; } });
@@ -728,6 +791,7 @@ const drop = $('#drop');
 ['dragleave', 'drop'].forEach((t) => drop.addEventListener(t, () => drop.classList.remove('on')));
 drop.addEventListener('drop', async (e) => { e.preventDefault(); try { const r = await readFiles(e.dataTransfer.files); loadOwn(r.items, r.name); } catch (x) { $('#loadMsg').textContent = "Couldn't read that: " + x.message; } });
 $('#loadBtn').addEventListener('click', () => { try { loadOwn(itemsOf($('#paste').value), 'pasted JSON'); } catch (x) { $('#loadMsg').textContent = "Couldn't read that: " + x.message; } });
+$('#liveBtn').addEventListener('click', backToLive);
 $('#backBtn').addEventListener('click', backToSample);
 
 /* ---------------- keys ---------------- */
@@ -744,7 +808,7 @@ on(window, 'keydown', (e) => {
   else if (/^[1-9]$/.test(k)) {
     const i = +k - 1;
     if (W.st.alt === 2) { const l = W.net.lensesNow()[i]; if (l) W.setLens(l.id); }
-    else if (activeMetrics()[i]) { W.setMode(activeMetrics()[i].id); renderLeft(); tl.draw(); setHash(); commit(); }
+    else if (activeMetrics()[i]) { setModeUI(activeMetrics()[i].id); }
   }
   else if (k === '/') { e.preventDefault(); openPal(); }
   else if (k === '?') openHelp();
@@ -793,7 +857,7 @@ const started = (async () => {
 const actions = {
   setElevation(a) { W.setAlt(typeof a === 'number' ? a : ALT_IDS.indexOf(a)); },
   setLens(id) { W.setLens(id); },
-  setMode(m) { if (!ALL_METRICS.some((x) => x.id === m)) return; W.setMode(m); renderLeft(); tl.draw(); setHash(); commit(); },
+  setMode(m) { setModeUI(m); },
   setLayers(layers) { for (const [k, v] of Object.entries(layers)) if (k in W.st.layers) W.st.layers[k] = v ? 1 : 0; W.applyLens(); },
   setPreset(name) { const P = W.net?.PRESET[name]; if (!P) return; Object.keys(W.st.layers).forEach((k) => (W.st.layers[k] = P.ks.includes(k) ? 1 : 0)); W.applyLens(); },
   setColorBy(c) { W.st.colorBy = c; W.applyLens(); },

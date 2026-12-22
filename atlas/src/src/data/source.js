@@ -15,6 +15,8 @@ import { isSwitchModel, registerCatalog } from './lab.js';
 
 const VIRTUAL_IFACE_RE = /^(lo|flannel|cni|veth|docker|tailscale|kube-ipvs|cilium|wg|virbr|br-|cali)/;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+/** Minimum traffic (Gb/s, ~50 Kb/s) treated as active on a node NIC, switch port, or uplink LED. */
+export const ACTIVE_NET_GBPS = 0.00005;
 
 class Ring {
   constructor(n = HISTORY) { this.a = new Float32Array(n); this.n = n; this.len = 0; this.i = 0; }
@@ -27,7 +29,10 @@ class Ring {
   }
   slice() {
     const o = new Array(this.len);
-    for (let j = 0; j < this.len; j++) o[j] = Number(this.a[(this.i - this.len + j + this.n) % this.n].toFixed(2));
+    for (let j = 0; j < this.len; j++) {
+      const v = this.a[(this.i - this.len + j + this.n) % this.n];
+      o[j] = Number.isNaN(v) ? null : Number(v.toFixed(2));
+    }
     return o;
   }
 }
@@ -101,88 +106,135 @@ export function createStatsAdapter() {
         const prev = prevNodes.get(nodeName);
         const cores = Math.max(1, Number(n.cores || 1));
         const memBytes = Math.max(1, Number(n.memBytes || 1));
-        const cpuNs = Number(n.cpuNanoSeconds || 0);
+        const hasCpu = typeof n.cpuNanoSeconds === 'number' && Number.isFinite(n.cpuNanoSeconds);
+        const hasMem = typeof n.memWorkingSetBytes === 'number' && Number.isFinite(n.memWorkingSetBytes);
+        const hasDisk = typeof n.fsCapacityBytes === 'number' && n.fsCapacityBytes > 0 && typeof n.fsUsedBytes === 'number' && Number.isFinite(n.fsUsedBytes);
+        const hasNet = Array.isArray(n.interfaces);
+
         const cpuTimeMs = n.cpuTime ? Date.parse(n.cpuTime) : NaN;
         const prevTimeMs = prev?.cpuTimeMs;
         const nodeDt = Number.isFinite(cpuTimeMs) && Number.isFinite(prevTimeMs) && cpuTimeMs > prevTimeMs
           ? (cpuTimeMs - prevTimeMs) / 1000
-          : dt;
+          : (prev?.sampleT != null && sampleT > prev.sampleT ? sampleT - prev.sampleT : dt);
 
-        let cpu = 0;
-        if (prev && cpuNs >= prev.cpuNs && nodeDt > 0) {
-          cpu = clamp(((cpuNs - prev.cpuNs) / (nodeDt * 1e9 * cores)) * 100, 0, 100);
-        } else if (n.cpuUsageNanoCores) {
-          cpu = clamp((Number(n.cpuUsageNanoCores) / (cores * 1e9)) * 100, 0, 100);
+        // When cluster-read omits kubelet counters (temporary kubelet failure), hold the previous
+        // baseline intact so recovery never produces a counter-reset spike.
+        let cpu = prev?.lastCpu ?? null;
+        if (hasCpu) {
+          if (prev?.cpuNs != null && n.cpuNanoSeconds >= prev.cpuNs && nodeDt > 0) {
+            cpu = clamp(((n.cpuNanoSeconds - prev.cpuNs) / (nodeDt * 1e9 * cores)) * 100, 0, 100);
+          } else if (typeof n.cpuUsageNanoCores === 'number' && Number.isFinite(n.cpuUsageNanoCores)) {
+            cpu = clamp((n.cpuUsageNanoCores / (cores * 1e9)) * 100, 0, 100);
+          } else if (cpu == null) {
+            cpu = 0;
+          }
+        } else if (typeof n.cpuUsageNanoCores === 'number' && Number.isFinite(n.cpuUsageNanoCores)) {
+          cpu = clamp((n.cpuUsageNanoCores / (cores * 1e9)) * 100, 0, 100);
         }
 
-        const mem = clamp((Number(n.memWorkingSetBytes || 0) / memBytes) * 100, 0, 100);
-        const disk = Number(n.fsCapacityBytes || 0) > 0
-          ? clamp((Number(n.fsUsedBytes || 0) / Number(n.fsCapacityBytes)) * 100, 0, 100)
-          : null;
+        const mem = hasMem
+          ? clamp((n.memWorkingSetBytes / memBytes) * 100, 0, 100)
+          : (prev?.lastMem ?? null);
+        const disk = hasDisk
+          ? clamp((n.fsUsedBytes / n.fsCapacityBytes) * 100, 0, 100)
+          : (prev?.lastDisk ?? null);
 
-        let phys = sumInterfaces(n.interfaces, (name) => !VIRTUAL_IFACE_RE.test(name));
-        if (!phys.matched) phys = sumInterfaces(n.interfaces, (name) => name !== 'lo');
-        const fl = sumInterfaces(n.interfaces, (name) => name.startsWith('flannel'));
-
-        let rx = 0, tx = 0;
-        if (prev && nodeDt > 0) {
-          if (phys.rx >= prev.physRx) rx = ((phys.rx - prev.physRx) * 8) / (nodeDt * 1e9);
-          if (phys.tx >= prev.physTx) tx = ((phys.tx - prev.physTx) * 8) / (nodeDt * 1e9);
-          if (fl.matched) {
-            hasFlannel = true;
-            const flRx = fl.rx >= prev.flRx ? ((fl.rx - prev.flRx) * 8) / (nodeDt * 1e9) : 0;
-            const flTx = fl.tx >= prev.flTx ? ((fl.tx - prev.flTx) * 8) / (nodeDt * 1e9) : 0;
-            ewGbps += flRx + flTx;
+        let rx = prev?.lastRx ?? 0, tx = prev?.lastTx ?? 0;
+        let nextPhysRx = prev?.physRx ?? null, nextPhysTx = prev?.physTx ?? null;
+        let nextFlRx = prev?.flRx ?? null, nextFlTx = prev?.flTx ?? null;
+        if (hasNet) {
+          let phys = sumInterfaces(n.interfaces, (name) => !VIRTUAL_IFACE_RE.test(name));
+          if (!phys.matched) phys = sumInterfaces(n.interfaces, (name) => name !== 'lo');
+          const fl = sumInterfaces(n.interfaces, (name) => name.startsWith('flannel'));
+          rx = 0; tx = 0;
+          if (prev?.physRx != null && nodeDt > 0) {
+            if (phys.rx >= prev.physRx) rx = ((phys.rx - prev.physRx) * 8) / (nodeDt * 1e9);
+            if (phys.tx >= prev.physTx) tx = ((phys.tx - prev.physTx) * 8) / (nodeDt * 1e9);
+            if (fl.matched && prev.flRx != null) {
+              hasFlannel = true;
+              const flRx = fl.rx >= prev.flRx ? ((fl.rx - prev.flRx) * 8) / (nodeDt * 1e9) : 0;
+              const flTx = fl.tx >= prev.flTx ? ((fl.tx - prev.flTx) * 8) / (nodeDt * 1e9) : 0;
+              ewGbps += flRx + flTx;
+            }
           }
+          nextPhysRx = phys.rx; nextPhysTx = phys.tx;
+          if (fl.matched) { nextFlRx = fl.rx; nextFlTx = fl.tx; }
         }
         physSumGbps += rx + tx;
 
-        prevNodes.set(nodeName, { cpuNs, cpuTimeMs, physRx: phys.rx, physTx: phys.tx, flRx: fl.rx, flTx: fl.tx });
+        prevNodes.set(nodeName, {
+          cpuNs: hasCpu ? n.cpuNanoSeconds : (prev?.cpuNs ?? null),
+          cpuTimeMs: hasCpu && Number.isFinite(cpuTimeMs) ? cpuTimeMs : (prev?.cpuTimeMs ?? NaN),
+          sampleT: (hasCpu || hasNet) ? sampleT : (prev?.sampleT ?? null),
+          physRx: nextPhysRx,
+          physTx: nextPhysTx,
+          flRx: nextFlRx,
+          flTx: nextFlTx,
+          lastCpu: cpu,
+          lastMem: mem,
+          lastDisk: disk,
+          lastRx: rx,
+          lastTx: tx,
+        });
 
         const rings = getNodeRings(key);
-        rings.cpu.push(cpu, step);
-        rings.mem.push(mem, step);
-        if (disk != null) rings.disk.push(disk, step);
-        rings.net.push(rx + tx, step);
+        rings.cpu.push(cpu != null ? cpu : NaN, step);
+        rings.mem.push(mem != null ? mem : NaN, step);
+        rings.disk.push(disk != null ? disk : NaN, step);
+        rings.net.push(hasNet || prev?.physRx != null ? rx + tx : NaN, step);
 
         const gpus = Array.isArray(n.gpus) ? n.gpus : [];
         dev[key] = {
           kind: 'node',
-          cpu: Number(cpu.toFixed(1)),
-          mem: Number(mem.toFixed(1)),
+          cpu: cpu != null ? Number(cpu.toFixed(1)) : null,
+          mem: mem != null ? Number(mem.toFixed(1)) : null,
           disk: disk != null ? Number(disk.toFixed(1)) : null,
           temp: null,
-          rx: Number(rx.toFixed(4)),
-          tx: Number(tx.toFixed(4)),
+          rx: Number(rx.toFixed(5)),
+          tx: Number(tx.toFixed(5)),
           w: null,
           gpu: gpus.length > 0,
           gpus,
           h: { cpu: rings.cpu.slice(), mem: rings.mem.slice(), ...(rings.disk.len ? { disk: rings.disk.slice() } : {}), net: rings.net.slice() },
         };
-        if (n.ready !== false) { cpuSum += cpu; cpuCount++; }
-        else (alerts[key] ??= []).push({ sev: 'bad', t: `${nodeName} is NotReady` });
+        if (n.ready !== false && cpu != null) { cpuSum += cpu; cpuCount++; }
+        if (n.ready === false) (alerts[key] ??= []).push({ sev: 'bad', t: `${nodeName} is NotReady` });
       }
 
       // Per-pod live CPU, memory, and network rates
       const pods = {};
       for (const [podKey, p] of Object.entries(raw?.pods || {})) {
         const prev = prevPods.get(podKey);
-        const cpuNs = Number(p.cpuNanoSeconds || 0);
+        const hasCpu = typeof p.cpuNanoSeconds === 'number' && Number.isFinite(p.cpuNanoSeconds);
+        const hasRx = typeof p.rxBytes === 'number' && Number.isFinite(p.rxBytes);
+        const hasTx = typeof p.txBytes === 'number' && Number.isFinite(p.txBytes);
         const cpuTimeMs = p.cpuTime ? Date.parse(p.cpuTime) : NaN;
         const podDt = Number.isFinite(cpuTimeMs) && Number.isFinite(prev?.cpuTimeMs) && cpuTimeMs > prev.cpuTimeMs
           ? (cpuTimeMs - prev.cpuTimeMs) / 1000
           : dt;
-        let cpuM = 0;
-        if (prev && cpuNs >= prev.cpuNs && podDt > 0) {
-          cpuM = ((cpuNs - prev.cpuNs) / (podDt * 1e6));
-        } else if (p.cpuUsageNanoCores) {
-          cpuM = Number(p.cpuUsageNanoCores) / 1e6;
+        let cpuM = prev?.lastCpuM ?? 0;
+        if (hasCpu) {
+          if (prev?.cpuNs != null && p.cpuNanoSeconds >= prev.cpuNs && podDt > 0) {
+            cpuM = ((p.cpuNanoSeconds - prev.cpuNs) / (podDt * 1e6));
+          } else if (typeof p.cpuUsageNanoCores === 'number' && Number.isFinite(p.cpuUsageNanoCores)) {
+            cpuM = p.cpuUsageNanoCores / 1e6;
+          } else if (prev?.cpuNs == null) {
+            cpuM = 0;
+          }
+        } else if (typeof p.cpuUsageNanoCores === 'number' && Number.isFinite(p.cpuUsageNanoCores)) {
+          cpuM = p.cpuUsageNanoCores / 1e6;
         }
-        const rxB = Number(p.rxBytes || 0);
-        const txB = Number(p.txBytes || 0);
-        const rxKbps = prev && rxB >= prev.rxB && podDt > 0 ? ((rxB - prev.rxB) * 8) / (podDt * 1000) : 0;
-        const txKbps = prev && txB >= prev.txB && podDt > 0 ? ((txB - prev.txB) * 8) / (podDt * 1000) : 0;
-        prevPods.set(podKey, { cpuNs, cpuTimeMs, rxB, txB });
+        const rxKbps = hasRx && prev?.rxB != null && p.rxBytes >= prev.rxB && podDt > 0 ? ((p.rxBytes - prev.rxB) * 8) / (podDt * 1000) : (hasRx ? 0 : (prev?.lastRxKbps ?? 0));
+        const txKbps = hasTx && prev?.txB != null && p.txBytes >= prev.txB && podDt > 0 ? ((p.txBytes - prev.txB) * 8) / (podDt * 1000) : (hasTx ? 0 : (prev?.lastTxKbps ?? 0));
+        prevPods.set(podKey, {
+          cpuNs: hasCpu ? p.cpuNanoSeconds : (prev?.cpuNs ?? null),
+          cpuTimeMs: hasCpu && Number.isFinite(cpuTimeMs) ? cpuTimeMs : (prev?.cpuTimeMs ?? NaN),
+          rxB: hasRx ? p.rxBytes : (prev?.rxB ?? null),
+          txB: hasTx ? p.txBytes : (prev?.txB ?? null),
+          lastCpuM: cpuM,
+          lastRxKbps: rxKbps,
+          lastTxKbps: txKbps,
+        });
         pods[podKey] = {
           cpu_m: Number(cpuM.toFixed(1)),
           mem_mi: Number((Number(p.memWorkingSetBytes || 0) / (1024 * 1024)).toFixed(1)),
@@ -191,13 +243,25 @@ export function createStatsAdapter() {
         };
       }
 
-      // Optional unmanaged-switch port utilization derived from connected nodes
+      // Switch port utilization & activity derived 1:1 from connected nodes, inter-switch uplinks, and combined WAN traffic
       if (lab?.devices && lab?.links) {
-        for (const d of lab.devices) {
-          if (!isSwitchModel(d.model)) continue;
+        const swDevs = lab.devices.filter((d) => isSwitchModel(d.model));
+        const swKeys = new Set(swDevs.map((d) => d.key));
+        const swNodeSum = new Map(swDevs.map((d) => [d.key, 0]));
+        for (const l of lab.links) {
+          if (l.kind !== 'eth' || !l.b) continue;
+          const nKey = l.a?.[0], sKey = l.b?.[0];
+          const nd = nKey ? dev[nKey] : null;
+          if (nd?.kind === 'node' && swNodeSum.has(sKey)) {
+            swNodeSum.set(sKey, swNodeSum.get(sKey) + (nd.rx || 0) + (nd.tx || 0));
+          }
+        }
+        const totalSwTraffic = [...swNodeSum.values()].reduce((a, b) => a + b, 0);
+
+        for (const d of swDevs) {
           const cap = Number(d.capacityGbps || 8);
           const ports = {};
-          let swSum = 0;
+          let swSum = swNodeSum.get(d.key) || 0;
           for (const l of lab.links) {
             let rawPort = null, peerKey = null;
             if (l.a?.[0] === d.key) { rawPort = String(l.a[1]); peerKey = l.b?.[0]; }
@@ -208,11 +272,22 @@ export function createStatsAdapter() {
             const peer = peerKey ? dev[peerKey] : null;
             const peerDown = !!(peerKey && alerts[peerKey]?.some((a) => /NotReady/.test(a.t)));
             const speedGbps = parseLinkGbps(l.speed);
-            const gbps = peer?.kind === 'node' ? (peer.rx + peer.tx) : 0;
-            swSum += gbps;
+            let gbps = 0;
+            if (peer?.kind === 'node') {
+              gbps = (peer.rx || 0) + (peer.tx || 0);
+            } else if (!peerKey) {
+              // WAN uplink carries combined traffic across all connected switches/nodes
+              gbps = totalSwTraffic;
+            } else if (swKeys.has(peerKey)) {
+              // Inter-switch uplink carries traffic traversing between the peer switch and this switch
+              gbps = (swNodeSum.get(peerKey) || 0);
+              swSum += gbps;
+            }
             ports[swPort] = {
               link: peerDown ? 'off' : linkTag(l.speed),
-              util: Number(clamp(gbps / speedGbps, 0, 1).toFixed(3)),
+              util: Number(clamp(gbps / speedGbps, 0, 1).toFixed(4)),
+              gbps: Number(gbps.toFixed(5)),
+              active: !peerDown && gbps > ACTIVE_NET_GBPS,
               peer: peerKey || l.peer || 'uplink',
             };
           }
@@ -321,17 +396,18 @@ export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-i
       clusterEtag = null;
       statsEtag = null;
       adapter = createStatsAdapter();
-      await loadCluster(store, { preserve: false });
       try {
         const cat = await fetch(catalogUrl);
         if (cat.ok && (cat.headers.get('Content-Type') || '').includes('json')) registerCatalog(await cat.json());
       } catch { /* catalog is optional */ }
+      await loadCluster(store, { preserve: false });
       try {
         const l = await fetch(labUrl);
         const ct = l.headers.get('Content-Type') || '';
-        store.setLab(l.ok && ct.includes('json') ? await l.json() : null);
+        if (l.ok && ct.includes('json')) store.setLab(await l.json());
+        else if (!store.lab?.synthetic) store.setLab(null);
       } catch (e) {
-        store.setLab(null);
+        if (!store.lab?.synthetic) store.setLab(null);
         store.emit('error', e);
       }
       if (stopped) return;

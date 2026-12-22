@@ -72,7 +72,7 @@ export function analyze(items){
   const peer=x=>x.ipBlock?{ip:x.ipBlock}:{ns:x.namespaceSelector,pod:x.podSelector};
   const rule=(r,k)=>({peers:(r[k]||[]).map(peer),ports:r.ports&&r.ports.length?r.ports.map(q=>({port:q.port,protocol:q.protocol||'TCP',endPort:q.endPort})):'any'});
   const types=sp.policyTypes||(['Ingress'].concat(sp.egress?['Egress']:[]));
-  const p=put({id:'pol:'+ns.name+'/'+o.metadata.name,kind:'NetworkPolicy',ns:ns.name,name:o.metadata.name,sel:sp.podSelector||{},types,ing:(sp.ingress||[]).map(r=>rule(r,'from')),eg:(sp.egress||[]).map(r=>rule(r,'to')),maker:maker(o),grant:AN(o)['jarvis.io/grant']||'',grantApp:AN(o)['jarvis.io/grant-app']||''});
+  const p=put({id:'pol:'+ns.name+'/'+o.metadata.name,kind:'NetworkPolicy',ns:ns.name,name:o.metadata.name,sel:sp.podSelector||{},types,ing:(sp.ingress||[]).map(r=>rule(r,'from')),eg:(sp.egress||[]).map(r=>rule(r,'to')),ann:AN(o),maker:maker(o),grant:AN(o)['jarvis.io/grant']||'',grantApp:AN(o)['jarvis.io/grant-app']||''});
   pols.push(p);ns.pols.push(p)});
  B.Ingress.forEach(o=>{const sp=o.spec||{},ns=nsOf(o.metadata.namespace||'default'),backs=[],hosts=[];
   (sp.rules||[]).forEach(r=>{if(r.host)hosts.push(r.host);((r.http||{}).paths||[]).forEach(pa=>{const s=(pa.backend||{}).service;if(s)backs.push({ns:ns.name,svc:s.name,port:(s.port||{}).number||(s.port||{}).name})})});
@@ -224,16 +224,27 @@ export function analyze(items){
   if(eg.lan===true||(Array.isArray(eg.lan)&&eg.lan.length))asks.push({k:'lan-all',key:'',t:'egress.lan'+(Array.isArray(eg.lan)?': '+eg.lan.join(', '):'')});
   (eg.apps||[]).forEach(x=>asks.push({k:'app',key:x,t:'calls app '+x}));
   Object.keys(rk).filter(x=>rk[x]).forEach(x=>asks.push({k:'risky',key:x,t:'risky.'+x}));
+  if(sp.gpu)asks.push({k:'gpu',key:'',t:'gpu'+(sp.gpu.memory?' ('+sp.gpu.memory+')':'')});
   const grants={};const addG=(line,id)=>{(grants[line]=grants[line]||[]).push(id)};
   Object.values(R).forEach(r=>{if(!r.grant)return;const owner=r.grantApp||(nsMap[r.ns]&&nsMap[r.ns].labels['hosting.jarvis.io/app']);if(owner!==app)return;r.grant.split('\n').filter(Boolean).forEach(line=>addG(line,r.id))});
+  // Jarvis app-hosting materializes grants as named NetworkPolicies, LoadBalancer Services, and namespace annotations.
+  ns.pols.forEach(p=>{
+   if(p.name==='env-internet')addG('internet',p.id);
+   else if(p.name==='env-lan-all')addG('lan-all',p.id);
+   else if(p.name.startsWith('env-need-')){const need=p.name.slice(9),cf=p.ann&&p.ann['hosting.jarvis.io/copied-from'];addG('provide '+need+(cf?' '+cf:''),p.id)}
+   else if(p.name.startsWith('lan-'))addG('lan-port '+p.name.slice(4),p.id);
+  });
+  ns.svcs.forEach(s=>{if(s.type==='LoadBalancer'&&s.name.startsWith('lan-'))addG('lan-port '+s.name.slice(4),s.id)});
   const na=ns.ann||{};['privileged','root','host-network','host-path'].forEach(x=>{if(na['hosting.jarvis.io/'+x]==='true')addG(x,ns.id)});
+  if(na['hosting.jarvis.io/gpu']==='true')addG('gpu'+(na['hosting.jarvis.io/gpu-node']?' '+na['hosting.jarvis.io/gpu-node']:''),ns.id);
   [['lan-ports','lan-port'],['lan-targets','lan-target'],['hostnames','hostname']].forEach(([x,w])=>String(na['hosting.jarvis.io/'+x]||'').split(/[,\s]+/).filter(Boolean).forEach(v=>addG(w+' '+v,ns.id)));if(na['hosting.jarvis.io/lan-all']==='true')addG('lan-all',ns.id);
   const RK={'host-network':'hostNetwork','host-path':'hostPath',privileged:'privileged',root:'root'};
-  const matches=line=>{const[w,a1]=line.split(' ');return asks.find(q=>(w==='lan-port'&&q.k==='lan-port'&&(q.key===a1||line.includes(q.key)))||(w==='provide'&&q.k==='provide'&&q.key===a1)||(w==='internet'&&q.k==='internet')||(w==='lan-all'&&q.k==='lan-all')||(w==='lan-target'&&q.k==='lan-all')||(w==='hostname'&&q.k==='web')||(RK[w]&&q.k==='risky'&&q.key===RK[w]))};
+  const matches=line=>{const[w,a1]=line.split(' ');return asks.find(q=>(w==='lan-port'&&q.k==='lan-port'&&(q.key===a1||line.includes(q.key)))||(w==='provide'&&q.k==='provide'&&q.key===a1)||(w==='internet'&&q.k==='internet')||(w==='lan-all'&&q.k==='lan-all')||(w==='lan-target'&&q.k==='lan-all')||(w==='hostname'&&q.k==='web')||(w==='gpu'&&q.k==='gpu')||(RK[w]&&q.k==='risky'&&q.key===RK[w]))};
   const glist=Object.keys(grants).map(line=>({line,objs:grants[line],ask:matches(line)}));
   const find=[];glist.filter(g=>!g.ask).forEach(g=>find.push({sev:'bad',t:'Granted "'+g.line+'", which the app\'s file doesn\'t ask for'}));
   asks.forEach(q=>{const got=glist.some(g=>g.ask===q);if(q.k==='internet'&&!got)find.push({sev:'info',t:'Asks for the internet; nothing granted, so nothing opens'});
    if(q.k==='lan-all'&&!got)find.push({sev:'info',t:'Asks for the LAN; nothing granted'});if(q.k==='provide'&&!got)find.push({sev:'warn',t:'Needs '+q.key+', which nothing provides'});
+   if(q.k==='gpu'&&!got)find.push({sev:'bad',t:'Asks for a GPU without the grant, so admission refuses its pods'});
    if(q.k==='risky'&&!got)find.push({sev:'bad',t:'Asks for risky.'+q.key+' without the grant, so admission refuses its pods'})});
   const r=put({id:'app:'+ns.name+'/'+app,kind:'App',ns:ns.name,name:app,asks,grants:glist,find,maker:maker(o),sev:find.some(f=>f.sev==='bad')?'bad':find.some(f=>f.sev==='warn')?'warn':'ok'});japps.push(r);ns.apps.push(r)});
  const pick=re=>pods.find(p=>!p.svclb&&(re.test(p.name)||p.images.some(i=>re.test(i))));
