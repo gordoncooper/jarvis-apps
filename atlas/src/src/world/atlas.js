@@ -237,18 +237,22 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       return { t: c, dir: V(0.32, 0.54, 0.78).normalize(), pts, min: 4, max: 220, polar: 1.48 };
     }
     for (const d of L.decks) rect(d.x, d.z, d.w / 2, d.d / 2, d.y, d.y + 1.4);
-    if (scenery.reg('lab:router')) pts.push(scenery.reg('lab:router').position.clone());
+    if (scenery.reg('lab:router')) {
+      const rp = scenery.reg('lab:router').position;
+      pts.push(V(rp.x - 2, Math.max(0, rp.y - 2), rp.z + 2), V(rp.x + 2, rp.y + 1, rp.z - 1));
+    }
     const coreBox = new THREE.Box3().setFromPoints(pts);
     // Include external destinations so the full pyramid (nodes -> decks -> DNS/Public) frames centered in view
     for (const id of ['ext:public', 'ext:resolver', ...L.ext.cidrs.map((x) => x.id)]) {
       const g = scenery.reg(id); if (!g) continue;
-      const p = g.position, r = id === 'ext:public' ? 3.4 : id === 'ext:resolver' ? 1.0 : 1.5, up = id === 'ext:public' ? 3.8 : 2.4;
+      const p = g.position, r = id === 'ext:public' ? 3.8 : id === 'ext:resolver' ? 1.2 : 1.6, up = id === 'ext:public' ? 4.8 : 2.8;
       pts.push(V(p.x - r, p.y - r, p.z - r), V(p.x + r, p.y + up, p.z + r));
     }
     const fullBox = new THREE.Box3().setFromPoints(pts), c = fullBox.getCenter(V());
-    // Blend X lightly toward the cluster decks so the red public globe doesn't pull the cluster too far left
-    c.x = coreBox.getCenter(V()).x * 0.45 + c.x * 0.55;
-    return { t: c, dir: V(0.36, 0.46, 0.81).normalize(), pts, margin: 0.025, zoom: 0.90, min: 4, max: 320, polar: 1.5 };
+    // Blend X lightly toward the cluster decks and keep Y slightly lower so the node row & router sit cleanly above the timeline
+    c.x = coreBox.getCenter(V()).x * 0.55 + c.x * 0.45;
+    c.y = Math.max(0, c.y - 1.2);
+    return { t: c, dir: V(0.22, 0.50, 0.84).normalize(), pts, margin: 0.055, zoom: 1.0, min: 4, max: 320, polar: 1.5 };
   }
   function camTo(a, instant, from = a, to = null) {
     const c = camFor(a), d = stage.fit(c.pts, c.t, c.dir, { margin: c.margin ?? 0.06 }) * (c.zoom ?? 1), p = c.t.clone().addScaledVector(c.dir, d);
