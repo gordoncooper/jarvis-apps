@@ -90,12 +90,12 @@ const settle = (k) => { const c1 = 1.25, c3 = c1 + 1; return 1 + c3 * Math.pow(k
 
 export function createThings(parent) {
   const shapes = SHAPES(), root = new THREE.Group(); parent.add(root);
-  let pools = {}, items = [], byId = new Map(), moving = new Set(), dimSet = null;
+  let pools = {}, items = [], byId = new Map(), moving = new Set(), scaling = new Set(), dimSet = null, lastNow = 0;
   const tmp = new THREE.Matrix4(), col = new THREE.Color();
 
   function set(list) {
     for (const p of Object.values(pools)) { root.remove(p.mesh); p.mesh.dispose(); }
-    pools = {}; items = []; byId = new Map(); moving.clear();
+    pools = {}; items = []; byId = new Map(); moving.clear(); scaling.clear();
     const need = {};
     for (const it of list) for (const [pn] of KINDS[it.t]) need[pn] = (need[pn] || 0) + 1;
     for (const [pn, n] of Object.entries(need)) {
@@ -107,7 +107,7 @@ export function createThings(parent) {
       root.add(mesh); pools[pn] = { mesh, n: 0 };
     }
     for (const it of list) {
-      const rec = { ...it, parts: [], p: new THREE.Vector3(it.x ?? 0, it.y ?? 0, it.z ?? 0), s: 0, ak: 1, a: null, c: new THREE.Color(it.color ?? 0xffffff), w: it.w ?? 1, d: it.d ?? 1, h: it.h ?? 1 };
+      const rec = { ...it, parts: [], p: new THREE.Vector3(it.x ?? 0, it.y ?? 0, it.z ?? 0), s: 0, ak: 1, akGoal: 1, a: null, c: new THREE.Color(it.color ?? 0xffffff), w: it.w ?? 1, d: it.d ?? 1, h: it.h ?? 1 };
       for (const [pn, local, f, tint] of KINDS[it.t]) { const P = pools[pn], i = P.n++; P.mesh.userData.ids[i] = it.id; rec.parts.push({ P, i, local: local(rec), f: f ?? 1, tint: tint != null ? new THREE.Color(tint) : null }); }
       items.push(rec); byId.set(it.id, rec);
       write(rec); paint(rec);
@@ -144,12 +144,13 @@ export function createThings(parent) {
     },
     get busy() { return moving.size > 0; },
     color(id, hex) { const r = byId.get(id); if (!r) return; r.c.set(hex); paint(r); },
-    /** Uniform upward activity growth (0..1) for live Floor pods (grows bigger proportionally while base stays seated). */
+    /** Smooth uniform upward activity growth (0..1) for live Floor pods (grows/shrinks proportionally while base stays seated). */
     activity(id, level) {
       const r = byId.get(id); if (!r) return;
-      const ak = 1 + Math.max(0, Math.min(1, level || 0)) * 0.36;
-      if (Math.abs((r.ak || 1) - ak) < 0.01) return;
-      r.ak = ak; write(r);
+      const goal = 1 + Math.max(0, Math.min(1, level || 0)) * 0.36;
+      if (Math.abs((r.akGoal ?? 1) - goal) < 0.004) return;
+      r.akGoal = goal;
+      if (RM) { r.ak = goal; write(r); } else { scaling.add(r); }
     },
     dim(set) { dimSet = set; for (const r of items) paint(r); },
     pos(id, out = new THREE.Vector3()) { const r = byId.get(id); return r ? out.copy(r.p) : null; },
@@ -160,8 +161,10 @@ export function createThings(parent) {
       return hit ? { id: hit.object.userData.ids[hit.instanceId], d: hit.distance } : null;
     },
     update() {
-      if (!moving.size) return;
       const now = performance.now();
+      const rdt = lastNow ? Math.min(0.1, (now - lastNow) / 1000) : 0.016;
+      lastNow = now;
+      if (!moving.size && !scaling.size) return;
       for (const r of moving) {
         const a = r.a, k = (now - a.t0) / a.d;
         if (k < 0) continue;
@@ -170,6 +173,13 @@ export function createThings(parent) {
         r.s = a.s0 + (a.s1 - a.s0) * e;
         write(r);
         if (k >= 1) { r.a = null; moving.delete(r); }
+      }
+      const step = Math.min(1, rdt * 3.5);
+      for (const r of scaling) {
+        const diff = (r.akGoal ?? 1) - (r.ak ?? 1);
+        if (Math.abs(diff) < 0.002) { r.ak = r.akGoal; scaling.delete(r); }
+        else { r.ak += diff * step; }
+        write(r);
       }
     },
     items: () => items,
