@@ -43,8 +43,10 @@ void main(){
   if (vT > grow * grow * (3. - 2. * grow)) discard;
   float edge = 1. - smoothstep(.1, 1., abs(vSide));
   float len = max(vQ.z, 1.), n = max(1., floor(len / 6.));
-  float x = fract(vT * n - uTime * vP.w * 3.2 / len * n + vQ.x);
-  float pulse = pow(x, 16.) * 1.6 + pow(x, 4.) * .25;
+  float sp = abs(vP.w);
+  float tDir = vP.w < 0. ? (1. - vT) : vT;
+  float x = fract(tDir * n - uTime * sp * 3.2 / len * n + vQ.x);
+  float pulse = step(0.001, sp) * (pow(x, 16.) * 1.6 + pow(x, 4.) * .25);
   float lit = vP.z;
   float a = edge * (.2 + pulse) * lit * uFade;
   if (vQ.w > .5) a *= .3 + .7 * smoothstep(-.2, .2, sin(uTime * 5.2));      // broken: an alarm blink, so it never reads as a risk color

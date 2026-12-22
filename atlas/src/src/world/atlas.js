@@ -19,6 +19,7 @@ import { createNet, LENS, EK, MAKER, BAD, START_LAYERS } from './net.js';
 import { createThings } from '../gfx/things.js';
 import { createArcs } from '../gfx/arcs.js';
 import { isNodeModel, synthesizeLab } from '../data/lab.js';
+import { ACTIVE_NET_GBPS } from '../data/source.js';
 import { createHardware } from '../gfx/hardware.js';
 import { createScenery, createBeacon } from '../gfx/scenery.js';
 import { createLabels } from '../gfx/labels.js';
@@ -375,8 +376,14 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   }
   function physSpeed(l) {
     const node = lab.devices.find((d) => d.key === l.a[0] && isNodeModel(d.model)), x = node && store.at(node.key);
-    if (x) return 0.25 + Math.min(1, (x.rx + x.tx) / 5) * 2.2;
-    return 0.25 + (store.metrics?.uplink.util ?? 0.1) * 2;
+    if (x) {
+      const rx = x.rx || 0, tx = x.tx || 0, sum = rx + tx;
+      if (sum <= ACTIVE_NET_GBPS) return 0;
+      const mag = 0.28 + Math.min(1, sum / 2.5) * 2.2;
+      return rx > tx ? -mag : mag;
+    }
+    const u = store.metrics?.uplink.util ?? 0;
+    return u > ACTIVE_NET_GBPS ? 0.28 + u * 2 : 0;
   }
   const arcId = (a) => (a.edges.length > 1 ? 'seg:' + a.key : a.edges[0] ? 'edge:' + a.edges[0] : a.key);
   const arcOf = (id) => arcs.list.find((x) => x.key === id || 'seg:' + x.key === id || (id?.startsWith('edge:') && x.edges.includes(id.slice(5)))) ?? null;
