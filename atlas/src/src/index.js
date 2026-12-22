@@ -115,8 +115,8 @@ export function mountAtlas(root, options = {}) {
     select: (id, opts) => actions.select(id, opts),
     flyTo: (id) => actions.flyTo(id),
     resetView: () => actions.reset(),
-    /** Blink a machine blue at every elevation (again to stop). */
-    locate: (id) => actions.locate(id),
+    /** Trace an app, route, Service, or pod end-to-end (null clears). */
+    trace: (id) => actions.trace(id),
     back: () => actions.back(),
     forward: () => actions.forward(),
     /** Pause or resume live telemetry; replay(null) returns to live, replay(t) shows telemetry time t. */

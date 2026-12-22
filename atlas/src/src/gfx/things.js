@@ -43,6 +43,7 @@ const glowMat = (k = 1.6, o = 1, extra = {}) => new THREE.MeshBasicMaterial({ co
 const SHAPES = () => ({
   pod: { geo: capsuleGeo(0.29, 0.66), mat: solid(0.08, { metalness: 0.15, roughness: 0.5, envMapIntensity: 0.2 }) },
   podRing: { geo: rotX(new THREE.TorusGeometry(0.305, 0.028, 6, 32)), mat: glowMat(1.4, 0.75), glow: 1 },
+  gpuRing: { geo: rotX(new THREE.TorusGeometry(0.45, 0.036, 8, 36)), mat: glowMat(1.75, 0.9), glow: 1 },
   hex: { geo: new THREE.CylinderGeometry(0.44, 0.47, 1, 6), mat: solid(0.3) },
   hexCap: { geo: new THREE.CylinderGeometry(0.34, 0.34, 0.05, 6), mat: glowMat(1.6, 0.75), glow: 1 },
   halo: { geo: rotX(new THREE.TorusGeometry(0.62, 0.03, 6, 44)), mat: glowMat(1.6, 0.7), glow: 1 },
@@ -66,6 +67,7 @@ const SHAPES = () => ({
 const M4 = () => new THREE.Matrix4();
 const KINDS = {
   pod: [['pod', () => M4()], ['podRing', () => M4()]],
+  gpupod: [['pod', () => M4()], ['podRing', () => M4()], ['gpuRing', () => M4().makeTranslation(0, -0.22, 0), 1, 0xc98bff]],
   svc: [['hex', (it) => M4().makeScale(1, it.h, 1)], ['hexCap', (it) => M4().makeTranslation(0, it.h / 2 + 0.03, 0)]],
   lbsvc: [['hex', (it) => M4().makeScale(1, it.h, 1)], ['hexCap', (it) => M4().makeTranslation(0, it.h / 2 + 0.03, 0)], ['halo', (it) => M4().makeTranslation(0, it.h / 2 + 0.38, 0)]],
   svch: [['ring', () => M4()]],
@@ -88,12 +90,12 @@ const settle = (k) => { const c1 = 1.25, c3 = c1 + 1; return 1 + c3 * Math.pow(k
 
 export function createThings(parent) {
   const shapes = SHAPES(), root = new THREE.Group(); parent.add(root);
-  let pools = {}, items = [], byId = new Map(), moving = new Set(), dimSet = null;
+  let pools = {}, items = [], byId = new Map(), moving = new Set(), scaling = new Set(), dimSet = null, lastNow = 0;
   const tmp = new THREE.Matrix4(), col = new THREE.Color();
 
   function set(list) {
     for (const p of Object.values(pools)) { root.remove(p.mesh); p.mesh.dispose(); }
-    pools = {}; items = []; byId = new Map(); moving.clear();
+    pools = {}; items = []; byId = new Map(); moving.clear(); scaling.clear();
     const need = {};
     for (const it of list) for (const [pn] of KINDS[it.t]) need[pn] = (need[pn] || 0) + 1;
     for (const [pn, n] of Object.entries(need)) {
@@ -105,8 +107,8 @@ export function createThings(parent) {
       root.add(mesh); pools[pn] = { mesh, n: 0 };
     }
     for (const it of list) {
-      const rec = { ...it, parts: [], p: new THREE.Vector3(it.x ?? 0, it.y ?? 0, it.z ?? 0), s: 0, a: null, c: new THREE.Color(it.color ?? 0xffffff), w: it.w ?? 1, d: it.d ?? 1, h: it.h ?? 1 };
-      for (const [pn, local, f] of KINDS[it.t]) { const P = pools[pn], i = P.n++; P.mesh.userData.ids[i] = it.id; rec.parts.push({ P, i, local: local(rec), f: f ?? 1 }); }
+      const rec = { ...it, parts: [], p: new THREE.Vector3(it.x ?? 0, it.y ?? 0, it.z ?? 0), s: 0, ak: 1, akGoal: 1, a: null, c: new THREE.Color(it.color ?? 0xffffff), w: it.w ?? 1, d: it.d ?? 1, h: it.h ?? 1 };
+      for (const [pn, local, f, tint] of KINDS[it.t]) { const P = pools[pn], i = P.n++; P.mesh.userData.ids[i] = it.id; rec.parts.push({ P, i, local: local(rec), f: f ?? 1, tint: tint != null ? new THREE.Color(tint) : null }); }
       items.push(rec); byId.set(it.id, rec);
       write(rec); paint(rec);
     }
@@ -114,8 +116,8 @@ export function createThings(parent) {
   }
   const mT = new THREE.Matrix4(), mS = new THREE.Matrix4();
   function write(r) {
-    const s = Math.max(r.s, 1e-4);
-    mT.makeTranslation(r.p.x, r.p.y, r.p.z); mS.makeScale(s, s, s);
+    const s = Math.max(r.s, 1e-4), ak = r.ak || 1, eff = s * ak;
+    mT.makeTranslation(r.p.x, r.p.y + (ak > 1 ? 0.33 * s * (ak - 1) : 0), r.p.z); mS.makeScale(eff, eff, eff);
     for (const pt of r.parts) {
       tmp.multiplyMatrices(mT, mS).multiply(pt.local); pt.P.mesh.setMatrixAt(pt.i, tmp); pt.P.mesh.instanceMatrix.needsUpdate = true;
       // three.js caches an instanced mesh's bounding sphere on its first raycast and skips rays that miss it:
@@ -125,7 +127,7 @@ export function createThings(parent) {
   }
   function paint(r) {
     const k = dimSet && !dimSet.has(r.id) ? 0.16 : 1;
-    for (const pt of r.parts) { col.copy(r.c).multiplyScalar(k * pt.f); pt.P.mesh.setColorAt(pt.i, col); pt.P.mesh.instanceColor.needsUpdate = true; }
+    for (const pt of r.parts) { col.copy(pt.tint || r.c).multiplyScalar(k * pt.f); pt.P.mesh.setColorAt(pt.i, col); pt.P.mesh.instanceColor.needsUpdate = true; }
   }
   return {
     root, set,
@@ -142,6 +144,14 @@ export function createThings(parent) {
     },
     get busy() { return moving.size > 0; },
     color(id, hex) { const r = byId.get(id); if (!r) return; r.c.set(hex); paint(r); },
+    /** Smooth uniform upward activity growth (0..1) for live Floor pods (grows/shrinks proportionally while base stays seated). */
+    activity(id, level) {
+      const r = byId.get(id); if (!r) return;
+      const goal = 1 + Math.max(0, Math.min(1, level || 0)) * 0.36;
+      if (Math.abs((r.akGoal ?? 1) - goal) < 0.004) return;
+      r.akGoal = goal;
+      if (RM) { r.ak = goal; write(r); } else { scaling.add(r); }
+    },
     dim(set) { dimSet = set; for (const r of items) paint(r); },
     pos(id, out = new THREE.Vector3()) { const r = byId.get(id); return r ? out.copy(r.p) : null; },
     scale: (id) => byId.get(id)?.s ?? 0,
@@ -151,8 +161,10 @@ export function createThings(parent) {
       return hit ? { id: hit.object.userData.ids[hit.instanceId], d: hit.distance } : null;
     },
     update() {
-      if (!moving.size) return;
       const now = performance.now();
+      const rdt = lastNow ? Math.min(0.1, (now - lastNow) / 1000) : 0.016;
+      lastNow = now;
+      if (!moving.size && !scaling.size) return;
       for (const r of moving) {
         const a = r.a, k = (now - a.t0) / a.d;
         if (k < 0) continue;
@@ -161,6 +173,13 @@ export function createThings(parent) {
         r.s = a.s0 + (a.s1 - a.s0) * e;
         write(r);
         if (k >= 1) { r.a = null; moving.delete(r); }
+      }
+      const step = Math.min(1, rdt * 3.5);
+      for (const r of scaling) {
+        const diff = (r.akGoal ?? 1) - (r.ak ?? 1);
+        if (Math.abs(diff) < 0.002) { r.ak = r.akGoal; scaling.delete(r); }
+        else { r.ak += diff * step; }
+        write(r);
       }
     },
     items: () => items,

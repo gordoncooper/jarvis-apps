@@ -19,6 +19,7 @@ import { createNet, LENS, EK, MAKER, BAD, START_LAYERS } from './net.js';
 import { createThings } from '../gfx/things.js';
 import { createArcs } from '../gfx/arcs.js';
 import { isNodeModel, synthesizeLab } from '../data/lab.js';
+import { ACTIVE_NET_GBPS } from '../data/source.js';
 import { createHardware } from '../gfx/hardware.js';
 import { createScenery, createBeacon } from '../gfx/scenery.js';
 import { createLabels } from '../gfx/labels.js';
@@ -44,8 +45,8 @@ export const ALL_METRICS = [
 export const METRICS = [ALL_METRICS[0], ALL_METRICS[1], ALL_METRICS[3], ALL_METRICS[4]];
 export function metricsFor(sample) {
   const nodes = Object.values(sample?.dev || {}).filter((d) => d.kind === 'node');
-  const hasTemp = !nodes.length || nodes.some((d) => d.temp != null);
-  const hasPower = !nodes.length || nodes.some((d) => d.w != null);
+  const hasTemp = nodes.some((d) => d.temp != null);
+  const hasPower = nodes.some((d) => d.w != null);
   return [
     ALL_METRICS[0],
     hasTemp ? ALL_METRICS[1] : ALL_METRICS[2],
@@ -69,7 +70,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   const labels = createLabels(labelsEl, camera, stage.canvas);
   const st = { alt: 0, want: 0, lens: 'combined', mode: 'cpu', colorBy: 'kind', layers: { ...START_LAYERS }, dnsEdges: false, xray: XRAY0(), flows: true, labels: true };
   let A = null, L = null, lab = null, hw = null, net = null, hasLab = false, built = false, buildN = 0;
-  let FL = [], HI = new Set(), arcsAt = 0, endsUntil = 0, sel = null, hov = null, selLabel = null;
+  let FL = [], HI = new Set(), trace = null, arcsAt = 0, endsUntil = 0, sel = null, hov = null, selLabel = null;
   const arcFade = { k: 1, out: false, alt: 1 };   // paths leaving an elevation fade out before they are cleared
   /* X-ray: while something is selected, everything it does not touch turns see-through, so the selection and
      its cables stand out and stay visible behind the rest. On by default; X turns it off and on, remembered in
@@ -122,6 +123,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     for (const it of L.items) {
       let t = it.t;
       if (t === 'svc') { const s = A.R[it.id]; t = s.headless ? 'svch' : s.type === 'LoadBalancer' ? 'lbsvc' : 'svc'; }
+      else if (t === 'pod' && A.R[it.id]?.gpuClaim) { t = 'gpupod'; }
       HOME.set(it.id, { x: it.x, y: it.y, z: it.z });
       out.push({ id: it.id, t, x: it.x, y: it.y - 3, z: it.z, h: it.h });
     }
@@ -220,8 +222,10 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   const corners = (x0, x1, y0, y1, z0, z1) => [V(x0, y0, z0), V(x1, y0, z0), V(x0, y1, z0), V(x1, y1, z0), V(x0, y0, z1), V(x1, y0, z1), V(x0, y1, z1), V(x1, y1, z1)];
   function camFor(a) {
     if (a === 0) {
-      const b = hw.shelfBox.clone().applyMatrix4(hw.group.matrixWorld), c = b.getCenter(V());
-      return { t: c.clone().add(V(0, 0.6, 0)), dir: V(0.2, 0.26, 1).normalize(), pts: corners(b.min.x - 0.6, b.max.x + 1.6, b.min.y - 0.3, b.max.y + 3.2, b.min.z, b.max.z + 1), min: 2.5, max: 60, polar: Math.PI };
+      const b = hw.shelfBox.clone().applyMatrix4(hw.group.matrixWorld);
+      const pts = corners(b.min.x - 0.4, b.max.x + 1.0, b.min.y - 0.1, b.max.y + 1.4, b.min.z, b.max.z + 0.8);
+      const c = new THREE.Box3().setFromPoints(pts).getCenter(V());
+      return { t: c, dir: V(0.16, 0.24, 1).normalize(), pts, min: 2.5, max: 60, polar: Math.PI };
     }
     // Floor and Network fit the things themselves (not their bounding box), so a 3/4 view stays tight
     const pts = [], rect = (x, z, hx, hz, y0, y1) => { for (const y of [y0, y1]) for (const [dx, dz] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]) pts.push(V(x + dx, y, z + dz)); };
@@ -230,22 +234,29 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (a === 1) {
       if (pending.length) rect(FLOOR.pendingAt.x - 0.7, NZ, 1.6, 2.2, 0, 1.4);
       if (A.nodes.length < 3) rect(0, NZ, 10, 3, 0, 1);
-      const c = pts.reduce((s, p) => s.add(p), V()).multiplyScalar(1 / pts.length); c.y = 0.4;
-      return { t: c, dir: V(0.34, 0.56, 0.76).normalize(), pts, min: 4, max: 220, polar: 1.48 };
+      const c = new THREE.Box3().setFromPoints(pts).getCenter(V()); c.y = 0.4;
+      return { t: c, dir: V(0.32, 0.54, 0.78).normalize(), pts, min: 4, max: 220, polar: 1.48 };
     }
     for (const d of L.decks) rect(d.x, d.z, d.w / 2, d.d / 2, d.y, d.y + 1.4);
-    if (scenery.reg('lab:router')) pts.push(scenery.reg('lab:router').position.clone());
-    const c = pts.reduce((s, p) => s.add(p), V()).multiplyScalar(1 / pts.length);
-    // the outside destinations and their labels must fit too (they do not move the pivot): the planet, the ranges, DNS
+    if (scenery.reg('lab:router')) {
+      const rp = scenery.reg('lab:router').position;
+      pts.push(V(rp.x - 2, Math.max(0, rp.y - 2), rp.z + 2), V(rp.x + 2, rp.y + 1, rp.z - 1));
+    }
+    const coreBox = new THREE.Box3().setFromPoints(pts);
+    // Include external destinations so the full pyramid (nodes -> decks -> DNS/Public) frames centered in view
     for (const id of ['ext:public', 'ext:resolver', ...L.ext.cidrs.map((x) => x.id)]) {
       const g = scenery.reg(id); if (!g) continue;
-      const p = g.position, r = id === 'ext:public' ? 5.8 : id === 'ext:resolver' ? 1.2 : 1.8, up = id === 'ext:public' ? 8 : 3.4;
+      const p = g.position, r = id === 'ext:public' ? 3.8 : id === 'ext:resolver' ? 1.2 : 1.6, up = id === 'ext:public' ? 4.8 : 2.8;
       pts.push(V(p.x - r, p.y - r, p.z - r), V(p.x + r, p.y + up, p.z + r));
     }
-    return { t: c, dir: V(0.1, 0.56, 0.82).normalize(), pts, min: 4, max: 320, polar: 1.5 };
+    const fullBox = new THREE.Box3().setFromPoints(pts), c = fullBox.getCenter(V());
+    // Blend X lightly toward the cluster decks and keep Y slightly lower so the node row & router sit cleanly above the timeline
+    c.x = coreBox.getCenter(V()).x * 0.55 + c.x * 0.45;
+    c.y = Math.max(0, c.y - 1.2);
+    return { t: c, dir: V(0.22, 0.50, 0.84).normalize(), pts, margin: 0.055, zoom: 1.0, min: 4, max: 320, polar: 1.5 };
   }
   function camTo(a, instant, from = a, to = null) {
-    const c = camFor(a), d = stage.fit(c.pts, c.t, c.dir), p = c.t.clone().addScaledVector(c.dir, d);
+    const c = camFor(a), d = stage.fit(c.pts, c.t, c.dir, { margin: c.margin ?? 0.06 }) * (c.zoom ?? 1), p = c.t.clone().addScaledVector(c.dir, d);
     orbit.limits({ min: c.min, max: Math.max(c.max, d * 1.6), polar: c.polar });     // take hold when the flight lands
     // Down to the shelf, land as the boxes finish standing up, not before: they would swing in at close range.
     // pan along the ground where there is one; keep the pivot inside what this elevation shows
@@ -346,10 +357,16 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       // the real cables, low over the floor, pulsing with each link's traffic
       for (const l of lab.links) if (l.b) add('phys', keyToId[l.a[0]], keyToId[l.b[0]], { lift: 0.9, speed: physSpeed(l), gain: 1.3 }).link = l;
     }
-    if (st.alt === 2) for (const f of FL) {
-      let ids = f.ids;
-      if (f.k === 'in' && hasLab) ids = wanPath(ids[1]) || ids;      // in through the router and the switches
-      for (let i = 0; i < ids.length - 1; i++) add(f.k, ids[i], ids[i + 1], { edge: f.key, bad: f.meta?.bad, lift: f.k === 'in' && ids.length > 2 ? 1.2 : 0 });
+    if (st.alt === 2) {
+      const seenKeys = new Set();
+      const edgeList = trace ? [...FL, ...trace.edges.filter((f) => !FL.some((x) => x.key === f.key))] : FL;
+      for (const f of edgeList) {
+        if (seenKeys.has(f.key)) continue;
+        seenKeys.add(f.key);
+        let ids = f.ids;
+        if (f.k === 'in' && hasLab) ids = wanPath(ids[1]) || ids;      // in through the router and the switches
+        for (let i = 0; i < ids.length - 1; i++) add(f.k, ids[i], ids[i + 1], { edge: f.key, bad: f.meta?.bad, lift: f.k === 'in' && ids.length > 2 ? 1.2 : 0 });
+      }
     }
     return [...M.values()];
   }
@@ -359,8 +376,14 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   }
   function physSpeed(l) {
     const node = lab.devices.find((d) => d.key === l.a[0] && isNodeModel(d.model)), x = node && store.at(node.key);
-    if (x) return 0.25 + Math.min(1, (x.rx + x.tx) / 5) * 2.2;
-    return 0.25 + (store.metrics?.uplink.util ?? 0.1) * 2;
+    if (x) {
+      const rx = x.rx || 0, tx = x.tx || 0, sum = rx + tx;
+      if (sum <= ACTIVE_NET_GBPS) return 0;
+      const mag = 0.28 + Math.min(1, sum / 2.5) * 2.2;
+      return rx > tx ? -mag : mag;
+    }
+    const u = store.metrics?.uplink.util ?? 0;
+    return u > ACTIVE_NET_GBPS ? 0.28 + u * 2 : 0;
   }
   const arcId = (a) => (a.edges.length > 1 ? 'seg:' + a.key : a.edges[0] ? 'edge:' + a.edges[0] : a.key);
   const arcOf = (id) => arcs.list.find((x) => x.key === id || 'seg:' + x.key === id || (id?.startsWith('edge:') && x.edges.includes(id.slice(5)))) ?? null;
@@ -371,6 +394,10 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   }
   function relit() {
     arcs.lit((a) => {
+      if (trace) {
+        const on = a.edges.some((k) => trace.edgeKeys.has(k)) || (a.link && a.ids.every((i) => trace.ids.has(i)));
+        return on ? 2.2 : 0.08;
+      }
       if (!sel) return a.bad ? 1.25 : 1;
       const on = a.edges.some((k) => HI.has(k)) || a.ids.includes(sel) || a.key === sel || 'seg:' + a.key === sel;
       return on ? 2 : st.xray ? 0.1 : 0.3;
@@ -406,8 +433,17 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     labels.clear(); selLabel = null;
     for (const dv of hw.devices) {
       const node = dv.kind === 'node';
-      const gpuTag = dv.nodeRec?.gpus?.length ? `<span class="gpu-tag" title="${esc(dv.nodeRec.gpus.map((g) => g.product).join(', '))}">GPU</span>` : '';
-      const l = labels.add(dv.id, `<b>${esc(short(dv))}</b>${gpuTag}<span class="v"></span>`, { cls: 'machine ' + dv.kind, prio: 1, ay: '-50%',
+      const nr = dv.nodeRec;
+      const roleTags = nr ? [
+        nr.cp ? '<span class="role-tag" title="Control plane">CP</span>' : '',
+        (nr.jroles || []).includes('edge') ? '<span class="role-tag edge" title="Edge / LoadBalancer">EDGE</span>' : '',
+      ].filter(Boolean).join('') : '';
+      const gpus = nr?.gpus || [];
+      const gpuUsed = gpus.filter((g) => g.claimedBy).length;
+      const gpuTag = gpus.length
+        ? `<span class="gpu-tag${gpuUsed ? ' busy' : ''}" title="${esc(gpus.map((g) => `${g.product}${g.memory ? ' ' + g.memory : ''}${g.claimedBy ? ' (in use)' : ' (free)'}`).join(', '))}">GPU${gpuUsed ? ` ${gpuUsed}/${gpus.length}` : ''}</span>`
+        : '';
+      const l = labels.add(dv.id, `<b>${esc(short(dv))}</b>${roleTags}${gpuTag}<span class="v"></span>`, { cls: 'machine ' + dv.kind, prio: 1, ay: '-50%',
         at: () => {
           if (hw.busy) return null;
           if (hw.alt === 0) { const b = hw.worldBox(dv); return V((b.min.x + b.max.x) / 2, b.max.y + 0.55, (b.min.z + b.max.z) / 2); }
@@ -449,6 +485,16 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       const v = dv.label?.el.querySelector('.v');
       if (v) v.textContent = store.metrics && st.alt < 2 ? m.txt : '';
     }
+    // Live pod activity growth on the Floor (grows uniformly bigger upwards with CPU + network rate)
+    const podStats = store.metrics?.pods;
+    if (podStats) {
+      for (const p of A.pods) {
+        if (p.svclb) continue;
+        const pm = podStats[`${p.ns}/${p.name}`];
+        const raw = st.alt === 1 && pm ? Math.min(1, (pm.cpu_m || 0) / 300 + ((pm.rx_kbps || 0) + (pm.tx_kbps || 0)) / 2500) : 0;
+        things.activity(p.id, raw > 0.01 ? Math.sqrt(raw) : 0);
+      }
+    }
     if (st.alt >= 1) arcs.speed((a) => (a.link ? physSpeed(a.link) : a.speed ?? 1));
     // the floor's racers run with each node's network traffic
     scenery.activity(A.nodes.map((n) => { const dv = hw.byId(n.id), x = dv && store.at(dv.key); return x ? Math.min(1, (x.rx + x.tx) / 2.5) : 0.3; }));
@@ -483,14 +529,49 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   }
   const linkName = (a) => a.ids.map((i) => hw.byId(i)?.name ?? i).join(' to ');
   function select(id) {
-    sel = id || null; hiFor(sel); relit(); isolate(); selLabelFor(sel);
+    sel = id || null;
+    if (trace && (!sel || !trace.ids.has(sel))) { trace = null; setArcs(); }
+    hiFor(sel); relit(); isolate(); selLabelFor(sel);
     if (sel && needs(sel) > st.alt) setAlt(needs(sel));
+  }
+  function setTrace(id) {
+    if (!id || !net || !built) { clearTrace(); return null; }
+    const tr = net.tracePath(id);
+    if (!tr) return null;
+    // Include inferred/real switches connecting any traced node when router ingress is in the trace
+    if (hasLab) {
+      for (const nodeId of [...tr.ids]) {
+        if (!nodeId.startsWith('node:')) continue;
+        const path = wanPath(nodeId);
+        if (path) path.forEach((x) => tr.ids.add(x));
+      }
+    }
+    trace = tr;
+    if (st.alt < 2) setAlt(2);
+    else setArcs();
+    isolate(); relit();
+    emit('trace');
+    return trace;
+  }
+  function clearTrace() {
+    if (!trace) return;
+    trace = null;
+    setArcs(); isolate(); relit();
+    emit('trace');
   }
   /** What stays solid in X-ray: ids (things, labels) and hardware devices, or null when X-ray is not acting. */
   let XR = null;
   function isolate() {
     XR = null;
-    if (!st.xray || !sel || !built) { things.dim(null); return; }
+    if (!built) { things.dim(null); return; }
+    if (trace) {
+      const ids = new Set(trace.ids), devs = new Set();
+      for (const i of ids) { const dv = hw.byId(i); if (dv) devs.add(dv); }
+      XR = { ids, devs };
+      things.dim(ids);
+      return;
+    }
+    if (!st.xray || !sel) { things.dim(null); return; }
     const ids = new Set([sel]), devs = new Set();
     const dvOf = (id) => (id ? hw.byId(id) : null);
     const arc = /^(phys\||seg:|edge:)/.test(sel) ? arcOf(sel) : null;
@@ -536,7 +617,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     }
     orbit.flyToPoint(t, d, 1100);
   }
-  const reset = () => camTo(st.alt);
+  const reset = (instant = false) => { if (built) camTo(st.alt, instant); };
 
   /** For the wheel: the point on whatever object is under the cursor. */
   orbit.pickPoint = (r) => {
@@ -588,7 +669,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   return {
     st, build, has, placed, setAlt, setLens, applyLens, pick, tip, select, flyTo, reset, tick, update, isolate, relit, paint, posOf, needs,
     get A() { return A; }, get L() { return L; }, get net() { return net; }, get hw() { return hw; }, get lab() { return lab; },
-    get hasLab() { return hasLab; }, arcOf,
+    get hasLab() { return hasLab; }, get trace() { return trace; }, setTrace, clearTrace, arcOf,
     /** Anything still moving between places (an elevation change, paths about to appear)? */
     get busy() { return things.busy || hw?.busy || !!arcsAt || arcFade.out; },
     camState: () => ({ p: camera.position.clone(), t: orbit.controls.target.clone() }), get built() { return built; }, get pending() { return pending; }, get FL() { return FL; },
