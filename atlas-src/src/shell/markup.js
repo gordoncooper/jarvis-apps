@@ -45,17 +45,18 @@ export const MARKUP = `
 
 <dialog class="dlg" id="helpDlg" aria-labelledby="helpH"><div class="dlgh"><h2 id="helpH">How Atlas works</h2><button class="x" type="button" data-close aria-label="Close">×</button></div><div id="helpBody"></div></dialog>
 
-<dialog class="dlg" id="srcDlg" aria-labelledby="srcH"><div class="dlgh"><h2 id="srcH">Where this data comes from</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
+<dialog class="dlg" id="srcDlg" aria-labelledby="srcH"><div class="dlgh"><h2 id="srcH">Cluster data source</h2><button class="x" type="button" data-close aria-label="Close">×</button></div>
   <p id="srcSub" class="made"></p><div class="det" id="srcDet"></div>
-  <h3>Load your own cluster</h3>
-  <p class="note">Run this where kubectl reaches the cluster. It asks for each kind in turn and skips any the cluster doesn't have, so the same line works on any k3s cluster. Then drop the file here or paste it. Everything stays in this browser tab.</p>
-  <div class="cmd"><code id="dumpCmd"></code><button class="btn sm" type="button" data-copy="dumpCmd">Copy</button></div>
-  <p class="note">Pod specs can carry plain environment values, so treat the file as sensitive and delete it afterwards. Secrets are never read, and source URLs are never shown.</p>
-  <div class="drop" id="drop"><label class="note" for="files">Drop the JSON files here, or choose them:</label> <input type="file" id="files" accept=".json,application/json" multiple></div>
-  <label class="note" for="paste">Or paste one or more JSON documents:</label>
-  <textarea id="paste" spellcheck="false"></textarea>
-  <div class="acts"><button class="btn" type="button" id="loadBtn">Show this cluster</button><button class="btn" type="button" id="liveBtn" hidden>Live cluster</button><button class="btn" type="button" id="backBtn">Sample cluster</button></div>
+  <div class="acts"><button class="btn" type="button" id="liveBtn" hidden>Live cluster</button><button class="btn" type="button" id="backBtn">Sample cluster</button></div>
   <p class="note" id="loadMsg" role="status"></p>
-  <p class="note">A cluster without a lab layout gets an inferred Hardware shelf automatically from its Kubernetes nodes and GPUs. The sample is an example seven-node cluster with simulated addresses, placement, apps, telemetry and Health findings.</p>
+  <details class="offline-load">
+    <summary>Load an offline snapshot…</summary>
+    <p class="note">Run this where kubectl reaches a cluster, then drop or paste the JSON here. Everything stays in this browser tab; Secrets are never read.</p>
+    <div class="cmd"><code id="dumpCmd"></code><button class="btn sm" type="button" data-copy="dumpCmd">Copy</button></div>
+    <div class="drop" id="drop"><label class="note" for="files">Drop JSON files here, or choose them:</label> <input type="file" id="files" accept=".json,application/json" multiple></div>
+    <label class="note" for="paste">Or paste one or more JSON documents:</label>
+    <textarea id="paste" spellcheck="false"></textarea>
+    <div class="acts"><button class="btn" type="button" id="loadBtn">Show this cluster</button></div>
+  </details>
 </dialog>
 `;

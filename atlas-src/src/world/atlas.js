@@ -44,8 +44,8 @@ export const ALL_METRICS = [
 export const METRICS = [ALL_METRICS[0], ALL_METRICS[1], ALL_METRICS[3], ALL_METRICS[4]];
 export function metricsFor(sample) {
   const nodes = Object.values(sample?.dev || {}).filter((d) => d.kind === 'node');
-  const hasTemp = !nodes.length || nodes.some((d) => d.temp != null);
-  const hasPower = !nodes.length || nodes.some((d) => d.w != null);
+  const hasTemp = nodes.some((d) => d.temp != null);
+  const hasPower = nodes.some((d) => d.w != null);
   return [
     ALL_METRICS[0],
     hasTemp ? ALL_METRICS[1] : ALL_METRICS[2],
@@ -69,7 +69,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   const labels = createLabels(labelsEl, camera, stage.canvas);
   const st = { alt: 0, want: 0, lens: 'combined', mode: 'cpu', colorBy: 'kind', layers: { ...START_LAYERS }, dnsEdges: false, xray: XRAY0(), flows: true, labels: true };
   let A = null, L = null, lab = null, hw = null, net = null, hasLab = false, built = false, buildN = 0;
-  let FL = [], HI = new Set(), arcsAt = 0, endsUntil = 0, sel = null, hov = null, selLabel = null;
+  let FL = [], HI = new Set(), trace = null, arcsAt = 0, endsUntil = 0, sel = null, hov = null, selLabel = null;
   const arcFade = { k: 1, out: false, alt: 1 };   // paths leaving an elevation fade out before they are cleared
   /* X-ray: while something is selected, everything it does not touch turns see-through, so the selection and
      its cables stand out and stay visible behind the rest. On by default; X turns it off and on, remembered in
@@ -122,6 +122,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     for (const it of L.items) {
       let t = it.t;
       if (t === 'svc') { const s = A.R[it.id]; t = s.headless ? 'svch' : s.type === 'LoadBalancer' ? 'lbsvc' : 'svc'; }
+      else if (t === 'pod' && A.R[it.id]?.gpuClaim) { t = 'gpupod'; }
       HOME.set(it.id, { x: it.x, y: it.y, z: it.z });
       out.push({ id: it.id, t, x: it.x, y: it.y - 3, z: it.z, h: it.h });
     }
@@ -346,10 +347,16 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       // the real cables, low over the floor, pulsing with each link's traffic
       for (const l of lab.links) if (l.b) add('phys', keyToId[l.a[0]], keyToId[l.b[0]], { lift: 0.9, speed: physSpeed(l), gain: 1.3 }).link = l;
     }
-    if (st.alt === 2) for (const f of FL) {
-      let ids = f.ids;
-      if (f.k === 'in' && hasLab) ids = wanPath(ids[1]) || ids;      // in through the router and the switches
-      for (let i = 0; i < ids.length - 1; i++) add(f.k, ids[i], ids[i + 1], { edge: f.key, bad: f.meta?.bad, lift: f.k === 'in' && ids.length > 2 ? 1.2 : 0 });
+    if (st.alt === 2) {
+      const seenKeys = new Set();
+      const edgeList = trace ? [...FL, ...trace.edges.filter((f) => !FL.some((x) => x.key === f.key))] : FL;
+      for (const f of edgeList) {
+        if (seenKeys.has(f.key)) continue;
+        seenKeys.add(f.key);
+        let ids = f.ids;
+        if (f.k === 'in' && hasLab) ids = wanPath(ids[1]) || ids;      // in through the router and the switches
+        for (let i = 0; i < ids.length - 1; i++) add(f.k, ids[i], ids[i + 1], { edge: f.key, bad: f.meta?.bad, lift: f.k === 'in' && ids.length > 2 ? 1.2 : 0 });
+      }
     }
     return [...M.values()];
   }
@@ -371,6 +378,10 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   }
   function relit() {
     arcs.lit((a) => {
+      if (trace) {
+        const on = a.edges.some((k) => trace.edgeKeys.has(k)) || (a.link && a.ids.every((i) => trace.ids.has(i)));
+        return on ? 2.2 : 0.08;
+      }
       if (!sel) return a.bad ? 1.25 : 1;
       const on = a.edges.some((k) => HI.has(k)) || a.ids.includes(sel) || a.key === sel || 'seg:' + a.key === sel;
       return on ? 2 : st.xray ? 0.1 : 0.3;
@@ -406,8 +417,17 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     labels.clear(); selLabel = null;
     for (const dv of hw.devices) {
       const node = dv.kind === 'node';
-      const gpuTag = dv.nodeRec?.gpus?.length ? `<span class="gpu-tag" title="${esc(dv.nodeRec.gpus.map((g) => g.product).join(', '))}">GPU</span>` : '';
-      const l = labels.add(dv.id, `<b>${esc(short(dv))}</b>${gpuTag}<span class="v"></span>`, { cls: 'machine ' + dv.kind, prio: 1, ay: '-50%',
+      const nr = dv.nodeRec;
+      const roleTags = nr ? [
+        nr.cp ? '<span class="role-tag" title="Control plane">CP</span>' : '',
+        (nr.jroles || []).includes('edge') ? '<span class="role-tag edge" title="Edge / LoadBalancer">EDGE</span>' : '',
+      ].filter(Boolean).join('') : '';
+      const gpus = nr?.gpus || [];
+      const gpuUsed = gpus.filter((g) => g.claimedBy).length;
+      const gpuTag = gpus.length
+        ? `<span class="gpu-tag${gpuUsed ? ' busy' : ''}" title="${esc(gpus.map((g) => `${g.product}${g.memory ? ' ' + g.memory : ''}${g.claimedBy ? ' (in use)' : ' (free)'}`).join(', '))}">GPU${gpuUsed ? ` ${gpuUsed}/${gpus.length}` : ''}</span>`
+        : '';
+      const l = labels.add(dv.id, `<b>${esc(short(dv))}</b>${roleTags}${gpuTag}<span class="v"></span>`, { cls: 'machine ' + dv.kind, prio: 1, ay: '-50%',
         at: () => {
           if (hw.busy) return null;
           if (hw.alt === 0) { const b = hw.worldBox(dv); return V((b.min.x + b.max.x) / 2, b.max.y + 0.55, (b.min.z + b.max.z) / 2); }
@@ -449,6 +469,16 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       const v = dv.label?.el.querySelector('.v');
       if (v) v.textContent = store.metrics && st.alt < 2 ? m.txt : '';
     }
+    // Live pod activity scaling on the Floor (subtle height response to CPU + network rate)
+    const podStats = store.metrics?.pods;
+    if (podStats) {
+      for (const p of A.pods) {
+        if (p.svclb) continue;
+        const pm = podStats[`${p.ns}/${p.name}`];
+        const act = st.alt === 1 && pm ? Math.min(1, (pm.cpu_m || 0) / 450 + ((pm.rx_kbps || 0) + (pm.tx_kbps || 0)) / 4000) : 0;
+        things.activity(p.id, act);
+      }
+    }
     if (st.alt >= 1) arcs.speed((a) => (a.link ? physSpeed(a.link) : a.speed ?? 1));
     // the floor's racers run with each node's network traffic
     scenery.activity(A.nodes.map((n) => { const dv = hw.byId(n.id), x = dv && store.at(dv.key); return x ? Math.min(1, (x.rx + x.tx) / 2.5) : 0.3; }));
@@ -483,14 +513,49 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   }
   const linkName = (a) => a.ids.map((i) => hw.byId(i)?.name ?? i).join(' to ');
   function select(id) {
-    sel = id || null; hiFor(sel); relit(); isolate(); selLabelFor(sel);
+    sel = id || null;
+    if (trace && (!sel || !trace.ids.has(sel))) { trace = null; setArcs(); }
+    hiFor(sel); relit(); isolate(); selLabelFor(sel);
     if (sel && needs(sel) > st.alt) setAlt(needs(sel));
+  }
+  function setTrace(id) {
+    if (!id || !net || !built) { clearTrace(); return null; }
+    const tr = net.tracePath(id);
+    if (!tr) return null;
+    // Include inferred/real switches connecting any traced node when router ingress is in the trace
+    if (hasLab) {
+      for (const nodeId of [...tr.ids]) {
+        if (!nodeId.startsWith('node:')) continue;
+        const path = wanPath(nodeId);
+        if (path) path.forEach((x) => tr.ids.add(x));
+      }
+    }
+    trace = tr;
+    if (st.alt < 2) setAlt(2);
+    else setArcs();
+    isolate(); relit();
+    emit('trace');
+    return trace;
+  }
+  function clearTrace() {
+    if (!trace) return;
+    trace = null;
+    setArcs(); isolate(); relit();
+    emit('trace');
   }
   /** What stays solid in X-ray: ids (things, labels) and hardware devices, or null when X-ray is not acting. */
   let XR = null;
   function isolate() {
     XR = null;
-    if (!st.xray || !sel || !built) { things.dim(null); return; }
+    if (!built) { things.dim(null); return; }
+    if (trace) {
+      const ids = new Set(trace.ids), devs = new Set();
+      for (const i of ids) { const dv = hw.byId(i); if (dv) devs.add(dv); }
+      XR = { ids, devs };
+      things.dim(ids);
+      return;
+    }
+    if (!st.xray || !sel) { things.dim(null); return; }
     const ids = new Set([sel]), devs = new Set();
     const dvOf = (id) => (id ? hw.byId(id) : null);
     const arc = /^(phys\||seg:|edge:)/.test(sel) ? arcOf(sel) : null;
@@ -588,7 +653,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   return {
     st, build, has, placed, setAlt, setLens, applyLens, pick, tip, select, flyTo, reset, tick, update, isolate, relit, paint, posOf, needs,
     get A() { return A; }, get L() { return L; }, get net() { return net; }, get hw() { return hw; }, get lab() { return lab; },
-    get hasLab() { return hasLab; }, arcOf,
+    get hasLab() { return hasLab; }, get trace() { return trace; }, setTrace, clearTrace, arcOf,
     /** Anything still moving between places (an elevation change, paths about to appear)? */
     get busy() { return things.busy || hw?.busy || !!arcsAt || arcFade.out; },
     camState: () => ({ p: camera.position.clone(), t: orbit.controls.target.clone() }), get built() { return built; }, get pending() { return pending; }, get FL() { return FL; },

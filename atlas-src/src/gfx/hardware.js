@@ -155,7 +155,12 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
     dv.bar.userData = { x: c.x, y: bb.max.y + 0.004, z: c.z, h: 0 }; dv.bar.scale.set(0.009, 0.001, 0.026);
     dv.track = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x1a2a3a, transparent: true, opacity: 0.35, depthWrite: false }));
     dv.track.scale.set(0.0144, BAR_H, 0.0325); dv.track.position.set(c.x, bb.max.y + 0.004 + BAR_H / 2, c.z);
-    OV.add(dv.frame, dv.bar, dv.track);
+    const gpuMat = new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    dv.gpuStrip = new THREE.Mesh(new THREE.BoxGeometry(size.x * 0.78, 0.0035, 0.0045), gpuMat);
+    dv.gpuStrip.layers.enable(GLOW_LAYER);
+    dv.gpuStrip.position.set(c.x, bb.min.y + 0.003, bb.max.z + 0.003);
+    dv.gpuStrip.visible = false;
+    OV.add(dv.frame, dv.bar, dv.track, dv.gpuStrip);
     // a lit top edge for the row: lifts the dark chassis off the dark floor when seen from above
     const w = dv.max0.x - dv.min0.x, dd = dv.max0.z - dv.min0.z;
     const gm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x6f9be0).multiplyScalar(1.15), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -201,7 +206,7 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
     const on = show > 0.005;
     cables.forEach((c) => c.objs.forEach((o) => { o.visible = on; o.material.opacity = o.material.userData.op0 * show * c.xr; }));
     OV.visible = on;
-    DEV.forEach((dv) => { const k = show * dv.xr ** 1.5; dv.track.material.opacity = 0.35 * k; dv.bar.material.opacity = 0.9 * k; });
+    DEV.forEach((dv) => { const k = show * dv.xr ** 1.5; dv.track.material.opacity = 0.35 * k; dv.bar.material.opacity = 0.9 * k; if (dv.gpuStrip) dv.gpuStrip.visible = on && !!(dv.nodeRec?.gpus?.length); });
   }
   /* X-ray: a device not kept fades to a see-through shell. It also draws after everything solid and after the
      cables (render order), so the kept device's cables and lights show through it instead of being hidden by
@@ -222,7 +227,7 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
   function leds() {
     for (const dv of DEV) {
       const x = store.at(dv.key), s = store.status(dv.id).s;
-      const h = s === 'locate' ? 'locate' : s === 'down' ? 'down' : s === 'bad' ? 'fault' : 'ok';
+      const h = s === 'down' ? 'down' : s === 'bad' ? 'fault' : 'ok';
       if (dv.d.health !== h) dv.d.setHealth(h);
       if (dv.kind === 'node') {
         if (!dv.ledInit) { dv.d.applyPreset('on'); dv.ledInit = 1; }
@@ -314,8 +319,14 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
           u.h += (clamp(mm.x, 0.02, 1) * BAR_H - u.h) * Math.min(1, dt * 6);
           b.scale.y = u.h; b.position.set(u.x, u.y + u.h / 2, u.z); b.material.emissive.copy(rampCol(mm.x));
           dv.frame.visible = !sel || dv === sel || dv === hover;
-          dv.frame.material.color.set(s === 'bad' ? 0xff4d5e : s === 'warn' ? 0xffc233 : s === 'down' ? 0x4b576b : s === 'locate' ? 0x4fd8ff : rampCol(mm.x));
-          dv.frame.material.opacity = show * (s === 'bad' || s === 'warn' || s === 'locate' ? 0.55 + 0.4 * Math.abs(Math.sin(now / 1000 * (s === 'bad' ? 6 : 3))) : dv === hover ? 0.6 : 0.35);
+          dv.frame.material.color.set(s === 'bad' ? 0xff4d5e : s === 'warn' ? 0xffc233 : s === 'down' ? 0x4b576b : rampCol(mm.x));
+          dv.frame.material.opacity = show * (s === 'bad' || s === 'warn' ? 0.55 + 0.4 * Math.abs(Math.sin(now / 1000 * (s === 'bad' ? 6 : 3))) : dv === hover ? 0.6 : 0.35);
+          if (dv.gpuStrip && dv.nodeRec?.gpus?.length) {
+            const busy = dv.nodeRec.gpus.some((g) => g.claimedBy);
+            dv.gpuStrip.visible = show > 0.05;
+            dv.gpuStrip.material.color.set(busy ? 0xc98bff : 0x4fd8ff);
+            dv.gpuStrip.material.opacity = show * dv.xr * (busy ? 0.72 + 0.25 * Math.sin(now / 1000 * 3) : 0.52);
+          }
         }
       });
       if (alt === 0 && !anim.size) {

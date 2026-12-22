@@ -352,3 +352,34 @@
 .atlas .cmdbtn.refresh .spin { display: inline-block; transition: transform .3s ease; }
 .atlas .cmdbtn.refresh.busy .spin { animation: atlas-spin 1s linear infinite; }
 @keyframes atlas-spin { to { transform: rotate(360deg); } }
+
+.atlas .role-tag {
+  display: inline-block; margin-left: 5px; padding: 0 4px; border-radius: 3px;
+  font: 600 9px/14px var(--mono); letter-spacing: .05em; vertical-align: 1px;
+  color: #a7c7ff; background: rgba(111, 155, 224, .16); border: 1px solid rgba(111, 155, 224, .38);
+}
+.atlas .role-tag.edge {
+  color: #ffd57a; background: rgba(255, 194, 51, .14); border-color: rgba(255, 194, 51, .38);
+}
+.atlas .gpu-tag.busy {
+  color: #e4c2ff; background: rgba(201, 139, 255, .20); border-color: rgba(201, 139, 255, .52);
+}
+.atlas .trace-chain { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.atlas .trace-chain li { position: relative; padding-left: 14px; }
+.atlas .trace-chain li::before { content: ''; position: absolute; left: 4px; top: 10px; bottom: -10px; width: 1.5px; background: rgba(79, 216, 255, .32); }
+.atlas .trace-chain li:last-child::before { display: none; }
+.atlas .trace-chain li::after { content: ''; position: absolute; left: 1.5px; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--info); }
+.atlas .trace-chain .hop {
+  width: 100%; text-align: left; padding: 5px 8px; border-radius: 6px;
+  border: 1px solid var(--rule); background: rgba(15, 23, 36, .65);
+  display: flex; flex-direction: column; gap: 1px; cursor: pointer;
+}
+.atlas .trace-chain .hop:hover, .atlas .trace-chain .hop[aria-current=true] { border-color: rgba(79, 216, 255, .6); background: rgba(79, 216, 255, .10); }
+.atlas .trace-chain .hop b { font: 500 12px var(--sans); color: var(--text); }
+.atlas .trace-chain .hop small { font: 10.5px var(--mono); color: var(--dim); }
+.atlas .trace-chain .hop.gpu { border-color: rgba(201, 139, 255, .5); background: rgba(201, 139, 255, .12); }
+.atlas .trace-chain .hop.gpu b { color: #e4c2ff; }
+.atlas .trace-chain .hop.need { border-color: rgba(61, 220, 132, .4); }
+.atlas details.offline-load { margin-top: 12px; border-top: 1px solid var(--rule); padding-top: 10px; }
+.atlas details.offline-load summary { cursor: pointer; font: 500 12px var(--mono); color: var(--dim); user-select: none; }
+.atlas details.offline-load summary:hover { color: var(--text); }

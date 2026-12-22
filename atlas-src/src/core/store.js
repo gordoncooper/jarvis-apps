@@ -26,7 +26,6 @@ export function createStore() {
     metrics: null,        // the latest telemetry (data/sim.js shape)
     source: { kind: 'sample', name: 'Sample: home lab' },
     sel: null, hover: null,
-    located: new Set(),
     on(ev, fn) { (fns[ev] ??= new Set()).add(fn); return () => fns[ev].delete(fn); },
     /** One listener's failure must not stop the others (or the data flow that emitted it): report it and go on. */
     emit(ev, d) { fns[ev]?.forEach((fn) => { try { fn(d); } catch (e) { (globalThis.reportError || console.error)(e); } }); },
@@ -102,7 +101,7 @@ export function createStore() {
 
     /**
      * One state for a device or node, used at every elevation to light the objects the same way:
-     * 'locate' (blue blink), 'down' (NotReady or unreachable), 'bad' (critical), 'warn', 'ok'.
+     * 'down' (NotReady or unreachable), 'bad' (critical), 'warn', 'ok'.
      */
     status(id) {
       const d = S.device(id), n = S.cluster?.R[id], key = d?.key;
@@ -116,9 +115,8 @@ export function createStore() {
         why.push(a);
         if (s === 'ok' || (s === 'warn' && a.sev === 'bad')) s = a.sev;
       }
-      return { s: S.located.has(id) ? 'locate' : s, base: s, why };
+      return { s, base: s, why };
     },
-    toggleLocate(id) { if (!id) return; S.located.has(id) ? S.located.delete(id) : S.located.add(id); S.emit('locate', id); },
 
     select(id, opts = {}) { S.sel = id || null; S.emit('select', { id: S.sel, ...opts }); },
     setHover(id) { if (id !== S.hover) { S.hover = id; S.emit('hover', id); } },

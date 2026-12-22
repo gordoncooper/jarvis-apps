@@ -165,7 +165,7 @@ export interface Atlas {
   select(id: string | null, opts?: { fly?: boolean }): void;
   flyTo(id: string): void;
   resetView(): void;
-  locate(id: string): void;
+  trace(id: string | null): unknown;
   back(): void;
   forward(): void;
   setPaused(paused: boolean): void;

@@ -8,6 +8,7 @@ import { sampleCluster } from '../src/data/sample-cluster.js';
 import { SAMPLE_LAB } from '../src/data/sample-lab.js';
 import { createSim, HISTORY } from '../src/data/sim.js';
 import { createStore } from '../src/core/store.js';
+import { createNet } from '../src/world/net.js';
 
 test('itemsOf reads a List, an array, and documents back to back', () => {
   const pod = { kind: 'Pod', metadata: { name: 'a' } }, node = { kind: 'Node', metadata: { name: 'n' } };
@@ -307,4 +308,59 @@ test('switch port activity mirrors connected node NICs 1:1 and propagates to cha
   assert.equal(s2.dev.sw1.ports['7'].active, true);    // sw1->sw2 uplink active (carries sw2's traffic)
   assert.equal(s2.dev.sw1.ports['8'].active, true);    // WAN port active (carries combined cluster traffic)
   assert.ok(s2.dev.sw1.ports['8'].gbps >= 0.0019);
+});
+
+test('createStatsAdapter.pushMany hydrates a chronological history ring and skips duplicate timestamps', () => {
+  const adapter = createStatsAdapter();
+  const sample = (t, cpuNs) => ({
+    t,
+    intervalSeconds: 15,
+    nodes: {
+      'n1': { ready: true, cores: 4, memBytes: 8e9, cpuTime: new Date(t * 1000).toISOString(), cpuNanoSeconds: cpuNs, memWorkingSetBytes: 4e9, interfaces: [{ name: 'eno1', rxBytes: t * 1000, txBytes: 0 }] },
+    },
+    pods: {},
+  });
+  const m = adapter.pushMany([
+    sample(1000, 10_000_000_000),
+    sample(1015, 25_000_000_000),
+    sample(1015, 25_000_000_000), // duplicate skipped
+    sample(1030, 55_000_000_000), // +30s across 4 cores over 15s = 50% CPU
+  ]);
+  assert.equal(adapter.lastSampleT, 1030);
+  assert.equal(m.dev.n1.cpu, 50);
+  assert.equal(m.dev.n1.h.cpu.length, 31);
+});
+
+test('tracePath traces an app end-to-end from Router/Gateway/HTTPRoute through env-need-* to backend Pod and GPU', () => {
+  const items = [
+    { apiVersion: 'v1', kind: 'Node', metadata: { name: 'edge-1' }, status: { addresses: [{ type: 'InternalIP', address: '192.0.2.1' }], conditions: [{ type: 'Ready', status: 'True' }] } },
+    { apiVersion: 'v1', kind: 'Node', metadata: { name: 'gpu-1' }, status: { addresses: [{ type: 'InternalIP', address: '192.0.2.7' }], conditions: [{ type: 'Ready', status: 'True' }] } },
+    { apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'platform-gateway' } },
+    { apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'app-chat', labels: { 'hosting.jarvis.io/app': 'chat' } } },
+    { apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'app-llm', labels: { 'hosting.jarvis.io/app': 'llm' } } },
+    { apiVersion: 'gateway.networking.k8s.io/v1', kind: 'Gateway', metadata: { name: 'jarvis', namespace: 'platform-gateway' }, spec: { listeners: [{ name: 'https', port: 443, protocol: 'HTTPS' }] }, status: { addresses: [{ value: '192.0.2.1' }] } },
+    { apiVersion: 'gateway.networking.k8s.io/v1', kind: 'HTTPRoute', metadata: { name: 'app-web', namespace: 'app-chat' }, spec: { hostnames: ['chat.apps.alpha.lan'], parentRefs: [{ name: 'jarvis', namespace: 'platform-gateway', sectionName: 'https' }], rules: [{ backendRefs: [{ name: 'chat', port: 8080 }] }] } },
+    { apiVersion: 'v1', kind: 'Service', metadata: { name: 'chat', namespace: 'app-chat' }, spec: { selector: { app: 'chat' }, ports: [{ port: 8080 }] } },
+    { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'chat-0', namespace: 'app-chat', labels: { app: 'chat' } }, spec: { nodeName: 'edge-1', containers: [{ name: 'c', image: 'img' }] }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] } },
+    { apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy', metadata: { name: 'env-need-model', namespace: 'app-chat', annotations: { 'hosting.jarvis.io/copied-from': 'app-llm/llm:8080/TCP' } }, spec: { podSelector: {}, policyTypes: ['Egress'], egress: [{ to: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'app-llm' } } }] }] } },
+    { apiVersion: 'v1', kind: 'Service', metadata: { name: 'llm', namespace: 'app-llm' }, spec: { selector: { app: 'llm' }, ports: [{ port: 8080 }] } },
+    { apiVersion: 'v1', kind: 'Pod', metadata: { name: 'llm-0', namespace: 'app-llm', labels: { app: 'llm' } }, spec: { nodeName: 'gpu-1', containers: [{ name: 'c', image: 'img' }] }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] } },
+    { apiVersion: 'discovery.k8s.io/v1', kind: 'EndpointSlice', metadata: { name: 'chat-es', namespace: 'app-chat', labels: { 'kubernetes.io/service-name': 'chat' } }, endpoints: [{ addresses: ['10.42.0.2'], targetRef: { kind: 'Pod', name: 'chat-0', namespace: 'app-chat' } }], ports: [{ port: 8080 }] },
+    { apiVersion: 'discovery.k8s.io/v1', kind: 'EndpointSlice', metadata: { name: 'llm-es', namespace: 'app-llm', labels: { 'kubernetes.io/service-name': 'llm' } }, endpoints: [{ addresses: ['10.42.0.9'], targetRef: { kind: 'Pod', name: 'llm-0', namespace: 'app-llm' } }], ports: [{ port: 8080 }] },
+    { apiVersion: 'resource.k8s.io/v1', kind: 'ResourceSlice', metadata: { name: 'gpu-1-slice' }, spec: { nodeName: 'gpu-1', pool: { name: 'gpu-1' }, devices: [{ name: 'gpu-0', attributes: { type: { string: 'gpu' }, productName: { string: 'RTX 5060 Ti' } }, capacity: { memory: { value: '16311Mi' } } }] } },
+    { apiVersion: 'resource.k8s.io/v1', kind: 'ResourceClaim', metadata: { name: 'llm-gpu', namespace: 'app-llm' }, status: { reservedFor: [{ resource: 'pods', name: 'llm-0' }], allocation: { devices: { results: [{ pool: 'gpu-1', device: 'gpu-0' }] } } } },
+  ];
+  const A = analyze(items);
+  const net = createNet(A, { state: { lens: 'combined', layers: {} }, has: () => true, edges: () => [], pinInfo: () => null });
+  const tr = net.tracePath('svc:app-chat/chat');
+  assert.ok(tr);
+  assert.ok(tr.ids.has('lab:router'));
+  assert.ok(tr.ids.has('gw:platform-gateway/jarvis'));
+  assert.ok(tr.ids.has('rt:app-chat/app-web'));
+  assert.ok(tr.ids.has('pod:app-chat/chat-0'));
+  assert.ok(tr.ids.has('svc:app-llm/llm'));
+  assert.ok(tr.ids.has('pod:app-llm/llm-0'));
+  assert.ok(tr.ids.has('node:gpu-1'));
+  assert.ok(tr.edges.length >= 4, 'trace should emit connecting 3D edges');
+  assert.ok(tr.hops.some((h) => h.kind === 'gpu' && h.label.includes('RTX 5060 Ti')));
 });

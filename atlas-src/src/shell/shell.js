@@ -213,9 +213,20 @@ $('#alti').addEventListener('click', (e) => { const b = e.target.closest('[data-
 
 /* ---------------- left panel: what this elevation is about, and its controls ---------------- */
 const modelLabel = (dv) => modelSpec(dv.model)?.label || dv.d?.manifest?.name || dv.model;
-const STX = { ok: 'OK', warn: 'WARN', bad: 'CRITICAL', down: 'DOWN', locate: 'LOCATING' };
+const STX = { ok: 'OK', warn: 'WARN', bad: 'CRITICAL', down: 'DOWN' };
+function nodeBadges(nr) {
+  if (!nr) return '';
+  const tags = [];
+  if (nr.cp) tags.push('<span class="role-tag" title="Control plane">CP</span>');
+  if ((nr.jroles || []).includes('edge')) tags.push('<span class="role-tag edge" title="Edge / LoadBalancer">EDGE</span>');
+  if (nr.gpus?.length) {
+    const used = nr.gpus.filter((g) => g.claimedBy).length;
+    tags.push(`<span class="gpu-tag${used ? ' busy' : ''}" title="${esc(nr.gpus.map((g) => g.product).join(', '))}">GPU${used ? ` ${used}/${nr.gpus.length}` : ''}</span>`);
+  }
+  return tags.join('');
+}
 function devRows(list) {
-  return `<div class="devlist">${list.map((dv) => `<button type="button" class="dev" data-go="${esc(dv.id)}" aria-current="${store.sel === dv.id}"><span class="dot"></span><b>${esc(dv.nodeRec?.short || dv.name)}<small>${esc(dv.kind === 'node' ? dv.ip : modelLabel(dv))}</small></b><em class="num"></em><span class="mb"><i></i></span></button>`).join('')}</div>`;
+  return `<div class="devlist">${list.map((dv) => `<button type="button" class="dev" data-go="${esc(dv.id)}" aria-current="${store.sel === dv.id}"><span class="dot"></span><b>${esc(dv.nodeRec?.short || dv.name)}${nodeBadges(dv.nodeRec)}<small>${esc(dv.kind === 'node' ? dv.ip : modelLabel(dv))}</small></b><em class="num"></em><span class="mb"><i></i></span></button>`).join('')}</div>`;
 }
 let lastMetricSig = '';
 function activeMetrics() { return metricsFor(store.metrics); }
@@ -357,10 +368,13 @@ function card(id) {
     }
     const x = store.at(dv.key);
     if (x?.ports) c.sections.push({ h: 'Ports', html: `<table class="pt"><thead><tr><th>Port</th><th>To</th><th>Link</th><th class="r">Load</th></tr></thead><tbody>${Object.entries(x.ports).map(([p, v]) => { const pct = Math.round(v.util * 100); const lbl = pct > 0 ? `${pct}%` : v.active && v.gbps != null ? (v.gbps >= 0.001 ? `${Math.round(v.gbps * 1000)} Mb/s` : '<1%') : '0%'; return `<tr><td>${p}</td><td>${esc(hw.devices.find((q) => q.key === v.peer)?.name || v.peer || '')}</td><td>${esc(v.link)}</td><td class="r"><span class="ub"><i style="width:${(clamp(v.util, 0, 1) * 100).toFixed(0)}%;background:${rampCSS(v.util)}"></i></span>${lbl}</td></tr>`; }).join('')}</tbody></table>` });
-    c.actions.push({ act: 'locate', t: store.located.has(id) ? 'Stop locating' : 'Locate', pressed: store.located.has(id) });
     if (a !== 0 && W.hasLab) c.actions.push({ act: 'alt0', t: 'See the box' });
     if (a !== 1) c.actions.push({ act: 'alt1', t: 'On the Floor' });
     if (a !== 2 && dv.kind === 'node') c.actions.push({ act: 'alt2', t: 'Up to Network' });
+  }
+  if (r?.kind === 'Node') {
+    const roles = [...(r.cp ? ['control-plane'] : []), ...(r.jroles || []).filter((x) => x !== 'control_plane')];
+    if (roles.length) c.rows.unshift(['Roles', roles.join(', ')]);
   }
   if (r?.kind === 'Node' && r.gpus?.length) {
     c.sections.push({
@@ -389,6 +403,17 @@ function card(id) {
     if (r.node) c.rows.unshift(['Runs on', r.node.name + ' · ' + r.node.ip]);
     if (r.node) c.actions.push({ act: 'node', t: 'Its node' });
     c.actions.push(a === 2 ? { act: 'alt1', t: 'Down to its node' } : { act: 'alt2', t: 'Up to its namespace' });
+  }
+  const traceable = r && ['App', 'Namespace', 'Pod', 'Service', 'HTTPRoute', 'GRPCRoute', 'TLSRoute', 'TCPRoute', 'UDPRoute', 'Ingress'].includes(r.kind);
+  const trActive = !!(W.trace && (W.trace.rootId === id || W.trace.ids.has(id)));
+  if (traceable || trActive) {
+    c.actions.unshift({ act: trActive ? 'untrace' : 'trace', t: trActive ? 'Clear trace' : 'Trace path', pressed: trActive });
+  }
+  if (trActive && W.trace.hops.length) {
+    c.sections.unshift({
+      h: `Traced path · ${W.trace.title}`,
+      html: `<ol class="trace-chain">${W.trace.hops.map((hp) => `<li><button type="button" class="hop ${esc(hp.kind || '')}" data-go="${esc(hp.id)}" aria-current="${hp.id === id}"><b>${esc(hp.label)}</b><small>${esc(hp.sub || '')}</small></button></li>`).join('')}</ol>`,
+    });
   }
   if ((!dv || a !== 0) && W.placed(id)) c.actions.unshift({ act: 'fly', t: 'Fly to it' });
   c.actions.push({ act: 'xray', t: 'X-ray', pressed: W.st.xray });
@@ -458,7 +483,8 @@ rightBody.addEventListener('click', (e) => {
   else if (act === 'fly') { W.flyTo(id); commit(true); }
   else if (act === 'back') back();
   else if (act === 'xray') toggleXray();
-  else if (act === 'locate') store.toggleLocate(id);
+  else if (act === 'trace') { W.setTrace(id); renderRight(); navUI(); }
+  else if (act === 'untrace') { W.clearTrace(); renderRight(); navUI(); }
   else if (act === 'copy') copyText(b, rightBody.querySelector('.cmd code').textContent);
   else if (act === 'node') go(W.A.R[id].node.id);
   else if (act.startsWith('alt')) { W.setAlt(+act.slice(3)); setTimeout(() => W.flyTo(id), 50); }
@@ -505,7 +531,7 @@ function updateTop() {
   const A = store.cluster, m = store.metrics, kind = store.source.kind, own = kind !== 'sample';
   $('#srcName').textContent = kind === 'live' ? 'LIVE CLUSTER' : kind === 'sample' ? 'SAMPLE CLUSTER' : store.source.name.toUpperCase();
   $('#srcBtn').classList.toggle('own', own);
-  $('#ctxName').textContent = 'k3s · ' + ((!store.lab?.synthetic && store.lab?.name) || (kind === 'live' ? 'cluster' : kind === 'own' ? 'loaded' : 'sample'));
+  $('#ctxName').textContent = (!store.lab?.synthetic && store.lab?.name) ? `k3s · ${store.lab.name}` : 'k3s';
   const rBtn = $('#refreshBtn');
   if (rBtn) {
     const liveSrc = store.source.kind === 'live' && typeof source.refresh === 'function';
@@ -587,6 +613,7 @@ store.on('world', ({ what, preserve }) => {
   if (what === 'built') { syncMetricMode(); renderAlti(); renderLeft(); renderRight(); tl.draw(); updateTop(); layoutInsets(); setHash(); if (!preserve) resetHistory(); }
   if (what === 'alt') { renderAlti(); renderLeft(); renderRight(); setHash(); navUI(); commit(); }
   if (what === 'lens') { if (W.st.alt === 2) renderLeft(); renderRight(); setHash(); navUI(); commit(); }
+  if (what === 'trace') { renderRight(); navUI(); }
 });
 store.on('select', ({ id, from }) => {
   W.select(id);
@@ -605,7 +632,6 @@ store.on('metrics', () => {
   W.tick(); refreshLeft(); renderRight(true); tl.draw(); updateTop();
 });
 store.on('playhead', () => { W.tick(); refreshLeft(); renderRight(true); updateTop(); });
-store.on('locate', () => { W.tick(); refreshLeft(); renderRight(); });
 
 /* ---------------- the URL hash: #hardware-temp, #floor-cpu, #network-exposure ---------------- */
 function setHash() {
@@ -662,7 +688,8 @@ function commands() {
   W.net?.lensesNow().forEach((l, i) => out.push({ t: `Lens: ${l.t}`, k: a === 2 ? String(i + 1) : 'Network', run: () => W.setLens(l.id) }));
   activeMetrics().forEach((m, i) => out.push({ t: `Color machines by ${m.t.toLowerCase()}`, k: a < 2 ? String(i + 1) : 'Floor', run: () => { W.setMode(m.id); if (a === 2) W.setAlt(1); renderLeft(); tl.draw(); setHash(); } }));
   if (store.sel) out.push({ t: 'Fly to the selection', k: 'F', run: () => W.flyTo(store.sel) }, { t: W.st.xray ? 'Turn X-ray off' : 'Turn X-ray on', k: 'X', run: toggleXray });
-  if (store.sel && W.hw.byId(selNode())) out.push({ t: store.located.has(selNode()) ? 'Stop locating' : 'Locate the selection', k: 'I', run: () => store.toggleLocate(selNode()) });
+  if (W.trace) out.push({ t: 'Clear path trace', k: 'T', run: () => W.clearTrace() });
+  else if (store.sel && W.net?.tracePath(store.sel)) out.push({ t: 'Trace full path', k: 'T', run: () => W.setTrace(store.sel) });
   if (store.metrics) out.push({ t: store.paused ? 'Resume live data' : 'Pause live data', k: 'Space', run: togglePause });
   if (store.playT != null) out.push({ t: 'Back to live', k: 'End', run: () => store.setPlay(null) });
   if (liveSource && store.source.kind !== 'live') out.push({ t: 'Switch to live cluster', k: 'Data', run: () => backToLive() });
@@ -673,7 +700,7 @@ function commands() {
     { t: stage.Q.fx ? 'Effects off (glow, shadows)' : 'Effects on', k: 'E', run: () => stage.setFx(!stage.Q.fx) },
     { t: 'Hide or show the panels', k: '\\', run: togglePanels },
     { t: 'Load a cluster dump…', k: 'data', run: openSrc });
-  if (store.source.kind !== 'sample') out.push({ t: 'Back to the sample', k: 'data', run: backToSample });
+
   out.push({ t: 'How Atlas works, and shortcuts', k: '?', run: openHelp });
   return out;
 }
@@ -698,7 +725,7 @@ palIn.addEventListener('keydown', (e) => {
 palList.addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) { const c = palItems[+li.dataset.i]; closePal(); c.run(); } });
 palM.addEventListener('click', (e) => { if (e.target === palM) closePal(); });
 $('#cmdOpen').addEventListener('click', openPal);
-const selNode = () => { const id = store.sel, r = W.A?.R[id]; return r?.kind === 'Pod' && r.node ? r.node.id : id; };
+
 let focusMode = false;
 /** Hide every panel but the timeline, for a clear view of the world. */
 function togglePanels() { focusMode = !focusMode; fold('left', focusMode); syncRight(); }
@@ -721,7 +748,7 @@ function openHelp() {
     <dt><span class="kbd">⌘K</span> <span class="kbd">/</span></dt><dd>search everything and run commands</dd>
     <dt><span class="kbd">F</span></dt><dd>fly to the selection</dd>
     <dt><span class="kbd">X</span></dt><dd>X-ray on or off: while something is selected, what it does not touch turns see-through</dd>
-    <dt><span class="kbd">I</span></dt><dd>locate: blink the selected machine blue, at every elevation</dd>
+    <dt><span class="kbd">T</span></dt><dd>trace an app, route, Service or pod end to end (ingress → backend → GPU)</dd>
     <dt><span class="kbd">J</span> <span class="kbd">K</span></dt><dd>next or previous machine</dd>
     <dt><span class="kbd">,</span> <span class="kbd">.</span> <span class="kbd">End</span></dt><dd>replay: step back or forward 5 seconds, back to live</dd>
     <dt><span class="kbd">R</span></dt><dd>reset the camera</dd>
@@ -812,12 +839,12 @@ on(window, 'keydown', (e) => {
   }
   else if (k === '/') { e.preventDefault(); openPal(); }
   else if (k === '?') openHelp();
-  else if (k === 'Escape') { if (!store.sel && pinned) { pinned = false; syncRight(); } store.select(null); }
+  else if (k === 'Escape') { if (W.trace) { W.clearTrace(); return; } if (!store.sel && pinned) { pinned = false; syncRight(); } store.select(null); }
   else if (k === ' ' && store.metrics) { e.preventDefault(); togglePause(); }
   else if (k === 'f') { W.flyTo(store.sel); commit(true); }
   else if (k === 'r') { W.reset(); commit(true); }
   else if (k === 'x') toggleXray();
-  else if (k === 'i' && store.sel) store.toggleLocate(selNode());
+  else if (k === 't') { if (W.trace) W.clearTrace(); else if (store.sel) W.setTrace(store.sel); }
   else if (k === 'e') { stage.setFx(!stage.Q.fx); navUI(); }
   else if (k === 'l') { W.st.labels = !W.st.labels; renderLeft(); navUI(); }
   else if (k === '\\') togglePanels();
@@ -867,7 +894,7 @@ const actions = {
   select(id, { fly = false } = {}) { store.select(id ?? null, { from: 'api' }); if (fly && id) { W.flyTo(id); commit(true); } },
   flyTo(id) { W.flyTo(id); commit(true); },
   reset() { W.reset(); commit(true); },
-  locate(id) { store.toggleLocate(id); },
+  trace(id) { return id ? W.setTrace(id) : (W.clearTrace(), null); },
   setPaused(p) { if (store.paused !== !!p) togglePause(); },
   setPanels(show) { if (focusMode === !!show) togglePanels(); },
   back, forward, openSearch: openPal, openHelp, openData: openSrc, layout: layoutInsets,
