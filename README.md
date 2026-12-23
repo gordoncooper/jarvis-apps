@@ -106,7 +106,7 @@ After you merge here, an env that lists the app keeps running its pinned tag. Th
    git clone https://github.com/gordoncooper/jarvis.git .jarvis
    git -C .jarvis checkout <ref>
    make -C .jarvis venv
-   .jarvis/.venv/bin/python -m jarvis.apps.check --repo . --exclude ci
+   .jarvis/.venv/bin/python -m jarvis.features.app_hosting.check --repo . --exclude ci
    ```
 
 3. Open a PR. CI runs Jarvis's `app-check` Action at that release over every top-level folder but `ci/`. It fails if any app file is invalid, or if any such folder has no `app.yaml`. Set the new app's `VERSION` (start at `0.1.0`).
