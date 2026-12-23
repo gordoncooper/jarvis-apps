@@ -61,7 +61,8 @@ export const podUse = (mode) => POD_USE[mode] ?? POD_USE.cpu;
 export const NET_LENSES = LENS;
 const WIDTH = { in: 0.075, lb: 0.06, back: 0.035, mesh: 0.03, dnsq: 0.035, pull: 0.035, phys: 0.06 };
 const svcColor = (s) => (s.type === 'LoadBalancer' ? COL.yel : s.type === 'NodePort' ? COL.org : s.headless ? COL.mute : COL.deep);
-const TOP = { pod: 0.35, svch: 0.1, gw: 0.62, rt: 0.12, svclb: 0.1, app: 0.45, cert: 0.32, flux: 0.3, pin: 0.28, token: 0.06 };
+const isPod = (t) => t === 'pod' || t === 'gpupod';      // a pod with a GPU claim is drawn as its own kind
+const TOP = { pod: 0.35, gpupod: 0.35, svch: 0.1, gw: 0.62, rt: 0.12, svclb: 0.1, app: 0.45, cert: 0.32, flux: 0.3, pin: 0.28, token: 0.06 };
 
 /** Fallback when createAtlas is used with a custom store that has no lab set. */
 const synthLab = (A) => synthesizeLab(A);
@@ -354,7 +355,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     };
     if (hasLab && (st.alt === 1 || (st.alt === 2 && st.lens === 'combined' && st.layers.phys))) {
       // the real cables, low over the floor, pulsing with each link's traffic
-      for (const l of lab.links) if (l.b) add('phys', keyToId[l.a[0]], keyToId[l.b[0]], { lift: 0.35, speed: physSpeed(l), gain: 1.3 }).link = l;
+      for (const l of lab.links) if (l.b) add('phys', keyToId[l.a[0]], keyToId[l.b[0]], { lift: st.alt === 2 ? -0.45 : 0.6, speed: physSpeed(l), gain: 1.3 }).link = l;      // on Network the cabling arcs too, under the paths it carries
     }
     if (st.alt === 2) {
       const seenKeys = new Set();
@@ -375,10 +376,10 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
           x.a = endA(x); x.b = endB(x); x.width = 0.05 + 0.02 * Math.min(4, x.edges.length);
           continue;
         }
-        for (let i = 0; i < ids.length - 1; i++) add(f.k, ids[i], ids[i + 1], { edge: f.key, bad: f.meta?.bad, lift: f.k === 'in' && ids.length > 2 ? 1.2 : 0 });
+        for (let i = 0; i < ids.length - 1; i++) add(f.k, ids[i], ids[i + 1], { edge: f.key, bad: f.meta?.bad, lift: f.k === 'in' && ids.length > 2 ? -0.7 : 0 });
       }
     }
-    for (const x of M.values()) if (x.link) {      // cables lie on the floor, front of the machine to back of the switch, and run under what is in between
+    if (st.alt === 1) for (const x of M.values()) if (x.link) {      // on the Floor cables lie low, front of the machine to back of the switch, and run under what is in between
       const at = (id, dz) => () => { const p = posOf(id); p.y = 0.22; p.z += dz; return p; }, up = !isNodeModel(hw.byId(x.ids[0])?.model);
       x.pa = up ? at(x.ids[0], 1.2) : at(x.ids[0], 2.3); x.pb = up ? at(x.ids[1], 1.2) : at(x.ids[1], -1.7);
       x.a = x.pa(); x.b = x.pb();
@@ -431,9 +432,9 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       return c;
     }
     if (r.t === 'token') { const p = R; return p?.types?.includes('Egress') && !p.types.includes('Ingress') ? COL.org : COL.blue; }
-    let c = r.t === 'pod' || r.t === 'gpupod' ? (R.hostNet ? COL.rose : COL.light) : r.t === 'svc' || r.t === 'lbsvc' || r.t === 'svch' ? svcColor(R) : r.t === 'gw' || r.t === 'rt' ? COL.mint
+    let c = isPod(r.t) ? (R.hostNet ? COL.rose : COL.light) : r.t === 'svc' || r.t === 'lbsvc' || r.t === 'svch' ? svcColor(R) : r.t === 'gw' || r.t === 'rt' ? COL.mint
       : r.t === 'app' ? COL.violet : r.t === 'flux' ? COL.blue : COL.plumb;
-    if ((r.t === 'pod' || r.t === 'gpupod') && st.alt === 1) return s && s !== 'ok' ? SC[s] : LAYER_C[layerOf(A.nsMap[R.ns])];       // the Floor: trouble first, then which layer it belongs to
+    if (isPod(r.t) && st.alt === 1) return s && s !== 'ok' ? SC[s] : LAYER_C[layerOf(A.nsMap[R.ns])];       // the Floor: trouble first, then which layer it belongs to
     if (mode === 'health' && s && /^(pod|svc|rt|ir|gw|cert|flux):/.test(id)) c = SC[s];
     if (mode === 'maker' && R?.maker && /^(pod|svc|rt|ir|gw|cert|app|ing):/.test(id)) c = MAKER[R.maker.who] || MAKER.Other;
     return c;
@@ -645,7 +646,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     const r = things.item(sel);
     if (!r || r.s < 0.3) return null;
     if (r.t === 'deck') return { p: r.p.clone().add(V(0, 0.14, 0)), r: Math.max(r.w, r.d) * 0.58, beam: false };
-    const base = r.t === 'pod' ? r.p.y - 0.36 * r.s : r.t === 'svc' || r.t === 'lbsvc' ? r.p.y - r.h / 2 : r.p.y - 0.1;
+    const base = isPod(r.t) ? r.p.y - 0.36 * r.s : r.t === 'svc' || r.t === 'lbsvc' ? r.p.y - r.h / 2 : r.p.y - 0.1;
     return { p: V(r.p.x, base, r.p.z), r: 0.72, beam: st.alt === 2 };
   }
   /** Does it have a place in the world? (A detection, say, is only a card.) */

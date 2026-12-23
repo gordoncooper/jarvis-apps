@@ -15,6 +15,9 @@ import * as THREE from 'three';
 import { GLOW_LAYER } from '../core/glow.js';
 
 const SEG = 28;
+/** How high arc a rises between two points d apart: by the distance; a.lift > 0 fixes the height, a.lift < 0 takes
+    that share of the usual one (-0.7: 70%). Its settling bounce follows it. The vertex shader does the same. */
+export const rise = (a, d) => (a.lift > 0 ? a.lift : (-a.lift || 1) * Math.min(10, 1.1 + d * 0.2));
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const VS = `
 attribute float aT; attribute float aSide;
@@ -23,7 +26,7 @@ uniform float uTime, uSway, uPx;
 varying float vT, vSide, vThin; varying vec3 vCol; varying vec4 vP, vQ;
 void main(){
   float d = distance(aA, aB);
-  float lift = aP.y > 0. ? aP.y : min(8., .8 + d * .15);
+  float lift = aP.y > 0. ? aP.y : (aP.y < 0. ? -aP.y : 1.) * min(10., 1.1 + d * .2);
   vec3 c = (aA + aB) * .5 + vec3(0., lift * 2., 0.) + aW * 2.;   // aW: how far the middle is from rest
   float t = aT;
   vec3 p = mix(mix(aA, c, t), mix(c, aB, t), t);
@@ -107,7 +110,7 @@ export function createArcs(parent) {
         a.i = i;
         if (o) { a.w = o.w; a.v = o.v; }
         else {   // a new cable arrives slack, a little to one side, and springs taut
-          const d = a.a.distanceTo(a.b), lift = a.lift || Math.min(8, 0.8 + d * 0.15), side = new THREE.Vector3(a.b.z - a.a.z, 0, a.a.x - a.b.x).normalize();
+          const d = a.a.distanceTo(a.b), lift = rise(a, d), side = new THREE.Vector3(a.b.z - a.a.z, 0, a.a.x - a.b.x).normalize();
           a.w = RM ? new THREE.Vector3() : new THREE.Vector3(0, -lift * 0.55, 0).addScaledVector(side, (Math.random() - 0.5) * Math.min(3, d * 0.08));
           a.v = new THREE.Vector3();
         }
@@ -166,7 +169,7 @@ export function createArcs(parent) {
     },
     /** Points along an arc (no sway), for picking, flying to it and placing its label. */
     point(a, tt, out = new THREE.Vector3()) {
-      const d = a.a.distanceTo(a.b), lift = a.lift || Math.min(8, 0.8 + d * 0.15);
+      const d = a.a.distanceTo(a.b), lift = rise(a, d);
       const w = a.w || { x: 0, y: 0, z: 0 }, cx = (a.a.x + a.b.x) / 2 + w.x * 2, cy = (a.a.y + a.b.y) / 2 + lift * 2 + w.y * 2, cz = (a.a.z + a.b.z) / 2 + w.z * 2, u = 1 - tt;
       return out.set(u * u * a.a.x + 2 * u * tt * cx + tt * tt * a.b.x, u * u * a.a.y + 2 * u * tt * cy + tt * tt * a.b.y, u * u * a.a.z + 2 * u * tt * cz + tt * tt * a.b.z);
     },
