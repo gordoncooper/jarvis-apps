@@ -14,7 +14,7 @@ spec:
     egress:
       # Asks for internet egress (for upstream APIs, tools, or plugin updates); the env decides.
       internet: true
-  # Namespace quota covering the single 3Gi pod (strategy: Recreate) plus a backup mover.
+  # Namespace quota covering the 3Gi pod (with hourly state-snapshot sidecar, strategy: Recreate) plus a backup mover.
   resources:
     cpu: "3"
     memory: 4Gi
@@ -98,6 +98,48 @@ spec:
           mountPath: /run
         - name: tmp-tmpfs
           mountPath: /tmp
+      # Hourly WAL-safe copy of Hermes's SQLite databases and state files into
+      # HERMES_HOME/state-snapshots/ (pruned to the last 20 by hermes backup --quick).
+      # Runs in the same pod so it shares the RWO PVC and stops automatically during restore.
+      extraContainers:
+        - name: state-snapshot
+          image: nousresearch/hermes-agent:v1.0.7@sha256:23c880e74ba785f7a6a39455a712bf2a1d4c798d63aa29034919a1464383c68f
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              trap 'kill 0; exit 0' TERM INT
+              sleep 60 &
+              wait
+              while true; do
+                /opt/hermes/bin/hermes backup --quick || true
+                sleep 3600 &
+                wait
+              done
+          env:
+            - name: HERMES_HOME
+              value: /opt/data
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 256Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
+              subPath: hermes-home
+            - name: tmp-tmpfs
+              mountPath: /tmp
       resources:
         requests:
           cpu: 100m
