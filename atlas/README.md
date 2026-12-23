@@ -17,7 +17,11 @@ Enable `cluster-read` under `features` in `values/switches.yaml`, then add `atla
 ```yaml
 apps:
   atlas:
-    version: v0.2.0
+    version: v0.2.1
     grants:
       - provide cluster cluster-read:http
 ```
+
+## Developing
+
+All UI source, 3D model generators, unit tests, and build scripts live in [src/](src/README.md).

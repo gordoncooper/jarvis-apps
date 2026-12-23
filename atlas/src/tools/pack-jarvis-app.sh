@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build Atlas inside node:22-alpine, run unit tests, and update atlas/deploy/bundle/.
-# Works both from atlas/src/ on main and from atlas-src/ on the atlas/source working branch.
+# Run from atlas/src/ (or anywhere inside the repo): ./atlas/src/tools/pack-jarvis-app.sh
 #
 # Usage:
 #   ./tools/pack-jarvis-app.sh [--rebuild-models] [target-bundle-dir]

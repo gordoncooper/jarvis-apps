@@ -3,7 +3,7 @@
 //   const base = await dropIn('minipc-1');    // cached; the base is never added to a scene
 //   const node = base.clone();                // independent LEDs/health, shared geometry
 //
-// Where the server serves model.glb it is loaded directly; where it can't (claude.ai artifacts
+// Where the server serves model.glb it is loaded directly; where it can't (single-file standalone builds
 // serve no .glb and block data:/blob: fetches) the model.glb.b64.json copy beside it is used.
 // Built models are meshopt-compressed (EXT_meshopt_compression), so the loader carries the decoder.
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';

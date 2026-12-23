@@ -1,6 +1,6 @@
 {
   "name": "@jarvis/atlas",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "Jarvis Atlas: the lab and its k3s network as one 3D world at three elevations, ready to mount in an app",
