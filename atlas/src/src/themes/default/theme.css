@@ -65,7 +65,7 @@
 .atlas-default .tools{display:flex;align-items:center;gap:7px;flex:none;margin-left:auto}
 .atlas-default button.live,.atlas-default .cmdbtn{display:flex;align-items:center;gap:7px;padding:5px 9px;border:1px solid var(--rule2);border-radius:6px;font:12px var(--mono);color:var(--dim);background:#0b1018;min-height:32px}
 .atlas-default .live{text-transform:uppercase}
-.atlas-default .live i{width:7px;height:7px;border-radius:50%;background:var(--crit);box-shadow:0 0 7px var(--crit)}
+.atlas-default .live i{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 7px var(--ok)}
 .atlas-default .live[aria-pressed=false] i{background:var(--faint);box-shadow:none}
 .atlas-default .live.replay{color:#bdeeff;border-color:#24566d}
 .atlas-default .live.replay i{background:var(--info);box-shadow:0 0 7px var(--info)}

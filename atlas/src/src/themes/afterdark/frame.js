@@ -48,7 +48,7 @@ const rig = `<div class="rig" data-trim aria-hidden="true">${filters}
 export const frame = `${rig}
 <header class="brand pl" data-panel>
   <button type="button" class="mark" id="themeBtn" data-act="themes" aria-expanded="false" aria-controls="themeMenu" aria-label="Themes" title="Themes"><i aria-hidden="true"></i></button><b>Jarvis Atlas</b>
-  <button type="button" class="src" id="srcBtn" data-act="data" aria-haspopup="dialog" title="Where this data comes from"><i></i><span id="srcName">Sample cluster</span><span id="ctxName">k3s</span></button>
+  <button type="button" class="src" id="srcBtn" data-act="data" aria-haspopup="dialog" title="Where this data comes from"><i></i><span id="srcName">Sample cluster</span></button>
 </header>
 <div class="themes" id="themeMenu" role="group" aria-label="Themes" hidden></div>
 
@@ -56,7 +56,7 @@ export const frame = `${rig}
   <div class="sign pl"><i class="mesh"></i><div data-slot="where"></div><svg viewBox="0 0 296 100" preserveAspectRatio="none" aria-hidden="true">${wire('M34 74C32 86 50 92 62 99', '#c42a1c')}${wire('M262 74C262 88 238 92 230 99', '#c42a1c')}</svg></div>
   <button type="button" class="status" id="statusBtn" data-act="findings" title="What needs attention (W)"></button>
   <div class="kpis" id="kpis"></div>
-  <div class="about pl"><div><div data-slot="about"></div><p class="note">Press ↑ or ↓ to change the view.</p></div></div>
+  <div class="about pl"><div><div data-slot="about"></div><p class="note">Press ↑ or ↓ to change the view.</p><b id="ctxName">k3s</b></div></div>
   <div class="cam pl" role="toolbar" aria-label="Camera and view">
     ${tool('in', 'Zoom in (wheel)', '<path d="M8 3v10M3 8h10"/>')}${tool('out', 'Zoom out (wheel)', '<path d="M3 8h10"/>')}${tool('home', 'Reset the view (R)', '<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>')}${tool('focus', 'Fly to the selection (F)', '<circle cx="8" cy="8" r="4.6"/><path d="M8 1.5v3.4M8 11.1v3.4M1.5 8h3.4M11.1 8h3.4"/>', ' disabled')}${tool('xray', 'X-ray: while something is selected, the rest turns see-through (X)', '<circle cx="6" cy="10" r="4"/><circle cx="10" cy="6" r="4"/>', lit)}${tool('labels', 'Labels (L)', '<path d="M2.5 2.5h5.4l5.9 5.9-5.4 5.4-5.9-5.9z"/><path d="M5.6 5.6h.01"/>', lit)}${tool('fx', 'Glow and shadows (E)', '<circle cx="8" cy="8" r="2.4"/><path d="M8 1.8v1.6M8 12.6v1.6M1.8 8h1.6M12.6 8h1.6M3.6 3.6l1.1 1.1M11.3 11.3l1.1 1.1M3.6 12.4l1.1-1.1M11.3 4.7l1.1-1.1"/>', lit)}
   </div>

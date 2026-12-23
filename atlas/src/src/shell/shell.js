@@ -549,7 +549,7 @@ function updateTop() {
   $('#srcName').textContent = kind === 'live' ? 'Live cluster' : kind === 'sample' ? 'Sample cluster' : store.source.name;
   $('#srcBtn').classList.toggle('own', own);
   $('#srcBtn').disabled = opts.dataDialog === false;
-  $('#ctxName').textContent = (!store.lab?.synthetic && store.lab?.name) ? `k3s · ${store.lab.name}` : 'k3s';
+  $('#ctxName').textContent = clusterName() || 'k3s';
   const refreshable = kind === 'live' && typeof source.refresh === 'function';
   $('#refreshBtn').hidden = !refreshable;
   if (refreshable) {
@@ -823,13 +823,17 @@ function openHelp() {
   }, html);
   $('#helpDlg').showModal();
 }
+/** What the lab layout calls this cluster, or '' without one: Kubernetes has no name for it. */
+const clusterName = () => (!store.lab?.synthetic && store.lab?.name ? `k3s · ${store.lab.name}` : '');
 function openSrc() {
   const A = store.cluster, kind = store.source.kind;
-  $('#srcSub').textContent = kind === 'live'
+  // the name is here too, for where a theme has no room for it
+  const name = clusterName();
+  $('#srcSub').textContent = (name && `${name}. `) + (kind === 'live'
     ? 'Showing live cluster data (read-only via cluster-read).'
     : kind === 'own'
       ? `Showing ${store.source.name}. Nothing here left this tab.`
-      : 'Showing the sample cluster: an example seven-node cluster running Jarvis, with simulated telemetry.';
+      : 'Showing the sample cluster: an example seven-node cluster running Jarvis, with simulated telemetry.');
   $('#srcDet').innerHTML = A ? theme.parts.found({ items: foundItems(A) }) : '';
   $('#dumpCmd').textContent = DUMP_COMMAND; $('#loadMsg').textContent = '';
   $('#liveBtn').hidden = !liveSource || kind === 'live';
