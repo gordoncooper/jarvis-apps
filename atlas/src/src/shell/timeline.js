@@ -9,12 +9,11 @@ import { rampRGB, esc, clamp } from '../core/util.js';
 const fmt = (s) => { s = Math.max(0, Math.round(s)); return `−${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** rows() → [{ id, key, name }]; value(m, i, mode) → 0..1 for device metrics m at history index i. */
-export function createTimeline(el, store, { rows, value, describe, mode, metrics = () => [], onMode = null, onSelect }) {
-  el.innerHTML = `<div class="tlh"><div class="tltop"><b>Last 5 min</b><div class="tlmodes" role="group" aria-label="Timeline metric"></div></div><small class="tlm"></small><small class="tls"></small></div>
-  <div class="plot"><div class="names"></div><div class="cvw"><canvas></canvas><div class="head live"></div><div class="hov" hidden></div></div>
-  <div class="ax"><span>−5:00</span><span>−4:00</span><span>−3:00</span><span>−2:00</span><span>−1:00</span><span>now</span></div></div>
-  <div class="side"><button class="btn sm" type="button" data-tl="live" aria-pressed="true" title="Back to now (End)">Live</button><div class="steps"><button class="btn sm" type="button" data-tl="back" title="Step back 5 s (,)" aria-label="Step back 5 seconds">‹ 5s</button><button class="btn sm" type="button" data-tl="fwd" title="Step forward 5 s (.)" aria-label="Step forward 5 seconds">5s ›</button></div></div>`;
-  const cv = el.querySelector('canvas'), cvw = el.querySelector('.cvw'), head = el.querySelector('.head'), hov = el.querySelector('.hov'), names = el.querySelector('.names'), modesEl = el.querySelector('.tlmodes');
+export function createTimeline(el, store, { rows, value, describe, mode, onSelect }) {
+  el.innerHTML = `<div class="tlh"><b>Last 5 min <span class="tlm"></span></b><small class="tls"></small><div class="steps"><button class="btn sm" type="button" data-tl="back" title="Step back 5 s (,)" aria-label="Step back 5 seconds">‹ 5s</button><button class="btn sm" type="button" data-tl="fwd" title="Step forward 5 s (.)" aria-label="Step forward 5 seconds">5s ›</button><button class="btn sm" type="button" data-tl="live" aria-pressed="true" title="Back to now (End)">Now</button></div></div>
+  <div class="plot"><div class="names"></div><div class="cvw"><canvas></canvas><div class="head now"></div><div class="hov" hidden></div></div>
+  <div class="ax"><span>−5:00</span><span>−4:00</span><span>−3:00</span><span>−2:00</span><span>−1:00</span><span>now</span></div></div>`;
+  const cv = el.querySelector('canvas'), cvw = el.querySelector('.cvw'), head = el.querySelector('.head'), hov = el.querySelector('.hov'), names = el.querySelector('.names');
   const off = document.createElement('canvas');
   let R = [], n = 0, dirty = true;
 
@@ -23,9 +22,7 @@ export function createTimeline(el, store, { rows, value, describe, mode, metrics
     const m = store.metrics;
     R = rows();
     const md = mode();
-    const mList = m ? metrics() : [];
-    modesEl.innerHTML = mList.map((x, i) => `<button type="button" data-tl-mode="${esc(x.id)}" aria-pressed="${md === x.id}" title="${esc(x.t)} (${i + 1})">${esc(x.b || x.t)}</button>`).join('');
-    el.querySelector('.tlm').textContent = m ? `${describe(md)} · one row per machine` : 'No telemetry for this cluster';
+    el.querySelector('.tlm').textContent = m ? describe(md) : '';
     names.innerHTML = R.map((r) => `<button type="button" data-id="${esc(r.id)}" aria-current="${store.sel === r.id}" title="${esc(r.name)}">${esc(r.name)}</button>`).join('');
     const W = cvw.clientWidth, H = cvw.clientHeight, pr = Math.min(devicePixelRatio || 1, 2);
     if (!W || !H) return;
@@ -48,22 +45,22 @@ export function createTimeline(el, store, { rows, value, describe, mode, metrics
     ox.putImageData(img, 0, 0);
     g.imageSmoothingEnabled = false;
     const rh = cv.height / R.length, gap = Math.max(1, Math.round(pr * 1.5));
-    names.style.visibility = H / R.length >= 8.5 ? '' : 'hidden';
-    names.style.fontSize = Math.min(10, H / R.length - 1) + 'px';
+    names.style.visibility = H / R.length >= 8 ? '' : 'hidden';
+    names.style.fontSize = Math.min(10.5, H / R.length) + 'px';
     R.forEach((r, j) => g.drawImage(off, 0, j, n, 1, 0, Math.round(j * rh), cv.width, Math.max(1, Math.round(rh) - gap)));
     placeHead();
     dirty = false;
   }
   function placeHead() {
     const m = store.metrics; head.hidden = !m || !n;
-    if (head.hidden) { el.querySelector('.tls').textContent = 'Nothing to replay yet'; return; }
+    if (head.hidden) { el.querySelector('.tls').textContent = m ? 'Nothing to replay yet' : 'No telemetry for this cluster'; return; }
     const live = store.playT == null, i = live ? n - 1 : clamp(n - 1 - (m.t - store.playT), 0, n - 1);
     head.style.left = (i / Math.max(1, n - 1)) * cvw.clientWidth + 'px';
-    head.classList.toggle('live', live);
+    head.classList.toggle('now', live);
     head.dataset.t = live ? '' : fmt(m.t - store.playT);
     el.querySelector('[data-tl=live]').setAttribute('aria-pressed', String(live));
     el.querySelector('[data-tl=fwd]').disabled = live;
-    el.querySelector('.tls').textContent = live ? 'Drag across it to replay' : `Replaying ${fmt(m.t - store.playT)} · the world shows that moment`;
+    el.querySelector('.tls').textContent = live ? 'Drag across to replay' : `Replaying ${fmt(m.t - store.playT)}`;
   }
   const colAt = (e) => { const r = cvw.getBoundingClientRect(); return clamp(Math.round(((e.clientX - r.left) / r.width) * (n - 1)), 0, n - 1); };
   const rowAt = (e) => { const r = cvw.getBoundingClientRect(); return clamp(Math.floor(((e.clientY - r.top) / r.height) * R.length), 0, R.length - 1); };
@@ -81,8 +78,6 @@ export function createTimeline(el, store, { rows, value, describe, mode, metrics
   cvw.addEventListener('pointerleave', () => { hov.hidden = true; });
   cvw.addEventListener('dblclick', () => store.setPlay(null));
   el.addEventListener('click', (e) => {
-    const mb = e.target.closest('[data-tl-mode]');
-    if (mb && onMode) { onMode(mb.dataset.tlMode); return; }
     const b = e.target.closest('[data-tl]');
     if (b?.dataset.tl === 'live') store.setPlay(null);
     if (b?.dataset.tl === 'back') step(-5);

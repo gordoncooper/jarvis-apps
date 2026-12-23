@@ -34,7 +34,7 @@ export function createScenery(scene) {
           // rp: each node's racer phase, advanced on the CPU at the node's own speed, so a change of speed never jumps them
           'float s=dot(d,ax),l=abs(dot(d,vec2(-ax.y,ax.x))),h=fract(rp[i]+P.z*3.7+float(a)*.29)*72.;' +
           'float body=(s>2.6&&s<h)?exp(-(h-s)*.22):0.,head=exp(-pow((s-h)*.8,2.))*step(2.6,s);' +
-          'g+=vec3(.3,.76,1.)*(body*.42+head*1.3)*thin(l)*smoothstep(0.,9.,h)*(1.-h/72.)*k;}}' +
+          'g+=vec3(.3,.76,1.)*(body*.26+head*.8)*thin(l)*smoothstep(0.,9.,h)*(1.-h/72.)*k;}}' +
       'g*=(1.-smoothstep(45.,170.,dc))*act;vec3 c=uBloom>.5?g*.6:grid+g;' +
       'c=pow(c,vec3(2.2));float a=clamp(max(c.r,max(c.g,c.b))*4.,0.,1.)*fade;gl_FragColor=vec4(c,a);}' });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), floorM); floor.rotation.x = -Math.PI / 2; floor.renderOrder = -5; scene.add(floor);
@@ -61,11 +61,17 @@ export function createScenery(scene) {
     }
     const E = L.ext;
     /* the wall where the outside begins */
-    const w = E.xmax - E.xmin + 12;
+    const w = E.wallW;
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(w, 13), shader({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, c: { value: new THREE.Color(0x4fd8ff) }, w: { value: w } }, vertexShader: VS_UV,
       fragmentShader: 'uniform float t,w;uniform vec3 c;varying vec2 u;void main(){vec2 p=vec2(u.x*w,u.y*13.);vec2 g=abs(fract(p/1.5)-.5);float grid=smoothstep(.45,.5,max(g.x,g.y));' +
         'float band=exp(-pow((u.y-fract(t*.07))*9.,2.));float e=smoothstep(0.,.06,u.x)*smoothstep(1.,.94,u.x)*smoothstep(0.,.3,u.y)*smoothstep(1.,.72,u.y);float a=(grid*.07+band*.09+.008)*e;gl_FragColor=vec4(c,a);}' }));
-    wall.position.set((E.xmin + E.xmax) / 2, 6.5, E.curtZ); wall.renderOrder = 2; ext.add(wall); regs['ext:outside'] = wall;
+    wall.position.set(0, 6.5, E.curtZ); wall.renderOrder = 2; ext.add(wall); regs['ext:outside'] = wall;
+    { // the rail NodePorts leave from: one line for every node, since every node opens them
+      const R = L.npRail, g = new THREE.Group(), len = R.x1 - R.x0;
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, len, 8).rotateZ(Math.PI / 2), glow(0xff8a1f, 0.85));
+      const hit = new THREE.Mesh(new THREE.BoxGeometry(len, 0.7, 0.7), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+      g.add(bar, hit); g.position.set((R.x0 + R.x1) / 2, R.y, R.z); g.visible = false; ext.add(G(g)); regs['bus:np'] = g;
+    }
     const halo = (c, s, o = 0.6) => { const h = new THREE.Sprite(new THREE.SpriteMaterial({ map: GLOWTEX, color: c, transparent: true, opacity: o, blending: THREE.AdditiveBlending, depthWrite: false })); h.scale.set(s, s, 1); return h; };
     for (const a of E.addrs) { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.07, 8, 48), glow(0xffc233)), halo(0xffc233, 3.2, 0.45)); g.position.set(a.x, a.y, a.z); ext.add(G(g)); regs[a.id] = g; }
     if (hardware) { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.06, 8, 48), glow(0x4fd8ff, 0.9)), halo(0x4fd8ff, 3, 0.4)); g.position.set(E.wan.x, E.wan.y, E.wan.z); ext.add(G(g)); regs['lab:router'] = g; }
@@ -76,9 +82,9 @@ export function createScenery(scene) {
     }
     { // public addresses: a planet
       const g = new THREE.Group();
-      const core = new THREE.Mesh(new THREE.SphereGeometry(2.4, 64, 40), shader({ uniforms: { t: { value: 0 } }, vertexShader: 'varying vec3 n,v,p;void main(){n=normalize(normalMatrix*normal);p=position;vec4 mv=modelViewMatrix*vec4(position,1.);v=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}',
-        fragmentShader: 'uniform float t;varying vec3 n,v,p;' + NOISE + 'void main(){vec3 q=normalize(p);float l=smoothstep(.5,.56,fbm(q*2.4+1.7));float la=fract(asin(q.y)/3.1416*12.),lo=fract(atan(q.z,q.x)/6.2832*24.);float gl=max(1.-smoothstep(0.,.05,min(la,1.-la)),1.-smoothstep(0.,.03,min(lo,1.-lo)));' +
-          'vec3 c=mix(vec3(.07,.02,.03),vec3(.34,.06,.08),l);float city=step(.985,h3(floor(q*60.)))*l;c+=vec3(1.,.75,.5)*city*1.2;c+=vec3(1.,.4,.38)*gl*.22;float f=pow(1.-max(dot(n,v),0.),2.4);c+=vec3(1.,.28,.3)*f*1.1;gl_FragColor=vec4(pow(c,vec3(2.2)),1.);}' }));
+      const core = new THREE.Mesh(new THREE.SphereGeometry(2.4, 64, 40), shader({ uniforms: { t: { value: 0 }, k: { value: 1 } }, vertexShader: 'varying vec3 n,v,p;void main(){n=normalize(normalMatrix*normal);p=position;vec4 mv=modelViewMatrix*vec4(position,1.);v=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}',
+        fragmentShader: 'uniform float t,k;varying vec3 n,v,p;' + NOISE + 'void main(){vec3 q=normalize(p);float l=smoothstep(.5,.56,fbm(q*2.4+1.7));float la=fract(asin(q.y)/3.1416*12.),lo=fract(atan(q.z,q.x)/6.2832*24.);float gl=max(1.-smoothstep(0.,.05,min(la,1.-la)),1.-smoothstep(0.,.03,min(lo,1.-lo)));' +
+          'vec3 c=mix(vec3(.07,.02,.03),vec3(.34,.06,.08),l);float city=step(.985,h3(floor(q*60.)))*l;c+=vec3(1.,.75,.5)*city*1.2;c+=vec3(1.,.4,.38)*gl*.22;float f=pow(1.-max(dot(n,v),0.),2.4);c+=vec3(1.,.28,.3)*f*1.1;gl_FragColor=vec4(pow(c,vec3(2.2))*k,1.);}' }));
       const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(4.6, 1), new THREE.MeshBasicMaterial({ color: 0xff3b4f, wireframe: true, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
       const orbit = new THREE.Group(), ring = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.03, 6, 160), glow(0xff8a6a, 0.55)); ring.rotation.x = Math.PI / 2; orbit.add(ring);
       [0, 2.1, 4.2].forEach((a) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), glow(0xffc2b0)); m.position.set(Math.cos(a) * 5.6, 0, Math.sin(a) * 5.6); orbit.add(m); });
@@ -98,6 +104,14 @@ export function createScenery(scene) {
     A.nodes.slice(0, 16).forEach((n, i) => floorM.uniforms.pu.value[i].set(L.nodes[n.id].x, L.nodes[n.id].z, i * 0.17));
     return { cz };
   }
+  // the outside fades with the Network, and dims while something it has nothing to do with is selected (X-ray)
+  let net0 = 0, keep = null;
+  function paintExt() {
+    for (const [id, g] of Object.entries(regs)) {
+      const k = keep && !keep.has(id) && id !== 'ext:outside' ? 0.22 : 1;
+      g.traverse((o) => { const m = o.material; if (!m) return; m.userData.o0 ??= m.opacity; m.opacity = m.userData.o0 * net0 * k; m.transparent = true; if (m.uniforms?.k) m.uniforms.k.value = k; });
+    }
+  }
   const tmpC = new THREE.Color(), pkGoal = new Array(16).fill(0.3);
   // a wide, soft pool of light on the ground under the shelf, at the Hardware elevation
   const POOLTEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
@@ -110,11 +124,15 @@ export function createScenery(scene) {
     /** The outside object under a ray: { id, d } or null (the wall only when nothing else is hit). */
     pick(ray) {
       if (!ext.visible) return null;
-      const hits = ray.intersectObjects(ext.children, true);
+      const hits = ray.intersectObjects(ext.children.filter((o) => o.visible), true);
       const up = (o) => { while (o && o.userData.id == null) o = o.parent; return o?.userData.id ?? null; };
       const h = hits.find((x) => up(x.object) !== 'ext:outside') || hits[0];
       return h ? { id: up(h.object), d: h.distance + (up(h.object) === 'ext:outside' ? 1e3 : 0) } : null;
     },
+    /** ids that stay lit outside, or null for all. */
+    dim(ids) { keep = ids; paintExt(); },
+    /** Show the NodePort rail (only while a lens draws NodePorts). */
+    rail(on) { if (regs['bus:np']) regs['bus:np'].visible = on; },
     /** The shelf's world box (the Hardware elevation's pose): the pool of light spreads under it. */
     shelf(box) {
       if (!box) { pool.scale.set(0.001, 0.001, 1); return; }
@@ -131,7 +149,7 @@ export function createScenery(scene) {
       floor.visible = ground > 0.01; catcher.visible = kf > 0.01;
       floor.position.y = gy; catcher.position.y = gy + 0.02;
       ext.visible = net > 0.01; bands.visible = net > 0.01;
-      ext.traverse((o) => { if (o.material) { o.material.userData.o0 ??= o.material.opacity; o.material.opacity = o.material.userData.o0 * net; o.material.transparent = true; } });
+      net0 = net; paintExt();
       bands.traverse((o) => { if (o.material) { o.material.userData.o0 ??= o.material.opacity; o.material.opacity = o.material.userData.o0 * net; } });
       for (const m of Object.values(pads)) m.visible = kf > 0.01;
     },
@@ -147,11 +165,27 @@ export function createScenery(scene) {
   };
 }
 
+/* alarms: a slow pulse at the foot of each broken thing, so trouble shows from across the room */
+export function createAlarms(scene) {
+  const P = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 64), glow(0xff4d5e, 0, 1.5)); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 7; m.layers.enable(GLOW_LAYER); m.raycast = () => {}; scene.add(m); return m; });
+  return {
+    /** list: [{ p: Vector3, r, bad }]; T: seconds. */
+    show(list, T) {
+      P.forEach((m, i) => {
+        const a = list[i]; m.visible = !!a; if (!a) return;
+        const k = (T * (a.bad ? 0.55 : 0.35) + i * 0.21) % 1;
+        m.position.copy(a.p); m.scale.setScalar(a.r * (0.55 + k * 0.9)); m.material.opacity = (1 - k) * (a.bad ? 0.95 : 0.6);
+        m.material.color.set(a.bad ? 0xff4d5e : 0xffc233).multiplyScalar(1.5);
+      });
+    },
+  };
+}
+
 /* the selection beacon: a ring and a beam at the selection's base, and click ripples */
 export function createBeacon(scene) {
   const g = new THREE.Group(), col = 0x4fd8ff;
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 16, 32, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color(col) }, t: { value: 0 } }, vertexShader: VS_UV,
-    fragmentShader: 'uniform vec3 c;uniform float t;varying vec2 u;void main(){float a=pow(1.-u.y,3.)*.14*(.7+.3*sin(u.y*46.-t*7.));gl_FragColor=vec4(c,a);}' }));
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 16, 32, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color(col) }, t: { value: 0 } }, vertexShader: VS_UV,
+    fragmentShader: 'uniform vec3 c;uniform float t;varying vec2 u;void main(){float a=pow(1.-u.y,5.)*.1*(.7+.3*sin(u.y*46.-t*7.));gl_FragColor=vec4(c,a);}' }));
   beam.position.y = 8; g.add(beam);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.035, 8, 72), glow(col, 0.95)); ring.rotation.x = Math.PI / 2; g.add(ring);
   const r2 = new THREE.Group(); for (let k = 0; k < 4; k++) { const a = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.025, 6, 24, Math.PI * 0.3), glow(col, 0.8)); a.rotation.z = k * Math.PI / 2; r2.add(a); }

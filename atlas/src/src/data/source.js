@@ -303,18 +303,6 @@ export function createStatsAdapter() {
         }
       }
 
-      // Surface unhealthy pods per node as machine alerts
-      if (cluster?.pods) {
-        const badReasons = new Set(['CrashLoopBackOff', 'ImagePullBackOff', 'ErrImagePull', 'OOMKilled']);
-        for (const p of cluster.pods) {
-          if (p.svclb || !p.node) continue;
-          if (p.phase === 'Failed' || badReasons.has(p.reason)) {
-            const key = lab?.byNode?.[p.node.name]?.key || p.node.name;
-            (alerts[key] ??= []).push({ sev: 'bad', t: `${p.ns}/${p.name}: ${p.reason || p.phase}` });
-          }
-        }
-      }
-
       const ew = hasFlannel ? ewGbps : physSumGbps;
       return {
         t: tick,
@@ -348,6 +336,10 @@ export function createStatsAdapter() {
   };
 }
 
+/** How heavy the example's pods are: [name, share of its node's CPU, memory in MiB]; anything else is light. */
+const SAMPLE_LOAD = [[/^ollama/, 26, 11200], [/^photos/, 7, 1400], [/^qdrant/, 5, 2300], [/^home-assistant/, 4, 640], [/^code-factory/, 9, 1900], [/^gitea/, 3, 420], [/^unifi/, 5, 1150], [/^postgres/, 4, 900], [/^chat/, 3, 520], [/^transcribe/, 6, 2100],
+  [/^node-red/, 7, 310], [/^adguard/, 3, 140], [/^traefik/, 2, 160], [/^source-controller|^kustomize-controller/, 2, 210], [/^kyverno/, 2.5, 380]];
+
 export function sampleSource({ tickMs = 1000 } = {}) {
   let timer = null;
   return {
@@ -355,7 +347,11 @@ export function sampleSource({ tickMs = 1000 } = {}) {
     async start(store) {
       store.setCluster(sampleCluster().items, { kind: 'sample', name: 'Sample: home lab' });
       store.setLab(SAMPLE_LAB);
-      const sim = createSim(SAMPLE_LAB, { down: (key) => store.lab?.devices.find((d) => d.key === key)?.nodeRec?.ready === false });
+      const pods = store.cluster.pods.filter((p) => !p.svclb && p.node).map((p) => {
+        const [, cpu, mem] = SAMPLE_LOAD.find(([re]) => re.test(p.name)) ?? [null, 1, 90];
+        return { key: `${p.ns}/${p.name}`, node: store.deviceOfNode(p.node.name)?.key, cpu, mem };
+      });
+      const sim = createSim(SAMPLE_LAB, { pods, down: (key) => store.lab?.devices.find((d) => d.key === key)?.nodeRec?.ready === false });
       store.setMetrics(sim.tick());
       timer = setInterval(() => { if (!store.paused) store.setMetrics(sim.tick()); }, tickMs);
     },

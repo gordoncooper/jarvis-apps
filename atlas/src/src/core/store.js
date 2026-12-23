@@ -13,10 +13,11 @@
 // 'alt' | 'lens' }), 'error' (a source's non-fatal problem).
 import { analyze } from '../data/analyze.js';
 import { assertLab, synthesizeLab } from '../data/lab.js';
+import { incidents } from '../data/incidents.js';
 
 export function createStore() {
   const fns = {};
-  let explicitLab = null;
+  let explicitLab = null, inc = { A: null, lab: null, sig: '', list: [] };
   const cloneLab = (layout) => ({ ...layout, devices: layout.devices.map((d) => ({ ...d })) });
   const resolveLab = (A) => (explicitLab ? cloneLab(explicitLab) : (A?.nodes?.length ? synthesizeLab(A) : null));
   const S = {
@@ -69,6 +70,14 @@ export function createStore() {
         if (n) S.lab.byNode[n.name] = d;
       }
     },
+    /** What is wrong right now, worst first (data/incidents.js). The same array until something changes. */
+    get incidents() {
+      const sig = JSON.stringify(S.metrics?.alerts ?? {});
+      if (inc.A !== S.cluster || inc.lab !== S.lab || inc.sig !== sig) inc = { A: S.cluster, lab: S.lab, sig, list: incidents(S.cluster, S.metrics?.alerts, S.lab) };
+      return inc.list;
+    },
+    /** The incident an object belongs to, or null. */
+    incidentOf(id) { return id ? S.incidents.find((x) => x.id === id || x.ids.includes(id)) ?? null : null; },
     device(id) { return S.lab?.byId[id] ?? null; },
     /** The lab device a cluster node runs on, if the layout has it. */
     deviceOfNode(name) { return S.lab?.byNode[name] ?? null; },

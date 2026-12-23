@@ -1,7 +1,7 @@
 // world/atlas.js: the one world, at three elevations.
 //
 //   Hardware  the boxes on the shelf, cabled as they are, with LEDs, loads and status frames (the lab console)
-//   Floor     the same boxes laid out in a row; the pods each node runs stand on it; its load glows underneath
+//   Floor     the same boxes laid out on the ground; each pod stands on its node and grows with what it uses
 //   Network   the pods rise to their namespaces; Services, routes, policies; the paths in and out, by lens
 //
 // Nothing is swapped between elevations: the same machines lie down and stand up, the same pods fly from
@@ -14,25 +14,26 @@
 //   W.pick(e) → id, W.tip(id), W.flyTo(id), W.reset(), W.tick() on telemetry, W.update(dt, T) every frame
 // Emits store 'world' events: { what: 'alt' | 'lens' | 'built' }.
 import * as THREE from 'three';
-import { layout as lay, NZ, S as SCALE, NODE_TOP } from './layout.js';
+import { layout as lay, layerOf, deckName, LAYER_C, NZ, S as SCALE, NODE_TOP } from './layout.js';
 import { createNet, LENS, EK, MAKER, BAD, START_LAYERS } from './net.js';
 import { createThings } from '../gfx/things.js';
 import { createArcs } from '../gfx/arcs.js';
 import { isNodeModel, synthesizeLab } from '../data/lab.js';
 import { ACTIVE_NET_GBPS } from '../data/source.js';
 import { createHardware } from '../gfx/hardware.js';
-import { createScenery, createBeacon } from '../gfx/scenery.js';
+import { createScenery, createBeacon, createAlarms } from '../gfx/scenery.js';
 import { createLabels } from '../gfx/labels.js';
-import { esc } from '../core/util.js';
+import { workloadOf } from '../data/incidents.js';
+import { esc, clamp } from '../core/util.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const COL = { teal: 0x4fd8ff, mint: 0x3fe0b0, yel: 0xffc233, org: 0xff8a1f, red: 0xff4d5e, blue: 0x8f9bff, deep: 0x5c8dff, light: 0xdde5f0, mute: 0x7d8aa0, plumb: 0xaeb8c7, rose: 0xff6fb5, salmon: 0xff8a5c, ok: 0x3ddc84, violet: 0xc98bff };
 const SC = { ok: COL.ok, warn: COL.yel, bad: COL.red };
 export const ALTS = [
-  { id: 'hardware', t: 'Hardware', d: 'The boxes on the shelf, cabled as they are, with their lights and loads.' },
-  { id: 'floor', t: 'Floor', d: 'The machines in a row, each with the pods it runs standing on it and its load glowing underneath.' },
-  { id: 'network', t: 'Network', d: 'The pods rise to their namespaces: Services, routes, policies, and the paths in and out.' },
+  { id: 'hardware', t: 'Hardware', d: 'The boxes as they stand and as they are cabled.' },
+  { id: 'floor', t: 'Floor', d: 'Which pods run on which machine. The more a pod uses, the bigger it grows.' },
+  { id: 'network', t: 'Network', d: 'What can reach what: in at the front, out at the back.' },
 ];
 export const ALL_METRICS = [
   { id: 'cpu', t: 'CPU', axis: ['0%', '100%'] },
@@ -42,23 +43,26 @@ export const ALL_METRICS = [
   { id: 'power', t: 'Power', axis: ['0', '60 W'] },
   { id: 'disk', t: 'Disk', axis: ['0%', '100%'] },
 ];
-export const METRICS = [ALL_METRICS[0], ALL_METRICS[1], ALL_METRICS[3], ALL_METRICS[4]];
 export function metricsFor(sample) {
-  const nodes = Object.values(sample?.dev || {}).filter((d) => d.kind === 'node');
-  const hasTemp = nodes.some((d) => d.temp != null);
-  const hasPower = nodes.some((d) => d.w != null);
-  return [
-    ALL_METRICS[0],
-    hasTemp ? ALL_METRICS[1] : ALL_METRICS[2],
-    ALL_METRICS[3],
-    hasPower ? ALL_METRICS[4] : ALL_METRICS[5],
-  ];
+  const nodes = Object.values(sample?.dev || {}).filter((d) => d.kind === 'node'), any = (k) => nodes.some((d) => d[k] != null);
+  const have = { cpu: true, net: true, temp: any('temp'), mem: any('mem'), power: any('w'), disk: any('disk') };
+  return ALL_METRICS.filter((m) => have[m.id]);
 }
+/** What makes a pod grow on the Floor, by the metric the machines show. floor: the least a full-grown pod uses,
+    so an idle cluster does not look busy. */
+const kb = (v) => (v >= 1e6 ? (v / 1e6).toFixed(2) + ' Gb/s' : v >= 1000 ? (v / 1000).toFixed(v >= 1e4 ? 0 : 1) + ' Mb/s' : Math.round(v) + ' kb/s');
+const POD_USE = {
+  cpu: { t: 'CPU', of: (p) => p.cpu_m || 0, floor: 500, fmt: (v) => (v >= 1000 ? (v / 1000).toFixed(1) + ' cores' : Math.round(v) + 'm') },
+  mem: { t: 'memory', of: (p) => p.mem_mi || 0, floor: 1024, fmt: (v) => (v >= 1024 ? (v / 1024).toFixed(1) + ' GiB' : Math.round(v) + ' MiB') },
+  net: { t: 'network', of: (p) => (p.rx_kbps || 0) + (p.tx_kbps || 0), floor: 20000, fmt: kb },
+};
+export const podUse = (mode) => POD_USE[mode] ?? POD_USE.cpu;
 /** Placement is what the Floor shows, so it is not a Network lens here. */
 export const NET_LENSES = LENS;
 const WIDTH = { in: 0.075, lb: 0.06, back: 0.035, mesh: 0.03, dnsq: 0.035, pull: 0.035, phys: 0.06 };
 const svcColor = (s) => (s.type === 'LoadBalancer' ? COL.yel : s.type === 'NodePort' ? COL.org : s.headless ? COL.mute : COL.deep);
-const TOP = { pod: 0.35, svch: 0.1, gw: 0.62, rt: 0.12, svclb: 0.1, app: 0.45, cert: 0.32, flux: 0.3, pin: 0.28, token: 0.06 };
+const isPod = (t) => t === 'pod' || t === 'gpupod';      // a pod with a GPU claim is drawn as its own kind
+const TOP = { pod: 0.35, gpupod: 0.35, svch: 0.1, gw: 0.62, rt: 0.12, svclb: 0.1, app: 0.45, cert: 0.32, flux: 0.3, pin: 0.28, token: 0.06 };
 
 /** Fallback when createAtlas is used with a custom store that has no lab set. */
 const synthLab = (A) => synthesizeLab(A);
@@ -66,10 +70,11 @@ const synthLab = (A) => synthesizeLab(A);
 export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs = null }) {
   const { scene, camera, orbit } = stage;
   const root = new THREE.Group(); scene.add(root);
-  const things = createThings(root), arcs = createArcs(root), scenery = createScenery(root), beacon = createBeacon(root);
+  const things = createThings(root), arcs = createArcs(root), scenery = createScenery(root), beacon = createBeacon(root), alarms = createAlarms(root);
   const labels = createLabels(labelsEl, camera, stage.canvas);
   const st = { alt: 0, want: 0, lens: 'combined', mode: 'cpu', colorBy: 'kind', layers: { ...START_LAYERS }, dnsEdges: false, xray: XRAY0(), flows: true, labels: true };
   let A = null, L = null, lab = null, hw = null, net = null, hasLab = false, built = false, buildN = 0;
+  let INC = null, calls = [], tops = [];
   let FL = [], HI = new Set(), trace = null, arcsAt = 0, endsUntil = 0, sel = null, hov = null, selLabel = null;
   const arcFade = { k: 1, out: false, alt: 1 };   // paths leaving an elevation fade out before they are cleared
   /* X-ray: while something is selected, everything it does not touch turns see-through, so the selection and
@@ -101,7 +106,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     fade.shown = [-1, -1, -1, 0];
     net = createNet(A, { state: st, has, edges: () => FL, pinInfo: (id) => pinMap.get(id) ?? null });
     if (!NET_LENSES.some((l) => l.id === st.lens) || !net.lensesNow().some((l) => l.id === st.lens)) st.lens = 'combined';
-    makeLabels();
+    INC = null; makeLabels();
     st.alt = hasLab ? st.want : Math.max(1, st.want);
     sel = (prevSel && (A.R[prevSel] || hw.byId(prevSel))) ? prevSel : null;
     arcs.set([]);
@@ -157,7 +162,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   function has(id) {
     if (!id) return false;
     if (id.startsWith('out:')) return !!A.R[id.slice(4)];
-    if (/^(ext|addr|lab):/.test(id)) return !!scenery.reg(id);
+    if (/^(ext|addr|lab|bus):/.test(id)) return !!scenery.reg(id);
     if (id.startsWith('node:')) return !!A.R[id];
     if (id.startsWith('dev:')) return !!hw?.byId(id);
     return things.has(id);
@@ -170,11 +175,12 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       if (dv) { hw.top(dv, out); out.y += 0.04; return out; }
       const p = L.nodes[id]; return p ? out.set(p.x, NODE_TOP, p.z) : out.set(0, 0, 0);
     }
+    if (id === 'bus:np') return out.set((L.npRail.x0 + L.npRail.x1) / 2, L.npRail.y, L.npRail.z);
     if (id.startsWith('out:')) { const p = L.nodes[id.slice(4)]; return out.set(p?.x ?? 0, 2.5, L.ext.curtZ); }
     if (/^(ext|addr|lab):/.test(id)) { const g = scenery.reg(id); return g ? out.copy(g.position) : out.set(0, 5, L.ext.curtZ); }
     const r = things.item(id);
     if (!r) return out.set(0, 0, 0);
-    out.copy(r.p);
+    out.copy(r.p); out.y += 0.68 * r.s * ((r.ak || 1) - 1);      // a grown pod's head stands higher
     if (r.t === 'deck') out.y += 0.3; else out.y += (r.t === 'svc' || r.t === 'lbsvc' ? r.h / 2 + 0.06 : TOP[r.t] ?? 0.3) * Math.max(r.s, 0.3);
     return out;
   }
@@ -223,37 +229,31 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   function camFor(a) {
     if (a === 0) {
       const b = hw.shelfBox.clone().applyMatrix4(hw.group.matrixWorld);
-      const pts = corners(b.min.x - 0.4, b.max.x + 1.0, b.min.y - 0.1, b.max.y + 1.4, b.min.z, b.max.z + 0.8);
+      const pts = corners(b.min.x - 0.3, b.max.x + 0.8, b.min.y - 0.75, b.max.y + 2.5, b.min.z, b.max.z + 0.8);
       const c = new THREE.Box3().setFromPoints(pts).getCenter(V());
       return { t: c, dir: V(0.16, 0.24, 1).normalize(), pts, min: 2.5, max: 60, polar: Math.PI };
     }
     // Floor and Network fit the things themselves (not their bounding box), so a 3/4 view stays tight
     const pts = [], rect = (x, z, hx, hz, y0, y1) => { for (const y of [y0, y1]) for (const [dx, dz] of [[-hx, -hz], [hx, -hz], [-hx, hz], [hx, hz]]) pts.push(V(x + dx, y, z + dz)); };
-    for (const n of A.nodes) { const p = L.nodes[n.id]; rect(p.x, p.z + 0.4, 2.8, 3.2, 0, a === 1 ? 2.1 : 1.2); }
+    for (const n of A.nodes) { const p = L.nodes[n.id]; rect(p.x, p.z + 0.4, 2.8, 3.2, 0, a === 1 ? 3.6 : 1.2); }
     if (hasLab) for (const dv of hw.devices) if (dv.kind !== 'node') { const q = V().copy(dv.row.p).add(dv.c0).multiplyScalar(SCALE).add(hw.group.position); rect(q.x, L.switchZ + 0.5, 2, 2.2, 0, 0.8); }
     if (a === 1) {
       if (pending.length) rect(FLOOR.pendingAt.x - 0.7, NZ, 1.6, 2.2, 0, 1.4);
-      if (A.nodes.length < 3) rect(0, NZ, 10, 3, 0, 1);
+      if (A.nodes.length < 3) rect(0, NZ, 7, 3, 0, 1);
       const c = new THREE.Box3().setFromPoints(pts).getCenter(V()); c.y = 0.4;
-      return { t: c, dir: V(0.32, 0.54, 0.78).normalize(), pts, min: 4, max: 220, polar: 1.48 };
+      return { t: c, dir: V(0.13, 0.6, 0.79).normalize(), pts, min: 4, max: 220, polar: 1.48 };
     }
+    // the band names stand to the left of the decks: leave them room
     for (const d of L.decks) rect(d.x, d.z, d.w / 2, d.d / 2, d.y, d.y + 1.4);
-    if (scenery.reg('lab:router')) {
-      const rp = scenery.reg('lab:router').position;
-      pts.push(V(rp.x - 2, Math.max(0, rp.y - 2), rp.z + 2), V(rp.x + 2, rp.y + 1, rp.z - 1));
-    }
-    const coreBox = new THREE.Box3().setFromPoints(pts);
-    // Include external destinations so the full pyramid (nodes -> decks -> DNS/Public) frames centered in view
+    for (const b of L.bands) pts.push(V(b.xl - 4, b.y, b.z));
+    if (scenery.reg('lab:router')) { const q = scenery.reg('lab:router').position; pts.push(V(q.x, 0, q.z + 1)); }
+    // what traffic leaves for stands at the back: the whole picture, in and out, fits the first view
     for (const id of ['ext:public', 'ext:resolver', ...L.ext.cidrs.map((x) => x.id)]) {
       const g = scenery.reg(id); if (!g) continue;
-      const p = g.position, r = id === 'ext:public' ? 3.8 : id === 'ext:resolver' ? 1.2 : 1.6, up = id === 'ext:public' ? 4.8 : 2.8;
-      pts.push(V(p.x - r, p.y - r, p.z - r), V(p.x + r, p.y + up, p.z + r));
+      const r = id === 'ext:public' ? 5 : 1.8; pts.push(V(g.position.x - r, g.position.y - r, g.position.z), V(g.position.x + r, g.position.y + r, g.position.z));
     }
-    const fullBox = new THREE.Box3().setFromPoints(pts), c = fullBox.getCenter(V());
-    // Blend X lightly toward the cluster decks and keep Y slightly lower so the node row & router sit cleanly above the timeline
-    c.x = coreBox.getCenter(V()).x * 0.55 + c.x * 0.45;
-    c.y = Math.max(0, c.y - 1.2);
-    return { t: c, dir: V(0.22, 0.50, 0.84).normalize(), pts, margin: 0.055, zoom: 1.0, min: 4, max: 320, polar: 1.5 };
+    const c = new THREE.Box3().setFromPoints(pts).getCenter(V());
+    return { t: c, dir: V(0.07, 0.47, 0.88).normalize(), pts, margin: 0.03, min: 4, max: 320, polar: 1.5 };
   }
   function camTo(a, instant, from = a, to = null) {
     const c = camFor(a), d = stage.fit(c.pts, c.t, c.dir, { margin: c.margin ?? 0.06 }) * (c.zoom ?? 1), p = c.t.clone().addScaledVector(c.dir, d);
@@ -284,7 +284,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     pose(a, from, false);
     applyLens({ arcsDelay: a === 2 ? (from === 0 ? 2.4 : 1.25) : a === 1 ? (from === 0 ? 1.6 : 1.0) : 0 });
     if (!keepCam) camTo(a, false, from, cam);
-    labels.resetSizes(); selLabelFor(sel); isolate();
+    stackLabels(); labels.resetSizes(); selLabelFor(sel); isolate(); usage();
     endsUntil = performance.now() + 4200;
     emit('alt');
   }
@@ -355,23 +355,40 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     };
     if (hasLab && (st.alt === 1 || (st.alt === 2 && st.lens === 'combined' && st.layers.phys))) {
       // the real cables, low over the floor, pulsing with each link's traffic
-      for (const l of lab.links) if (l.b) add('phys', keyToId[l.a[0]], keyToId[l.b[0]], { lift: 0.9, speed: physSpeed(l), gain: 1.3 }).link = l;
+      for (const l of lab.links) if (l.b) add('phys', keyToId[l.a[0]], keyToId[l.b[0]], { lift: st.alt === 2 ? -0.45 : 0.6, speed: physSpeed(l), gain: 1.3 }).link = l;      // on Network the cabling arcs too, under the paths it carries
     }
     if (st.alt === 2) {
       const seenKeys = new Set();
+      // Many paths that say the same thing are drawn as one: a node's LoadBalancer ports into a namespace, and
+      // NodePorts, which every node opens alike, from the rail behind the machines. What is selected is drawn exactly.
+      const exact = sel && !/^(seg:|bus:)/.test(sel);
       const edgeList = trace ? [...FL, ...trace.edges.filter((f) => !FL.some((x) => x.key === f.key))] : FL;
       for (const f of edgeList) {
         if (seenKeys.has(f.key)) continue;
         seenKeys.add(f.key);
         let ids = f.ids;
         if (f.k === 'in' && hasLab) ids = wanPath(ids[1]) || ids;      // in through the router and the switches
-        for (let i = 0; i < ids.length - 1; i++) add(f.k, ids[i], ids[i + 1], { edge: f.key, bad: f.meta?.bad, lift: f.k === 'in' && ids.length > 2 ? 1.2 : 0 });
+        if ((f.k === 'lb' || f.k === 'np') && !trace?.edgeKeys.has(f.key)) {
+          const s = A.R[ids[1]], mine = exact && HI.has(f.key), from = f.k === 'np' && !(mine && sel === ids[0]) ? 'bus:np' : ids[0], to = mine || !s ? ids[1] : 'ns:' + s.ns;
+          const x = add(f.k, from, to, { edge: f.key, bad: f.meta?.bad });
+          if (from === 'bus:np') x.pa = () => { const q = posOf(to), R = L.npRail; return V(clamp(q.x, R.x0, R.x1), R.y, R.z); };
+          if (to.startsWith('ns:')) x.pb = () => { const d = things.item(to); return V(d.p.x + (from === 'bus:np' ? 0.9 : -0.9), d.p.y + 0.1, d.p.z + d.d / 2); };      // to the deck's front edge
+          x.a = endA(x); x.b = endB(x); x.width = 0.05 + 0.02 * Math.min(4, x.edges.length);
+          continue;
+        }
+        for (let i = 0; i < ids.length - 1; i++) add(f.k, ids[i], ids[i + 1], { edge: f.key, bad: f.meta?.bad, lift: f.k === 'in' && ids.length > 2 ? -0.7 : 0 });
       }
+    }
+    if (st.alt === 1) for (const x of M.values()) if (x.link) {      // on the Floor cables lie low, front of the machine to back of the switch, and run under what is in between
+      const at = (id, dz) => () => { const p = posOf(id); p.y = 0.22; p.z += dz; return p; }, up = !isNodeModel(hw.byId(x.ids[0])?.model);
+      x.pa = up ? at(x.ids[0], 1.2) : at(x.ids[0], 2.3); x.pb = up ? at(x.ids[1], 1.2) : at(x.ids[1], -1.7);
+      x.a = x.pa(); x.b = x.pb();
     }
     return [...M.values()];
   }
+  const endA = (a) => (a.pa ? a.pa() : posOf(a.ids[0])), endB = (a) => (a.pb ? a.pb() : posOf(a.ids[1]));
   function setArcs() {
-    arcs.set(buildArcs()); relit(); endsUntil = performance.now() + 1500;
+    arcs.set(buildArcs()); relit(); scenery.rail(arcs.list.some((a) => a.ids[0] === 'bus:np')); endsUntil = performance.now() + 1500;
     Object.assign(arcFade, { k: 1, out: false, alt: st.alt });
   }
   function physSpeed(l) {
@@ -388,7 +405,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   const arcId = (a) => (a.edges.length > 1 ? 'seg:' + a.key : a.edges[0] ? 'edge:' + a.edges[0] : a.key);
   const arcOf = (id) => arcs.list.find((x) => x.key === id || 'seg:' + x.key === id || (id?.startsWith('edge:') && x.edges.includes(id.slice(5)))) ?? null;
   function hiFor(id) {
-    HI = new Set(id && net ? net.edgesFor(id).map((f) => f.key) : []);
+    HI = new Set(id === 'bus:np' ? FL.filter((f) => f.k === 'np').map((f) => f.key) : id && net ? net.edgesFor(id).map((f) => f.key) : []);
     if (id?.startsWith('edge:')) HI.add(id.slice(5));
     if (id?.startsWith('seg:')) arcOf(id)?.edges.forEach((k) => HI.add(k));
   }
@@ -415,9 +432,9 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       return c;
     }
     if (r.t === 'token') { const p = R; return p?.types?.includes('Egress') && !p.types.includes('Ingress') ? COL.org : COL.blue; }
-    let c = r.t === 'pod' ? (R.hostNet ? COL.rose : COL.light) : r.t === 'svc' || r.t === 'lbsvc' || r.t === 'svch' ? svcColor(R) : r.t === 'gw' || r.t === 'rt' ? COL.mint
+    let c = isPod(r.t) ? (R.hostNet ? COL.rose : COL.light) : r.t === 'svc' || r.t === 'lbsvc' || r.t === 'svch' ? svcColor(R) : r.t === 'gw' || r.t === 'rt' ? COL.mint
       : r.t === 'app' ? COL.violet : r.t === 'flux' ? COL.blue : COL.plumb;
-    if (r.t === 'pod' && st.alt === 1) return s && s !== 'ok' ? SC[s] : c;       // the Floor shows trouble on pods first
+    if (isPod(r.t) && st.alt === 1) return s && s !== 'ok' ? SC[s] : LAYER_C[layerOf(A.nsMap[R.ns])];       // the Floor: trouble first, then which layer it belongs to
     if (mode === 'health' && s && /^(pod|svc|rt|ir|gw|cert|flux):/.test(id)) c = SC[s];
     if (mode === 'maker' && R?.maker && /^(pod|svc|rt|ir|gw|cert|app|ing):/.test(id)) c = MAKER[R.maker.who] || MAKER.Other;
     return c;
@@ -443,27 +460,49 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       const gpuTag = gpus.length
         ? `<span class="gpu-tag${gpuUsed ? ' busy' : ''}" title="${esc(gpus.map((g) => `${g.product}${g.memory ? ' ' + g.memory : ''}${g.claimedBy ? ' (in use)' : ' (free)'}`).join(', '))}">GPU${gpuUsed ? ` ${gpuUsed}/${gpus.length}` : ''}</span>`
         : '';
-      const l = labels.add(dv.id, `<b>${esc(short(dv))}</b>${roleTags}${gpuTag}<span class="v"></span>`, { cls: 'machine ' + dv.kind, prio: 1, ay: '-50%',
+      const l = labels.add(dv.id, `<b>${esc(short(dv))}</b>${roleTags}${gpuTag}<span class="v"></span>`, { cls: 'machine ' + dv.kind, prio: 1, ay: '0%',
         at: () => {
           if (hw.busy) return null;
-          if (hw.alt === 0) { const b = hw.worldBox(dv); return V((b.min.x + b.max.x) / 2, b.max.y + 0.55, (b.min.z + b.max.z) / 2); }
-          const p = hw.top(dv); return p.set(p.x, 0.05, p.z + (node ? 3.05 : 1.6));
+          if (hw.alt === 0) { const b = hw.worldBox(dv); return V((b.min.x + b.max.x) / 2, b.min.y - 0.12, b.max.z); }
+          const p = hw.top(dv); return p.set(p.x, 0.05, p.z + (node ? 2.5 : 1.4));
         },
         show: () => st.labels && (st.alt < 2 || node) });
       dv.label = l;
     }
-    for (const d of L.decks) labels.add(d.id, esc(A.R[d.id].name), { cls: 'ns', prio: 2, ax: '0%', ay: '-100%',
-      at: () => (things.scale(d.id) > 0.6 ? things.pos(d.id).add(V(-d.w / 2 + 0.2, 0.15, -d.d / 2 + 0.15)) : null), show: () => st.alt === 2 && st.labels });
-    const ext = [['ext:outside', 'Outside the cluster'], ['ext:public', 'Public addresses'], ['ext:resolver', 'Upstream DNS'], ['lab:router', 'Router · LAN'],
+    stackLabels();
+    // a deck's name hangs under its front edge; the band already says "app" or "platform"
+    for (const d of L.decks) { labels.add(d.id, esc(deckName(A.R[d.id])), { cls: 'ns', prio: 2, ax: '0%', ay: '0%',
+      at: () => (things.scale(d.id) > 0.6 ? things.pos(d.id).add(V(-d.w / 2 + 0.1, -0.12, d.d / 2)) : null), show: () => st.alt === 2 && st.labels }); }
+    const ext = [['ext:outside', 'Outside the cluster'], ['ext:public', 'Internet'], ['ext:resolver', 'Upstream DNS'], ['lab:router', 'Router · LAN'],
       ...L.ext.cidrs.map((c) => [c.id, c.cidr]), ...L.ext.addrs.map((a) => [a.id, a.id.slice(5)])];
     for (const [id, t] of ext) {
       const g = scenery.reg(id); if (!g) continue;
-      labels.add(id, esc(t), { cls: 'ext', prio: 3, ay: id === 'ext:outside' ? '0%' : '-100%',
-        at: () => (id === 'ext:outside' ? V(L.ext.xmin + 2, 12.4, L.ext.curtZ) : g.position.clone().add(V(0, id === 'ext:public' ? 6 : 1.9, 0))), show: () => st.alt === 2 && fade.net > 0.5 });
+      const up = id === 'ext:public' ? 5.6 : 1.9;
+      labels.add(id, esc(t), { cls: 'ext', prio: 3, ay: /^(lab:router|ext:outside)$/.test(id) ? '0%' : '-100%',
+        at: () => id === 'ext:outside' ? V(-L.ext.wallW / 2 + 4, 12.4, L.ext.curtZ) : g.position.clone().add(V(0, id === 'lab:router' ? -0.9 : up, 0)), show: () => st.alt === 2 && fade.net > 0.5 });
     }
-    for (const b of L.bands) if (b.first) labels.add('band:' + b.t, `${esc(b.t)} <small>${b.count}</small>`, { cls: 'band', prio: 4, ax: '0%', ay: '-50%',
-      at: () => V(b.xl + 0.2, b.y + 0.05, b.z + b.d / 2 + 0.25), show: () => st.alt === 2 && fade.net > 0.6 && st.labels });
+    labels.add('bus:np', 'NodePorts <small>every node</small>', { cls: 'ext', prio: 3, ax: '-100%', ay: '-50%', at: () => V(L.npRail.x0 - 0.5, L.npRail.y, L.npRail.z), show: () => st.alt === 2 && fade.net > 0.5 && scenery.reg('bus:np')?.visible });
+    for (const b of L.bands) if (b.first) labels.add('band:' + b.t, `${esc(b.t)} <small>${b.count}</small>`, { cls: 'band', prio: 2, ax: '-100%', ay: '-50%',
+      at: () => V(b.xl - 0.5, b.y + 0.4, b.z), show: () => st.alt === 2 && fade.net > 0.6 && st.labels });
+    // on the Floor, each machine's biggest user is named
+    tops = A.nodes.map((n) => { const x = { id: null }; x.l = labels.add('top:' + n.id, '', { cls: 'top1', prio: 4, oy: -6, at: () => (x.id && things.scale(x.id) > 0.6 ? posOf(x.id) : null), show: () => st.alt === 1 && st.labels && !!x.id }); return x; });
     if (pending.length) labels.add('pending', `Not scheduled <small>${pending.length}</small>`, { cls: 'band warn', prio: 1, ay: '0%', at: () => FLOOR.pendingAt.clone(), show: () => st.alt === 1 });
+  }
+  /** On the shelf the boxes stand close together: name over reading, centered under each. */
+  function stackLabels() { for (const dv of hw.devices) { const c = dv.label?.el.classList; c?.toggle('stack', st.alt === 0); c?.toggle('net', st.alt === 2); } }
+  /** Each incident stands over what it is about: a machine's own trouble on Hardware, pods and objects above it. */
+  function anchorOf(x, out = V()) {
+    if (st.alt === 0) { const dv = (x.where === 'Machine' || A.R[x.id]?.kind === 'Node') && hw.byId(x.id); if (!dv || hw.busy) return null; const b = hw.worldBox(dv); return out.set((b.min.x + b.max.x) / 2, b.max.y + 0.2 + dv.bar.userData.h * SCALE, (b.min.z + b.max.z) / 2); }      // over its bar
+    if (hw.byId(x.id)) return hw.busy ? null : posOf(x.id, out);
+    if (!has(x.id) || needs(x.id) > st.alt || things.scale(x.id) < 0.5) return null;
+    return posOf(x.id, out);
+  }
+  function callouts() {
+    const list = store.incidents;
+    if (list === INC) return;
+    INC = list; labels.clear((l) => calls.includes(l));
+    calls = list.slice(0, 12).map((x) => labels.add('inc:' + x.key, `<i></i><span>${esc(x.title)}</span>`, { cls: 'inc ' + x.sev, prio: 0, oy: -20, at: () => anchorOf(x), show: () => true }));
+    calls.forEach((l, i) => (l.ref = list[i].id));
   }
   /** Things with no standing label get one while selected. */
   function selLabelFor(id) {
@@ -472,7 +511,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (/^(phys\||seg:|lab:)/.test(id) || !placed(id)) return;
     const d = net.describe0(id);
     selLabel = labels.add(id, esc(d.t || id), { cls: 'sel1', prio: 0,
-      at: () => { const a = id.startsWith('edge:') ? arcs.list.find((x) => x.edges.includes(id.slice(5))) : null; return a ? arcs.point(a, 0.5) : needs(id) > st.alt ? null : posOf(id).add(V(0, 0.5, 0)); } });
+      at: () => { if (INC?.some((x) => x.id === id && anchorOf(x))) return null; const a = id.startsWith('edge:') ? arcs.list.find((x) => x.edges.includes(id.slice(5))) : null; return a ? arcs.point(a, 0.5) : needs(id) > st.alt ? null : posOf(id).add(V(0, 0.5, 0)); } });
   }
 
   /* ---------------- telemetry ---------------- */
@@ -485,19 +524,27 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       const v = dv.label?.el.querySelector('.v');
       if (v) v.textContent = store.metrics && st.alt < 2 ? m.txt : '';
     }
-    // Live pod activity growth on the Floor (grows uniformly bigger upwards with CPU + network rate)
-    const podStats = store.metrics?.pods;
-    if (podStats) {
-      for (const p of A.pods) {
-        if (p.svclb) continue;
-        const pm = podStats[`${p.ns}/${p.name}`];
-        const raw = st.alt === 1 && pm ? Math.min(1, (pm.cpu_m || 0) / 300 + ((pm.rx_kbps || 0) + (pm.tx_kbps || 0)) / 2500) : 0;
-        things.activity(p.id, raw > 0.01 ? Math.sqrt(raw) : 0);
-      }
-    }
+    usage(); callouts();
     if (st.alt >= 1) arcs.speed((a) => (a.link ? physSpeed(a.link) : a.speed ?? 1));
     // the floor's racers run with each node's network traffic
     scenery.activity(A.nodes.map((n) => { const dv = hw.byId(n.id), x = dv && store.at(dv.key); return x ? Math.min(1, (x.rx + x.tx) / 2.5) : 0.3; }));
+  }
+
+  /** On the Floor each pod grows with its share of the busiest pod's use, its foot staying put, and each machine's biggest user is named. */
+  let use = { max: 0, list: [] };
+  function usage() {
+    const S = st.alt === 1 && store.playT == null ? store.metrics?.pods : null, u = podUse(st.mode);      // pods have no history: a replay shows them at rest
+    use = { max: 0, list: [] };
+    if (S) for (const p of A.pods) { const m = !p.svclb && S[`${p.ns}/${p.name}`]; if (m) use.list.push({ p, v: u.of(m) }); }
+    use.list.sort((a, b) => b.v - a.v);
+    use.max = use.list[0]?.v ?? 0;
+    const full = Math.max(use.max, u.floor), h = new Map(use.list.map((x) => [x.p.id, Math.sqrt(x.v / full)]));
+    for (const p of A.pods) if (!p.svclb) things.activity(p.id, h.get(p.id) ?? 0);
+    A.nodes.forEach((n, i) => {
+      const x = tops[i], top = use.list.find((q) => q.p.node === n), id = top && top.v > full * 0.03 ? top.p.id : null;
+      const html = id ? `${esc(workloadOf(top.p))}<span class="v">${esc(u.fmt(top.v))}</span>` : '';
+      x.id = x.l.ref = id; if (x.html !== html) { x.html = html; x.l.el.innerHTML = html; x.l.w = 0; }
+    });
   }
 
   /* ---------------- selection, hover, picking ---------------- */
@@ -521,17 +568,19 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (!id || !net) return '';
     if (id.startsWith('phys|')) { const a = arcs.list.find((x) => x.key === id); return a ? 'Ethernet · ' + linkName(a) : ''; }
     if (id.startsWith('seg:')) { const a = arcOf(id); return a ? 'Cable · ' + EK[a.k].t + ' · ' + a.edges.length + ' paths' : ''; }
+    if (id.startsWith('inc:')) return INC?.find((x) => 'inc:' + x.key === id)?.why ?? '';
     if (id === 'lab:router') return lab?.synthetic ? 'Router · LAN (inferred)' : 'Router · LAN, from the lab layout';
     const dv = hw.byId(id);
-    if (dv) { const m = hw.metric(dv, st.mode); return (dv.kind === 'node' ? 'Node' : 'Switch') + ' · ' + dv.name + (store.metrics ? ' · ' + m.txt : ''); }
+    if (dv) { const m = hw.metric(dv, st.mode); const gp = dv.nodeRec?.gpus ?? []; return (dv.kind === 'node' ? 'Node' : 'Switch') + ' · ' + dv.name + (store.metrics ? ' · ' + m.txt : '') + gp.map((g) => ` · ${g.product} ${g.claimedBy ? 'used by ' + workloadOf(g.claimedBy) : 'free'}`).join(''); }
     const d = net.describe0(id);
     return (d.k ? d.k.replace(/ ·.*/, '') + ' · ' : '') + (d.t || id);
   }
   const linkName = (a) => a.ids.map((i) => hw.byId(i)?.name ?? i).join(' to ');
   function select(id) {
     sel = id || null;
-    if (trace && (!sel || !trace.ids.has(sel))) { trace = null; setArcs(); }
-    hiFor(sel); relit(); isolate(); selLabelFor(sel);
+    if (trace && (!sel || !trace.ids.has(sel))) trace = null;
+    hiFor(sel);
+    if (st.alt === 2 && !arcsAt && !arcFade.out) setArcs(); else relit(); isolate(); selLabelFor(sel);
     if (sel && needs(sel) > st.alt) setAlt(needs(sel));
   }
   function setTrace(id) {
@@ -561,7 +610,8 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   }
   /** What stays solid in X-ray: ids (things, labels) and hardware devices, or null when X-ray is not acting. */
   let XR = null;
-  function isolate() {
+  function isolate() { keepOnly(); scenery.dim(XR && st.alt === 2 ? XR.ids : null); }
+  function keepOnly() {
     XR = null;
     if (!built) { things.dim(null); return; }
     if (trace) {
@@ -575,7 +625,8 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     const ids = new Set([sel]), devs = new Set();
     const dvOf = (id) => (id ? hw.byId(id) : null);
     const arc = /^(phys\||seg:|edge:)/.test(sel) ? arcOf(sel) : null;
-    if (arc) arc.ids.forEach((i) => ids.add(i));
+    if (arc) { arc.ids.forEach((i) => ids.add(i)); arc.edges.forEach((k) => FL.find((f) => f.key === k)?.ids.forEach((i) => ids.add(i))); }
+    else if (sel === 'bus:np') FL.forEach((f) => { if (f.k === 'np') { ids.add(f.ids[1]); ids.add('ns:' + A.R[f.ids[1]].ns); ids.add(f.ids[0]); } });
     else if (sel === 'lab:router') hw.wanDevices().forEach((dv) => ids.add(dv.id));
     else if (dvOf(sel)) { const n = A.R[sel]; if (st.alt === 1 && n?.kind === 'Node') n.pods.forEach((p) => ids.add(p.id)); }
     else if (st.alt === 1) { const n = A.R[sel]; if (n?.kind === 'Pod' && n.node) ids.add(n.node.id); }
@@ -590,12 +641,13 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (!sel || st.alt === 0 || /^(edge:|seg:|phys\|)/.test(sel)) return null;
     const dv = hw.byId(sel);
     if (dv) { if (hw.busy) return null; const p = hw.top(dv); return { p: V(p.x, 0.06, p.z), r: dv.kind === 'node' ? 3.4 : 2.3, beam: false }; }
+    if (sel === 'bus:np') return null;
     if (/^(ext|addr|lab):/.test(sel)) { const g = scenery.reg(sel); return g && fade.net > 0.5 ? { p: g.position.clone(), r: 1.6, beam: false } : null; }
     const r = things.item(sel);
     if (!r || r.s < 0.3) return null;
     if (r.t === 'deck') return { p: r.p.clone().add(V(0, 0.14, 0)), r: Math.max(r.w, r.d) * 0.58, beam: false };
-    const base = r.t === 'pod' ? r.p.y - 0.36 * r.s : r.t === 'svc' || r.t === 'lbsvc' ? r.p.y - r.h / 2 : r.p.y - 0.1;
-    return { p: V(r.p.x, base, r.p.z), r: 0.72 };
+    const base = isPod(r.t) ? r.p.y - 0.36 * r.s : r.t === 'svc' || r.t === 'lbsvc' ? r.p.y - r.h / 2 : r.p.y - 0.1;
+    return { p: V(r.p.x, base, r.p.z), r: 0.72, beam: st.alt === 2 };
   }
   /** Does it have a place in the world? (A detection, say, is only a card.) */
   const placed = (id) => !!id && (has(id) || /^(edge:|seg:|phys\|)/.test(id));
@@ -604,13 +656,13 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (needs(id) > st.alt) setAlt(needs(id), { keepCam: true });
     const dv = hw.byId(id);
     let t, d;
-    if (dv && st.alt === 0) { const b = hw.worldBox(dv); t = b.getCenter(V()); d = 6; }
+    if (dv && st.alt === 0) { const b = hw.worldBox(dv); t = b.getCenter(V()); d = 12; }      // the whole box, badge and label included
     else if (/^(edge:|seg:|phys\|)/.test(id)) {
       const a = arcOf(id);
       if (!a) return; t = arcs.point(a, 0.5); d = Math.max(12, a.a.distanceTo(a.b) * 0.9);
     } else if (dv) { t = posOf(id); t.y = 0.5; d = dv.kind === 'node' ? 30 : 20; }
     else if (id.startsWith('ns:')) { const r = things.item(id); t = HOME.get(id) ? V(HOME.get(id).x, HOME.get(id).y, HOME.get(id).z) : posOf(id); d = Math.max(r.w, r.d) * 1.7; }
-    else if (/^(ext|addr|lab):/.test(id)) { t = posOf(id); d = id === 'ext:outside' ? 40 : 18; }
+    else if (/^(ext|addr|lab|bus):/.test(id)) { t = posOf(id); d = /^(ext:outside|bus:)/.test(id) ? 40 : 26; }
     else {
       const h = (st.alt === 1 ? FLOOR.get(id) : null) || HOME.get(id);
       t = h ? V(h.x, h.y, h.z) : posOf(id); d = st.alt === 2 ? 28 : 22;
@@ -654,12 +706,14 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     hw.update(dt, { mode: st.mode, sel: sdv, hover: hdv, flows: st.flows, heat: st.alt === 1, keep: XR?.devs ?? null });
     if (arcFade.out) { arcFade.k -= rdt / 0.35; if (arcFade.k <= 0 || RM) { arcs.set([]); Object.assign(arcFade, { k: 1, out: false }); } }
     if (arcsAt && now >= arcsAt) { arcsAt = 0; setArcs(); }
-    if (arcs.list.length && (things.busy || hw.busy || now < endsUntil)) arcs.ends((a) => [posOf(a.ids[0]), posOf(a.ids[1])]);
+    if (arcs.list.length && (things.busy || hw.busy || now < endsUntil)) arcs.ends((a) => [endA(a), endB(a)]);
     arcs.update(T, dt);
     const fa = arcFade.alt === 2 ? fade.net : arcFade.alt === 1 ? fade.floor : 0;
     arcs.material.uniforms.uFade.value = fa * Math.max(0, arcFade.k) * (arcFade.out ? Math.max(0, arcFade.k) : 1);
     arcs.material.uniforms.uSway.value = arcFade.alt === 2 ? 1 : 0.25;
     scenery.update(dt, T);
+    arcs.material.uniforms.uPx.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, stage.canvas.clientHeight);
+    alarms.show(st.alt > 0 && INC ? INC.map((x) => { const p = x.id !== sel && anchorOf(x); if (!p) return null; const dv = hw.byId(x.id), r = things.item(x.id); return { p: dv ? p.setY(0.07) : p.setY(r.p.y - 0.34), r: dv ? 3.4 : 0.9, bad: x.sev === 'bad' }; }).filter(Boolean) : [], T);
     const b = beaconAt(); b ? beacon.show(b.p, b.r, b.beam !== false) : beacon.show(null);
     beacon.update(dt, T);
     if (last.s !== sel || last.h !== hov) { last = { s: sel, h: hov }; }
@@ -676,6 +730,10 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     arcs, things, labels, scenery,
     setHover(id) { hov = id; },
     setMode(m) { st.mode = m; tick(); },
+    /** What the pods use now, biggest first: { max, list: [{ p, v }] } (on the Floor). */
+    get use() { return use; },
+    /** The pod a machine's 'top:' label names. */
+    topOf: (id) => tops.find((x) => x.l.id === id)?.id ?? null,
     setXray(v) { st.xray = !!v; prefs?.set('xray', v ? '1' : '0'); isolate(); relit(); },
     /** The physical link an Ethernet arc stands for. */
     physOf: (id) => arcs.list.find((a) => a.key === id) ?? null,

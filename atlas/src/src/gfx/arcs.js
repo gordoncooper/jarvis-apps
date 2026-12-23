@@ -15,15 +15,18 @@ import * as THREE from 'three';
 import { GLOW_LAYER } from '../core/glow.js';
 
 const SEG = 28;
+/** How high arc a rises between two points d apart: by the distance; a.lift > 0 fixes the height, a.lift < 0 takes
+    that share of the usual one (-0.7: 70%). Its settling bounce follows it. The vertex shader does the same. */
+export const rise = (a, d) => (a.lift > 0 ? a.lift : (-a.lift || 1) * Math.min(10, 1.1 + d * 0.2));
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const VS = `
 attribute float aT; attribute float aSide;
 attribute vec3 aA; attribute vec3 aB; attribute vec3 aCol; attribute vec4 aP; attribute vec4 aQ; attribute vec3 aW;
-uniform float uTime, uSway;
-varying float vT, vSide; varying vec3 vCol; varying vec4 vP, vQ;
+uniform float uTime, uSway, uPx;
+varying float vT, vSide, vThin; varying vec3 vCol; varying vec4 vP, vQ;
 void main(){
   float d = distance(aA, aB);
-  float lift = aP.y > 0. ? aP.y : min(8., .8 + d * .15);
+  float lift = aP.y > 0. ? aP.y : (aP.y < 0. ? -aP.y : 1.) * min(10., 1.1 + d * .2);
   vec3 c = (aA + aB) * .5 + vec3(0., lift * 2., 0.) + aW * 2.;   // aW: how far the middle is from rest
   float t = aT;
   vec3 p = mix(mix(aA, c, t), mix(c, aB, t), t);
@@ -31,13 +34,16 @@ void main(){
   float sw = sin(uTime * .8 + t * 5. + aQ.x * 6.2832) * .14 * sin(3.14159 * t) * uSway * min(1., d / 12.);
   p.x += sw; p.z += sw * .6;
   vec3 side = normalize(cross(tg, normalize(cameraPosition - p)) + vec3(1e-6));
-  p += side * aSide * aP.x * (aP.z > 1.5 ? 2.2 : aP.z > .9 ? 1. : .8);
+  // never thinner than about a pixel and a half: a thinner ribbon breaks into dots. It dims instead.
+  float w = aP.x * (aP.z > 1.5 ? 2.2 : aP.z > .9 ? 1. : .8), least = distance(cameraPosition, p) * uPx * .8;
+  vThin = min(1., w / least);
+  p += side * aSide * max(w, least);
   vT = t; vSide = aSide; vCol = aCol; vP = aP; vQ = aQ;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`;
 const FS = `
 uniform float uTime, uFade;
-varying float vT, vSide; varying vec3 vCol; varying vec4 vP, vQ;
+varying float vT, vSide, vThin; varying vec3 vCol; varying vec4 vP, vQ;
 void main(){
   float grow = clamp((uTime - vQ.y) / .55, 0., 1.);
   if (vT > grow * grow * (3. - 2. * grow)) discard;
@@ -48,7 +54,7 @@ void main(){
   float x = fract(tDir * n - uTime * sp * 3.2 / len * n + vQ.x);
   float pulse = step(0.001, sp) * (pow(x, 16.) * 1.6 + pow(x, 4.) * .25);
   float lit = vP.z;
-  float a = edge * (.2 + pulse) * lit * uFade;
+  float a = edge * (.2 + pulse) * lit * uFade * mix(.55, 1., vThin);
   if (vQ.w > .5) a *= .3 + .7 * smoothstep(-.2, .2, sin(uTime * 5.2));      // broken: an alarm blink, so it never reads as a risk color
   gl_FragColor = vec4(vCol, a);
 }`;
@@ -62,7 +68,7 @@ export function createArcs(parent) {
   const index = new THREE.Uint16BufferAttribute(idx, 1);
   const mat = new THREE.ShaderMaterial({
     vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uFade: { value: 1 }, uSway: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uFade: { value: 1 }, uSway: { value: 1 }, uPx: { value: 0.001 } },
   });
   const mesh = new THREE.Mesh(new THREE.InstancedBufferGeometry(), mat);
   mesh.frustumCulled = false; mesh.renderOrder = 6; mesh.layers.enable(GLOW_LAYER);
@@ -104,7 +110,7 @@ export function createArcs(parent) {
         a.i = i;
         if (o) { a.w = o.w; a.v = o.v; }
         else {   // a new cable arrives slack, a little to one side, and springs taut
-          const d = a.a.distanceTo(a.b), lift = a.lift || Math.min(8, 0.8 + d * 0.15), side = new THREE.Vector3(a.b.z - a.a.z, 0, a.a.x - a.b.x).normalize();
+          const d = a.a.distanceTo(a.b), lift = rise(a, d), side = new THREE.Vector3(a.b.z - a.a.z, 0, a.a.x - a.b.x).normalize();
           a.w = RM ? new THREE.Vector3() : new THREE.Vector3(0, -lift * 0.55, 0).addScaledVector(side, (Math.random() - 0.5) * Math.min(3, d * 0.08));
           a.v = new THREE.Vector3();
         }
@@ -163,7 +169,7 @@ export function createArcs(parent) {
     },
     /** Points along an arc (no sway), for picking, flying to it and placing its label. */
     point(a, tt, out = new THREE.Vector3()) {
-      const d = a.a.distanceTo(a.b), lift = a.lift || Math.min(8, 0.8 + d * 0.15);
+      const d = a.a.distanceTo(a.b), lift = rise(a, d);
       const w = a.w || { x: 0, y: 0, z: 0 }, cx = (a.a.x + a.b.x) / 2 + w.x * 2, cy = (a.a.y + a.b.y) / 2 + lift * 2 + w.y * 2, cz = (a.a.z + a.b.z) / 2 + w.z * 2, u = 1 - tt;
       return out.set(u * u * a.a.x + 2 * u * tt * cx + tt * tt * a.b.x, u * u * a.a.y + 2 * u * tt * cy + tt * tt * a.b.y, u * u * a.a.z + 2 * u * tt * cz + tt * tt * a.b.z);
     },

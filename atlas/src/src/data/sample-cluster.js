@@ -1,11 +1,11 @@
 // data/sample-cluster.js: example cluster objects, written the way kubectl returns them.
 //
 // The same seven-node home lab the lab layout describes (node-1 … node-7, 192.168.50.21–27, eGPU
-// on node-1), running Jarvis core and hosted apps. Addresses, placement, NodePorts, the problems
+// on node-1, GPUs in node-5 and node-6), running Jarvis core and hosted apps, one of them waiting for a bigger GPU. Addresses, placement, NodePorts, the problems
 // Health shows and the jarvis.io/grant annotations are examples.
 export function sampleCluster(){
  const I=[],Z='lab.home.arpa',AZ='apps.'+Z,LAN=['192.168.50.0/24','192.168.60.0/24'];
- const ND=[['node-1','192.168.50.21',['control_plane','edge','gpu'],1,1,0],['node-2','192.168.50.22',['edge','workers'],0,1,0],['node-3','192.168.50.23',['workers'],0,0,0],['node-4','192.168.50.24',['workers'],0,0,0],['node-5','192.168.50.25',['workers'],0,0,0],['node-6','192.168.50.26',['workers'],0,0,0],['node-7','192.168.50.27',['backup'],0,0,1]];
+ const ND=[['node-1','192.168.50.21',['control_plane','edge','gpu'],1,1,0],['node-2','192.168.50.22',['edge','workers'],0,1,0],['node-3','192.168.50.23',['workers'],0,0,0],['node-4','192.168.50.24',['workers'],0,0,0],['node-5','192.168.50.25',['workers','gpu'],0,0,0],['node-6','192.168.50.26',['workers','gpu'],0,0,0],['node-7','192.168.50.27',['backup'],0,0,1]];
  const H=n=>n,NIP={},NPC={},NX={};
  ND.forEach(([n,ip,roles,cp,lb,taint],i)=>{const labels={'kubernetes.io/hostname':H(n),'kubernetes.io/os':'linux','kubernetes.io/arch':'amd64'};
   roles.forEach(r=>labels['node-role.jarvis.io/'+r]='true');
@@ -17,7 +17,7 @@ export function sampleCluster(){
    status:{addresses:[{type:'InternalIP',address:ip},{type:'Hostname',address:H(n)}],daemonEndpoints:{kubeletEndpoint:{Port:10250}},conditions:[{type:'NetworkUnavailable',status:'False'},{type:'Ready',status:'True'}],nodeInfo:{kubeletVersion:'v1.34.2+k3s1'}}})});
  const APP=[
   {id:'chat',node:'node-3',web:[['chat',8080,'']],ports:[],lan:[],pa:[['llm','ollama','api'],['vectors','qdrant','http']],pl:[],net:1,bk:1},
-  {id:'ollama',node:'node-1',web:[],ports:[['api','ollama',11434,11434,'TCP']],lan:[],pa:[],pl:[],net:1,bk:0},
+  {id:'ollama',node:'node-1',web:[],ports:[['api','ollama',11434,11434,'TCP']],lan:[],pa:[],pl:[],net:1,bk:0,gpu:['16Gi','node-1','gpu-0']},
   {id:'code-factory',deploy:1,node:'node-4',web:[['code-factory',3000,'']],ports:[],lan:[],pa:[['git','gitea','ssh'],['llm','ollama','api'],['database','postgres','sql']],pl:[],net:1,bk:1},
   {id:'gitea',deploy:1,node:'node-4',web:[['gitea-http',3000,'']],ports:[['ssh','gitea-ssh',22,22,'TCP']],lan:[['ssh',2222]],pa:[['database','postgres','sql']],pl:[],net:1,bk:1},
   {id:'qdrant',node:'node-5',web:[],ports:[['http','qdrant',6333,6333,'TCP']],lan:[],pa:[],pl:[],bk:1},
@@ -28,15 +28,19 @@ export function sampleCluster(){
   {id:'node-red',node:'node-2',web:[['node-red',1880,'']],ports:[],lan:[],pa:[['broker','mqtt','mqtt-tls']],pl:[['hue-bridge','192.168.60.5/32',[80,443]]],bk:1},
   {id:'uptime-kuma',node:'node-6',web:[['uptime-kuma',3001,'']],ports:[],lan:[],pa:[],pl:[],net:1,lanall:1,bk:0},
   {id:'adguard',node:'node-2',web:[['adguard-ui',80,'']],ports:[['dns-udp','adguard-dns',53,53,'UDP'],['dns-tcp','adguard-dns',53,53,'TCP']],lan:[['dns-udp',1053],['dns-tcp',1053]],pa:[],pl:[],net:1,bk:1},
-  {id:'mqtt',node:'node-6',web:[],ports:[['mqtt','mqtt',1883,1883,'TCP'],['mqtt-tls','mqtt',8883,8883,'TCP']],lan:[['mqtt',1883],['mqtt-tls',8883]],pa:[],pl:[],bk:1}];
+  {id:'mqtt',node:'node-6',web:[],ports:[['mqtt','mqtt',1883,1883,'TCP'],['mqtt-tls','mqtt',8883,8883,'TCP']],lan:[['mqtt',1883],['mqtt-tls',8883]],pa:[],pl:[],bk:1},
+  {id:'transcribe',node:'node-5',web:[['transcribe',9000,'']],ports:[],lan:[],pa:[],pl:[],bk:0,gpu:['8Gi','node-5','gpu-0']},
+  {id:'image-gen',web:[['image-gen',7860,'']],ports:[],lan:[],pa:[],pl:[],bk:1,ready:false,gpu:['24Gi']}];
+ const GPUS={'node-1':[['Sample GPU 16G','16Gi']],'node-5':[['Sample GPU 8G','8Gi'],['Sample GPU 8G','8Gi']],'node-6':[['Sample GPU 8G','8Gi']]};
  const AP={};APP.forEach(a=>AP[a.id]=a);
  ['default','kube-system','kube-public','kube-node-lease','flux-system','kyverno','platform-cert-manager','platform-gateway','platform-app-dns','platform-backups'].concat(APP.map(a=>'app-'+a.id))
   .forEach(n=>I.push({apiVersion:'v1',kind:'Namespace',metadata:{name:n,labels:{'kubernetes.io/metadata.name':n}}}));
  const P=[],S=[];
- const pod=(ns,name,node,labels,ports,o={})=>{const ip=o.host?NIP[node]:NPC[node]+(NX[node]++);
+ const pod=(ns,name,node,labels,ports,o={})=>{const ip=!node?undefined:o.host?NIP[node]:NPC[node]+(NX[node]++);
   const p={apiVersion:'v1',kind:'Pod',metadata:{namespace:ns,name,labels,ownerReferences:[{kind:o.owner||'ReplicaSet',name:o.ownerName||name.replace(/-[a-z0-9]+$/,'')}]},
-   spec:{nodeName:H(node),hostNetwork:o.host||undefined,containers:[{name:o.c||'main',image:o.image||'ghcr.io/example/'+name.split('-')[0]+':1.0',ports:ports.map(([port,proto,nm,hp])=>({containerPort:port,protocol:proto||'TCP',name:nm||undefined,hostPort:hp||undefined}))}],tolerations:o.tol},
-   status:{phase:'Running',podIP:ip,hostIP:NIP[node],conditions:[{type:'Ready',status:o.ready===false?'False':'True'}],containerStatuses:[{name:o.c||'main',ready:o.ready!==false,restartCount:o.restarts||0}]}};
+   spec:{nodeName:node?H(node):undefined,hostNetwork:o.host||undefined,containers:[{name:o.c||'main',image:o.image||'ghcr.io/example/'+name.split('-')[0]+':1.0',ports:ports.map(([port,proto,nm,hp])=>({containerPort:port,protocol:proto||'TCP',name:nm||undefined,hostPort:hp||undefined}))}],tolerations:o.tol},
+   status:node?{phase:'Running',podIP:ip,hostIP:NIP[node],conditions:[{type:'Ready',status:o.ready===false?'False':'True'}],containerStatuses:[{name:o.c||'main',ready:o.ready!==false,restartCount:o.restarts||0}]}
+    :{phase:'Pending',conditions:[{type:'PodScheduled',status:'False',reason:'Unschedulable'}]}};      // no machine took it
   P.push(p);I.push(p);return p};
  const svc=(ns,name,type,cip,ports,sel,o={})=>{const s={apiVersion:'v1',kind:'Service',metadata:{namespace:ns,name,annotations:o.ann},
   spec:{type,clusterIP:cip,ports:ports.map(([port,proto,nm,tp,np])=>({name:nm||undefined,port,protocol:proto||'TCP',targetPort:tp??port,nodePort:np})),selector:sel,allocateLoadBalancerNodePorts:o.alloc},
@@ -79,7 +83,7 @@ export function sampleCluster(){
   {'svccontroller.k3s.cattle.io/svcname':s.metadata.name,'svccontroller.k3s.cattle.io/svcnamespace':s.metadata.namespace},s.spec.ports.map(p=>[p.port,p.protocol,'lb-'+p.port,p.port]),{owner:'DaemonSet',ownerName:'svclb-'+s.metadata.name,image:'docker.io/rancher/klipper-lb:v0.4.13'})));
  S.forEach((s,k)=>{const sel=s.spec.selector,ns=s.metadata.namespace;let eps;
   if(!sel){if(s.metadata.name!=='kubernetes')return;eps=[{addresses:['192.168.50.21'],conditions:{ready:true}}]}
-  else eps=P.filter(p=>p.metadata.namespace===ns&&Object.entries(sel).every(([x,y])=>p.metadata.labels[x]===y)).map(p=>({addresses:[p.status.podIP],conditions:{ready:p.status.conditions[0].status==='True'},nodeName:p.spec.nodeName,targetRef:{kind:'Pod',namespace:ns,name:p.metadata.name}}));
+  else eps=P.filter(p=>p.status.podIP&&p.metadata.namespace===ns&&Object.entries(sel).every(([x,y])=>p.metadata.labels[x]===y)).map(p=>({addresses:[p.status.podIP],conditions:{ready:p.status.conditions[0].status==='True'},nodeName:p.spec.nodeName,targetRef:{kind:'Pod',namespace:ns,name:p.metadata.name}}));
   I.push({apiVersion:'discovery.k8s.io/v1',kind:'EndpointSlice',metadata:{namespace:ns,name:s.metadata.name+'-'+(k*7919%46656).toString(36),labels:{'kubernetes.io/service-name':s.metadata.name}},addressType:'IPv4',endpoints:eps,
    ports:s.spec.ports.map(p=>({name:p.name,port:typeof p.targetPort==='number'?p.targetPort:p.port,protocol:p.protocol}))})});
  const np=(ns,name,spec)=>I.push({apiVersion:'networking.k8s.io/v1',kind:'NetworkPolicy',metadata:{namespace:ns,name},spec});
@@ -120,6 +124,7 @@ export function sampleCluster(){
  I.push({apiVersion:'v1',kind:'ConfigMap',metadata:{namespace:'kube-system',name:'coredns-custom'},data:{'app-dns.server':Z+':53 {\n    errors\n    cache 30\n    forward . 10.53.0.53\n}\n'}});
  I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-photos',name:'photos-0.18a7c2d4e'},type:'Warning',reason:'Unhealthy',message:'Readiness probe failed: HTTP probe failed with statuscode: 503',count:41,involvedObject:{kind:'Pod',namespace:'app-photos',name:'photos-0'}});
  I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-unifi',name:'unifi-0.18a7b9e01'},type:'Warning',reason:'BackOff',message:'Back-off restarting failed container main in pod unifi-0',count:3,involvedObject:{kind:'Pod',namespace:'app-unifi',name:'unifi-0'}});
+ I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-image-gen',name:'image-gen-0.18a7d1f3c'},type:'Warning',reason:'FailedScheduling',message:'0/7 nodes are available: no GPU with 24Gi of memory',count:12,involvedObject:{kind:'Pod',namespace:'app-image-gen',name:'image-gen-0'}});
  /* who made what, the way the objects themselves say it */
  const T0='2026-11-20T08:00:00Z',lab=(o,x)=>{o.metadata.labels=Object.assign({},o.metadata.labels,x)},ann=(o,x)=>{o.metadata.annotations=Object.assign({},o.metadata.annotations,x)};
  const KS=(o,k)=>lab(o,{'kustomize.toolkit.fluxcd.io/name':k,'kustomize.toolkit.fluxcd.io/namespace':'flux-system'});
@@ -132,7 +137,7 @@ export function sampleCluster(){
   if(k==='EndpointSlice'){lab(o,{'endpointslice.kubernetes.io/managed-by':'endpointslice-controller.k8s.io'});return}
   if(k==='Pod'||k==='Event')return;
   if(k==='Namespace'){if(LAYER[n]){lab(o,{'jarvis.io/layer':LAYER[n]});KS(o,'platform-configs')}
-   else if(n.startsWith('app-')){lab(o,{'hosting.jarvis.io/app':n.slice(4)});ann(o,Object.assign({'hosting.jarvis.io/apps-domain':AZ},n==='app-home-assistant'?{'hosting.jarvis.io/host-network':'true'}:{}));KS(o,n+'-wiring')}return}
+   else if(n.startsWith('app-')){lab(o,{'hosting.jarvis.io/app':n.slice(4)});ann(o,Object.assign({'hosting.jarvis.io/apps-domain':AZ},n==='app-home-assistant'?{'hosting.jarvis.io/host-network':'true'}:{},AP[n.slice(4)].gpu?{'hosting.jarvis.io/gpu':'true'}:{}));KS(o,n+'-wiring')}return}
   if(ns==='kube-system'){if(n==='traefik'){lab(o,{'app.kubernetes.io/managed-by':'Helm'});ann(o,{'meta.helm.sh/release-name':'traefik','meta.helm.sh/release-namespace':'kube-system'})}else ann(o,{'objectset.rio.cattle.io/id':''});return}
   if(ns==='default'){m.managedFields=[{manager:'kube-apiserver',operation:'Update',time:T0}];return}
   if(ns==='flux-system'){m.managedFields=[{manager:'flux-operator',operation:'Apply',time:T0}];return}
@@ -148,7 +153,11 @@ export function sampleCluster(){
   if(k==='Service'){if(n.startsWith('lan-')){KS(o,ns+'-wiring');const q=n.slice(4),l=a.lan.find(x=>x[0]===q);GR(o,['lan-port '+q+' '+l[1]],id)}else if(a.deploy)KS(o,'app-'+id);else HRl(o,'app-'+id)}});
  APP.forEach(a=>I.push({apiVersion:'hosting.jarvis.io/v1alpha1',kind:'App',metadata:{namespace:'app-'+a.id,name:a.id,labels:{'kustomize.toolkit.fluxcd.io/name':'app-'+a.id+'-file','kustomize.toolkit.fluxcd.io/namespace':'flux-system'}},
   spec:{network:{web:a.web.map(([sv,port,e])=>Object.assign(e?{name:e}:{},{service:sv,port})),ports:a.ports.map(([nm,sv,port,tp,pr])=>({name:nm,service:sv,port,protocol:pr})),needs:[...a.pa.map(x=>x[0]),...a.pl.map(x=>x[0])],
-   egress:Object.assign({},a.net?{internet:true}:{},a.lanall?{lan:true}:{})},risky:a.host?{hostNetwork:true}:undefined}}));
+   egress:Object.assign({},a.net?{internet:true}:{},a.lanall?{lan:true}:{})},risky:a.host?{hostNetwork:true}:undefined,gpu:a.gpu?{memory:a.gpu[0]}:undefined}}));
+ Object.entries(GPUS).forEach(([n,ds])=>I.push({apiVersion:'resource.k8s.io/v1',kind:'ResourceSlice',metadata:{name:n+'-gpus'},spec:{nodeName:n,driver:'gpu.example.com',pool:{name:n},
+  devices:ds.map(([product,mem],i)=>({name:'gpu-'+i,attributes:{type:{string:'gpu'},productName:{string:product},driverVersion:{version:'580.95.5'}},capacity:{memory:{value:mem}}}))}}));
+ APP.filter(a=>a.gpu).forEach(a=>I.push({apiVersion:'resource.k8s.io/v1',kind:'ResourceClaim',metadata:{namespace:'app-'+a.id,name:a.id+'-gpu'},
+  status:a.gpu[1]?{reservedFor:[{resource:'pods',name:a.id+'-0'}],allocation:{devices:{results:[{driver:'gpu.example.com',pool:a.gpu[1],device:a.gpu[2]}]}}}:{}}));
  const fx=(apiVersion,kind,name,spec)=>I.push({apiVersion,kind,metadata:{namespace:'flux-system',name},spec:spec||{},status:{conditions:[{type:'Ready',status:'True',reason:'Succeeded',message:'Applied revision'}]}});
  ['flux-system','jarvis-core'].concat(APP.map(a=>'app-'+a.id)).forEach(n=>fx('source.toolkit.fluxcd.io/v1','GitRepository',n));
  ['kyverno','cert-manager','k8s-gateway','flux-operator'].forEach(n=>fx('source.toolkit.fluxcd.io/v1','OCIRepository',n));fx('source.toolkit.fluxcd.io/v1','HelmRepository','backube');

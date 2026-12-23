@@ -3,8 +3,9 @@
 // The shape is the contract a real source fills (node_exporter, kube-state-metrics, SNMP or the node side
 // for unmanaged switches, the inference server's own metrics); docs/DATA.md describes it in full:
 //   { t, simulated, dev: { <device key>: DeviceMetrics }, alerts: { <device key>: [{ sev, t }] },
+//     pods: { '<namespace>/<name>': { cpu_m, mem_mi, rx_kbps, tx_kbps } },
 //     totals: { watts, cpu, ew }, uplink: { util } }
-//   node:   { kind:'node', cpu, mem, temp, rx, tx, w, gpu?, h:{ cpu, temp, net, w } }   (%, %, °C, Gb/s, Gb/s, W)
+//   node:   { kind:'node', cpu, mem, disk, temp, rx, tx, w, gpu?, h:{ cpu, mem, disk, temp, net, w } }   (%, %, %, °C, Gb/s, Gb/s, W)
 //   switch: { kind:'switch', tput, w, ports:{ <n>: { link, util, peer } }, h:{ tput, w } }
 // h holds the last HISTORY seconds, oldest first, for sparklines and the timeline's replay.
 import { isNodeModel, isSwitchModel } from './lab.js';
@@ -19,15 +20,21 @@ class Ring {
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-/** layout: jarvis.lab/1. down(key) → true for a node the cluster reports NotReady. */
-export function createSim(layout, { seed = 0x5eed1ab, down = () => false } = {}) {
+const CORES_M = 8000, MEM_MI = 32768;      // each example machine: 8 cores, 32 GiB
+
+/**
+ * layout: jarvis.lab/1. down(key) → true for a node the cluster reports NotReady.
+ * pods: [{ key: '<namespace>/<name>', node: <device key>, cpu, mem }]: what runs where, and its share of the
+ * node's load (cpu, any unit) and its usual memory (MiB).
+ */
+export function createSim(layout, { seed = 0x5eed1ab, down = () => false, pods = [] } = {}) {
   let s0 = seed;
   const rnd = () => { s0 |= 0; s0 = (s0 + 0x6d2b79f5) | 0; let t = Math.imul(s0 ^ (s0 >>> 15), 1 | s0); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(6.2832 * rnd());
   const nodes = layout.devices.filter((d) => isNodeModel(d.model)).map((d, i) => ({
     key: d.key, i, gpu: !!d.extras?.some((x) => x.kind === 'egpu'),
-    s: { cpu: 20 + rnd() * 20, mu: 30, job: 0, mem: 40, memBase: rnd() * 12, temp: 45 },
-    h: { cpu: new Ring(), mem: new Ring(), temp: new Ring(), rx: new Ring(), tx: new Ring(), w: new Ring() },
+    s: { cpu: 20 + rnd() * 20, mu: 30, job: 0, mem: 40, memBase: rnd() * 12, temp: 45, disk: 22 + ((i * 17) % 41) + (i === layout.devices.filter((x) => isNodeModel(x.model)).length - 1 ? 22 : 0) },
+    h: { cpu: new Ring(), mem: new Ring(), temp: new Ring(), rx: new Ring(), tx: new Ring(), w: new Ring(), disk: new Ring() },
   }));
   const switches = layout.devices.filter((d) => isSwitchModel(d.model)).map((d) => ({ key: d.key, cap: d.capacityGbps || 8, h: { tput: new Ring(), w: new Ring() } }));
   const portsOf = (key) => layout.links.filter((l) => l.a[0] === key || l.b?.[0] === key);
@@ -39,6 +46,7 @@ export function createSim(layout, { seed = 0x5eed1ab, down = () => false } = {})
     let ew = 0, watts = 0, cpuSum = 0;
     for (const n of nodes) {
       const s = n.s;
+      s.disk = clamp(s.disk + 0.0004 + gauss() * 0.01, 1, 99); n.h.disk.push(s.disk);
       if (down(n.key)) {
         s.cpu = 0; s.temp += 0.05 * (26 - s.temp);
         for (const k of ['cpu', 'mem', 'rx', 'tx', 'w']) n.h[k].push(0);
@@ -73,13 +81,26 @@ export function createSim(layout, { seed = 0x5eed1ab, down = () => false } = {})
     if (hold[k] >= forS) (out[key] ??= []).push({ sev, t: text() });
   }
 
+  /** Each node's load shared out over its pods, by weight, with a little life of its own. */
+  function podSample(dev) {
+    const out = {}, sum = {};
+    const wob = (p, i) => p.cpu * (1 + 0.35 * Math.sin(t / 23 + i * 1.7));
+    pods.forEach((p, i) => { sum[p.node] = (sum[p.node] || 0) + wob(p, i); });
+    pods.forEach((p, i) => {
+      const n = dev[p.node]; if (!n || down(p.node)) return;
+      const k = wob(p, i) / sum[p.node], busy = Math.max(0, n.cpu - 6) / 100;       // the system keeps the first 6%
+      out[p.key] = { cpu_m: Math.round(busy * CORES_M * k * 10) / 10, mem_mi: Math.round(p.mem * (0.94 + 0.12 * k)), rx_kbps: Math.round(n.rx * 1e6 * k * 0.8), tx_kbps: Math.round(n.tx * 1e6 * k * 0.8) };
+    });
+    return out;
+  }
+
   function sample(tot) {
     const dev = {}, alerts = {};
     for (const n of nodes) {
       const s = n.s, rx = n.h.rx.last(), tx = n.h.tx.last(), net = n.h.rx.slice(), txs = n.h.tx.slice();
       for (let i = 0; i < net.length; i++) net[i] += txs[i];
-      dev[n.key] = { kind: 'node', cpu: n.h.cpu.last(), mem: n.h.mem.last(), temp: s.temp, rx, tx, w: n.h.w.last(), gpu: n.gpu,
-        h: { cpu: n.h.cpu.slice(), temp: n.h.temp.slice(), net, w: n.h.w.slice() } };
+      dev[n.key] = { kind: 'node', cpu: n.h.cpu.last(), mem: n.h.mem.last(), disk: s.disk, temp: s.temp, rx, tx, w: n.h.w.last(), gpu: n.gpu,
+        h: { cpu: n.h.cpu.slice(), mem: n.h.mem.slice(), temp: n.h.temp.slice(), disk: n.h.disk.slice(), net, w: n.h.w.slice() } };
       rule(n.key, 'cpu', s.cpu > 90, 20, 'warn', () => `CPU saturated: ${Math.round(s.cpu)}% for ${hold[n.key + 'cpu']}s`, alerts);
       rule(n.key, 'temp', s.temp > 83.5, 12, 'bad', () => `Thermal throttling risk: ${s.temp.toFixed(1)} °C`, alerts);
       rule(n.key, 'mem', s.mem > 85, 15, 'warn', () => `Memory pressure: ${Math.round(s.mem)}% used`, alerts);
@@ -95,7 +116,7 @@ export function createSim(layout, { seed = 0x5eed1ab, down = () => false } = {})
       dev[sw.key] = { kind: 'switch', tput: sw.h.tput.last(), w: sw.h.w.last(), ports, h: { tput: sw.h.tput.slice(), w: sw.h.w.slice() } };
     }
     rule('sw1g', 'up', up.last() > 85, 5, 'warn', () => `Uplink near capacity: ${Math.round(up.last())}% of 1 Gb/s`, alerts);
-    return { t, simulated: true, dev, alerts, totals: tot, uplink: { util: up.last() / 100 } };
+    return { t, simulated: true, dev, pods: podSample(dev), alerts, totals: tot, uplink: { util: up.last() / 100 } };
   }
 
   // Backfill a few minutes so sparklines open full.

@@ -3,7 +3,7 @@
    IDEA    one world at three elevations: the boxes, the floor they stand on, the network above it
    PICTURE the 3D world fills its element; glass panels float over its edges; the timeline runs along the bottom
    SCOPE   every rule sits under .atlas (the root mountAtlas fills); size classes w-lg/w-md/w-sm follow the root's width
-   COLOR  near-black void, panel blues; ok green, warn amber, hot orange, crit red, info cyan, violet for Jarvis
+   COLOR  near-black void, panel blues. levels run green to amber to red; violet for Jarvis and GPUs in use
    TYPE    Chakra Petch for figures and titles, IBM Plex Sans for text, IBM Plex Mono for data */
 :where(.atlas){position:relative;display:block;overflow:hidden;isolation:isolate}
 .atlas{
@@ -11,7 +11,7 @@
   --text:#dde5f0;--dim:#8794aa;--faint:#5a667a;
   --ok:#3ddc84;--warn:#ffc233;--hot:#ff8a1f;--crit:#ff4d5e;--info:#4fd8ff;--up:#c98bff;--power:#ff9f43;--sel:#4fd8ff;
   --display:"Chakra Petch","Segoe UI",system-ui,sans-serif;--body:"IBM Plex Sans",system-ui,-apple-system,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
-  --gap:12px;--topH:52px;--leftW:296px;--rightW:356px;--tlH:96px;
+  --gap:12px;--topH:52px;--leftW:284px;--rightW:356px;--tlH:104px;
   color-scheme:dark;
 }
 .atlas,.atlas *{box-sizing:border-box;min-width:0}
@@ -49,10 +49,19 @@
 .atlas .ctx .src i{width:7px;height:7px;border-radius:50%;background:var(--warn)}
 .atlas .ctx .src.own{color:#bff3d6;border-color:#1f6b45;background:#0c2418}
 .atlas .ctx .src.own i{background:var(--ok)}
-.atlas .health{display:flex;align-items:center;gap:8px;padding:2px 10px 2px 4px;border:1px solid var(--rule2);border-radius:7px;background:#0b1018;flex:none}
-.atlas .health canvas{width:30px;height:30px}
-.atlas .health b{font:600 15px/1 var(--display)}
-.atlas .health small{display:block;font:10.5px var(--mono);color:var(--dim);letter-spacing:.06em;text-transform:uppercase}
+.atlas .status{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 12px 0 10px;border:1px solid var(--rule2);border-radius:7px;background:#0b1018;flex:none;white-space:nowrap}
+.atlas .status i,.atlas .clear i{width:9px;height:9px;border-radius:50%;background:var(--faint);flex:none}
+.atlas .status b{font:600 14.5px/1 var(--display);letter-spacing:.02em}
+.atlas .status span{font:12px var(--mono);color:#ffd98a}
+.atlas .status span:empty{display:none}
+.atlas .status:hover{border-color:#3a5a78}
+.atlas .status.ok{border-color:#1f6b45;background:#0c2418;color:#bff3d6}
+.atlas .status.ok i,.atlas .clear i{background:var(--ok)}
+.atlas .status.warn{border-color:#5a4512;background:#1a1407;color:#ffd98a}
+.atlas .status.warn i{background:var(--warn)}
+.atlas .status.bad{border-color:#7a2230;background:#240b11;color:#ffc2c8}
+.atlas .status.bad i{background:var(--crit);animation:atlas-throb 1.8s ease-out infinite}
+@keyframes atlas-throb{0%{box-shadow:0 0 0 0 #ff4d5eb0}70%,100%{box-shadow:0 0 0 8px #ff4d5e00}}
 .atlas .kpis{display:flex;gap:2px;overflow:hidden;flex:1}
 .atlas .kpi{padding:2px 11px;border-left:1px solid var(--rule)}
 .atlas .kpi small{display:block;font:10.5px var(--mono);color:var(--dim);text-transform:uppercase;letter-spacing:.07em;white-space:nowrap}
@@ -61,11 +70,12 @@
 .atlas .kpi.warn b{color:var(--warn)}
 .atlas .kpi.bad b{color:#ff8f9a}
 .atlas .tools{display:flex;align-items:center;gap:7px;flex:none;margin-left:auto}
-.atlas .live,.atlas .cmdbtn{display:flex;align-items:center;gap:7px;padding:5px 9px;border:1px solid var(--rule2);border-radius:6px;font:12px var(--mono);color:var(--dim);background:#0b1018;min-height:32px}
+.atlas button.live,.atlas .cmdbtn{display:flex;align-items:center;gap:7px;padding:5px 9px;border:1px solid var(--rule2);border-radius:6px;font:12px var(--mono);color:var(--dim);background:#0b1018;min-height:32px}
 .atlas .live i{width:7px;height:7px;border-radius:50%;background:var(--crit);box-shadow:0 0 7px var(--crit)}
 .atlas .live[aria-pressed=false] i{background:var(--faint);box-shadow:none}
 .atlas .live.replay{color:#bdeeff;border-color:#24566d}
 .atlas .live.replay i{background:var(--info);box-shadow:0 0 7px var(--info)}
+.atlas .cmdbtn svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round}
 .atlas .live:hover,.atlas .cmdbtn:hover{color:var(--text)}
 /* ---------- floating panels ---------- */
 .atlas .panel{position:absolute;z-index:8;top:calc(var(--gap)*2 + var(--topH));bottom:calc(var(--gap)*2 + var(--tlH));display:flex;flex-direction:column;overflow:hidden}
@@ -75,32 +85,26 @@
 .atlas .panel .pin{position:absolute;top:8px;right:8px;z-index:1}
 .atlas .fold{width:26px;height:26px;border-radius:6px;border:1px solid var(--rule2);color:var(--dim);font:14px/1 var(--mono);background:#0b1018}
 .atlas .fold:hover{color:var(--text)}
-.atlas .pill{position:absolute;z-index:8;top:calc(var(--gap)*2 + var(--topH));right:var(--gap);display:flex;align-items:center;gap:8px;padding:6px 8px 6px 12px;font:500 12.5px var(--mono);color:var(--dim)}
-.atlas .pill:hover{color:var(--text)}
-.atlas:not(.noright) .pill{display:none}
 .atlas .unfold{position:absolute;z-index:8;top:calc(var(--gap)*2 + var(--topH));left:var(--gap);width:30px;height:44px;color:var(--dim);font:16px var(--mono)}
 .atlas.noleft .panel.left{display:none}
 .atlas.noright .panel.right{display:none}
-.atlas.noleft .alti{left:calc(var(--gap) + 42px)}
-.atlas .ph{font:600 20px/1.1 var(--display);letter-spacing:.03em;margin:14px 34px 4px 0}
-.atlas .pd{color:var(--dim);margin:0 0 10px;font-size:13px}
 .atlas .panel h3{font:500 10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:16px 0 6px}
 .atlas .panel h2{font:600 18px/1.15 var(--display);letter-spacing:.02em;margin:12px 0 4px}
-.atlas .lensp>p{color:var(--dim);margin:0 0 10px}
+.atlas .lensp>p.ld{color:var(--dim);margin:12px 0 10px;font-size:13px}
 .atlas .riskbar{display:flex;justify-content:space-between;margin:2px 0 10px;padding-top:9px;font:10.5px var(--mono);color:var(--faint);
   background:linear-gradient(90deg,#6f86a6,#8f9bff 22%,#3fe0b0 34%,#ffe14d 50%,#ffc233 60%,#ff8a1f 72%,#ff5a36 86%,#ff3b4f) top/100% 4px no-repeat;border-radius:2px}
 .atlas .lgrp{font:500 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);margin:18px 0 2px}
 .atlas button.lgrp{display:flex;justify-content:space-between;align-items:baseline;width:100%;text-align:left;padding:2px 0;border-radius:4px}
 .atlas button.lgrp span{font-size:10px;letter-spacing:.04em;text-transform:none;color:var(--faint);opacity:.75}
 .atlas button.lgrp:hover,.atlas button.lgrp:hover span{color:var(--text);opacity:1}
-.atlas .seg.presets{display:grid;grid-template-columns:repeat(3,1fr)}
-.atlas .seg.presets button{border-bottom:1px solid var(--rule2)}
-.atlas .seg.presets button:nth-child(3n){border-right:0}
-.atlas .seg.presets button:nth-last-child(-n+3){border-bottom:0}
+.atlas .seg.presets,.atlas .seg.three{display:grid;grid-template-columns:repeat(3,1fr)}
+.atlas .seg.presets button,.atlas .seg.three button{border-bottom:1px solid var(--rule2)}
+.atlas .seg.presets button:nth-child(3n),.atlas .seg.three button:nth-child(3n){border-right:0}
+.atlas .seg.presets button:nth-last-child(-n+3),.atlas .seg.three button:nth-last-child(-n+3){border-bottom:0}
 /* where you are: back, forward, and a breadcrumb you can click */
 .atlas .nav{position:absolute;z-index:9;top:calc(var(--gap)*2 + var(--topH));left:calc(var(--gap)*2 + var(--leftW));max-width:calc(100% - var(--leftW) - var(--rightW) - var(--gap)*6);display:flex;align-items:center;gap:2px;padding:3px 10px 3px 3px;min-height:36px}
-.atlas.noleft .nav{left:calc(var(--gap) + 42px)}
-.atlas.noright .nav{max-width:calc(100% - var(--leftW) - 220px)}
+.atlas.noleft .nav{left:calc(var(--gap)*2 + 30px)}
+.atlas.noright .nav{max-width:calc(100% - var(--leftW) - var(--gap)*3)}
 .atlas .nb{display:grid;place-items:center;width:30px;height:30px;border-radius:7px;color:var(--text)}
 .atlas .nb:hover:not(:disabled){background:#14202e}
 .atlas .nb:disabled{color:var(--faint);opacity:.5;cursor:default}
@@ -125,20 +129,54 @@
 .atlas .cb:hover{color:#d8f6ff}
 .atlas button.kpi{text-align:left;border-radius:6px}
 .atlas button.kpi:hover{background:#111824}
-.atlas .health{cursor:pointer}
-/* the elevation rail: three stops, the world's three heights */
-.atlas .alti{position:absolute;z-index:9;left:calc(var(--gap)*2 + var(--leftW));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:0;padding:8px 6px;border-radius:22px;background:#070b12b8;border:1px solid var(--rule2);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.atlas .alti button{position:relative;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;color:var(--dim)}
-.atlas .alti button i{width:10px;height:10px;border-radius:50%;border:1.5px solid currentColor;transition:all .25s}
-.atlas .alti button[aria-current=true]{color:var(--info)}
-.atlas .alti button[aria-current=true] i{width:14px;height:14px;background:var(--info);box-shadow:0 0 12px var(--info)}
-.atlas .alti button:hover{color:var(--text)}
-.atlas .alti button:disabled{opacity:.3;cursor:not-allowed}
-.atlas .alti button span{position:absolute;left:38px;top:50%;transform:translateY(-50%);font:600 12px var(--display);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;color:var(--dim);opacity:0;pointer-events:none;transition:opacity .2s;text-shadow:0 1px 6px #000}
-.atlas .alti button[aria-current=true] span,.atlas .alti:hover button span{opacity:1}
-.atlas .alti button[aria-current=true] span{color:#d8f6ff}
-.atlas .alti .rail{width:2px;height:22px;background:linear-gradient(var(--rule2),var(--rule2))}
-.atlas .alti kbd{font:10px var(--mono);color:var(--faint);margin:4px 0 0}
+/* the three elevations */
+.atlas .alti{display:flex;gap:2px;flex:none;margin-left:2px}
+.atlas .alti button{padding:0 12px;min-height:30px;border-radius:7px;font:600 13px var(--display);letter-spacing:.03em;color:var(--dim)}
+.atlas .alti button:hover:not(:disabled){color:var(--text);background:#14202e}
+.atlas .alti button[aria-current=true]{color:#e2f8ff;background:#123247;box-shadow:inset 0 0 0 1px #24566d}
+.atlas .alti button:disabled{opacity:.35;cursor:not-allowed}
+.atlas .crumbs:empty{display:none}
+.atlas .crumbs li:first-child::before{content:"›";color:var(--faint);margin:0 2px}
+/* ---------- what needs attention, in the findings panel ---------- */
+.atlas .incs{display:grid;gap:4px;margin:10px 0 4px}
+.atlas .incr{display:grid;grid-template-columns:3px minmax(0,1fr);gap:10px;width:100%;padding:7px 9px 7px 6px;border-radius:7px;text-align:left}
+.atlas .incr:hover{background:#111824}
+.atlas .incr>i{border-radius:2px;background:var(--faint)}
+.atlas .incr.bad>i{background:var(--crit)}
+.atlas .incr.warn>i{background:var(--warn)}
+.atlas .incr b{display:block;font:600 13.5px/1.35 var(--body)}
+.atlas .incr.bad b{color:#ffc2c8}
+.atlas .incr small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;line-height:1.4;color:var(--dim);overflow-wrap:anywhere}
+.atlas .incr .hit{color:#ffb3bb}
+.atlas .incr.warn .hit{color:#ffd98a}
+.atlas .incs .incr{background:#0b1018b0;border:1px solid var(--rule)}
+.atlas .incs .incr:hover{border-color:#3a5a78}
+.atlas .clear{display:flex;align-items:center;gap:9px;margin:12px 0;color:#bff3d6}
+.atlas .inc-card{margin:4px 0 12px;padding:10px 12px;border-radius:9px;background:#1a1407;border:1px solid #5a4512}
+.atlas .inc-card.bad{background:#1e0a0f;border-color:#7a2230}
+.atlas .inc-card>b{font:600 15px/1.3 var(--display);letter-spacing:.01em;color:#ffd98a}
+.atlas .inc-card.bad>b{color:#ffc2c8}
+.atlas .inc-card p{margin:4px 0 0;font-size:13px;overflow-wrap:anywhere}
+.atlas .inc-card>small{display:block;margin:10px 0 4px;font:500 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+.atlas .inc-card .hits{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font:12px var(--mono);color:var(--dim)}
+.atlas .inc-card .hits button{padding:3px 8px;min-height:26px;border-radius:5px;border:1px solid #ffffff1f;color:var(--text);overflow-wrap:anywhere;text-align:left}
+.atlas .inc-card .hits button:hover{border-color:#ffffff50}
+.atlas .inc-card .cmd{margin:0;background:#05080d}
+.atlas details.raw{margin:12px 0;border-top:1px solid var(--rule);padding-top:8px}
+.atlas details.raw summary{cursor:pointer;font:500 12px var(--mono);color:var(--dim);min-height:28px}
+.atlas details.raw summary:hover{color:var(--text)}
+/* who uses the most: a name, a reading and a bar per pod */
+.atlas .uses{display:grid;gap:1px;margin:0 -6px}
+.atlas .use{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;align-items:center;width:100%;padding:5px 8px;border-radius:6px;text-align:left}
+.atlas .use:hover{background:#111824}
+.atlas .use b{font:500 12.5px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.atlas .use b .sev{margin:0 6px 0 0}
+.atlas .use em{font:12px var(--mono);color:var(--text)}
+.atlas .use .mb{grid-column:1/-1;height:3px;border-radius:2px;background:#192231;overflow:hidden}
+.atlas .use .mb i{display:block;height:100%;border-radius:2px;transition:width .4s}
+.atlas .legend.layers{margin-top:8px}
+.atlas .legend.layers i{width:9px;height:9px;border-radius:2px}
+.atlas .panel h3 span,.atlas .sh span{letter-spacing:.04em;text-transform:none;color:var(--dim)}
 /* controls inside panels */
 .atlas .seg{display:flex;border:1px solid var(--rule2);border-radius:7px;overflow:hidden;background:#0b1018;flex:none}
 .atlas .seg button{flex:1 1 auto;padding:6px 8px;font:500 12px var(--mono);color:var(--dim);border-right:1px solid var(--rule2);min-height:32px}
@@ -148,7 +186,7 @@
 .atlas .lensp .seg,.atlas .panel .seg{flex-wrap:wrap;margin:6px 0 4px}
 .atlas .lenses{display:grid;gap:2px;margin:4px -6px 6px}
 .atlas .lenses .sep{height:1px;background:var(--rule);margin:4px 6px}
-.atlas .lens{display:grid;grid-template-columns:1fr auto auto;gap:9px;align-items:center;padding:6px 9px;border-radius:7px;color:var(--dim);text-align:left;font:500 13px var(--body);min-height:34px;width:100%}
+.atlas .lens{display:grid;grid-template-columns:1fr auto auto;gap:9px;align-items:center;padding:3px 9px;border-radius:7px;color:var(--dim);text-align:left;font:500 13px var(--body);min-height:30px;width:100%}
 .atlas .lens:hover{background:#111824;color:var(--text)}
 .atlas .lens[aria-current=true]{background:#0f2231;color:#d8f6ff;box-shadow:inset 2px 0 0 var(--sel)}
 .atlas .lens .kbd{opacity:.7}
@@ -169,7 +207,7 @@
 .atlas .ramp .g{height:6px;border-radius:3px}
 .atlas .ramp .ax{display:flex;justify-content:space-between;font:10.5px var(--mono);color:var(--faint);margin-top:3px}
 .atlas .devlist{display:grid;gap:1px;margin:0 -6px}
-.atlas .dev{display:grid;grid-template-columns:8px minmax(0,1fr) 78px;grid-template-rows:auto 3px;column-gap:8px;row-gap:4px;align-items:center;padding:6px 8px;border-radius:6px;text-align:left;border:1px solid transparent;width:100%}
+.atlas .dev{display:grid;grid-template-columns:8px minmax(0,1fr) auto;grid-template-rows:auto 3px;column-gap:8px;row-gap:4px;align-items:center;padding:6px 8px;border-radius:6px;text-align:left;border:1px solid transparent;width:100%}
 .atlas .dev:hover{background:#111824}
 .atlas .dev[aria-current=true]{border-color:#24566d;background:#0d1d28}
 .atlas .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 6px var(--ok)}
@@ -245,30 +283,25 @@
 .atlas .det button.j i{background:var(--up)}
 .atlas .replay-note{font:12px var(--mono);color:#bdeeff;background:#0b2230;border:1px solid #24566d;border-radius:7px;padding:6px 9px;margin:10px 0 0}
 /* ---------- timeline: the last five minutes as a heat strip ---------- */
-.atlas .tl{position:absolute;z-index:8;left:var(--gap);right:var(--gap);bottom:var(--gap);height:var(--tlH);display:grid;grid-template-columns:224px minmax(0,1fr) 124px;gap:0 12px;padding:8px 12px 8px 12px}
-.atlas .tl .tlh{display:flex;flex-direction:column;justify-content:center;gap:3px;min-width:0}
-.atlas .tl .tltop{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
-.atlas .tl .tlh b{font:600 12px var(--display);letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
-.atlas .tl .tlmodes{display:flex;gap:3px;flex-wrap:nowrap}
-.atlas .tl .tlmodes button{font:500 10.5px var(--mono);padding:2px 6px;border-radius:4px;border:1px solid var(--rule);color:var(--dim);background:transparent;cursor:pointer;line-height:1.2}
-.atlas .tl .tlmodes button:hover{color:var(--text);border-color:var(--rule2)}
-.atlas .tl .tlmodes button[aria-pressed=true]{color:var(--info);border-color:rgba(79,216,255,.55);background:rgba(79,216,255,.14)}
+.atlas .tl{position:absolute;z-index:8;left:var(--gap);right:var(--gap);bottom:var(--gap);height:var(--tlH);display:grid;grid-template-columns:168px minmax(0,1fr);gap:0 14px;padding:9px 14px 8px 14px}
+.atlas .tl .tlh{display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0}
+.atlas .tl .tlh b{font:600 13px var(--display);letter-spacing:.03em;white-space:nowrap}
+.atlas .tl .tlm{color:var(--info);margin-left:4px}
 .atlas .tl .tlh small{font:11px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .atlas .tl .plot{position:relative;min-width:0}
-.atlas .tl .names{position:absolute;left:0;top:0;bottom:13px;width:62px;display:flex;flex-direction:column;justify-content:space-around;font:10px/1 var(--mono);color:var(--faint);text-align:right}
+.atlas .tl .names{position:absolute;left:0;top:0;bottom:16px;width:72px;display:flex;flex-direction:column;justify-content:space-around;font:10px/1 var(--mono);color:var(--faint);text-align:right}
 .atlas .tl .names button{color:inherit;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:inherit;padding:0}
 .atlas .tl .names button:hover,.atlas .tl .names button[aria-current=true]{color:var(--info)}
-.atlas .tl .cvw{position:absolute;left:68px;right:0;top:0;bottom:13px;cursor:crosshair;touch-action:none}
+.atlas .tl .cvw{position:absolute;left:80px;right:0;top:0;bottom:16px;cursor:crosshair;touch-action:none}
 .atlas .tl canvas{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:4px}
 .atlas .tl .head{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--info);box-shadow:0 0 8px var(--info);pointer-events:none}
 .atlas .tl .head::before{content:attr(data-t);position:absolute;top:-2px;left:6px;font:10.5px var(--mono);color:#bdeeff;background:#0b2230;border:1px solid #24566d;border-radius:4px;padding:0 5px;white-space:nowrap}
-.atlas .tl .head.live{background:#ff4d5eaa;box-shadow:0 0 6px #ff4d5e}
-.atlas .tl .head.live::before{display:none}
 .atlas .tl .hov{position:absolute;top:-24px;transform:translateX(-50%);font:11px var(--mono);background:#070b11f2;border:1px solid var(--rule2);border-radius:5px;padding:2px 7px;white-space:nowrap;pointer-events:none;z-index:2}
-.atlas .tl .ax{position:absolute;left:68px;right:0;bottom:0;display:flex;justify-content:space-between;font:10px/12px var(--mono);color:var(--faint)}
-.atlas .tl .side{display:flex;flex-direction:column;justify-content:center;gap:6px;align-items:stretch}
+.atlas .tl .ax{position:absolute;left:80px;right:0;bottom:0;display:flex;justify-content:space-between;font:10px/12px var(--mono);color:var(--faint)}
 .atlas .tl .steps{display:flex;gap:4px}
-.atlas .tl .steps .btn{flex:1;padding:0 4px;white-space:nowrap;font-size:11.5px}
+.atlas .tl .steps .btn{flex:1;padding:0 4px;min-height:28px;white-space:nowrap;font-size:11.5px}
+.atlas .tl .head.now{background:#dff4ff;box-shadow:0 0 6px #4fd8ffaa}
+.atlas .tl .head.now::before{display:none}
 .atlas .tl .steps .btn:disabled{opacity:.4;cursor:default}
 /* ---------- labels over the world ---------- */
 .atlas .lb{position:absolute;left:0;top:0;white-space:nowrap;font:500 11.5px/1.25 var(--mono);padding:2px 7px 3px;border-radius:5px;background:#060a10d6;border:1px solid #1d2838;pointer-events:auto;cursor:pointer;text-align:left;color:var(--text)}
@@ -282,6 +315,20 @@
 .atlas .lb.band{pointer-events:none;background:none;border:0;font:600 13px var(--display);letter-spacing:.05em;color:#c9d3e3;text-shadow:0 1px 6px #000}
 .atlas .lb.band.warn{color:#ffd98a}
 .atlas .lb.band small{font:11px var(--mono);letter-spacing:0;color:var(--dim)}
+.atlas .lb.stack{display:grid;justify-items:center;gap:1px;padding:3px 7px 4px;text-align:center;background:none;border-color:transparent;text-shadow:0 1px 4px #000}
+.atlas .lb.stack .v{margin:0;color:#c9d3e3}
+.atlas .lb.stack .role-tag,.atlas .lb.stack .gpu-tag{display:none}
+.atlas .lb.stack.switch{background:#060a10b8}
+.atlas .lb.net .role-tag,.atlas .lb.net .gpu-tag{display:none}
+.atlas .lb.top1{padding:1px 6px 2px;font-size:11px;background:#060a10b8;border-color:transparent;color:#c9d3e3}
+.atlas .lb.inc{display:flex;align-items:center;gap:7px;padding:3px 9px 4px 8px;font:600 12.5px/1.3 var(--body);color:#ffe3b0;background:#241b08f0;border-color:#8a6716;max-width:210px}
+.atlas .lb.inc span{overflow:hidden;text-overflow:ellipsis}
+.atlas .lb.inc i{width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.atlas .lb.inc::after{content:"";position:absolute;left:50%;top:100%;width:1px;height:20px;background:linear-gradient(#ffc233,#ffc23300)}
+.atlas .lb.inc.bad{color:#ffd9dd;background:#2f0c13f2;border-color:#b0303f}
+.atlas .lb.inc.bad i{background:var(--crit);animation:atlas-throb 1.8s ease-out infinite}
+.atlas .lb.inc.bad::after{background:linear-gradient(#ff4d5e,#ff4d5e00)}
+.atlas .lb.inc.dim{opacity:.55}
 .atlas .lb.sel1{border-color:var(--sel);color:#d8f6ff}
 .atlas .lb.sel{border-color:var(--sel);box-shadow:0 0 0 1px var(--sel);color:#d8f6ff}
 .atlas .lb.dim{opacity:.25}
@@ -315,32 +362,34 @@
 .atlas .drop.on{border-color:var(--warn)}
 /* ---------- smaller screens ---------- */
 /* root w-lg: (max-width:1380px) */
-.atlas.w-lg{--leftW:272px;--rightW:330px}
-.atlas.w-lg .kpi:nth-child(n+5){display:none}
+.atlas.w-lg{--leftW:266px;--rightW:330px}
+.atlas.w-lg .kpi:nth-child(n+4),.atlas.w-lg .ctx>span:first-child{display:none}
 /* root w-md: (max-width:1100px) */
-.atlas.w-md .kpis,.atlas.w-md .ctx>span:first-child,.atlas.w-md .brand span{display:none}
-/* root w-sm: (max-width:760px) */
-.atlas.w-sm{--gap:8px;--tlH:84px}
-.atlas.w-sm .health{display:none}
-.atlas.w-sm #cmdOpen span:first-child{display:none}
-.atlas.w-sm .panel.left{width:calc(100% - 16px)}
-.atlas.w-sm .panel.right{left:var(--gap);width:auto;top:auto;max-height:46%}
-.atlas.w-sm .alti{left:var(--gap)!important;top:auto;bottom:calc(var(--gap)*2 + var(--tlH));transform:none;flex-direction:row;padding:6px 10px}
-.atlas.w-sm .alti .rail{width:18px;height:2px}
-.atlas.w-sm .alti button span{display:none}
-.atlas.w-sm .alti kbd{display:none}
-.atlas.w-sm .unfold.left{top:calc(var(--gap)*2 + var(--topH))}
-.atlas.w-sm .pill span{display:none}
-.atlas.w-sm .nav{left:calc(var(--gap) + 42px)!important;max-width:calc(100% - 110px)!important}
-.atlas.w-sm .crumbs li:not(:last-child){display:none}
+.atlas.w-md .kpis,.atlas.w-md .brand span,.atlas.w-md #cmdOpen span{display:none}
+.atlas.w-md:not(.noright) .crumbs{display:none}
+/* root w-sm: (max-width:760px): status on top, the elevations under it, sheets from the bottom */
+.atlas.w-sm{--gap:8px;--tlH:70px}
+.atlas.w-sm .top{gap:8px;padding:0 8px}
+.atlas.w-sm .brand b,.atlas.w-sm .ctx,.atlas.w-sm .live span,.atlas.w-sm .crumbs{display:none}
+.atlas.w-sm button.live,.atlas.w-sm .cmdbtn{min-width:36px;min-height:36px;justify-content:center;padding:0 9px}
+.atlas.w-sm .status{min-height:36px}
+.atlas.w-sm .panel.left{width:calc(100% - 16px);z-index:12}
+.atlas.w-sm .panel.right{left:var(--gap);width:auto;top:auto;max-height:52%;z-index:12}
+.atlas.w-sm .unfold.left{top:calc(var(--gap)*2 + var(--topH));height:38px;width:36px}
+.atlas.w-sm .nav{left:calc(var(--gap)*2 + 36px)!important;right:var(--gap);max-width:none!important;padding:3px}
+.atlas.w-sm .nav #navFwd{display:none}
+.atlas.w-sm .alti{flex:1}
+.atlas.w-sm .alti button{flex:1;padding:0 4px}
 .atlas.w-sm .camtools{right:var(--gap)!important;bottom:calc(var(--gap)*2 + var(--tlH));flex-direction:row;padding:3px}
+.atlas.w-sm:not(.noright) .camtools{display:none}
 .atlas.w-sm .camtools .sep{width:1px;height:auto;margin:4px 3px}
 .atlas.w-sm .camtools [data-cam=focus],.atlas.w-sm .camtools [data-cam=fx]{display:none}
-.atlas.w-sm .tl .ax span:nth-child(2),.atlas.w-sm .tl .ax span:nth-child(4){display:none}
-.atlas.w-sm .tl{grid-template-columns:minmax(0,1fr) 92px}
-.atlas.w-sm .tl .tlh{display:none}
+.atlas.w-sm .tl{grid-template-columns:minmax(0,1fr);padding:8px 10px}
+.atlas.w-sm .tl .ax span:nth-child(2),.atlas.w-sm .tl .ax span:nth-child(4),.atlas.w-sm .tl .tlh,.atlas.w-sm .tl .names{display:none}
+.atlas.w-sm .tl .cvw,.atlas.w-sm .tl .ax{left:0}
+.atlas.w-sm .lb.inc{font-size:12px}
 /* ---------- chrome 'bare': only the world, for an app that brings its own panels ---------- */
-.atlas.bare .top,.atlas.bare .panel,.atlas.bare .tl,.atlas.bare .alti,.atlas.bare .nav,.atlas.bare .camtools,.atlas.bare .pill,.atlas.bare .unfold{display:none!important}
+.atlas.bare .top,.atlas.bare .panel,.atlas.bare .tl,.atlas.bare .alti,.atlas.bare .nav,.atlas.bare .camtools,.atlas.bare .unfold{display:none!important}
 
 /* Phase 2: DRA GPU badge on machine labels & live cache-age refresh pill */
 .atlas .gpu-tag {
@@ -372,7 +421,7 @@
 .atlas .trace-chain .hop {
   width: 100%; text-align: left; padding: 5px 8px; border-radius: 6px;
   border: 1px solid var(--rule); background: rgba(15, 23, 36, .65);
-  display: flex; flex-direction: column; gap: 1px; cursor: pointer;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; cursor: pointer;
 }
 .atlas .trace-chain .hop:hover, .atlas .trace-chain .hop[aria-current=true] { border-color: rgba(79, 216, 255, .6); background: rgba(79, 216, 255, .10); }
 .atlas .trace-chain .hop b { font: 500 12px var(--sans); color: var(--text); }

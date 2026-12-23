@@ -10,19 +10,19 @@ export const MARKUP = `
 <header class="top glass" id="top">
   <div class="brand"><i class="logo" aria-hidden="true"></i><b>jarvis</b><span>atlas</span></div>
   <div class="ctx"><span id="ctxName">k3s</span><button type="button" class="src" id="srcBtn" aria-haspopup="dialog" title="Where this data comes from"><i></i><span id="srcName">SAMPLE CLUSTER</span></button></div>
-  <div class="health" title="Health: 100 minus open findings and alerts, weighted by severity"><canvas id="hRing" width="60" height="60"></canvas><div><b id="hScore" class="num">–</b><small>health</small></div></div>
+  <button type="button" class="status" id="statusBtn" title="What needs attention (W)"><i></i><b id="stMain">–</b><span id="stSub"></span></button>
   <div class="kpis" id="kpis"></div>
   <div class="tools">
     <button type="button" class="cmdbtn refresh" id="refreshBtn" hidden title="Refresh cluster topology snapshot"><span class="spin" aria-hidden="true">↻</span><span id="refreshAge"></span></button>
     <button type="button" class="live" id="live" aria-pressed="true" title="Pause or resume live data (Space)"><i></i><span>LIVE</span></button>
-    <button type="button" class="cmdbtn" id="cmdOpen" title="Search and commands"><span>Search</span><span class="kbd">⌘K</span></button>
-    <button type="button" class="cmdbtn" id="helpOpen" title="Shortcuts and key (?)"><span class="kbd">?</span></button>
+    <button type="button" class="cmdbtn" id="cmdOpen" title="Search and commands (⌘K or /)" aria-label="Search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></svg><span>Search</span><span class="kbd">⌘K</span></button>
+    <button type="button" class="cmdbtn" id="helpOpen" title="Shortcuts and key (?)" aria-label="Help">?</button>
   </div>
 </header>
 
-<nav class="alti" id="alti" aria-label="Elevation"></nav>
 <nav class="nav glass" id="nav" aria-label="Where you are">
   <button type="button" class="nb" id="navBack" title="Back (Alt+←, Backspace, mouse back button)" aria-label="Back" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button><button type="button" class="nb" id="navFwd" title="Forward (Alt+→)" aria-label="Forward" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>
+  <div class="alti" id="alti" role="group" aria-label="Elevation"></div>
   <ol class="crumbs" id="crumbs"></ol>
 </nav>
 <div class="camtools glass" id="camtools" role="toolbar" aria-label="Camera and view">
@@ -37,7 +37,6 @@ export const MARKUP = `
 </div>
 <aside class="panel left glass" id="left" aria-label="Controls"><div class="pin"><button type="button" class="fold" data-fold="left" aria-label="Hide controls" title="Hide (\)">‹</button></div><div class="body" id="leftBody"></div></aside>
 <aside class="panel right glass" id="right" aria-label="Inspector" aria-live="polite"><div class="body" id="rightBody"></div></aside>
-<button type="button" class="pill glass" id="fndPill" title="What is worth a look (W)"><span>Worth a look</span><b class="badge" id="fndN">0</b></button>
 <button type="button" class="unfold left glass" data-fold="left" aria-label="Show controls" hidden>›</button>
 <section class="tl glass" id="tl" aria-label="Timeline"></section>
 

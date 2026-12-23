@@ -26,6 +26,49 @@ function rrPts(w, d, r, y, cx, cz, seg = 5) {
   return P;
 }
 
+/* The GPU badge: a graphics card, one for each GPU in the box. In use it is violet and its fans turn; free, it is
+   green and they stand still. Two textures per state: the card, and one fan's blades (drawn apart, so they can turn). */
+const CARD = { w: 512, h: 332, fans: [[176, 140], [384, 140]], r: 88 }, CARDS = new Map();
+function cardArt(used) {
+  if (CARDS.has(used)) return CARDS.get(used);
+  const [top, foot, rim, blade] = used ? ['#a566ff', '#6a35c9', '#e2c4ff', '#ffffff'] : ['#2fc47c', '#15794a', '#9df5c6', '#d9ffea'], make = (w, h, draw) => {
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'));
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  };
+  const card = make(CARD.w, CARD.h, (g) => {
+    g.lineJoin = g.lineCap = 'round';
+    // the slot's contacts, under the card
+    g.fillStyle = '#ffd479'; for (const [x, n] of [[112, 3], [204, 6]]) for (let i = 0; i < n; i++) g.fillRect(x + i * 25, 256, 16, 44);
+    // the shroud, and the bracket it is screwed to
+    const fill = g.createLinearGradient(0, 20, 0, 262); fill.addColorStop(0, top); fill.addColorStop(1, foot);
+    g.beginPath(); g.roundRect(60, 22, 444, 238, 36); g.fillStyle = fill; g.fill(); g.lineWidth = 10; g.strokeStyle = rim; g.stroke();
+    g.beginPath(); g.moveTo(12, 12); g.lineTo(36, 12); g.lineTo(36, 318); g.lineWidth = 20; g.strokeStyle = '#f2f5fb'; g.stroke();
+    for (const [x, y] of CARD.fans) { g.beginPath(); g.arc(x, y, CARD.r + 4, 0, 7); g.fillStyle = '#080a12'; g.fill(); g.lineWidth = 7; g.strokeStyle = rim; g.stroke(); }
+  });
+  const fan = make(192, 192, (g) => {
+    g.translate(96, 96); g.fillStyle = blade;
+    for (let i = 0; i < 5; i++) { g.rotate(Math.PI * 2 / 5); g.beginPath(); g.moveTo(12, -16); g.quadraticCurveTo(40, -62, 78, -44); g.quadraticCurveTo(92, -16, 82, 6); g.quadraticCurveTo(50, -18, 18, 14); g.fill(); }
+    g.beginPath(); g.arc(0, 0, 27, 0, 7); g.fill(); g.beginPath(); g.arc(0, 0, 12, 0, 7); g.fillStyle = foot; g.fill();
+  });
+  CARDS.set(used, { card, fan }); return CARDS.get(used);
+}
+const flat = () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+/** One card, w meters wide, facing +Z: { g, set(used), fade(k), turn(a) }. */
+function gpuCard(w) {
+  const g = new THREE.Group(), k = w / CARD.w, mesh = (gw, gh, order) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(gw, gh), flat()); m.material.color.setScalar(1.3); m.renderOrder = order; g.add(m);
+    m.userData.base = { opacity: 1, transparent: true, depthWrite: false, castShadow: false };      // what setOpacity (X-ray) expects of every mesh in the object
+    return m;
+  };
+  const body = mesh(w, CARD.h * k, 4), fans = CARD.fans.map(([x, y]) => { const f = mesh(CARD.r * 2 * k, CARD.r * 2 * k, 5); f.position.set((x - CARD.w / 2) * k, (CARD.h / 2 - y) * k, 0.0002); return f; });
+  return {
+    g,
+    set(used) { const T = cardArt(used); for (const [m, map] of [[body, T.card], ...fans.map((f) => [f, T.fan])]) { m.material.map = map; m.material.needsUpdate = true; } this.used = used; },
+    fade(o) { g.visible = o > 0.02; for (const m of [body, ...fans]) m.material.opacity = o; },
+    turn(a) { if (this.used && g.visible) for (const f of fans) f.rotation.z = -a; },
+  };
+}
+
 /** layout: a jarvis.lab/1 layout (the store's, or one made up from the cluster's nodes); scale: meters → world; at: the shelf's world position. */
 export async function createHardware(parent, store, { layout: L, scale, at }) {
   const group = new THREE.Group(); parent.add(group);
@@ -155,12 +198,7 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
     dv.bar.userData = { x: c.x, y: bb.max.y + 0.004, z: c.z, h: 0 }; dv.bar.scale.set(0.009, 0.001, 0.026);
     dv.track = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0x1a2a3a, transparent: true, opacity: 0.35, depthWrite: false }));
     dv.track.scale.set(0.0144, BAR_H, 0.0325); dv.track.position.set(c.x, bb.max.y + 0.004 + BAR_H / 2, c.z);
-    const gpuMat = new THREE.MeshBasicMaterial({ color: 0x4fd8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-    dv.gpuStrip = new THREE.Mesh(new THREE.BoxGeometry(size.x * 0.78, 0.0035, 0.0045), gpuMat);
-    dv.gpuStrip.layers.enable(GLOW_LAYER);
-    dv.gpuStrip.position.set(c.x, bb.min.y + 0.003, bb.max.z + 0.003);
-    dv.gpuStrip.visible = false;
-    OV.add(dv.frame, dv.bar, dv.track, dv.gpuStrip);
+    OV.add(dv.frame, dv.bar, dv.track);
     // a lit top edge for the row: lifts the dark chassis off the dark floor when seen from above
     const w = dv.max0.x - dv.min0.x, dd = dv.max0.z - dv.min0.z;
     const gm = new THREE.MeshBasicMaterial({ color: new THREE.Color(0x6f9be0).multiplyScalar(1.15), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -206,7 +244,7 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
     const on = show > 0.005;
     cables.forEach((c) => c.objs.forEach((o) => { o.visible = on; o.material.opacity = o.material.userData.op0 * show * c.xr; }));
     OV.visible = on;
-    DEV.forEach((dv) => { const k = show * dv.xr ** 1.5; dv.track.material.opacity = 0.35 * k; dv.bar.material.opacity = 0.9 * k; if (dv.gpuStrip) dv.gpuStrip.visible = on && !!(dv.nodeRec?.gpus?.length); });
+    DEV.forEach((dv) => { const k = show * dv.xr ** 1.5; dv.track.material.opacity = 0.35 * k; dv.bar.material.opacity = 0.9 * k; });
   }
   /* X-ray: a device not kept fades to a see-through shell. It also draws after everything solid and after the
      cables (render order), so the kept device's cables and lights show through it instead of being hidden by
@@ -220,6 +258,19 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
       o.userData.ro0 ??= o.renderOrder;
       o.renderOrder = !g ? o.userData.ro0 : o.userData.dropinDepthOnly ? 9 : 10;
       if (alt !== 0 && !o.userData.dropinDepthOnly) o.castShadow = false;      // flat boxes cast no shadow (see setAlt)
+    });
+  }
+
+  /** Put n graphics cards on a box: upright on its front, one above the other, for the shelf; along the lid's front edge for the row. */
+  function dress(dv, n) {
+    dv.cards?.forEach((c) => dv.d.object.remove(c.front.g, c.lid.g));
+    const h = dv.max0.y - dv.min0.y, w = h * 0.75, H = w * CARD.h / CARD.w, lw = Math.min(h * 1.6, (dv.max0.x - dv.min0.x - 0.012) / n - 0.005), lh = lw * CARD.h / CARD.w;
+    dv.cards = Array.from({ length: n }, (_, i) => {
+      const front = gpuCard(w), lid = gpuCard(lw);
+      front.g.position.set(dv.max0.x - 0.006 - H / 2 - i * (H + 0.0035), dv.min0.y + h * 0.61, dv.max0.z + 0.0004); front.g.rotation.z = Math.PI / 2;
+      lid.g.position.set(dv.max0.x - 0.008 - lw / 2 - i * (lw + 0.005), dv.max0.y + 0.0008, dv.max0.z - 0.008 - lh / 2); lid.g.rotation.x = -Math.PI / 2;
+      dv.d.object.add(front.g, lid.g);
+      return { front, lid };
     });
   }
 
@@ -311,6 +362,12 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
       if (show !== want) { show = RM ? want : Math.max(0, Math.min(1, show + (want ? rdt / 0.45 : -rdt / 0.18))); paintShow(); }
       const flat = alt !== 0;
       DEV.forEach((dv) => {
+        const gpus = dv.nodeRec?.gpus;
+        if (gpus?.length && dv.cards?.length !== Math.min(4, gpus.length)) dress(dv, Math.min(4, gpus.length));
+        dv.cards?.forEach((c, i) => {
+          const used = !!gpus?.[i]?.claimedBy;
+          for (const [p, o] of [[c.front, show], [c.lid, dv.edgeO]]) { if (p.used !== used) p.set(used); p.fade(gpus?.[i] ? o * dv.xr : 0); if (!RM) p.turn(now / 1000 * 5); }
+        });
         const m = dv.edge.material, goal = flat && !anim.has(dv) ? 1 : 0; dv.edgeO += (goal - dv.edgeO) * Math.min(1, dt * 4); m.opacity = dv.edgeO * dv.xr;
         const want = heat && store.metrics ? rampCol(metric(dv, mode).x).multiplyScalar(1.25) : EDGE_BLUE;
         m.color.lerp(want, Math.min(1, dt * 3));
@@ -321,12 +378,6 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
           dv.frame.visible = !sel || dv === sel || dv === hover;
           dv.frame.material.color.set(s === 'bad' ? 0xff4d5e : s === 'warn' ? 0xffc233 : s === 'down' ? 0x4b576b : rampCol(mm.x));
           dv.frame.material.opacity = show * (s === 'bad' || s === 'warn' ? 0.55 + 0.4 * Math.abs(Math.sin(now / 1000 * (s === 'bad' ? 6 : 3))) : dv === hover ? 0.6 : 0.35);
-          if (dv.gpuStrip && dv.nodeRec?.gpus?.length) {
-            const busy = dv.nodeRec.gpus.some((g) => g.claimedBy);
-            dv.gpuStrip.visible = show > 0.05;
-            dv.gpuStrip.material.color.set(busy ? 0xc98bff : 0x4fd8ff);
-            dv.gpuStrip.material.opacity = show * dv.xr * (busy ? 0.72 + 0.25 * Math.sin(now / 1000 * 3) : 0.52);
-          }
         }
       });
       if (alt === 0 && !anim.size) {
