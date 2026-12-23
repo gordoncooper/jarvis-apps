@@ -9,8 +9,8 @@
    SCOPE   every rule sits under .atlas-faceplate; w-lg/w-md/w-sm follow Atlas's own width; noleft and noright: the
            controls and the sheet are away */
 @font-face{font-family:"Barlow";font-weight:400;font-display:swap;src:url(./fonts/barlow-400.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url(./fonts/barlow-semi-condensed-500.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(./fonts/barlow-semi-condensed-600.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url(../fonts/barlow-semi-condensed-500.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(../fonts/barlow-semi-condensed-600.woff2) format("woff2")}
 .atlas-faceplate{
   --plate:#dce0e4;--face:#eff1f3;--ink:#12161b;--pencil:#48525c;--line:#bcc4cb;--edge:#97a1ab;
   --window:#0b0f13;--slot:#20272e;--lit:#4fd8ff;--pick:#005b82;
@@ -83,7 +83,7 @@
 .atlas-faceplate #crumbs button:hover{text-decoration:underline;text-underline-offset:3px}
 .atlas-faceplate #crumbs .cur{font-weight:600;overflow:hidden;text-overflow:ellipsis}
 .atlas-faceplate #crumbs small{margin-left:7px;font-weight:500}
-.atlas-faceplate .live i{width:10px;height:10px;border-radius:50%;background:var(--lamp-bad)}
+.atlas-faceplate .live i{width:10px;height:10px;border-radius:50%;background:var(--lamp-ok)}
 .atlas-faceplate .key.live[aria-pressed]{background:var(--face);color:var(--ink);border-color:var(--line);border-bottom-color:var(--edge)}
 .atlas-faceplate .live[aria-pressed=false] i{background:#a4adb6}
 .atlas-faceplate .live.replay i{background:var(--pick)}

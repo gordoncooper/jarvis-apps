@@ -9,8 +9,9 @@ import { rampRGB, esc, clamp } from '../core/util.js';
 const fmt = (s) => { s = Math.max(0, Math.round(s)); return `−${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 /** look: how a theme draws the rows: { line: a row's thickness (by default, and at most, its share), cells: draw a row as cells
-    this far apart, each the mean of its seconds, names: the names' largest size }, in pixels. --rows on el is how many
-    rows there are, for a frame that gives each a height of its own.
+    this far apart, each the mean of its seconds, lamps: draw a cell as this many by this many
+    round lamps, where there is room to tell them apart, names: the names' largest size }, in pixels. --rows on el is
+    how many rows there are, for a frame that gives each a height of its own.
     rows() → [{ id, key, name }]; value(m, i, mode) → 0..1 for device metrics m at history index i. */
 export function createTimeline(el, store, { rows, value, describe, mode, onSelect, colors, look = {} }) {
   const at = (k) => el.querySelector(`[data-tl=${k}]`);
@@ -60,6 +61,16 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
       if (!look.cells) { g.drawImage(off, 0, j, cols, 1, 0, y, cv.width, h); return; }
       for (let c = 0; c < cols; c++) { const x0 = Math.round(c * cv.width / cols), x1 = Math.round((c + 1) * cv.width / cols); g.drawImage(off, c, j, 1, 1, x0, y, x1 - x0 - gap, h); }
     });
+    // cut the cells into lamps: keep what is under the dots
+    const k = look.lamps, cw = cv.width / cols, dot = k ? Math.min(cw, rh) / (k + 1) : 0;
+    if (dot >= 2.4 * pr) {
+      g.beginPath();
+      for (let j = 0; j < R.length; j++) for (let c = 0; c < cols; c++) for (let i = 0; i < k * k; i++) {
+        const x = (c + 0.5) * cw + (i % k - (k - 1) / 2) * dot, y = (j + 0.5) * rh + (Math.floor(i / k) - (k - 1) / 2) * dot;
+        g.moveTo(x + dot * 0.42, y); g.arc(x, y, dot * 0.42, 0, 7);
+      }
+      g.globalCompositeOperation = 'destination-in'; g.fill(); g.globalCompositeOperation = 'source-over';
+    }
     placeHead();
     dirty = false;
   }

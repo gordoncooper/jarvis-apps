@@ -23,8 +23,9 @@ import faceplate from './faceplate/index.js';
 import basalt from './basalt/index.js';
 import graphite from './graphite/index.js';
 import slate from './slate/index.js';
+import afterdark from './afterdark/index.js';
 
-export const THEMES = [base, faceplate, basalt, graphite, slate];
+export const THEMES = [base, faceplate, basalt, graphite, slate, afterdark];
 
 /** The theme with this id, or the default. */
 export const themeOf = (id) => THEMES.find((t) => t.id === id) ?? THEMES[0];

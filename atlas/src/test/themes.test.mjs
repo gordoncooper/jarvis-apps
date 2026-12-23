@@ -95,13 +95,21 @@ for (const t of THEMES) {
 
   test(`theme ${t.id}: it brings its own files`, () => {
     const css = read(`themes/${t.id}/theme.css`), at = `themes/${t.id}/fonts`, has = fs.existsSync(new URL(`../src/${at}`, import.meta.url));
-    for (const [, u] of css.matchAll(/url\(\s*['"]?([^'")]+)/g)) assert.match(u, /^(\.\/fonts\/[\w.-]+\.woff2$|data:|#)/, `${u}: Atlas runs without the internet`);
+    for (const [, u] of css.matchAll(/url\(\s*['"]?([^'")]+)/g)) assert.match(u, /^(\.\.?\/fonts\/[\w.-]+\.woff2$|data:|#)/, `${u}: Atlas runs without the internet`);
     assert.doesNotMatch(css, /@import/);
     if (has) assert.ok(fs.readdirSync(new URL(`../src/${at}`, import.meta.url)).some((f) => /^(OFL|LICENSE)/.test(f)), `${at}: the fonts' license beside them`);
   });
 }
 
-test('no two font files share a name: the bundle puts them in one folder', () => {
-  const all = ['shell/fonts', ...THEMES.map((t) => `themes/${t.id}/fonts`)].filter((d) => fs.existsSync(new URL('../src/' + d, import.meta.url))).flatMap((d) => fs.readdirSync(new URL('../src/' + d, import.meta.url))).filter((f) => f.endsWith('.woff2'));
-  assert.equal(new Set(all).size, all.length);
+test('fonts: one name, one file, one license', () => {
+  const at = (d) => new URL('../src/' + d, import.meta.url), dirs = ['shell/fonts', 'themes/fonts', ...THEMES.map((t) => `themes/${t.id}/fonts`)].filter((d) => fs.existsSync(at(d)));
+  const files = dirs.flatMap((d) => fs.readdirSync(at(d))).filter((f) => f.endsWith('.woff2'));
+  assert.equal(new Set(files).size, files.length, 'the bundle puts them in one folder');
+  assert.ok(fs.existsSync(at('themes/fonts/OFL.txt')));
+  // a @font-face reaches every theme, whoever declares it
+  const faces = new Map();
+  for (const t of THEMES) for (const [, face] of read(`themes/${t.id}/theme.css`).matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+    const of = (k) => face.match(new RegExp(`${k}:\\s*([^;]+)`))?.[1].trim(), key = `${of('font-family')} ${of('font-weight')}`, file = of('src').match(/([\w.-]+\.woff2)/)[1];
+    assert.equal(faces.get(key) ?? file, file, `${t.id} declares ${key} again, from another file`); faces.set(key, file);
+  }
 });
