@@ -24,4 +24,10 @@ export default {
     track: '#0b1018',          // the timeline behind its rows
     none: [20, 26, 36],        // and where a machine has no reading
   },
+  backdrop: {
+    sky: ['#101a28', '#080c13', '#04060a'],
+    haze: '#05080d',
+    grid: [[0.16, 0.28, 0.42], [0.24, 0.42, 0.62]],
+    glow: ['#7cc2e4', 0.1],
+  },
 };

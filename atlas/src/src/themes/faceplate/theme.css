@@ -124,8 +124,8 @@
 .atlas-faceplate .status b{font-size:17px;line-height:1.2}
 .atlas-faceplate .status.bad b{color:var(--bad)}
 .atlas-faceplate .status.warn b{color:var(--warn)}
-.atlas-faceplate .status #stSub{grid-column:2;font-size:13.5px;color:var(--warn)}
-.atlas-faceplate .status #stSub:empty{display:none}
+.atlas-faceplate .status small{grid-column:2;font-size:13.5px;color:var(--warn)}
+.atlas-faceplate .status small:empty{display:none}
 .atlas-faceplate .dock{right:0;top:calc(var(--headH) + var(--readH));bottom:0;width:var(--dock);border-top:1px solid var(--line)}
 .atlas-faceplate .scroll{padding:0 16px 20px}
 .atlas-faceplate.noleft .dock{display:none}
@@ -155,7 +155,7 @@
 .atlas-faceplate .rows small{grid-column:2/-1;font:400 13px/1.35 var(--body)}
 .atlas-faceplate .rows .t:first-child~small{grid-column:1/-1}
 .atlas-faceplate .rows .v{font-size:13.5px;color:var(--pencil)}
-.atlas-faceplate .t abbr{display:inline-block;margin-left:6px;padding:0 5px;border:1px solid var(--edge);border-radius:3px;font-size:11.5px;line-height:15px;font-weight:600;vertical-align:1px}
+.atlas-faceplate .t abbr{text-transform:uppercase;display:inline-block;margin-left:6px;padding:0 5px;border:1px solid var(--edge);border-radius:3px;font-size:11.5px;line-height:15px;font-weight:600;vertical-align:1px}
 .atlas-faceplate .t abbr.busy{background:var(--ink);border-color:var(--ink);color:#fff}
 .atlas-faceplate .legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0 2px;font-size:13.5px}
 .atlas-faceplate .legend span{display:inline-flex;align-items:center;gap:6px}
@@ -261,6 +261,10 @@
 .atlas-faceplate .tapeh{line-height:1.25;white-space:nowrap}
 .atlas-faceplate .tapeh b{font-size:14.5px}
 .atlas-faceplate .tapeh small{display:block}
+.atlas-faceplate .tfold{position:relative;display:flex;align-items:center;gap:5px;padding:0;text-align:left}
+.atlas-faceplate .tfold::after{content:"";position:absolute;inset:-5px}
+.atlas-faceplate .tfold svg{flex:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8}
+.atlas-faceplate .tfold:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
 .atlas-faceplate .steps{grid-column:1;grid-row:2/4;display:flex;gap:4px;align-self:end}
 .atlas-faceplate .steps .key{flex:1;min-height:27px;padding:0 4px;font-size:13.5px}
 .atlas-faceplate .names{grid-column:2;grid-row:1/3;display:flex;flex-direction:column;justify-content:space-around;min-height:0;font-size:10px;line-height:1}
@@ -329,6 +333,14 @@
 .atlas-faceplate.w-md .soft button{padding:0 5px}
 .atlas-faceplate.w-md .scale{flex:1 0 100%}
 .atlas-faceplate.w-md .scale i{flex:1}
+/* ---------- the tape collapsed: its title and its keys, in a line ---------- */
+.atlas-faceplate.notimeline{--deckH:92px}
+.atlas-faceplate.notimeline.w-md{--deckH:132px}
+.atlas-faceplate.notimeline .tape{display:flex;align-items:center;justify-content:space-between}
+.atlas-faceplate.notimeline .tape>:not(.tapeh,.steps),.atlas-faceplate.notimeline .tapeh small{display:none}
+.atlas-faceplate.notimeline .steps{align-self:auto}
+.atlas-faceplate.notimeline .steps .key{flex:none;padding:0 11px}
+.atlas-faceplate.notimeline .tfold svg{transform:rotate(180deg)}
 /* ---------- a short window (a phone on its side): one row of keys, a thin tape, levels without their pictures ---------- */
 @media (max-height:560px){
 .atlas-faceplate:not(.w-sm){--deckH:104px}
@@ -338,11 +350,16 @@
 .atlas-faceplate:not(.w-sm) .deck .keys{flex-wrap:nowrap;min-height:0}
 .atlas-faceplate:not(.w-sm) .deck .soft{display:flex}
 .atlas-faceplate:not(.w-sm) .deck .soft button{flex:1 0 auto;padding:0 10px}
+.atlas-faceplate.w-md:not(.w-sm) .deck .soft button{padding:0 6px}
+.atlas-faceplate.w-md:not(.w-sm) .deck .soft:has([data-mode]) kbd{display:none}
 .atlas-faceplate:not(.w-sm) .scale{flex:none}
 .atlas-faceplate:not(.w-sm) .scale i{flex:none;width:90px}
-.atlas-faceplate:not(.w-sm) .tape{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-.atlas-faceplate:not(.w-sm) .tape>:not(.track){display:none}
-.atlas-faceplate:not(.w-sm) .track{grid-area:1/1}
+.atlas-faceplate.notimeline:not(.w-sm){--deckH:86px}
+.atlas-faceplate:not(.w-sm,.notimeline) .tape{grid-template-columns:minmax(0,1fr) 28px;grid-template-rows:minmax(0,1fr);gap:0 2px}
+.atlas-faceplate:not(.w-sm,.notimeline) .tape>:not(.track,.tapeh),.atlas-faceplate:not(.w-sm,.notimeline) .tapeh small,.atlas-faceplate:not(.w-sm,.notimeline) .tfold>:not(svg){display:none}
+.atlas-faceplate:not(.w-sm,.notimeline) .track{grid-area:1/1}
+.atlas-faceplate:not(.w-sm,.notimeline) .tapeh{grid-area:1/2;display:grid}
+.atlas-faceplate:not(.w-sm,.notimeline) .tfold{justify-content:center}
 }
 /* ---------- a phone: the levels across the top, the camera and the keys at the thumb, sheets over the rest ---------- */
 .atlas-faceplate.w-sm{--rail:0px;--top:92px;--deckH:148px;--dock:0px}
@@ -375,9 +392,15 @@
 .atlas-faceplate.w-sm .cam{position:absolute;z-index:9;left:8px;right:8px;bottom:calc(var(--deckH) - 46px);display:flex;gap:3px}
 .atlas-faceplate.w-sm .cam button{flex:1 1 auto;height:38px;min-width:36px;margin:0}
 .atlas-faceplate.w-sm .cam .lit{justify-content:center;gap:5px;padding:0 2px}
-.atlas-faceplate.w-sm .tape{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
-.atlas-faceplate.w-sm .tape>:not(.track){display:none}
+.atlas-faceplate.w-sm .tape{grid-template-columns:minmax(0,1fr) 32px;grid-template-rows:minmax(0,1fr);gap:0 2px}
+.atlas-faceplate.w-sm .tape>:not(.track,.tapeh),.atlas-faceplate.w-sm .tapeh small{display:none}
+.atlas-faceplate.w-sm:not(.notimeline) .tfold>:not(svg),.atlas-faceplate.w-sm.notimeline .track{display:none}
 .atlas-faceplate.w-sm .track{grid-area:1/1}
+.atlas-faceplate.w-sm .tapeh{grid-area:1/2;display:grid;flex:1}
+.atlas-faceplate.w-sm .tfold{justify-content:center}
+.atlas-faceplate.w-sm.notimeline{--deckH:130px}
+.atlas-faceplate.w-sm.notimeline .tfold{justify-content:flex-start;padding:0 9px}
+.atlas-faceplate.w-sm.notimeline .tfold svg{margin-left:auto}
 .atlas-faceplate.w-sm .dock{z-index:12;left:0;width:auto;top:calc(var(--top) + 66px)}
 .atlas-faceplate.w-sm .sheet{z-index:13;left:0;width:auto;top:46%;bottom:0}
 .atlas-faceplate.w-sm:not(.noright) .deck,.atlas-faceplate.w-sm:not(.noright) .cam,.atlas-faceplate.w-sm:not(.noright) .kpis,.atlas-faceplate.w-sm:not(.noleft) .deck,.atlas-faceplate.w-sm:not(.noleft) .cam{display:none}

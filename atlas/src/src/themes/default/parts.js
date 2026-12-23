@@ -1,5 +1,6 @@
 // themes/default/parts.js: the interface's pieces, data in and HTML out. What each gets: themes/contract.js.
 import { esc, wb } from '../../core/util.js';
+import { paths } from '../shared.js';
 
 const pressed = (on) => `aria-pressed="${!!on}"`;
 const pct = (x) => (x * 100).toFixed(1) + '%';
@@ -13,7 +14,7 @@ export const themes = (b) => `<small>Theme</small>${b.items.map((x) => `<button 
 export const elevations = (b) => b.items.map((x) => `<button type="button" data-alt="${x.i}" aria-current="${x.on}" title="${esc(x.title)}"${x.off ? ' disabled' : ''}>${esc(x.t)}</button>`).join('');
 export const crumbs = (b) => b.items.map((c) => `<li>${c.cur ? `<span class="cur" title="${esc(c.title)}">${esc(c.t)}${c.k ? `<small>${esc(c.k)}</small>` : ''}</span>`
   : `<button type="button" data-crumb="${c.i}" title="${esc(c.title)}">${esc(c.t)}</button>`}</li>`).join('');
-export const kpis = (b) => b.items.map((k) => `<button type="button" class="kpi ${k.s}" data-kpi="${k.go}" title="${esc(k.title)}"><small>${esc(k.t)}</small><b class="num">${esc(k.v)}<em>${esc(k.u)}</em></b></button>`).join('');
+export const kpis = (b) => b.items.map((k) => `<button type="button" class="kpi ${k.s}" data-kpi="${k.go}" title="${esc(k.title)}"><small>${esc(k.t)}</small><b class="num">${esc(k.v)}<em>${esc(k.u)}${k.w ? ' ' + esc(k.w) : ''}</em></b></button>`).join('');
 export const results = (b) => b.items.map((c) => `<li role="option" data-result="${c.i}" aria-selected="${c.on}">${c.ent ? `<b class="g">${esc(c.t)}</b>` : esc(c.t)}<span>${esc(c.k)}</span></li>`).join('') || '<li>No matches</li>';
 export const found = (b) => b.items.map((d) => `<button type="button" data-go="${esc(d.id)}"${d.own ? ' class="j"' : ''}><i></i>${esc(d.t)}</button>`).join('');
 export const help = (h) => `<p class="made">${esc(h.intro)}</p>
@@ -22,6 +23,8 @@ export const help = (h) => `<p class="made">${esc(h.intro)}</p>
   <h3>Network lenses</h3><dl class="keys">${h.lenses.map((l) => `<dt>${kbd(l.n)}</dt><dd><b style="color:var(--text)">${esc(l.t)}</b>: ${esc(l.d)}</dd>`).join('')}</dl>
   <h3>Paths</h3>${legend({ items: h.paths })}
   <h3>What the shapes mean</h3><div class="key">${h.shapes}</div>`;
+
+export const status = (x) => `<i></i><b>${x.n !== '' ? x.n + ' ' : ''}${esc(x.t)}</b><span>${esc(x.more)}</span>`;
 
 /* ---------------- the right panel ---------------- */
 export function card(c, html) {
@@ -60,7 +63,7 @@ export const legend = (b) => `<div class="legend${b.of === 'layers' ? ' layers' 
 export const lenses = (b) => `<nav class="lenses" aria-label="Lenses">${b.items.map((l) => `${l.gap ? '<span class="sep" aria-hidden="true"></span>' : ''}<button type="button" class="lens" data-lens="${l.id}" aria-current="${l.on}" title="${esc(l.d)}"><span>${esc(l.t)}</span>${l.badge ? `<span class="badge${l.badge.s === 'bad' ? '' : ' ' + l.badge.s}">${l.badge.n}</span>` : ''}<kbd class="kbd">${l.n}</kbd></button>`).join('')}</nav>`;
 export const risk = (b) => `<div class="riskbar" aria-label="${esc(b.t)}">${b.steps.map((t) => `<span>${esc(t)}</span>`).join('')}</div>`;
 export const layers = (b) => b.groups.map((g) => `<button type="button" class="lgrp" data-group="${g.ks.join(',')}" ${pressed(g.on)} title="Turn every layer in ${esc(g.t.toLowerCase())} ${g.on ? 'off' : 'on'}">${esc(g.t)}<span>${g.on ? 'none' : 'all'}</span></button>${g.items.map(toggle).join('')}`).join('');
-const toggle = (x) => `<label class="sw"${x.c ? ` style="--c:${x.c}"` : ''}><input type="checkbox" id="${x.id}"${x.on ? ' checked' : ''}><span class="knob"></span><span>${esc(x.t)}<small>${esc(x.sub)}</small></span></label>`;
+const toggle = (x) => `<label class="sw"${x.c ? ` style="--c:${x.c}"` : ''}><input type="checkbox" id="${x.id}"${x.on ? ' checked' : ''}><span class="knob"></span><span>${esc(x.t)}<small>${esc(x.sub)}${x.n != null ? `. ${paths(x.n)}` : ''}</small></span></label>`;
 export { toggle as switch };
 export const switches = (b) => `<div class="toggles">${b.items.map(toggle).join('')}</div>`;
 const row = (x) => `<button class="row" type="button" data-go="${esc(x.id)}">${x.sev ? `<span class="sev ${x.sev}"></span>` : ''}<span class="t">${esc(x.t)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${x.m ? `<span class="m">${esc(x.m)}</span>` : ''}</button>`;

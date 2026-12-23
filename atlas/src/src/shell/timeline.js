@@ -8,8 +8,11 @@ import { rampRGB, esc, clamp } from '../core/util.js';
 
 const fmt = (s) => { s = Math.max(0, Math.round(s)); return `−${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-/** rows() → [{ id, key, name }]; value(m, i, mode) → 0..1 for device metrics m at history index i. */
-export function createTimeline(el, store, { rows, value, describe, mode, onSelect, colors }) {
+/** look: how a theme draws the rows: { line: a row's thickness (by default, and at most, its share), cells: draw a row as cells
+    this far apart, each the mean of its seconds, names: the names' largest size }, in pixels. --rows on el is how many
+    rows there are, for a frame that gives each a height of its own.
+    rows() → [{ id, key, name }]; value(m, i, mode) → 0..1 for device metrics m at history index i. */
+export function createTimeline(el, store, { rows, value, describe, mode, onSelect, colors, look = {} }) {
   const at = (k) => el.querySelector(`[data-tl=${k}]`);
   const cvw = at('cvw'), cv = cvw.querySelector('canvas'), head = at('head'), hov = at('hov'), names = at('names'), note = at('note');
   const off = document.createElement('canvas');
@@ -18,7 +21,7 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
   const hist = () => { const m = store.metrics; if (!m) return 0; const d = Object.values(m.dev)[0]; return d ? (d.h.cpu || d.h.tput).length : 0; };
   function draw() {
     const m = store.metrics;
-    R = rows();
+    R = rows(); el.style.setProperty('--rows', R.length);
     const md = mode();
     at('metric').textContent = m ? describe(md) : '';
     names.innerHTML = R.map((r) => `<button type="button" data-id="${esc(r.id)}" aria-current="${store.sel === r.id}" title="${esc(r.name)}">${esc(r.name)}</button>`).join('');
@@ -29,12 +32,19 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
     g.fillStyle = colors.track; g.fillRect(0, 0, cv.width, cv.height);
     n = hist();
     if (!m || !n || !R.length) { head.hidden = true; return; }
-    off.width = n; off.height = R.length;
-    const ox = off.getContext('2d'), img = ox.createImageData(n, R.length);
+    const cols = look.cells ? Math.max(1, Math.min(n, Math.round(W / look.cells))) : n;
+    off.width = cols; off.height = R.length;
+    const ox = off.getContext('2d'), img = ox.createImageData(cols, R.length);
+    /** The mean of a cell's readings, or null without any. */
+    const cell = (d, c) => {
+      let t = 0, k = 0;
+      for (let i = Math.floor(c * n / cols); i < Math.floor((c + 1) * n / cols); i++) { const x = value(d, i, md); if (x != null) { t += x; k++; } }
+      return k ? t / k : null;
+    };
     R.forEach((r, j) => {
       const d = m.dev[r.key];
-      for (let i = 0; i < n; i++) {
-        const o = (j * n + i) * 4, x = d ? value(d, i, md) : null;
+      for (let i = 0; i < cols; i++) {
+        const o = (j * cols + i) * 4, x = !d ? null : look.cells ? cell(d, i) : value(d, i, md);
         if (x == null) { img.data.set([...colors.none, 255], o); continue; }
         const [a, b, c] = rampRGB(x), k = 0.35 + 0.65 * clamp(x * 1.6, 0, 1);       // quiet seconds stay dark
         img.data[o] = a * k; img.data[o + 1] = b * k; img.data[o + 2] = c * k; img.data[o + 3] = 255;
@@ -42,10 +52,14 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
     });
     ox.putImageData(img, 0, 0);
     g.imageSmoothingEnabled = false;
-    const rh = cv.height / R.length, gap = Math.max(1, Math.round(pr * 1.5));
+    const rh = cv.height / R.length, gap = Math.max(1, Math.round(pr * 1.5)), line = Math.min(Math.round((look.line ?? 0) * pr), Math.max(1, Math.round(rh) - gap));
     names.style.visibility = H / R.length >= 8 ? '' : 'hidden';
-    names.style.fontSize = Math.min(10.5, H / R.length) + 'px';
-    R.forEach((r, j) => g.drawImage(off, 0, j, n, 1, 0, Math.round(j * rh), cv.width, Math.max(1, Math.round(rh) - gap)));
+    names.style.fontSize = Math.min(look.names ?? 10.5, H / R.length) + 'px';
+    R.forEach((r, j) => {
+      const y = Math.round(line ? (j + 0.5) * rh - line / 2 : j * rh), h = line || Math.max(1, Math.round(rh) - gap);
+      if (!look.cells) { g.drawImage(off, 0, j, cols, 1, 0, y, cv.width, h); return; }
+      for (let c = 0; c < cols; c++) { const x0 = Math.round(c * cv.width / cols), x1 = Math.round((c + 1) * cv.width / cols); g.drawImage(off, c, j, 1, 1, x0, y, x1 - x0 - gap, h); }
+    });
     placeHead();
     dirty = false;
   }

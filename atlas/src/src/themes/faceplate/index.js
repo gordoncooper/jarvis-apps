@@ -20,4 +20,5 @@ export default {
     track: '#0b0f13',
     none: [30, 36, 43],
   },
+  backdrop: base.backdrop,      // the screen shows Default's blue black
 };

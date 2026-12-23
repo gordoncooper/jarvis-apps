@@ -275,6 +275,10 @@
 .atlas-default .tl .tlh{display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0}
 .atlas-default .tl .tlh b{font:600 13px var(--display);letter-spacing:.03em;white-space:nowrap}
 .atlas-default .tl .tlm{color:var(--info);margin-left:4px}
+.atlas-default .tl .tfold{position:relative;display:flex;align-items:center;gap:5px;padding:0;color:inherit;text-align:left}
+.atlas-default .tl .tfold::after{content:"";position:absolute;inset:-5px}
+.atlas-default .tl .tfold svg{flex:none;width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:var(--dim)}
+.atlas-default .tl .tfold:hover svg{color:var(--info)}
 .atlas-default .tl .tlh small{font:11px var(--mono);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .atlas-default .tl .plot{position:relative;min-width:0}
 .atlas-default .tl .names{position:absolute;left:0;top:0;bottom:16px;width:72px;display:flex;flex-direction:column;justify-content:space-around;font:10px/1 var(--mono);color:var(--faint);text-align:right}
@@ -344,8 +348,22 @@
 .atlas-default.w-sm .camtools .sep{width:1px;height:auto;margin:4px 3px}
 .atlas-default.w-sm .camtools [data-cam=focus],.atlas-default.w-sm .camtools [data-cam=fx]{display:none}
 .atlas-default.w-sm .tl{grid-template-columns:minmax(0,1fr);padding:8px 10px}
-.atlas-default.w-sm .tl .ax span:nth-child(2),.atlas-default.w-sm .tl .ax span:nth-child(4),.atlas-default.w-sm .tl .tlh,.atlas-default.w-sm .tl .names{display:none}
+.atlas-default.w-sm .tl .ax span:nth-child(2),.atlas-default.w-sm .tl .ax span:nth-child(4),.atlas-default.w-sm .tl .names{display:none}
 .atlas-default.w-sm .tl .cvw,.atlas-default.w-sm .tl .ax{left:0}
+/* the timeline is all rows here: its arrow stands at their end */
+.atlas-default.w-sm .tl{grid-template-columns:minmax(0,1fr) 30px;gap:0 2px;padding-right:4px}
+.atlas-default.w-sm .tl .tlh{display:contents}
+.atlas-default.w-sm .tl .tlh small,.atlas-default.w-sm .tl .steps,.atlas-default.w-sm .tl .tfold b{display:none}
+.atlas-default.w-sm .tl .tfold{order:1;justify-content:center}
+/* the timeline collapsed: its title and its buttons, in a line */
+.atlas-default.notimeline{--tlH:44px}
+.atlas-default.notimeline .tl{display:flex;align-items:center;padding:0 14px}
+.atlas-default.notimeline .tl .plot,.atlas-default.notimeline .tl .tlh small{display:none}
+.atlas-default.notimeline .tl .tfold svg{transform:rotate(180deg)}
+.atlas-default.notimeline .tl .tlh{flex:1;flex-direction:row;align-items:center;justify-content:space-between}
+.atlas-default.notimeline .tl .steps .btn{flex:none;padding:0 11px}
+.atlas-default.notimeline.w-sm .tl .tfold{flex:1;justify-content:space-between;height:100%}
+.atlas-default.notimeline.w-sm .tl .tfold b{display:inline}
 .atlas-default .gpu-tag {
   display: inline-block; margin-left: 5px; padding: 0 4px; border-radius: 3px; font: 600 9px/14px var(--mono);
   letter-spacing: .06em; color: #7ef7b2; background: rgba(61, 220, 132, .16);
@@ -355,6 +373,7 @@
 .atlas-default .cmdbtn.refresh .spin { display: inline-block; transition: transform .3s ease; }
 .atlas-default .cmdbtn.refresh.busy .spin { animation: atlas-default-spin 1s linear infinite; }
 .atlas-default .role-tag {
+  text-transform: uppercase;
   display: inline-block; margin-left: 5px; padding: 0 4px; border-radius: 3px;
   font: 600 9px/14px var(--mono); letter-spacing: .05em; vertical-align: 1px;
   color: #a7c7ff; background: rgba(111, 155, 224, .16); border: 1px solid rgba(111, 155, 224, .38);

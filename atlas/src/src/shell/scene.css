@@ -16,7 +16,7 @@
   color:var(--text);font:13.5px/1.45 var(--body);
 }
 .atlas .stage :focus-visible{outline:2px solid var(--sel);outline-offset:2px}
-.atlas .stage{position:absolute;inset:0;overflow:hidden;background:radial-gradient(ellipse at 50% 42%,#0f1826 0%,#070a10 62%,#04060a 100%)}
+.atlas .stage{position:absolute;inset:0;overflow:hidden;background:radial-gradient(ellipse at 50% 42%,var(--sky0) 0%,var(--sky1) 62%,var(--sky2) 100%)}
 .atlas .stage .cv{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab}
 .atlas .labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
 .atlas .load{position:absolute;inset:0;display:none;place-items:center;font:13px var(--mono);color:var(--dim);z-index:4;pointer-events:none}

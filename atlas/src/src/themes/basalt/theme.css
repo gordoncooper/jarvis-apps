@@ -1,0 +1,416 @@
+/* VOICE   warm dark stone: two quiet slabs, and numbers cut into the space beside them
+   RULES   sand marks what is chosen, and nothing else; green, amber and red mean ok, at risk and broken
+           no boxes inside a slab: a thin rule parts one row from the next, and fills up where a row has a level
+   LAYOUT  the elevations in the middle of the top; controls on a slab at the left; the numbers free at the right, in a
+           column, or in a line above the selection's slab; the camera above the timeline, bottom right
+   TYPE    Instrument Sans, with tabular figures wherever numbers line up; IBM Plex Mono for commands
+   SCOPE   every rule sits under .atlas-basalt; w-lg/w-md/w-sm follow Atlas's own width; noleft and noright: the
+           controls and the inspector are away */
+@font-face{font-family:"Instrument Sans";font-weight:400 700;font-display:swap;src:url(./fonts/instrument-sans.woff2) format("woff2")}
+.atlas-basalt{
+  --slab:#201c19;--raise:#3a332d;--lift:#2a2521;--line:#352f2a;--text:#f1ece6;--dim:#b0a69c;--faint:#968c82;
+  --sand:#d8b083;--ok:#93b387;--warn:#dcab5b;--bad:#e2806f;--violet:#b9aee0;
+  --body:"Instrument Sans",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  --edge:20px;--top:68px;--tapeH:126px;--ctl:292px;--insp:0px;--gap:16px;
+  display:contents;color-scheme:dark;color:var(--text);font:14px/1.38 var(--body);
+}
+.atlas-basalt:not(.noright){--insp:356px}
+.atlas-basalt :focus-visible{outline:2px solid var(--sand);outline-offset:2px}
+.atlas-basalt b,.atlas-basalt h2,.atlas-basalt h3{font-weight:600}
+.atlas-basalt h3{margin:0 0 8px;font-size:14px;line-height:1.3}
+.atlas-basalt h3 span,.atlas-basalt .sh span{font-weight:400;color:var(--faint)}
+.atlas-basalt em{font-style:normal}
+.atlas-basalt small{font-size:12.5px}
+.atlas-basalt button{padding:0;text-align:left}
+.atlas-basalt button:disabled{opacity:.32;cursor:default}
+.atlas-basalt svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.atlas-basalt code{font:12.5px/1.5 var(--mono);overflow-wrap:anywhere}
+.atlas-basalt .ld,.atlas-basalt .note,.atlas-basalt .made{margin:0;color:var(--dim)}
+.atlas-basalt .note{font-size:13px;color:var(--faint)}
+.atlas-basalt .slab{position:absolute;z-index:8;background:var(--slab);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 36px #0006}
+.atlas-basalt .scroll{position:absolute;inset:0;padding:16px 17px 18px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--raise) transparent}
+.atlas-basalt .ic{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;color:var(--dim)}
+.atlas-basalt .ic:hover:not(:disabled){color:var(--text);background:var(--lift)}
+/* the top and the numbers stand on the world itself: it darkens behind them, and lets the mouse through */
+.atlas-basalt .veil{position:absolute;inset:0;z-index:7;pointer-events:none;background:linear-gradient(#13110ec0,#13110e00 96px),linear-gradient(270deg,#13110e90,#13110e00 calc(170px + .7*var(--insp)))}
+.atlas-basalt .bar,.atlas-basalt .nums{position:absolute;z-index:9;pointer-events:none}
+.atlas-basalt .bar button,.atlas-basalt .nums button{pointer-events:auto}
+/* ---------- the top ---------- */
+.atlas-basalt .bar{left:var(--edge);right:var(--edge);top:0;height:var(--top);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:18px}
+.atlas-basalt .who,.atlas-basalt .where,.atlas-basalt .tools{display:flex;align-items:center;min-width:0}
+.atlas-basalt .who{gap:12px}
+.atlas-basalt .mark{position:relative;flex:none;width:24px;height:24px;border-radius:7px}
+.atlas-basalt .mark::after{content:"";position:absolute;inset:-9px}
+.atlas-basalt .mark i{display:block;width:24px;height:24px;border:6px solid var(--sand);border-radius:7px}
+.atlas-basalt .mark:hover i{border-color:var(--text)}
+.atlas-basalt .name{font-size:16px;color:var(--dim);white-space:nowrap}
+.atlas-basalt .name b{color:var(--text)}
+.atlas-basalt .src{display:flex;align-items:center;gap:8px;min-width:0;min-height:32px;margin-left:6px;color:var(--dim);white-space:nowrap}
+.atlas-basalt .src:disabled{opacity:1}
+.atlas-basalt .src:hover:not(:disabled){color:var(--text)}
+.atlas-basalt .src i,.atlas-basalt .live i{flex:none;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.atlas-basalt .src.own i{background:var(--ok)}
+.atlas-basalt .src span{overflow:hidden;text-overflow:ellipsis}
+.atlas-basalt #srcName{color:var(--faint)}
+.atlas-basalt .where{gap:2px}
+.atlas-basalt .levels{display:flex;gap:2px;margin-left:8px;padding:2px;border:1px solid var(--line);border-radius:10px;background:var(--slab)}
+.atlas-basalt .levels button{height:31px;padding:0 17px;border-radius:8px;color:var(--dim)}
+.atlas-basalt .levels button:hover:not(:disabled){color:var(--text)}
+.atlas-basalt .levels [aria-current=true]{background:var(--raise);color:var(--text);font-weight:600}
+.atlas-basalt .tools{justify-content:flex-end;gap:20px}
+.atlas-basalt .tx{display:flex;align-items:center;justify-content:center;gap:8px;flex:none;min-width:28px;min-height:32px;color:var(--dim);white-space:nowrap}
+.atlas-basalt .tx:hover{color:var(--text)}
+.atlas-basalt .live{color:var(--text)}
+.atlas-basalt .live i{background:var(--ok)}
+.atlas-basalt .live[aria-pressed=false] i{background:var(--faint)}
+.atlas-basalt .live.replay,.atlas-basalt .live.replay i{color:var(--sand)}
+.atlas-basalt .live.replay i{background:var(--sand)}
+.atlas-basalt #refreshBtn.busy svg{animation:atlas-basalt-turn 1s linear infinite}
+@keyframes atlas-basalt-turn{to{transform:rotate(360deg)}}
+.atlas-basalt #crumbs{flex:1;display:flex;min-width:0;margin:0 -4px 0 -4px;padding:0;list-style:none;white-space:nowrap;color:var(--dim)}
+.atlas-basalt #crumbs li{display:flex;align-items:center;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.atlas-basalt #crumbs li:first-child{flex:none}
+.atlas-basalt #crumbs li+li::before{content:"/";margin:0 7px;color:var(--faint)}
+.atlas-basalt #crumbs button{min-height:32px;overflow:hidden;text-overflow:ellipsis}
+.atlas-basalt #crumbs button:hover{color:var(--text)}
+.atlas-basalt #crumbs .cur{overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.atlas-basalt #crumbs small{margin-left:6px;color:var(--faint)}
+.atlas-basalt .themes{z-index:20;left:var(--edge);top:58px;display:grid;gap:2px;min-width:190px;padding:7px}
+.atlas-basalt .themes small{padding:5px 10px 6px;color:var(--faint)}
+.atlas-basalt .themes button{min-height:34px;padding:0 10px;border-radius:7px;color:var(--dim)}
+.atlas-basalt .themes button:hover{background:var(--lift);color:var(--text)}
+.atlas-basalt .themes [aria-pressed=true]{background:var(--raise);color:var(--sand);font-weight:600}
+/* ---------- the controls ---------- */
+.atlas-basalt .ctl{left:var(--edge);top:var(--top);bottom:calc(var(--edge) + var(--tapeH) + var(--gap));width:var(--ctl)}
+.atlas-basalt.noleft .ctl,.atlas-basalt.noright .insp{display:none}
+.atlas-basalt .ctl .scroll{display:flex;flex-direction:column}
+.atlas-basalt #leftBody{flex:1;display:flex;flex-direction:column}
+.atlas-basalt [data-slot=about]{padding-right:26px}
+.atlas-basalt .fold{position:absolute;right:7px;top:8px;width:28px;height:28px;color:var(--faint)}
+.atlas-basalt .unfold{left:var(--edge);top:var(--top);width:34px;height:44px;background:var(--slab)}
+.atlas-basalt .sec{margin-top:24px}
+.atlas-basalt .sec.lens{display:flex;flex-direction:column}
+.atlas-basalt .sec.view>.note{margin-top:14px}
+.atlas-basalt .sec.view:last-child{flex:1;display:flex;flex-direction:column}
+.atlas-basalt .sec.view:last-child>.note{margin-top:auto;padding-top:24px}
+/* words to choose from: the chosen one turns to sand */
+.atlas-basalt .seg{display:flex;flex-wrap:wrap;gap:0 18px}
+.atlas-basalt .seg button{min-width:24px;min-height:28px;color:var(--dim)}
+.atlas-basalt .seg button:hover{color:var(--text)}
+.atlas-basalt .seg [aria-pressed=true]{color:var(--sand);font-weight:600}
+.atlas-basalt .lens .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:0}
+.atlas-basalt .ctl .seg:has(>[data-mode]:nth-child(6)){justify-content:space-between;gap:0 8px}
+.atlas-basalt .ramp{margin-top:9px}
+.atlas-basalt .ramp .g{height:3px;border-radius:2px}
+.atlas-basalt .ramp .ax,.atlas-basalt .riskbar{display:flex;justify-content:space-between;font-size:13px;font-feature-settings:"tnum";color:var(--faint)}
+.atlas-basalt .ramp .ax{margin-top:6px}
+.atlas-basalt .riskbar{order:1;margin:8px 0 2px;padding-top:9px;background:linear-gradient(90deg,#6f86a6,#8f9bff 22%,#3fe0b0 34%,#ffe14d 50%,#ffc233 60%,#ff8a1f 72%,#ff5a36 86%,#ff3b4f) top/100% 3px no-repeat}
+.atlas-basalt .layg{order:2}
+.atlas-basalt .legend{display:flex;flex-wrap:wrap;gap:5px 14px;margin-top:9px;font-size:13px;color:var(--dim)}
+.atlas-basalt .legend i{display:inline-block;width:3px;height:12px;margin-right:7px;border-radius:2px;vertical-align:-2px}
+/* rows: the rule under one fills up with its level */
+.atlas-basalt .tbl button{display:flex;align-items:center;gap:10px;width:100%;min-height:32px;padding:5px 0;background:linear-gradient(var(--c),var(--c)) 0 100%/var(--x) 2px no-repeat,linear-gradient(var(--line),var(--line)) 0 100%/100% 1px no-repeat}
+.atlas-basalt .tbl button:hover{background-color:var(--lift)}
+.atlas-basalt .tbl b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.atlas-basalt .tbl em{flex:none;min-width:36px;margin-left:auto;text-align:right;font-feature-settings:"tnum";white-space:nowrap}
+.atlas-basalt .dev b{flex:none;min-width:50px;max-width:118px}
+.atlas-basalt .dev .role{flex:none;width:58px;color:var(--dim);line-height:1.25}
+.atlas-basalt .dev .role .busy{color:var(--violet)}
+.atlas-basalt .tbl .dev{gap:6px}
+/* the address, whole or not at all: without the room it wraps out of sight */
+.atlas-basalt .dev .ip{flex:1;display:flex;flex-wrap:wrap;justify-content:flex-end;min-width:0;height:18px;padding-right:4px;overflow:hidden;white-space:nowrap;font-size:12.5px;line-height:18px;font-feature-settings:"tnum";color:var(--faint)}
+.atlas-basalt .dev .ip::before{content:"";width:1px;height:18px}
+.atlas-basalt .dev.warn b,.atlas-basalt .use.warn b{color:var(--warn)}
+.atlas-basalt .dev.bad b,.atlas-basalt .use.bad b{color:var(--bad)}
+.atlas-basalt .dev.down b{color:var(--faint);text-decoration:line-through}
+.atlas-basalt .tbl [aria-current=true] b{color:var(--sand)}
+.atlas-basalt .use b{font-weight:500}
+.atlas-basalt .lenses{display:grid}
+.atlas-basalt .lenses button{display:flex;gap:10px;align-items:center;min-height:25px;color:var(--dim)}
+.atlas-basalt .lenses button:hover{color:var(--text)}
+.atlas-basalt .lenses i{width:10px;font-style:normal;font-feature-settings:"tnum";color:var(--faint)}
+.atlas-basalt .lenses em{margin-left:auto;font-weight:600;font-feature-settings:"tnum"}
+.atlas-basalt .lenses [aria-current=true],.atlas-basalt .lenses [aria-current=true] i{color:var(--sand)}
+.atlas-basalt .lenses [aria-current=true] span{font-weight:600}
+.atlas-basalt em.ok{color:var(--ok)}
+.atlas-basalt em.warn{color:var(--warn)}
+.atlas-basalt em.bad{color:var(--bad)}
+.atlas-basalt .layg{position:relative;border-top:1px solid var(--line)}
+.atlas-basalt .riskbar+.layg,.atlas-basalt .seg+.layg{margin-top:12px;border-top:0}
+.atlas-basalt summary{min-height:30px;font-weight:600;line-height:30px;list-style:none;cursor:pointer}
+.atlas-basalt summary::-webkit-details-marker{display:none}
+.atlas-basalt summary:hover{color:var(--sand)}
+.atlas-basalt .layg details[open]{padding-bottom:7px}
+.atlas-basalt .layg>button{position:absolute;right:0;top:0;min-height:30px;font-size:13px;font-feature-settings:"tnum";color:var(--faint)}
+.atlas-basalt .layg>button:hover{color:var(--text)}
+.atlas-basalt .lay{display:flex;align-items:center;gap:11px;min-height:24px;cursor:pointer}
+.atlas-basalt .lay input,.atlas-basalt .sw input{position:absolute;opacity:0;pointer-events:none}
+.atlas-basalt .lay i{flex:none;width:3px;height:13px;border-radius:2px;background:var(--c)}
+.atlas-basalt .lay em{margin-left:auto;font-size:13px;font-feature-settings:"tnum";color:var(--faint)}
+.atlas-basalt .lay:hover span{color:var(--sand)}
+.atlas-basalt .lay input:not(:checked)~i{background:var(--raise)}
+.atlas-basalt .lay input:not(:checked)~span{color:var(--faint)}
+.atlas-basalt .lay input:focus-visible~span,.atlas-basalt .sw input:focus-visible+i{outline:2px solid var(--sand);outline-offset:3px;border-radius:3px}
+.atlas-basalt .sw{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:32px;padding:5px 0;cursor:pointer}
+.atlas-basalt .sw+.sw{border-top:1px solid var(--line)}
+.atlas-basalt .sw i{flex:none;position:relative;width:28px;height:16px;border-radius:8px;background:var(--raise);transition:background .15s}
+.atlas-basalt .sw i::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--faint);transition:transform .15s}
+.atlas-basalt .sw input:checked+i{background:#947b5b}
+.atlas-basalt .sw input:checked+i::after{transform:translateX(12px);background:#fbf7f2}
+.atlas-basalt .sw input:focus-visible+i{border-radius:8px}
+/* ---------- the numbers ---------- */
+.atlas-basalt .nums{right:calc(var(--edge) + 4px);top:calc(var(--top) + 6px);display:grid;gap:19px;justify-items:end;text-align:right}
+.atlas-basalt .kpis{display:contents}
+.atlas-basalt .nums button{display:grid;justify-items:end;text-align:right;line-height:1.25;text-shadow:0 1px 6px #000}
+.atlas-basalt .nums b{font-size:24px;font-weight:500;line-height:1.15;font-feature-settings:"tnum"}
+.atlas-basalt .nums b small{margin-left:2px;font-size:16px;font-weight:400;color:var(--faint)}
+.atlas-basalt .nums span{font-size:13px;color:var(--dim)}
+.atlas-basalt .nums button:hover span{color:var(--text)}
+.atlas-basalt .status b:empty{display:none}
+.atlas-basalt .status>small{color:var(--warn)}
+.atlas-basalt .status>small:empty{display:none}
+.atlas-basalt .status.ok span{font-size:16px;color:var(--ok)}
+.atlas-basalt .nums .warn b,.atlas-basalt .nums .warn span{color:var(--warn)}
+.atlas-basalt .nums .bad b,.atlas-basalt .nums .bad span{color:var(--bad)}
+.atlas-basalt .nums i{font-style:normal}
+/* the inspector is open: a line above it, with the status last, so it stays where it was clicked */
+.atlas-basalt:not(.noright,.w-md) .nums{left:calc(100% - var(--edge) - 340px);right:calc(var(--edge) + 2px);display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:flex-start}
+.atlas-basalt:not(.noright,.w-md) .kpis{flex:1;display:flex;justify-content:space-between;margin-right:16px}
+.atlas-basalt:not(.noright,.w-md) .nums button{justify-items:start;align-content:start;text-align:left}
+.atlas-basalt:not(.noright,.w-md) .nums .status{justify-items:end;text-align:right}
+.atlas-basalt:not(.noright,.w-md) .nums b{font-size:17px;line-height:1.3}
+.atlas-basalt:not(.noright,.w-md) .nums b small{margin-left:1px;font-size:12.5px}
+.atlas-basalt:not(.noright,.w-md) .nums span,.atlas-basalt:not(.noright,.w-md) .nums .status>small{font-size:12.5px}
+.atlas-basalt:not(.noright,.w-md) .nums i{display:none}
+/* ---------- the inspector ---------- */
+.atlas-basalt .insp{right:var(--edge);top:calc(var(--top) + 66px);bottom:calc(var(--edge) + var(--tapeH) + var(--gap));width:340px}
+.atlas-basalt .card-k{position:sticky;top:-16px;z-index:2;display:flex;align-items:center;justify-content:space-between;margin:-16px -17px 0;padding:11px 11px 5px 17px;background:var(--slab);color:var(--faint);border-radius:12px 12px 0 0}
+.atlas-basalt .cb{min-height:28px;margin-right:10px;color:var(--sand)}
+.atlas-basalt .x{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;font-size:22px;line-height:1;color:var(--dim)}
+.atlas-basalt .x:hover{background:var(--lift);color:var(--text)}
+.atlas-basalt .ih{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:6px}
+.atlas-basalt h2{margin:0;font-size:20px;line-height:1.2;overflow-wrap:anywhere}
+.atlas-basalt .st{flex:none;color:var(--ok)}
+.atlas-basalt .st.warn{color:var(--warn)}
+.atlas-basalt .st.bad{color:var(--bad)}
+.atlas-basalt .st.down{color:var(--faint)}
+.atlas-basalt .acts{display:flex;flex-wrap:wrap;gap:6px;margin:13px 0 16px}
+.atlas-basalt .btn{min-height:32px;padding:0 12px;border:1px solid var(--line);border-radius:8px;color:var(--text);text-align:center;white-space:nowrap}
+.atlas-basalt .btn:hover:not(:disabled){border-color:var(--faint)}
+.atlas-basalt .btn[aria-pressed=true]{background:var(--raise);border-color:var(--raise);color:var(--sand);font-weight:600}
+.atlas-basalt .tiles{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px;margin-bottom:16px}
+.atlas-basalt .tile small{display:block;font-size:13px;color:var(--dim)}
+.atlas-basalt .tile b{font-size:22px;font-weight:500;line-height:1.2;font-feature-settings:"tnum"}
+.atlas-basalt .tile b em{margin-left:3px;font-size:13px;font-weight:400;color:var(--faint)}
+.atlas-basalt .tile canvas{display:block;width:100%;height:26px;margin-top:4px}
+.atlas-basalt .kv{display:grid;grid-template-columns:minmax(0,7.4em) minmax(0,1fr);margin:0 0 16px}
+.atlas-basalt .kv dt,.atlas-basalt .kv dd{margin:0;padding:6px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;font-feature-settings:"tnum"}
+.atlas-basalt .kv dt{padding-right:12px;color:var(--faint)}
+.atlas-basalt .kv dd{white-space:pre-line}
+.atlas-basalt .sh,.atlas-basalt #rightBody h3{margin:20px 0 6px;font-size:14px}
+.atlas-basalt .raw{border-top:1px solid var(--line)}
+.atlas-basalt .raw summary{font-weight:400;color:var(--dim)}
+.atlas-basalt .raw summary::after{content:" +";color:var(--faint)}
+.atlas-basalt .raw[open] summary::after{content:" −"}
+.atlas-basalt .cmd{display:flex;align-items:center;gap:10px;margin:8px 0 0;padding:8px 8px 8px 12px;border-radius:8px;background:#141110}
+.atlas-basalt .cmd code{flex:1;color:var(--dim)}
+.atlas-basalt .inc-card{margin:10px 0 4px;padding-left:13px;border-left:3px solid var(--warn)}
+.atlas-basalt .inc-card.bad{border-color:var(--bad)}
+.atlas-basalt .inc-card>b{color:var(--warn)}
+.atlas-basalt .inc-card.bad>b{color:var(--bad)}
+.atlas-basalt .inc-card p{margin:3px 0 0;overflow-wrap:anywhere}
+.atlas-basalt .inc-card>small{display:block;margin-top:10px;color:var(--faint)}
+.atlas-basalt .hits{display:grid;justify-items:start}
+.atlas-basalt .hits button,.atlas-basalt .det button{min-height:26px;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:var(--faint);text-decoration-thickness:1px;text-underline-offset:3px}
+.atlas-basalt .hits button:hover,.atlas-basalt .det button:hover{color:var(--sand);text-decoration-color:var(--sand)}
+.atlas-basalt .hits span{color:var(--faint)}
+.atlas-basalt .det{display:flex;flex-wrap:wrap;gap:0 16px}
+.atlas-basalt .det button{min-width:24px}
+.atlas-basalt .det .j{color:var(--sand)}
+.atlas-basalt .incs button{display:grid;grid-template-columns:7px 1fr;gap:12px;width:100%;padding:10px 0;border-top:1px solid var(--line)}
+.atlas-basalt .incs button:first-child{border-top:0}
+.atlas-basalt .incs button>i{width:7px;height:7px;margin-top:6px;border-radius:50%;background:var(--warn)}
+.atlas-basalt .incs .bad>i{background:var(--bad)}
+.atlas-basalt .incs small{display:block;font-size:13px;color:var(--dim);overflow-wrap:anywhere}
+.atlas-basalt .incs button:hover b{color:var(--sand)}
+.atlas-basalt .clear{color:var(--ok)}
+.atlas-basalt .replay-note{margin:4px 0 10px;color:var(--sand)}
+.atlas-basalt .row{display:flex;align-items:flex-start;gap:10px;width:100%;padding:7px 0;border-top:1px solid var(--line)}
+.atlas-basalt h3+.row{border-top:0}
+.atlas-basalt .row .t{flex:1;overflow-wrap:anywhere}
+.atlas-basalt .row small{display:block;font-size:13px;color:var(--faint)}
+.atlas-basalt .row .m{color:var(--dim)}
+.atlas-basalt .row:hover .t{color:var(--sand)}
+.atlas-basalt .sev{flex:none;width:7px;height:7px;margin-top:6px;border-radius:50%;background:var(--faint)}
+.atlas-basalt .sev.ok{background:var(--ok)}
+.atlas-basalt .sev.warn{background:var(--warn)}
+.atlas-basalt .sev.bad{background:var(--bad)}
+.atlas-basalt .li{padding:6px 0 6px 12px;border-left:3px solid var(--line)}
+.atlas-basalt .li.warn{border-color:var(--warn)}
+.atlas-basalt .li.bad{border-color:var(--bad)}
+.atlas-basalt .li small{color:var(--faint)}
+.atlas-basalt .pt{width:100%;border-collapse:collapse;font-feature-settings:"tnum"}
+.atlas-basalt .pt th{padding:3px 0;font-weight:400;text-align:left;color:var(--faint)}
+.atlas-basalt .pt td{padding:6px 8px 6px 0;border-top:1px solid var(--line)}
+.atlas-basalt .pt .r{padding-right:0;text-align:right}
+.atlas-basalt .ub{display:inline-block;width:46px;height:3px;margin-right:8px;border-radius:2px;background:var(--raise);vertical-align:3px;overflow:hidden}
+.atlas-basalt .ub i{display:block;height:100%}
+.atlas-basalt .trace-chain{margin:0;padding:0;list-style:none}
+.atlas-basalt .trace-chain li{padding-left:14px;border-left:2px solid var(--raise)}
+.atlas-basalt .trace-chain .hop{width:100%;padding:6px 0}
+.atlas-basalt .trace-chain b{display:block;font-weight:500;overflow-wrap:anywhere}
+.atlas-basalt .trace-chain small{color:var(--faint)}
+.atlas-basalt .trace-chain .hop:hover b,.atlas-basalt .trace-chain [aria-current=true] b{color:var(--sand)}
+.atlas-basalt .trace-chain .gpu b{color:var(--violet)}
+/* ---------- the camera ---------- */
+.atlas-basalt .cam{right:calc(var(--edge) + var(--insp));bottom:calc(var(--edge) + var(--tapeH) + var(--gap));display:flex;align-items:center;gap:1px;padding:2px 4px;border-radius:10px}
+.atlas-basalt .cam button{display:grid;place-items:center;width:31px;height:31px;border-radius:7px;color:var(--dim)}
+.atlas-basalt .cam button:hover:not(:disabled){background:var(--lift);color:var(--text)}
+.atlas-basalt .cam [aria-pressed=true]{color:var(--sand)}
+.atlas-basalt .cam [aria-pressed=false]{color:#6f665e}
+.atlas-basalt .cam .sep{width:1px;height:16px;margin:0 4px;background:var(--line)}
+/* ---------- the timeline ---------- */
+.atlas-basalt .tape{left:var(--edge);right:var(--edge);bottom:var(--edge);height:var(--tapeH);display:grid;grid-template-columns:auto auto minmax(0,1fr) 124px;grid-template-rows:minmax(0,1fr) 14px;gap:3px 14px;padding:12px 17px 11px}
+.atlas-basalt .tapeh{grid-row:1/3;padding-right:8px}
+.atlas-basalt .tapeh h3{margin:0 0 3px}
+.atlas-basalt .tfold{position:relative;display:flex;align-items:center;gap:4px}
+.atlas-basalt .tfold::after{content:"";position:absolute;inset:-5px}
+.atlas-basalt .tfold svg{flex:none;width:16px;height:16px;color:var(--faint)}
+.atlas-basalt .tfold:hover svg{color:var(--sand)}
+.atlas-basalt .tapeh p{margin:4px 0 0;font-size:13px;line-height:1.3;color:var(--faint)}
+.atlas-basalt .tapeh .seg{gap:0 12px;flex-wrap:nowrap}
+.atlas-basalt .names{display:flex;flex-direction:column;justify-content:space-around;line-height:1;color:var(--dim)}
+.atlas-basalt .names button{font:inherit;line-height:1;text-align:right;white-space:nowrap}
+.atlas-basalt .names button:hover{color:var(--text)}
+.atlas-basalt .names [aria-current=true]{color:var(--sand)}
+.atlas-basalt .track{position:relative;cursor:crosshair;touch-action:none}
+.atlas-basalt .track canvas{position:absolute;inset:0;width:100%;height:100%}
+.atlas-basalt .ph{position:absolute;top:-4px;bottom:-4px;width:1px;background:var(--text);pointer-events:none}
+.atlas-basalt .ph:not(.now){background:var(--sand)}
+.atlas-basalt .ph:not(.now)::before{content:attr(data-t);position:absolute;right:6px;top:-2px;padding:0 6px;border-radius:5px;background:var(--sand);color:#1b1613;font-size:12px;font-weight:600;line-height:17px;white-space:nowrap}
+.atlas-basalt .hov{position:absolute;z-index:2;bottom:calc(100% + 6px);transform:translateX(-50%);padding:2px 9px;border:1px solid var(--line);border-radius:7px;background:var(--raise);font-size:13px;white-space:nowrap;pointer-events:none}
+.atlas-basalt .ticks{grid-column:3;grid-row:2;display:flex;justify-content:space-between;align-self:end;font-size:12.5px;line-height:1;font-feature-settings:"tnum";color:var(--faint)}
+.atlas-basalt .steps{grid-column:4;grid-row:1/3;display:grid;grid-template-columns:1fr 1fr;gap:7px;align-content:start}
+.atlas-basalt .steps .btn{padding:0}
+.atlas-basalt .steps [data-tl=live]{grid-column:1/-1}
+/* ---------- search, help, data ---------- */
+.atlas-basalt .modal{position:absolute;inset:0;z-index:30;display:grid;place-items:start center;padding-top:84px;background:#13110eb8}
+.atlas-basalt .pal{width:min(600px,94%);border:1px solid var(--line);border-radius:12px;background:var(--slab);box-shadow:0 24px 70px #000a;overflow:hidden}
+.atlas-basalt .pal input{width:100%;padding:16px 19px;border:0;border-bottom:1px solid var(--line);background:none;font-size:16px;outline:0}
+.atlas-basalt .pal ul{max-height:400px;margin:0;padding:7px;overflow-y:auto;list-style:none}
+.atlas-basalt .pal li{display:flex;justify-content:space-between;gap:14px;padding:7px 12px;border-radius:8px;cursor:pointer}
+.atlas-basalt .pal li b{font-weight:500}
+.atlas-basalt .pal li span{max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--faint)}
+.atlas-basalt .pal li:hover{background:var(--lift)}
+.atlas-basalt .pal [aria-selected=true]{background:var(--raise);color:var(--sand)}
+.atlas-basalt .pal [aria-selected=true] span{color:var(--dim)}
+.atlas-basalt .dlg{width:min(780px,94vw);max-height:88%;overflow:auto;padding:0 26px 26px;border:1px solid var(--line);border-radius:14px;background:var(--slab);color:var(--text)}
+.atlas-basalt .dlg::backdrop{background:#13110ec0}
+.atlas-basalt .dlgh{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;margin-right:-8px;padding:18px 0 9px;background:var(--slab)}
+.atlas-basalt .dlg h3{margin:24px 0 9px}
+.atlas-basalt .dlg .made{max-width:68ch}
+.atlas-basalt .alts3{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:18px}
+.atlas-basalt .alts3 p{margin:3px 0 0;color:var(--dim)}
+.atlas-basalt .keys{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}
+.atlas-basalt .keys dt{text-align:right;white-space:nowrap}
+.atlas-basalt .keys dd{margin:0;color:var(--dim)}
+.atlas-basalt .kbd{display:inline-block;min-width:22px;padding:0 6px;border:1px solid var(--line);border-radius:5px;background:var(--lift);font-size:12.5px;line-height:20px;text-align:center}
+.atlas-basalt .key ul{margin:0;padding:0;list-style:none}
+.atlas-basalt .key li{display:flex;gap:14px;padding:5px 0}
+.atlas-basalt .key svg{flex:none;width:46px;height:28px;stroke:none;stroke-width:1}
+.atlas-basalt .key small{color:var(--faint)}
+.atlas-basalt .drop{margin:10px 0;padding:14px;border:1px dashed var(--faint);border-radius:9px}
+.atlas-basalt .drop.on{border-color:var(--sand)}
+.atlas-basalt textarea{width:100%;min-height:110px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#141110;font:12.5px/1.5 var(--mono)}
+/* ---------- narrower ---------- */
+.atlas-basalt.w-lg #ctxName,.atlas-basalt.w-lg .long{display:none}
+.atlas-basalt.w-lg .tools{gap:14px}
+.atlas-basalt.w-md{--ctl:292px;--edge:14px;--gap:12px}
+.atlas-basalt.w-md .name,.atlas-basalt.w-md #crumbs li:not(:last-child){display:none}
+.atlas-basalt.w-md #crumbs li+li::before{content:none}
+.atlas-basalt.w-md .levels button{padding:0 12px}
+.atlas-basalt.w-md .tape{grid-template-columns:auto minmax(0,1fr) 112px}
+.atlas-basalt.w-md .tapeh{display:contents}
+.atlas-basalt.w-md .tapeh>:not(h3),.atlas-basalt.w-md:not(.notimeline) .tfold span{display:none}
+.atlas-basalt.w-md .tapeh h3{grid-column:3;grid-row:1/3;align-self:end;margin:0}
+.atlas-basalt.w-md .tfold{min-height:26px}
+.atlas-basalt.w-md .ticks{grid-column:2}
+.atlas-basalt.w-md .steps{grid-column:3}
+/* the timeline collapsed: its title, its metrics and its buttons, in a line */
+.atlas-basalt.notimeline{--tapeH:48px}
+.atlas-basalt.notimeline .tape{display:flex;align-items:center;gap:22px;padding:0 17px}
+.atlas-basalt.notimeline .tape>:not(.tapeh,.steps),.atlas-basalt.notimeline .tapeh p{display:none}
+.atlas-basalt.notimeline .tapeh{flex:1;display:flex;align-items:center;gap:22px;padding:0}
+.atlas-basalt.notimeline .tapeh h3{margin:0}
+.atlas-basalt.notimeline .tapeh>[data-slot]{display:block}
+.atlas-basalt.notimeline .tfold svg{transform:rotate(180deg)}
+.atlas-basalt.notimeline .steps{display:flex}
+.atlas-basalt.notimeline .steps .btn{padding:0 12px}
+.atlas-basalt.notimeline .steps [data-tl=live]{order:1}
+/* the inspector takes the controls' place: what it covers is away, not underneath */
+.atlas-basalt.w-md:not(.noright){--insp:0px}
+.atlas-basalt.w-md:not(.noright) .ctl,.atlas-basalt.w-md:not(.noright) .unfold{display:none}
+.atlas-basalt.w-md .insp{right:auto;top:var(--top);left:var(--edge);width:310px}
+/* ---------- a phone ---------- */
+.atlas-basalt.w-sm{--edge:10px;--top:98px;--tapeH:56px;--gap:8px}
+.atlas-basalt.w-sm .veil{background:linear-gradient(#13110ee6 60px,#13110e00 120px)}
+.atlas-basalt.w-sm .bar{grid-template-columns:auto minmax(0,1fr);grid-template-rows:52px 38px;gap:0;align-content:start}
+.atlas-basalt.w-sm .src,.atlas-basalt.w-sm #crumbs,.atlas-basalt.w-sm #liveText,.atlas-basalt.w-sm #navFwd{display:none}
+.atlas-basalt.w-sm .live.replay #liveText{display:inline}
+.atlas-basalt.w-sm .tools{gap:4px}
+.atlas-basalt.w-sm .tools button{justify-content:center;min-width:38px;min-height:38px}
+.atlas-basalt.w-sm .where{grid-column:1/-1;grid-row:2}
+.atlas-basalt.w-sm .levels{flex:1;margin-left:4px}
+.atlas-basalt.w-sm .levels button{flex:1;padding:0;text-align:center}
+.atlas-basalt.w-sm .nums{display:contents}
+.atlas-basalt.w-sm .nums .status{position:absolute;z-index:10;left:46px;top:9px;display:flex;align-items:baseline;gap:4px;line-height:36px;pointer-events:auto;white-space:nowrap}
+.atlas-basalt.w-sm .nums .status>*{line-height:inherit}
+.atlas-basalt.w-sm .nums .status b,.atlas-basalt.w-sm .nums .status span{font-size:15px;font-weight:600}
+.atlas-basalt.w-sm .nums .status small{margin-left:5px;font-size:13px}
+.atlas-basalt.w-sm .kpis{display:none}
+.atlas-basalt.w-sm .cam{left:var(--edge);right:var(--edge);justify-content:space-between}
+.atlas-basalt.w-sm .cam button{width:40px;height:38px}
+.atlas-basalt.w-sm .tape{grid-template-columns:minmax(0,1fr) 30px;grid-template-rows:minmax(0,1fr);gap:0 2px;padding:9px 5px 9px 12px}
+.atlas-basalt.w-sm .tape>:not(.track,.tapeh),.atlas-basalt.w-sm:not(.notimeline) .tfold b,.atlas-basalt.w-sm.notimeline .track,.atlas-basalt.w-sm.notimeline .tapeh>[data-slot]{display:none}
+.atlas-basalt.w-sm .tapeh h3{grid-area:1/2;align-self:stretch;display:grid}
+.atlas-basalt.w-sm .track{grid-area:1/1}
+.atlas-basalt.w-sm .tfold{justify-content:center}
+.atlas-basalt.w-sm.notimeline{--tapeH:42px}
+.atlas-basalt.w-sm.notimeline .tapeh h3{flex:1}
+.atlas-basalt.w-sm.notimeline .tfold{justify-content:space-between}
+.atlas-basalt.w-sm .unfold{top:auto;bottom:calc(var(--edge) + var(--tapeH) + var(--gap) + 52px);height:40px;width:40px}
+.atlas-basalt.w-sm .ctl{width:auto;right:var(--edge);bottom:var(--edge)}
+.atlas-basalt.w-sm .insp{width:auto;right:var(--edge);top:46%;bottom:var(--edge)}
+.atlas-basalt.w-sm:not(.noleft) .kpis{position:absolute;z-index:9;left:calc(var(--edge) + 1px);right:calc(var(--edge) + 44px);top:calc(var(--top) + 1px);display:flex;justify-content:space-between;padding:12px 0 10px 17px;border-radius:12px 0 0;border-bottom:1px solid var(--line);background:var(--slab);pointer-events:auto}
+.atlas-basalt.w-sm .kpis b{font-size:17px}
+.atlas-basalt.w-sm .kpis b small{font-size:12.5px}
+.atlas-basalt.w-sm .kpis span{font-size:12px}
+.atlas-basalt.w-sm .kpis button{justify-items:start;text-align:left}
+.atlas-basalt.w-sm:not(.noleft) .ctl .scroll{top:66px}
+.atlas-basalt.w-sm .fold{z-index:10;top:16px}
+.atlas-basalt.w-sm:not(.noright) .tape,.atlas-basalt.w-sm:not(.noright) .cam,.atlas-basalt.w-sm:not(.noright) .kpis,.atlas-basalt.w-sm:not(.noleft) .tape,.atlas-basalt.w-sm:not(.noleft) .cam{display:none}
+.atlas-basalt.w-sm .alts3{grid-template-columns:1fr;gap:12px}
+.atlas-basalt.w-sm .dlg{padding:0 17px 18px}
+/* ---------- a low window: the numbers are one line over the world, and lower still the timeline is only its rows ---------- */
+@media (max-height:690px){
+.atlas-basalt:not(.w-sm):is(.noright,.w-md) .nums{display:flex;flex-direction:row-reverse;gap:24px}
+.atlas-basalt:not(.w-sm):is(.noright,.w-md) .kpis{display:flex;gap:24px}
+.atlas-basalt:not(.w-sm):is(.noright,.w-md) .nums b{font-size:18px}
+.atlas-basalt:not(.w-sm):is(.noright,.w-md) .nums b small{font-size:13px}
+.atlas-basalt:not(.w-sm):is(.noright,.w-md) .nums button{align-content:start}
+.atlas-basalt.w-md:not(.w-sm) .nums i{display:none}
+.atlas-basalt.w-md.w-lg:not(.w-sm) .nums,.atlas-basalt.w-md.w-lg:not(.w-sm) .kpis{gap:14px}
+.atlas-basalt:not(.w-sm) .veil{background:linear-gradient(#13110ed0 50px,#13110e00 170px)}
+}
+@media (max-height:600px){
+.atlas-basalt:not(.w-sm){--edge:12px;--top:56px;--tapeH:62px;--gap:8px}
+.atlas-basalt.notimeline:not(.w-sm){--tapeH:42px}
+.atlas-basalt:not(.w-sm,.notimeline) .tape{grid-template-columns:minmax(0,1fr) 30px;grid-template-rows:minmax(0,1fr);gap:0 2px;padding:9px 6px 9px 14px}
+.atlas-basalt:not(.w-sm,.notimeline) .tape>:not(.track,.tapeh),.atlas-basalt:not(.w-sm,.notimeline) .tapeh>:not(h3),.atlas-basalt:not(.w-sm,.notimeline) .tfold b{display:none}
+.atlas-basalt:not(.w-sm,.notimeline) .tapeh{display:contents}
+.atlas-basalt:not(.w-sm,.notimeline) .tapeh h3{grid-area:1/2;align-self:stretch;display:grid;margin:0}
+.atlas-basalt:not(.w-sm,.notimeline) .track{grid-area:1/1}
+.atlas-basalt:not(.w-sm,.notimeline) .tfold{justify-content:center}
+.atlas-basalt:not(.w-sm) .modal{padding-top:20px}
+.atlas-basalt:not(.w-sm) .pal ul{max-height:260px}
+}

@@ -35,7 +35,7 @@ export const frame = `
 </div>
 
 <section class="readouts" data-panel aria-label="At a glance">
-  <button type="button" class="status" id="statusBtn" data-act="findings" title="What needs attention (W)"><span class="lamp"></span><b id="stMain">–</b><span id="stSub"></span></button>
+  <button type="button" class="status" id="statusBtn" data-act="findings" title="What needs attention (W)"></button>
   <div class="kpis" id="kpis"></div>
 </section>
 <aside class="dock" data-panel aria-label="Controls"><div class="scroll" id="leftBody"></div></aside>
@@ -45,7 +45,7 @@ export const frame = `
   <div class="keys" data-slot="lenses"></div>
   <div class="keys" data-slot="metric"></div>
   <div class="tape" id="tl">
-    <div class="tapeh"><b>Last 5 min</b> <span data-tl="metric"></span><small data-tl="note"></small></div>
+    <div class="tapeh"><button type="button" class="tfold" data-fold="timeline" aria-expanded="true" title="Collapse the timeline, or open it again"><b>Last 5 min</b> <span data-tl="metric"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><small data-tl="note"></small></div>
     <div class="steps"><button type="button" class="key" data-tl="back" title="Step back 5 s (,)" aria-label="Step back 5 seconds">‹ 5s</button><button type="button" class="key" data-tl="fwd" title="Step forward 5 s (.)" aria-label="Step forward 5 seconds">5s ›</button><button type="button" class="key" data-tl="live" aria-pressed="true" title="Back to now (End)">Now</button></div>
     <div class="names" data-tl="names"></div>
     <div class="track" data-tl="cvw"><canvas></canvas><div class="head2 now" data-tl="head"></div><div class="hov" data-tl="hov" hidden></div></div>

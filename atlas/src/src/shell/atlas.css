@@ -3,3 +3,6 @@
 /* the themes (themes/index.js), each under its own class */
 @import '../themes/default/theme.css';
 @import '../themes/faceplate/theme.css';
+@import '../themes/basalt/theme.css';
+@import '../themes/graphite/theme.css';
+@import '../themes/slate/theme.css';

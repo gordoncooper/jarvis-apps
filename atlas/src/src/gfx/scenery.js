@@ -20,13 +20,13 @@ export function createScenery(scene) {
      racers: comets running out along the grid lines from it, faster and brighter the more traffic the node
      carries. Rings and racers glow (the shader draws itself in the bloom pass, uBloom, with only the light in it). */
   const floorM = shader({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, cc: { value: new THREE.Vector2() }, go: { value: new THREE.Vector2() }, np: { value: 0 },
-      pu: { value: Array.from({ length: 16 }, () => new THREE.Vector3()) }, pk: { value: new Array(16).fill(0.3) }, rp: { value: new Array(16).fill(0) }, fade: { value: 0 }, act: { value: 0 }, uBloom: { value: 0 } },
+      pu: { value: Array.from({ length: 16 }, () => new THREE.Vector3()) }, pk: { value: new Array(16).fill(0.3) }, rp: { value: new Array(16).fill(0) }, fade: { value: 0 }, act: { value: 0 }, uBloom: { value: 0 }, fine: { value: new THREE.Vector3() }, coarse: { value: new THREE.Vector3() } },
     vertexShader: 'varying vec3 wp;void main(){vec4 w=modelMatrix*vec4(position,1.);wp=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
-    fragmentShader: 'uniform float t,fade,act,uBloom;uniform vec2 cc,go;uniform int np;uniform vec3 pu[16];uniform float pk[16],rp[16];varying vec3 wp;' +
+    fragmentShader: 'uniform float t,fade,act,uBloom;uniform vec2 cc,go;uniform int np;uniform vec3 pu[16],fine,coarse;uniform float pk[16],rp[16];varying vec3 wp;' +
       'float ln(vec2 p,float s,float w){vec2 q=p/s,fw=fwidth(q);vec2 g=abs(fract(q-.5)-.5)/(fw*w);return (1.-min(min(g.x,g.y),1.))*(1.-smoothstep(.12,.45,max(fw.x,fw.y)));}' +
       'float thin(float d){float w=max(fwidth(d)*1.3,.07);return exp(-d*d/(w*w));}' +
       'void main(){vec2 p=wp.xz;float dc=length(p-cc);float fd=1.-smoothstep(25.,130.,dc);vec2 q=p-go;float maj=ln(q,7.,1.3),mnr=ln(q,1.75,1.);' +
-      'vec3 grid=(vec3(.16,.28,.42)*mnr*.13+vec3(.24,.42,.62)*maj*.26)*fd;vec3 g=vec3(0.);' +
+      'vec3 grid=(fine*mnr*.13+coarse*maj*.26)*fd;vec3 g=vec3(0.);' +
       'for(int i=0;i<16;i++){if(i>=np)break;vec3 P=pu[i];float k=.35+.65*pk[i];vec2 d=p-P.xy;float r=length(d);' +
         'float ph=fract(t*.15+P.z),R=ph*50.,life=(1.-ph)*(1.-ph),edge=exp(-abs(r-R)*1.8);' +
         'g+=vec3(.2,.7,1.)*(edge*(.28+maj*1.6)+exp(-max(0.,R-r)*.3)*step(r,R)*.035)*life*k;' +
@@ -116,8 +116,9 @@ export function createScenery(scene) {
   // a wide, soft pool of light on the ground under the shelf, at the Hardware elevation
   const POOLTEX = (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
     [[0, 1], [0.18, 0.82], [0.4, 0.46], [0.62, 0.2], [0.82, 0.06], [1, 0]].forEach(([o, a]) => g.addColorStop(o, `rgba(255,255,255,${a})`)); x.fillStyle = g; x.fillRect(0, 0, 256, 256); return new THREE.CanvasTexture(c); })();
-  const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: POOLTEX, color: 0x7cc2e4, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: POOLTEX, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
   pool.rotation.x = -Math.PI / 2; pool.renderOrder = -3; pool.visible = false; pool.raycast = () => {}; scene.add(pool);
+  let poolK = 0;
   return {
     build, floorM, catcher, ext, bands,
     reg: (id) => regs[id] ?? null,
@@ -139,12 +140,15 @@ export function createScenery(scene) {
       const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3()), r = Math.max(sz.x, sz.z);
       pool.position.set(c.x, 0, c.z); pool.scale.set(r * 6.5, r * 5.5, 1);
     },
+    /** The ground at rest: its grid's fine and coarse lines, and the pool's color and strength at the Hardware elevation.
+        It shows at the next fade. */
+    setGround([fine, coarse], [color, k]) { floorM.uniforms.fine.value.fromArray(fine); floorM.uniforms.coarse.value.fromArray(coarse); pool.material.color.set(color); poolK = k; },
     /** ground: 0..1, the grid (every elevation); floor: 0..1, the Floor's life on it (rings, racers, pads,
         shadows: Floor and up); net: 0..1, the Network's scenery; gy: the ground's height. At the Hardware elevation
         the ground sinks below the cables that hang under the shelf, so nothing ever cuts them. */
     fade({ ground = 1, floor: kf, net, gy = 0 }) {
       floorM.uniforms.fade.value = ground; floorM.uniforms.act.value = kf;
-      pool.material.opacity = 0.1 * ground * (1 - kf); pool.visible = pool.material.opacity > 0.004; pool.position.y = gy + 0.04;
+      pool.material.opacity = poolK * ground * (1 - kf); pool.visible = pool.material.opacity > 0.004; pool.position.y = gy + 0.04;
       catcher.material.opacity = 0.4 * kf;
       floor.visible = ground > 0.01; catcher.visible = kf > 0.01;
       floor.position.y = gy; catcher.position.y = gy + 0.02;

@@ -19,7 +19,7 @@ function children(a, b) {
     else if (x.nodeName !== y.nodeName) x.replaceWith(y);
     else if (x.nodeType !== 1) { if (x.data !== y.data) x.data = y.data; }
     else if (!x.matches('[data-hold]:hover,[data-said]')) {
-      for (const { name, value } of [...y.attributes]) if (x.getAttribute(name) !== value) x.setAttribute(name, value);
+      for (const { name, value } of [...y.attributes]) if (x.getAttribute(name) !== value && name !== 'open') x.setAttribute(name, value);
       for (const { name } of [...x.attributes]) if (!y.hasAttribute(name) && name !== 'open') x.removeAttribute(name);
       if (x.nodeName === 'INPUT') x.checked = y.checked;
       children(x, y);

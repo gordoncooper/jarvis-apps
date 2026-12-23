@@ -1,6 +1,7 @@
 // themes/faceplate/parts.js: the pieces that differ from Default's, data in and HTML out. What each gets:
 // themes/contract.js.
 import { esc, wb } from '../../core/util.js';
+import { grouped, paths } from '../shared.js';
 
 const pressed = (on) => `aria-pressed="${!!on}"`;
 const lamp = (s) => (s ? `<span class="lamp ${s}"></span>` : '');
@@ -22,7 +23,8 @@ const LEVEL = [
   '<circle cx="12" cy="5.5" r="2.2"/><circle cx="5" cy="17.5" r="2.2"/><circle cx="19" cy="17.5" r="2.2"/><path d="M11 7.5 6 15.6M13 7.5l5 8.1M7.2 17.5h9.6"/>',
 ];
 export const elevations = (b) => [...b.items].reverse().map((x) => `<button type="button" data-alt="${x.i}" aria-current="${x.on}" title="${esc(x.title)}"${x.off ? ' disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${LEVEL[x.i]}</svg>${esc(x.t)}</button>`).join('');
-export const kpis = (b) => b.items.map((k) => `<button type="button" class="${k.s}" data-kpi="${k.go}" title="${esc(k.title)}"><span>${esc(k.t)}</span><b>${esc(k.v)}</b><small>${esc(k.u)}</small></button>`).join('');
+export const status = (x) => `<span class="lamp"></span><b>${x.n !== '' ? x.n + ' ' : ''}${esc(x.t)}</b><small>${esc(x.more)}</small>`;
+export const kpis = (b) => b.items.map((k) => `<button type="button" class="${k.s}" data-kpi="${k.go}" title="${esc(k.title)}"><span>${esc(k.t)}</span><b>${esc(k.v)}</b><small>${esc(k.u)}${k.w ? ' ' + esc(k.w) : ''}</small></button>`).join('');
 
 /* ---------------- the controls ---------------- */
 /** Under the screen as they come; in the dock, one group to a heading. */
@@ -30,11 +32,7 @@ export function section(s, html) {
   if (s.key === 'lenses' || s.key === 'metric') return html(s.blocks);
   return groups(s.blocks, html);
 }
-function groups(blocks, html) {
-  const out = [];
-  for (const b of blocks) { if (b.type === 'heading' || !out.length) out.push([]); out.at(-1).push(b); }
-  return out.map((g) => `<section class="group">${html(g)}</section>`).join('');
-}
+const groups = (blocks, html) => grouped(blocks).map((g) => `<section class="group">${html(g)}</section>`).join('');
 export const heading = (b) => `<h3>${esc(b.t)}${b.sub ? ` <span>${esc(b.sub)}</span>` : ''}</h3>`;
 /* A metric is a soft key, numbered like the key that picks it. */
 export const choice = (b) => (b.pick === 'mode'
@@ -47,7 +45,7 @@ export const devices = (b) => `<div class="list">${b.items.map((d) => `<button t
 export const uses = (b) => (b.items.length ? `<div class="list">${b.items.map((x) => `<button type="button" data-go="${esc(x.id)}" title="${esc(x.title)}">${lamp(x.sev)}<span class="t">${esc(x.t)}</span><span class="v">${esc(x.v)}</span>${meter(x.x, x.color)}</button>`).join('')}</div>` : b.empty ? `<p class="note">${esc(b.empty)}</p>` : '');
 export const legend = (b) => `<div class="legend">${b.items.map(([c, t]) => `<span>${chip(c)}${esc(t)}</span>`).join('')}</div>`;
 export const risk = (b) => `<div class="risk" role="img" aria-label="${esc(b.t)}"><i></i>${b.steps.map((t) => `<span>${esc(t)}</span>`).join('')}</div>`;
-const toggle = (x) => `<label class="sw"${x.c ? ` style="--c:${x.c}"` : ''}><input type="checkbox" id="${x.id}"${x.on ? ' checked' : ''}><i></i><span>${esc(x.t)}<small>${esc(x.sub)}</small></span></label>`;
+const toggle = (x) => `<label class="sw"${x.c ? ` style="--c:${x.c}"` : ''}><input type="checkbox" id="${x.id}"${x.on ? ' checked' : ''}><i></i><span>${esc(x.t)}<small>${esc(x.sub)}${x.n != null ? `. ${paths(x.n)}` : ''}</small></span></label>`;
 export { toggle as switch };
 export const switches = (b) => b.items.map(toggle).join('');
 export const layers = (b) => b.groups.map((g) => `<div class="layerg"><button type="button" data-group="${g.ks.join(',')}" ${pressed(g.on)} title="Turn every layer in ${esc(g.t.toLowerCase())} ${g.on ? 'off' : 'on'}">${esc(g.t)}<span>${g.on ? 'All off' : 'All on'}</span></button>${g.items.map(toggle).join('')}</div>`).join('');

@@ -54,12 +54,14 @@ const $ = (sel) => root.querySelector(sel);
 /* ---------------- the theme ---------------- */
 const ui = $('.ui');
 let theme = null;
-/** Put a theme's frame in place. State classes (noleft, noright, w-lg, w-md, w-sm) stay on ui across themes. */
+/** Put a theme's frame in place. State classes (noleft, noright, notimeline, w-lg, w-md, w-sm) stay on ui across themes. */
 function setFrame(id) {
   if (theme) ui.classList.remove('atlas-' + theme.id);
   theme = themeOf(id);
   ui.classList.add('atlas-' + theme.id);
   ui.innerHTML = theme.frame;
+  ui.querySelector('[data-fold=timeline]').ariaExpanded = !ui.classList.contains('notimeline');
+  theme.backdrop.sky.forEach((c, i) => root.style.setProperty('--sky' + i, c));      // until the world's first frame
 }
 /** Blocks (themes/contract.js) → HTML, each through the theme's part for its type. */
 const html = (blocks) => blocks.map((b) => theme.parts[b.type](b, html)).join('');
@@ -87,6 +89,7 @@ stageEl.dataset.loading = 'loading';
 // the panels floating over the world, in canvas pixels: labels keep off them
 const panelRects = () => { const c = stage.canvas.getBoundingClientRect(); return [...ui.querySelectorAll('[data-panel]')].filter((el) => el.getClientRects().length).map((el) => { const r = el.getBoundingClientRect(); return { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height }; }); };
 W = createAtlas({ stage, store, labelsEl, blockers: panelRects, prefs: opts.prefs });
+W.setBackdrop(theme.backdrop);
 if (opts.debug) window.__atlas = { store, stage, W };      // for tests and the console
 requestAnimationFrame(() => !dead && layoutInsets());
 
@@ -124,7 +127,11 @@ function layoutInsets(instant = false) {
 }
 const ro = new ResizeObserver(() => !dead && layoutInsets());
 ro.observe(root);
-function fold(which, on) { ui.classList.toggle('no' + which, on); $('#unfold').hidden = !ui.classList.contains('noleft'); layoutInsets(); }
+function fold(which, on) {
+  ui.classList.toggle('no' + which, on);
+  $('#unfold').hidden = !ui.classList.contains('noleft'); $('[data-fold=timeline]').ariaExpanded = !ui.classList.contains('notimeline');
+  layoutInsets();
+}
 let pinned = false;
 /** The inspector shows while something is selected, and the findings when asked for (W, or the pill). */
 function syncRight() {
@@ -241,16 +248,19 @@ const modelLabel = (dv) => modelSpec(dv.model)?.label || dv.d?.manifest?.name ||
 function nodeTags(nr) {
   const tags = [];
   if (nr?.cp) tags.push({ k: 'cp', t: 'CP', title: 'Control plane' });
-  if (nr?.jroles?.includes('edge')) tags.push({ k: 'edge', t: 'EDGE', title: 'Edge / LoadBalancer' });
+  if (nr?.jroles?.includes('edge')) tags.push({ k: 'edge', t: 'Edge', title: 'Edge / LoadBalancer' });
   if (nr?.gpus?.length) {
     const used = nr.gpus.filter((g) => g.claimedBy).length;
     tags.push({ k: 'gpu', busy: used > 0, t: `GPU${used ? ` ${used}/${nr.gpus.length}` : ''}`, title: nr.gpus.map((g) => g.product).join(', ') });
   }
   return tags;
 }
-const devices = (list) => ({ type: 'devices', items: list.map((dv) => {
+/** The cluster's machines, in shelf order: what the list of machines and the timeline show. The switches are in the world
+    and in search. */
+const nodes = () => W.hw.devices.filter((d) => d.kind === 'node');
+const machines = () => ({ type: 'devices', items: nodes().map((dv) => {
   const m = W.hw.metric(dv, W.st.mode);
-  return { id: dv.id, t: dv.nodeRec?.short || dv.name, title: dv.kind === 'node' ? dv.ip : modelLabel(dv), on: store.sel === dv.id, tags: nodeTags(dv.nodeRec), s: store.status(dv.id).s, v: store.metrics ? m.txt : '–', x: clamp(m.x, 0, 1), color: rampCSS(m.x) };
+  return { id: dv.id, t: dv.nodeRec?.short || dv.name, title: dv.ip, on: store.sel === dv.id, tags: nodeTags(dv.nodeRec), s: store.status(dv.id).s, v: store.metrics ? m.txt : '–', x: clamp(m.x, 0, 1), color: rampCSS(m.x) };
 }) });
 const heading = (t, sub) => ({ type: 'heading', t, sub }), note = (t) => ({ type: 'note', t });
 const layerColor = (ns) => '#' + LAYER_C[layerOf(W.A.nsMap[ns])].toString(16).padStart(6, '0');
@@ -278,13 +288,20 @@ function topUses() {
   return { type: 'uses', items: top.map((x) => ({ id: x.p.id, t: `${workloadOf(x.p)} · ${x.p.node?.short ?? 'no node'}`, title: `${x.p.ns}/${x.p.name}`, v: u.fmt(x.v), x: x.v / U.max, color: W.A.st[x.p.id] === 'bad' ? theme.colors.bad : layerColor(x.p.ns) })),
     empty: store.playT != null ? 'Pod readings are live only: they have no history to replay.' : store.metrics?.pods ? 'No readings yet.' : 'No pod telemetry for this cluster.' };
 }
+/** Sections that show only where a frame has a place for them: this elevation's name and what it is, the metrics again,
+    for beside the timeline, and the machines on Network too. */
+const extras = () => [
+  { key: 'where', blocks: [heading(ALTS[W.st.alt].t)] },
+  { key: 'about', blocks: [{ type: 'lead', t: ALTS[W.st.alt].d }] },
+  { key: 'replay', blocks: [metricSection().blocks[1]] },
+  ...(W.st.alt === 2 ? [{ key: 'machines', blocks: [heading('Machines'), machines()] }] : [])];
 /** What the controls hold on this elevation: sections of blocks, in the order they read. */
 function controls() {
   const a = W.st.alt, A = W.A, hw = W.hw;
   if (a === 0) {
     const synth = !!W.lab?.synthetic;
     return [metricSection(),
-      { key: 'machines', blocks: [heading(synth ? 'Logical shelf (inferred)' : 'On the shelf'), devices(hw.devices)] },
+      { key: 'machines', blocks: [heading(synth ? 'Logical shelf (inferred)' : 'On the shelf'), machines()] },
       { key: 'view', blocks: [{ type: 'switches', items: [{ id: 'tFlows', t: 'Flows', sub: 'Traffic on the Ethernet, power on the cords', on: W.st.flows }, { id: 'tLabels', t: 'Labels', sub: 'Names and readings over each box', on: W.st.labels }] },
         note(synth ? 'Inferred from the cluster\'s nodes and GPUs. Kubernetes cannot see the real cabling.' : 'Boxes and cabling come from the lab layout file. Kubernetes cannot see them.')] }];
   }
@@ -292,7 +309,7 @@ function controls() {
     const kinds = [...new Map(A.pods.filter((p) => !p.svclb).map((p) => [layerOf(A.nsMap[p.ns]), layerColor(p.ns)]))].sort((p, q) => p[0] - q[0]);
     return [metricSection(),
       { key: 'uses', blocks: [heading('Pods using the most', podUse(W.st.mode).t), topUses(), { type: 'legend', of: 'layers', items: kinds.map(([k, c]) => [c, ['System', 'Platform', 'Apps', A.detect.jarvis ? 'Other' : 'Workloads'][k]]) }] },
-      { key: 'machines', blocks: [heading('Machines'), devices([...hw.devices.filter((d) => d.kind === 'node'), ...hw.devices.filter((d) => d.kind !== 'node')])] },
+      { key: 'machines', blocks: [heading('Machines'), machines()] },
       ...(W.pending.length ? [{ key: 'pending', blocks: [heading('Not scheduled'), { type: 'rows', items: W.pending.map((p) => ({ id: p.id, t: p.name, sub: p.ns + (p.phase ? ' · ' + p.phase : ''), sev: 'warn' })) }] }] : []),
       { key: 'view', blocks: [{ type: 'switches', items: [{ id: 'tLabels', t: 'Labels', sub: 'Names and readings', on: W.st.labels }] }] }];
   }
@@ -304,9 +321,17 @@ function controls() {
     { key: 'lenses', blocks: [heading('Lenses'), { type: 'lenses', items: W.net.lensesNow().map((l, i, ls) => ({ id: l.id, t: l.t, d: l.d, n: i + 1, on: W.st.lens === l.id, gap: i > 0 && kind(l) !== kind(ls[i - 1]), badge: badge(l) })) }] },
     { key: 'lens', blocks: W.net.lensPanel(W.st.lens).ctl }];
 }
+const folds = new Map();      // which [data-keep] details are open, by key: a rebuilt panel keeps them as they were left
+on(ui, 'toggle', (e) => { if (e.target.dataset?.keep) folds.set(e.target.dataset.keep, e.target.open); }, { capture: true });
+/** Fill the frame's places for the extras. Returns the places left, by key. */
+function placeExtras(put) {
+  const slots = new Map([...ui.querySelectorAll('[data-slot]')].map((el) => [el.dataset.slot, el]));
+  if (slots.size) for (const s of extras()) { const el = slots.get(s.key); if (el) { put(el, theme.parts.section(s, html)); slots.delete(s.key); } }
+  return slots;
+}
 /** Each section goes to the frame's own place for it, [data-slot=<key>], and the rest to the controls' body. */
 function placeControls(put) {
-  const slots = new Map([...ui.querySelectorAll('[data-slot]')].map((el) => [el.dataset.slot, el])), rest = [];
+  const slots = placeExtras(put), rest = [];
   for (const s of controls()) {
     const h = theme.parts.section(s, html), el = slots.get(s.key);
     if (el) { put(el, h); slots.delete(s.key); } else rest.push(h);
@@ -317,11 +342,11 @@ function placeControls(put) {
 function renderLeft() {
   if (!W.built) return;
   const f = document.activeElement, key = f?.closest?.('#leftBody,[data-slot]') && ui.contains(f) ? (f.id ? '#' + f.id : ['lens', 'mode', 'preset', 'group', 'color', 'go'].map((k) => f.dataset[k] != null && `[data-${k}="${CSS.escape(f.dataset[k])}"]`).find(Boolean)) : null;
-  placeControls((el, h) => { el.innerHTML = h; });
+  placeControls((el, h) => { el.innerHTML = h; el.querySelectorAll('details[data-keep]').forEach((d) => { if (folds.has(d.dataset.keep)) d.open = folds.get(d.dataset.keep); }); });
   if (key) ui.querySelector(key)?.focus();
 }
-/** The controls again after a reading or a selection, changed in place. A lens's controls hold no readings. */
-const refreshLeft = () => { if (W.built && W.st.alt < 2) placeControls(morph); };
+/** The controls again after a reading or a selection, changed in place. On Network only the extras hold readings. */
+const refreshLeft = () => { if (W.built) (W.st.alt < 2 ? placeControls : placeExtras)(morph); };
 /** A row or chip was clicked: a lens, a detection, or something to select and fly to. */
 function go(id) {
   if (id.startsWith('lens:')) { W.setLens(id.slice(5)); return; }
@@ -489,7 +514,7 @@ const foundItems = (A) => A.det.map((d) => ({ id: 'det:' + d.id, t: d.t, own: d.
 function setModeUI(m) {
   if (!ALL_METRICS.some((x) => x.id === m)) return;
   W.setMode(m);
-  if (W.st.alt < 2) renderLeft();
+  renderLeft();
   if (store.sel) renderRight();
   tl.draw();
   setHash();
@@ -497,29 +522,24 @@ function setModeUI(m) {
 }
 function tlValue(d, i, md, text) {
   const H = d.h, f = (v, s, k) => (text ? s : v / k);
-  if (d.kind === 'node') {
-    if (md === 'temp') { const v = H.temp?.[i]; return v == null ? null : text ? Math.round(v) + ' °C' : (v - 30) / 60; }
-    if (md === 'mem') { const v = H.mem?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
-    if (md === 'net') {
-      const v = H.net?.[i];
-      if (v == null) return null;
-      return text ? (v >= 1 ? v.toFixed(2) + ' Gb/s' : Math.round(v * 1000) + ' Mb/s') : Math.sqrt(clamp(v / 2.5, 0, 1));
-    }
-    if (md === 'power') { const v = H.w?.[i]; return v == null ? null : f(v, v.toFixed(1) + ' W', 60); }
-    if (md === 'disk') { const v = H.disk?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
-    const v = H.cpu?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100);
+  if (md === 'temp') { const v = H.temp?.[i]; return v == null ? null : text ? Math.round(v) + ' °C' : (v - 30) / 60; }
+  if (md === 'mem') { const v = H.mem?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
+  if (md === 'net') {
+    const v = H.net?.[i];
+    if (v == null) return null;
+    return text ? (v >= 1 ? v.toFixed(2) + ' Gb/s' : Math.round(v * 1000) + ' Mb/s') : Math.sqrt(clamp(v / 2.5, 0, 1));
   }
   if (md === 'power') { const v = H.w?.[i]; return v == null ? null : f(v, v.toFixed(1) + ' W', 60); }
-  const v = H.tput?.[i]; return v == null ? null : f(v, Math.round(v) + '% throughput', 100);
+  if (md === 'disk') { const v = H.disk?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
+  const v = H.cpu?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100);
 }
 const mountTimeline = () => createTimeline($('#tl'), store, {
-  // the switches only have a say in traffic and power
-  rows: () => (W.built ? W.hw.devices.filter((d) => store.metrics?.dev[d.key] && (d.kind === 'node' || /net|power/.test(W.st.mode))).map((d) => ({ id: d.id, key: d.key, name: d.nodeRec?.short || d.name })) : []),
+  rows: () => (W.built ? nodes() : []).map((d) => ({ id: d.id, key: d.key, name: d.nodeRec?.short || d.name })),
   value: tlValue,
   mode: () => W.st.mode,
   describe: (m) => (ALL_METRICS.find((x) => x.id === m) || ALL_METRICS[0]).t,
   onSelect: (id) => go(id),
-  colors: theme.colors,
+  colors: theme.colors, look: theme.tape,
 });
 let tl = mountTimeline();
 
@@ -544,18 +564,17 @@ function updateTop() {
   const ready = A.nodes.filter((n) => n.ready).length, pods = A.pods.filter((p) => !p.svclb), pr = pods.filter((p) => p.ready || p.phase === 'Succeeded').length;
   const xs = store.incidents, bad = xs.filter((x) => x.sev === 'bad').length, risk = xs.length - bad, sb = $('#statusBtn');
   sb.classList.remove('ok', 'warn', 'bad'); sb.classList.add(bad ? 'bad' : risk ? 'warn' : 'ok');
-  $('#stMain').textContent = bad ? `${bad} broken` : risk ? `${risk} at risk` : 'All clear';
-  $('#stSub').textContent = bad && risk ? `${risk} at risk` : '';
-  const kpi = (t, v, u, go, title, s = '') => ({ t, v: String(v), u, go, title, s }), k = [
-    kpi('Nodes', ready, `/${A.nodes.length} ready`, 'floor', 'The machines on the Floor', ready < A.nodes.length ? 'bad' : ''),
-    kpi('Pods', pr, `/${pods.length} ready`, 'floor', 'Where the pods run, on the Floor', pr < pods.length ? 'warn' : ''),
+  morph(sb, theme.parts.status(bad ? { n: bad, t: 'broken', more: risk ? `${risk} at risk` : '' } : { n: risk || '', t: risk ? 'at risk' : 'All clear', more: '' }));
+  const kpi = (t, v, u, w, go, title, s = '') => ({ t, v: String(v), u, w, go, title, s }), k = [
+    kpi('Nodes', ready, `/${A.nodes.length}`, 'ready', 'floor', 'The machines on the Floor', ready < A.nodes.length ? 'bad' : ''),
+    kpi('Pods', pr, `/${pods.length}`, 'ready', 'floor', 'Where the pods run, on the Floor', pr < pods.length ? 'warn' : ''),
   ];
   if (m) {
-    const ew = m.totals.ew || 0, traffic = kpi('Traffic', ew >= 1 ? ew.toFixed(2) : Math.round(ew * 1000), ew >= 1 ? 'Gb/s' : 'Mb/s', 'net', 'Color the machines by traffic');
-    k.push(kpi('CPU', Math.round(m.totals.cpu || 0), '%', 'cpu', 'Color the machines by CPU'));
+    const ew = m.totals.ew || 0, traffic = kpi('Traffic', ew >= 1 ? ew.toFixed(2) : Math.round(ew * 1000), ew >= 1 ? 'Gb/s' : 'Mb/s', '', 'net', 'Color the machines by traffic');
+    k.push(kpi('CPU', Math.round(m.totals.cpu || 0), '%', '', 'cpu', 'Color the machines by CPU'));
     const gpus = A.nodes.flatMap((n) => n.gpus || []);
-    if (m.totals.watts != null) k.push(kpi('Power', m.totals.watts.toFixed(0), 'W', 'power', 'Color the machines by power'), traffic);
-    else if (gpus.length) k.push(kpi('GPUs', gpus.filter((g) => g.claimedBy).length, `/${gpus.length} used`, 'floor', 'GPU nodes on the Floor'));
+    if (m.totals.watts != null) k.push(kpi('Power', m.totals.watts.toFixed(0), 'W', '', 'power', 'Color the machines by power'), traffic);
+    else if (gpus.length) k.push(kpi('GPUs', gpus.filter((g) => g.claimedBy).length, `/${gpus.length}`, 'used', 'floor', 'GPU nodes on the Floor'));
     else k.push(traffic);
   }
   // changed in place, so a click is never lost to a rebuild under the pointer
@@ -633,11 +652,11 @@ function showThemes(show) {
   $('#themeBtn').setAttribute('aria-expanded', String(show));
 }
 on(window, 'pointerdown', (e) => { if (!$('#themeMenu').hidden && !e.target.closest?.('#themeMenu,#themeBtn')) showThemes(false); });
-/** Change the interface's look and nothing else: the world, the selection, the view, history and data stay as they are. */
+/** Change the look and nothing else: what is in the world, the selection, the view, history and data stay as they are. */
 function setTheme(id) {
   if (themeOf(id) !== theme) {
     tl.destroy();
-    setFrame(id);
+    setFrame(id); W.setBackdrop(theme.backdrop);
     opts.prefs.set('theme', theme.id);
     tl = mountTimeline();
     shown = undefined; lastRight = '';
@@ -957,6 +976,7 @@ function destroy() {
   if (opts.debug && window.__atlas?.store === store) delete window.__atlas;
   root.innerHTML = '';
   root.classList.remove('atlas', 'bare', 'w-lg', 'w-md', 'w-sm');
+  [0, 1, 2].forEach((i) => root.style.removeProperty('--sky' + i));
 }
 
 return { store, stage, world: W, built, started, actions, destroy };

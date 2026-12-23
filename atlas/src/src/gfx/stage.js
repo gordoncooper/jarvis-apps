@@ -8,6 +8,7 @@
 //   const st = createStage(el, { onFrame(dt, T), onPick(e), onHover(e), onDouble(e), pixelRatio })
 //   st.insets({ l, r, t, b })        pixels the panels cover on each side
 //   st.shadowAround(center, radius)   where the key light's shadows should be sharp
+//   st.setSky([center, halfway, corners], haze)   what is behind everything, and what far things fade into
 //   st.setFx(on), st.Q                 effects switch and quality level
 //   st.dispose()                       stops the loop and frees the GPU context, its buffers and the canvas
 import * as THREE from 'three';
@@ -30,16 +31,19 @@ export function createStage(el, { onFrame, onPick, onHover, onDouble, pixelRatio
   el.prepend(canvas);
 
   const scene = new THREE.Scene();
-  {
-    const c = document.createElement('canvas'); c.width = c.height = 512;
-    const g = c.getContext('2d'), r = g.createRadialGradient(256, 230, 10, 256, 256, 380);
-    r.addColorStop(0, '#101a28'); r.addColorStop(0.55, '#080c13'); r.addColorStop(1, '#04060a');
+  const sky = document.createElement('canvas'); sky.width = sky.height = 512;
+  scene.background = new THREE.CanvasTexture(sky); scene.background.colorSpace = THREE.SRGBColorSpace;
+  scene.fog = new THREE.FogExp2(0x000000, 0.0042);
+  function setSky([center, halfway, corners], haze) {
+    const g = sky.getContext('2d'), r = g.createRadialGradient(256, 230, 10, 256, 256, 380);
+    r.addColorStop(0, center); r.addColorStop(0.55, halfway); r.addColorStop(1, corners);
     g.fillStyle = r; g.fillRect(0, 0, 512, 512);
-    scene.background = new THREE.CanvasTexture(c); scene.background.colorSpace = THREE.SRGBColorSpace;
+    scene.background.needsUpdate = true; scene.fog.color.set(haze);
+  }
+  {
     const pm = new THREE.PMREMGenerator(renderer);
     scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
   }
-  scene.fog = new THREE.FogExp2(0x05080d, 0.0042);
   const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 1400);
   const orbit = createOrbit(camera, canvas, { min: 2, max: 230 });
   orbit.controls.enabled = true;
@@ -148,6 +152,7 @@ export function createStage(el, { onFrame, onPick, onHover, onDouble, pixelRatio
     },
     /** Pause the quality ladder for ms (transitions). */
     hold(ms) { busyUntil = performance.now() + ms; },
+    setSky,
     setFx(on) { Q.fx = on; post.enabled = on && Q.level < 4; renderer.shadowMap.enabled = on && Q.level < 5; if (!on) Q.adapt = false; },
     ray(e, out = new THREE.Raycaster()) {
       const r = canvas.getBoundingClientRect();

@@ -9,7 +9,7 @@ export const HOOKS = {
   themeBtn: 'the Jarvis badge: opens the theme list, and is the only control that does',
   themeMenu: 'filled by parts.themes; starts hidden',
   ctxName: 'text: the cluster', srcBtn: 'opens the data dialog; class own when it is not the sample', srcName: 'text: where the data comes from',
-  statusBtn: 'opens the findings; class ok, warn or bad', stMain: 'text', stSub: 'text, may be empty',
+  statusBtn: 'opens the findings; filled by parts.status; class ok, warn or bad',
   kpis: 'filled by parts.kpis',
   refreshBtn: 'hidden unless the source can refresh; class busy meanwhile', refreshAge: 'text',
   live: 'pauses or resumes; aria-pressed, class replay', liveText: 'text',
@@ -19,7 +19,7 @@ export const HOOKS = {
   leftBody: 'the controls of the elevation on show; a section with a [data-slot=<key>] of its own goes there instead',
   unfold: 'brings the controls back; hidden while they show',
   rightBody: 'filled by parts.card or parts.findings',
-  // the timeline
+  // the timeline: class notimeline on the theme's root while it is collapsed
   tl: 'holds the timeline: see TIMELINE',
   // search, help, data
   palM: 'the search, starts hidden; a click on it, outside its content, closes it', palIn: 'the search field', palList: 'filled by parts.results',
@@ -34,11 +34,13 @@ export const CONTROLS = [
   ...['themes', 'data', 'findings', 'refresh', 'live', 'search', 'help', 'back', 'forward', 'copy', 'dismiss', 'to-live', 'to-sample', 'load'].map((a) => `data-act="${a}"`),
   ...['in', 'out', 'home', 'focus', 'xray', 'labels', 'fx'].map((c) => `data-cam="${c}"`),      // the last three carry aria-pressed
   'data-fold="left"',
+  'data-fold="timeline"',      // one button: carries aria-expanded; what is left when it is collapsed must hold it
 ];
 
 /** What the timeline fills, as data-tl. cvw is the track to drag across: it holds a <canvas>, head and hov. */
 export const TIMELINE = ['metric', 'note', 'names', 'cvw', 'head', 'hov', 'back', 'fwd', 'live'];
 
+// data-keep="<name>" on a <details> in the controls: it stays as the person left it when the panel is rebuilt.
 // data-panel marks what floats over the world: labels keep off it. data-trim marks what is only drawn over it, like a
 // screen's edge: labels ignore it. Chrome 'bare' hides both.
 // Texts come in sentence case: capitals are a theme's choice.
@@ -55,7 +57,8 @@ export const PARTS = {
   themes: { items: [{ id: 'default', t: 'Default', on: true }, { id: 'other', t: 'Other', on: false }] },      // data-settheme="<id>"
   elevations: { items: [{ i: 0, t: 'Hardware', title: 'No layout', on: false, off: true }, { i: 1, t: 'Floor', title: 'The machines', on: true, off: false }] },      // data-alt="<i>"
   crumbs: { items: [{ i: 0, t: 'Combined', title: 'Reset the view' }, { i: 1, t: 'chat', title: 'chat', k: 'Pod', cur: true }] },      // data-crumb="<i>", but not on cur
-  kpis: { items: [{ t: 'Nodes', v: '6', u: '/7 ready', s: 'bad', go: 'floor', title: 'The machines' }] },      // data-kpi="<go>"
+  status: { n: 2, t: 'broken', more: '2 at risk' },      // all clear: n and more are ''
+  kpis: { items: [{ t: 'Nodes', v: '6', u: '/7', w: 'ready', s: 'bad', go: 'floor', title: 'The machines' }] },      // data-kpi="<go>"
   results: { items: [{ i: 0, t: 'node-3', k: 'node', ent: true, on: true }, { i: 1, t: 'Reset the camera', k: 'R', ent: false, on: false }] },      // data-result="<i>"; none: say so
   found: { items: [{ id: 'det:flux', t: 'Flux', own: false }, { id: 'det:jarvis', t: 'Jarvis', own: true }] },
   help: { intro: 'One world.', elevations: [{ t: 'Floor', d: 'The machines' }], keys: [['Mouse', 'drag to turn'], [['Alt', '←'], 'back'], [['1', '–', '9'], 'lenses']],
@@ -68,7 +71,9 @@ export const PARTS = {
   incident: { sev: 'bad', title: 'chat is down', why: 'its probe fails', impact: [{ id: 'rt:a/b', t: 'chat.home.lan' }], cmd: 'kubectl logs chat' },
   findings: { replay: 'Replaying 1:05 ago.', incidents: [{ id: 'pod:a/b', sev: 'bad', title: 'chat is down', why: 'its probe fails', where: 'a/chat', impact: [{ t: 'chat.home.lan' }] }],
     clear: 'Nothing is broken.', blocks: [{ type: 'rows', items: rows }], found: [{ id: 'det:flux', t: 'Flux', own: false }] },      // data-act="unpin"; clear only when there are no incidents
-  /* a section of the controls: metric, uses, machines, pending, view, lenses, lens */
+  /* a section of the controls: metric, uses, machines, pending, view, lenses, lens. More show only where the frame has a
+     [data-slot] for them: where (the elevation's name), about (what it is), replay (the metrics, for beside the
+     timeline), and machines on Network too */
   section: { key: 'metric', blocks: [{ type: 'note', t: 'A note' }] },
   /* blocks: what sections and cards are made of */
   heading: { t: 'Machines', sub: 'CPU' },
@@ -82,7 +87,7 @@ export const PARTS = {
   legend: { of: 'layers', items: [['#4fd8ff', 'Apps']] },
   lenses: { items: [{ id: 'health', t: 'Health', d: 'What is broken', n: 7, on: true, gap: true, badge: { n: 4, s: 'warn' } }] },      // data-lens="<id>"
   risk: { t: 'Cool colors are contained', steps: ['Contained', 'Exposed', 'Internet'] },
-  layers: { groups: [{ t: 'Inside', ks: ['reach', 'dnsq'], on: false, items: [{ id: 'ly-reach', t: 'Allowed', sub: '3 paths', on: true, c: '#8f9bff' }] }] },      // data-group="<ks>"
+  layers: { groups: [{ t: 'Inside', ks: ['reach', 'dnsq'], on: false, items: [{ id: 'ly-reach', t: 'Allowed', sub: 'Pairs a policy allows', n: 3, on: true, c: '#8f9bff' }] }] },      // data-group="<ks>"; n: how many paths, 0 for none
   switch: { id: 'dnsE', t: 'Show DNS lookups', sub: 'To cluster DNS', on: false },      // a checkbox with that id
   switches: { items: [{ id: 'tLabels', t: 'Labels', sub: 'Names', on: true }] },
   rows: { items: rows },

@@ -178,7 +178,7 @@ function lensPanel(L=state.lens){const ln=LENS.find(x=>x.id===L),ctl=[],fnd=[],s
  if(L==='combined'){const y=state.layers,sv={...y};Object.keys(y).forEach(k=>y[k]=1);const allE=lensEdges('combined');Object.assign(y,sv);const cnt=k=>k==='phys'?state.physCount:allE.filter(e=>e.k===k).length;
   const here=k=>k==='src'||k==='alert'?!!A.detect.flux:k==='acme'?A.issuers.some(i=>i.type==='ACME'):k==='hook'?A.hooks.length>0:k==='phys'?state.physCount>0:true;
   const GR=[['Into the cluster',['in','lb','np','host','web','back']],['Inside',['reach','dnsq']],['Out of the cluster',['open','net','lan','pull','fwd','src','alert','acme']],['Platform',['ctl','hook','mesh','phys']]];
-  const sw=k=>{const n=cnt(k);return{id:'ly-'+k,t:EK[k].t,sub:LD[k]+'. '+(n?n+(n===1?' path':' paths'):'None here'),on:!!y[k],c:EK[k].c}};
+  const sw=k=>{const n=cnt(k);return{id:'ly-'+k,t:EK[k].t,sub:LD[k],n,on:!!y[k],c:EK[k].c}};
   const same=P=>Object.keys(y).every(k=>!!y[k]===P.includes(k));
   ctl.push(H('Layers'),{type:'risk',t:'Path colors show risk: cool colors are contained, yellow to orange are exposed, red reaches the public internet',steps:['Contained','Exposed','Internet']},
    {type:'choice',pick:'preset',label:'Layer presets',items:Object.keys(PRESET).map(p=>({v:p,t:PRESET[p].t,title:PRESET[p].d,on:same(PRESET[p].ks)}))},

@@ -66,3 +66,21 @@ fi
 
 echo "Updated $BUNDLE_DIR:"
 ls -lh "$BUNDLE_DIR"
+
+# A part the Deployment does not load leaves half an archive, and Atlas does not start.
+DEPLOY="$(cd "$BUNDLE_DIR/.." && pwd)"
+if [ -f "$DEPLOY/kustomization.yaml" ]; then
+  bad=0
+  for f in "$BUNDLE_DIR"/*.part.*; do
+    n="${f##*.}"
+    case "$f" in */app.part.*) dir="app-$n" map="atlas-app-$n" ;; *) dir="mod-$n" map="atlas-models-$n" ;; esac
+    grep -q "part=bundle/$(basename "$f")\$" "$DEPLOY/kustomization.yaml" && grep -q "name: $map\$" "$DEPLOY/kustomization.yaml" \
+      || { echo "kustomization.yaml: no $map for $(basename "$f")" >&2; bad=1; }
+    grep -q "/bundles/$dir/part" "$DEPLOY/atlas.yaml" && grep -q "mountPath: /bundles/$dir\$" "$DEPLOY/atlas.yaml" && grep -q "name: $map\$" "$DEPLOY/atlas.yaml" \
+      || { echo "atlas.yaml: $map needs its place in the cat command, volumeMounts and volumes" >&2; bad=1; }
+  done
+  for f in $(sed -n 's/.*part=bundle\///p' "$DEPLOY/kustomization.yaml"); do
+    [ -f "$BUNDLE_DIR/$f" ] || { echo "kustomization.yaml and atlas.yaml: $f is gone, take it out" >&2; bad=1; }
+  done
+  exit "$bad"
+fi

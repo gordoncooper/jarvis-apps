@@ -3,7 +3,7 @@ export const panels = `
 <header class="top glass" id="top" data-panel>
   <div class="brand"><button type="button" class="badgebtn" id="themeBtn" data-act="themes" aria-expanded="false" aria-controls="themeMenu" aria-label="Themes" title="Themes"><i class="logo" aria-hidden="true"></i></button><b>jarvis</b><span>atlas</span></div>
   <div class="ctx"><span id="ctxName">k3s</span><button type="button" class="src" id="srcBtn" data-act="data" aria-haspopup="dialog" title="Where this data comes from"><i></i><span id="srcName">Sample cluster</span></button></div>
-  <button type="button" class="status" id="statusBtn" data-act="findings" title="What needs attention (W)"><i></i><b id="stMain">–</b><span id="stSub"></span></button>
+  <button type="button" class="status" id="statusBtn" data-act="findings" title="What needs attention (W)"></button>
   <div class="kpis" id="kpis"></div>
   <div class="tools">
     <button type="button" class="cmdbtn refresh" id="refreshBtn" data-act="refresh" hidden title="Refresh cluster topology snapshot"><span class="spin" aria-hidden="true">↻</span><span id="refreshAge"></span></button>
@@ -32,7 +32,7 @@ export const panels = `
 <aside class="panel left glass" id="left" data-panel aria-label="Controls"><div class="pin"><button type="button" class="fold" data-fold="left" aria-label="Hide controls" title="Hide (\)">‹</button></div><div class="body" id="leftBody"></div></aside>
 <aside class="panel right glass" id="right" data-panel aria-label="Inspector" aria-live="polite"><div class="body" id="rightBody"></div></aside>
 <button type="button" class="unfold left glass" id="unfold" data-fold="left" aria-label="Show controls" hidden>›</button>
-<section class="tl glass" id="tl" data-panel aria-label="Timeline"><div class="tlh"><b>Last 5 min <span class="tlm" data-tl="metric"></span></b><small class="tls" data-tl="note"></small><div class="steps"><button class="btn sm" type="button" data-tl="back" title="Step back 5 s (,)" aria-label="Step back 5 seconds">‹ 5s</button><button class="btn sm" type="button" data-tl="fwd" title="Step forward 5 s (.)" aria-label="Step forward 5 seconds">5s ›</button><button class="btn sm" type="button" data-tl="live" aria-pressed="true" title="Back to now (End)">Now</button></div></div>
+<section class="tl glass" id="tl" data-panel aria-label="Timeline"><div class="tlh"><button type="button" class="tfold" data-fold="timeline" aria-expanded="true" title="Collapse the timeline, or open it again"><b>Last 5 min <span class="tlm" data-tl="metric"></span></b><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button><small class="tls" data-tl="note"></small><div class="steps"><button class="btn sm" type="button" data-tl="back" title="Step back 5 s (,)" aria-label="Step back 5 seconds">‹ 5s</button><button class="btn sm" type="button" data-tl="fwd" title="Step forward 5 s (.)" aria-label="Step forward 5 seconds">5s ›</button><button class="btn sm" type="button" data-tl="live" aria-pressed="true" title="Back to now (End)">Now</button></div></div>
   <div class="plot"><div class="names" data-tl="names"></div><div class="cvw" data-tl="cvw"><canvas></canvas><div class="head now" data-tl="head"></div><div class="hov" data-tl="hov" hidden></div></div>
   <div class="ax"><span>−5:00</span><span>−4:00</span><span>−3:00</span><span>−2:00</span><span>−1:00</span><span>now</span></div></div></section>
 `;

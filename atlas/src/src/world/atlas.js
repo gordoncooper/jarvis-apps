@@ -728,6 +728,8 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     get busy() { return things.busy || hw?.busy || !!arcsAt || arcFade.out; },
     camState: () => ({ p: camera.position.clone(), t: orbit.controls.target.clone() }), get built() { return built; }, get pending() { return pending; }, get FL() { return FL; },
     arcs, things, labels, scenery,
+    /** What is behind the world and on the ground under it: a theme's backdrop. */
+    setBackdrop({ sky, haze, grid, glow }) { stage.setSky(sky, haze); scenery.setGround(grid, glow); fade.shown = [-1, -1, -1, 0]; },
     setHover(id) { hov = id; },
     setMode(m) { st.mode = m; tick(); },
     /** What the pods use now, biggest first: { max, list: [{ p, v }] } (on the Floor). */
