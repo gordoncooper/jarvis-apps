@@ -3,11 +3,10 @@
 //   const net = createNet(A, { state, has, edges, pinInfo });
 //   net.lensEdges(lens)   → [{ k, ids:[from,…,to], meta }]   paths a lens draws
 //   net.describe(id)      → { k, t, made, rows:[[k,v]], cmd }  what any object or path is, and where it was read from
-//   net.lensPanel(lens)   → { ctl, fnd }                     the left panel's HTML for a lens: controls and findings
+//   net.lensPanel(lens)   → { ctl, fnd }                     what a lens has to say, as blocks (themes/contract.js): controls and findings
 //   net.neighbors(id), net.edgesFor(id), net.colorLegend(mode), net.worth()
 // state: { lens, layers, colorBy, dnsEdges }; has(id): is it drawn; edges(): the paths drawn now;
 // pinInfo(id): a published-port pin.
-import { esc, wb } from '../core/util.js';
 import { selMatch, pstr } from '../data/analyze.js';
 
 // Path colors say how much risk a path carries. Contained paths (inside the cluster, the platform, the known
@@ -155,76 +154,83 @@ const LD={in:'Outside to each node that publishes a port',lb:'Node to the LoadBa
 phys:'The Ethernet between the machines and switches, from the lab layout',
  ctl:'API server, APIServices, and each node\'s own ports',hook:'The API server calling admission webhooks, which see every request they match',mesh:'flannel between nodes'};
 const hx=c=>'#'+c.toString(16).padStart(6,'0');
+// Blocks: the pieces a panel is made of, as data. The theme turns each into HTML (themes/contract.js).
+const row=(id,t,sub,m,sev)=>({id,t,sub,m,sev});
+const H=t=>({type:'heading',t}),note=t=>({type:'note',t}),rows=items=>({type:'rows',items}),legend=items=>({type:'legend',items});
+/** A heading and its rows; none: what to say when there are none. */
+const list=(t,items,none)=>[H(t),...(items.length?[rows(items)]:none?[note(none)]:[])];
+const POLICY=[['#3ddc84','restricted both ways'],['#ffc233','partly'],['#ff4d5e','no policy']];
 function colorLegend(m){
- if(m==='health')return'<div class="legend"><span><i style="background:#3ddc84"></i>fine</span><span><i style="background:#ffc233"></i>at risk</span><span><i style="background:#ff4d5e"></i>broken</span></div>';
- if(m==='policy')return'<div class="legend"><span><i style="background:#3ddc84"></i>restricted both ways</span><span><i style="background:#ffc233"></i>partly</span><span><i style="background:#ff4d5e"></i>no policy</span></div><p class="note">The small tokens along each namespace\'s front edge are its NetworkPolicies: blue covers ingress, orange is egress only.</p>';
+ if(m==='health')return[legend([['#3ddc84','fine'],['#ffc233','at risk'],['#ff4d5e','broken']])];
+ if(m==='policy')return[legend(POLICY),note('The small tokens along each namespace\'s front edge are its NetworkPolicies: blue covers ingress, orange is egress only.')];
  if(m==='maker'){const c={};Object.values(A.R).forEach(r=>{if(r.maker&&has(r.id)&&/^(pod|svc|rt|ir|gw|cert|app|ing|ns):/.test(r.id))c[r.maker.who]=(c[r.maker.who]||0)+1});
-  return'<div class="legend">'+Object.keys(MAKER).filter(k=>c[k]).map(k=>'<span><i style="background:'+hx(MAKER[k])+'"></i>'+esc(k)+' '+c[k]+'</span>').join('')+'</div><p class="note">Read in this order: Jarvis\'s grant annotation, Kyverno\'s labels, Flux\'s and Helm\'s labels, k3s\'s markers, then managedFields (the last writer), then the owner.</p>'}
- if(m==='kind')return'<div class="legend"><span><i style="background:#ffc233"></i>LoadBalancer</span><span><i style="background:#ff8a1f"></i>NodePort</span><span><i style="background:#5c8dff"></i>ClusterIP</span><span><i style="background:#dde5f0"></i>pod</span><span><i style="background:#ff6fb5"></i>host network</span><span><i style="background:#3fe0b0"></i>Gateway, route</span><span><i style="background:#c98bff"></i>Jarvis app</span><span><i style="background:#ff4d5e"></i>path to something broken</span></div>';
- return''}
+  return[legend(Object.keys(MAKER).filter(k=>c[k]).map(k=>[hx(MAKER[k]),k+' '+c[k]])),note('Read in this order: Jarvis\'s grant annotation, Kyverno\'s labels, Flux\'s and Helm\'s labels, k3s\'s markers, then managedFields (the last writer), then the owner.')]}
+ if(m==='kind')return[legend([['#ffc233','LoadBalancer'],['#ff8a1f','NodePort'],['#5c8dff','ClusterIP'],['#dde5f0','pod'],['#ff6fb5','host network'],['#3fe0b0','Gateway, route'],['#c98bff','Jarvis app'],['#ff4d5e','path to something broken']])];
+ return[]}
 function worth(){const np=A.pub.filter(p=>p.via==='np'),openNs=A.nsList.filter(n=>n.pods.some(p=>!p.hostNet)&&!n.ingPols.length&&!n.egPols.length),jf=A.japps.flatMap(a=>a.find.filter(f=>f.sev!=='info'));
- return'<h3>Openings and policy</h3>'+(np.length?row('lens:exposure','NodePorts open on every node',[...new Set(np.map(p=>p.what))].join(', ')+': LoadBalancers that keep NodePorts answer on all '+A.nodes.length+' nodes, not only where ServiceLB publishes','Exposure','warn'):'')+
-  (openNs.length?row('lens:reach',openNs.length+' namespaces with no NetworkPolicy',openNs.map(n=>n.name).join(', '),'Reachability','warn'):'')+
-  row('lens:egress',A.egress.filter(e=>e.kind==='open').length+' namespaces may send anywhere','No egress policy, or one that allows all','Egress','info')+
-  (A.detect.jarvis?row('lens:jarvis',jf.length?jf.length+' Jarvis findings':'Every Jarvis grant matches an ask',jf.length?jf.slice(0,2).map(f=>f.t).join('; '):A.japps.length+' hosted apps read','Jarvis',jf.length?(jf.some(f=>f.sev==='bad')?'bad':'warn'):'ok'):'')}
-const row=(id,t,sub,m,sev)=>'<button class="row" type="button" data-go="'+esc(id)+'">'+(sev?'<span class="sev '+sev+'"></span>':'')+'<span class="t">'+esc(t)+(sub?'<small>'+esc(sub)+'</small>':'')+'</span>'+(m?'<span class="m">'+esc(m)+'</span>':'')+'</button>';
-const legend=L=>'<div class="legend">'+edgeKinds(L).map(k=>'<span><i style="background:'+EK[k].c+'"></i>'+EK[k].t+'</span>').join('')+'</div>';
-const MK='<!--findings-->';
-function lensPanel(L=state.lens){const ln=LENS.find(x=>x.id===L);let h=(L==='combined'?'':'<p class="ld">'+ln.d+'</p>')+(L!=='combined'&&ln.edges.length?legend(L):'');if(!['combined','jarvis','reach'].includes(L))h+=MK;
- if(L==='combined'){const y=state.layers,sv={...y};Object.keys(y).forEach(k=>y[k]=1);const allE=lensEdges('combined');Object.assign(y,sv);const cnt=k=>allE.filter(e=>e.k===k).length;
-  const has=k=>k==='src'||k==='alert'?!!A.detect.flux:k==='acme'?A.issuers.some(i=>i.type==='ACME'):k==='hook'?A.hooks.length>0:k==='phys'?state.physCount>0:true;
+ return list('Openings and policy',[
+  ...(np.length?[row('lens:exposure','NodePorts open on every node',[...new Set(np.map(p=>p.what))].join(', ')+': LoadBalancers that keep NodePorts answer on all '+A.nodes.length+' nodes, not only where ServiceLB publishes','Exposure','warn')]:[]),
+  ...(openNs.length?[row('lens:reach',openNs.length+' namespaces with no NetworkPolicy',openNs.map(n=>n.name).join(', '),'Reachability','warn')]:[]),
+  row('lens:egress',A.egress.filter(e=>e.kind==='open').length+' namespaces may send anywhere','No egress policy, or one that allows all','Egress','info'),
+  ...(A.detect.jarvis?[row('lens:jarvis',jf.length?jf.length+' Jarvis findings':'Every Jarvis grant matches an ask',jf.length?jf.slice(0,2).map(f=>f.t).join('; '):A.japps.length+' hosted apps read','Jarvis',jf.length?(jf.some(f=>f.sev==='bad')?'bad':'warn'):'ok')]:[])])}
+function lensPanel(L=state.lens){const ln=LENS.find(x=>x.id===L),ctl=[],fnd=[],say=(...b)=>fnd.push(...b);
+ if(L!=='combined'){ctl.push({type:'lead',t:ln.d});if(ln.edges.length)ctl.push(legend(edgeKinds(L).map(k=>[EK[k].c,EK[k].t])))}
+ if(L==='combined'){const y=state.layers,sv={...y};Object.keys(y).forEach(k=>y[k]=1);const allE=lensEdges('combined');Object.assign(y,sv);const cnt=k=>k==='phys'?state.physCount:allE.filter(e=>e.k===k).length;
+  const here=k=>k==='src'||k==='alert'?!!A.detect.flux:k==='acme'?A.issuers.some(i=>i.type==='ACME'):k==='hook'?A.hooks.length>0:k==='phys'?state.physCount>0:true;
   const GR=[['Into the cluster',['in','lb','np','host','web','back']],['Inside',['reach','dnsq']],['Out of the cluster',['open','net','lan','pull','fwd','src','alert','acme']],['Platform',['ctl','hook','mesh','phys']]];
-  const cnt2=k=>k==='phys'?state.physCount:cnt(k),on2=k=>!!y[k];
-  const sw=k=>{const n=cnt2(k);return'<label class="sw" style="--c:'+EK[k].c+'"><input type="checkbox" id="ly-'+k+'"'+(on2(k)?' checked':'')+'><span class="knob"></span><span>'+EK[k].t+'<small>'+LD[k]+'. '+(n?n+(n===1?' path':' paths'):'None here')+'</small></span></label>'};
+  const sw=k=>{const n=cnt(k);return{id:'ly-'+k,t:EK[k].t,sub:LD[k],n,on:!!y[k],c:EK[k].c}};
   const same=P=>Object.keys(y).every(k=>!!y[k]===P.includes(k));
-  h+='<h3>Layers</h3><div class="riskbar" aria-label="Path colors show risk: cool colors are contained, yellow to orange are exposed, red reaches the public internet"><span>Contained</span><span>Exposed</span><span>Internet</span></div><div class="seg presets" role="group" aria-label="Layer presets">'+Object.keys(PRESET).map(p=>'<button type="button" data-preset="'+p+'" aria-pressed="'+same(PRESET[p].ks)+'" title="'+esc(PRESET[p].d)+'">'+PRESET[p].t+'</button>').join('')+'</div>'+
-   GR.map(([g,ks])=>{const v=ks.filter(has),all=v.every(k=>y[k]);return v.length?'<button type="button" class="lgrp" data-group="'+v.join(',')+'" aria-pressed="'+all+'" title="Turn every layer in '+esc(g.toLowerCase())+' '+(all?'off':'on')+'">'+g+'<span>'+(all?'none':'all')+'</span></button>'+v.map(sw).join(''):''}).join('');
-  h+='<h3>Color by</h3><div class="seg" role="group" aria-label="Color by">'+[['kind','Kind'],['health','Health'],['policy','Policy coverage'],['maker','Who made it']].map(([v,t])=>'<button type="button" data-color="'+v+'" aria-pressed="'+(state.colorBy===v)+'">'+t+'</button>').join('')+'</div>'+colorLegend(state.colorBy);
-  h+=MK+worth()}
- if(L==='jarvis'){const fs=A.japps.flatMap(a=>a.find.map(f=>({a,f})));h+=colorLegend('maker')+MK;
-  h+='<h3>Hosted apps ('+A.japps.length+')</h3>'+(A.japps.map(a=>{const n=a.find.filter(f=>f.sev!=='info').length;const pl=(x,w)=>x+' '+w+(x===1?'':'s');return row(a.id,a.name,pl(a.asks.length,'ask')+', '+pl(a.grants.length,'grant')+'; '+(n?pl(n,'finding'):a.grants.length?'every grant matches an ask':'nothing granted'),a.ns,a.sev)}).join('')||'<p class="note">No App objects were read, so Jarvis was found from labels only. Add apps.hosting.jarvis.io to the dump.</p>');
-  if(fs.length)h+='<h3>Findings ('+fs.length+')</h3>'+fs.map(x=>row(x.a.id,x.f.t,x.a.name,'',x.f.sev)).join('');
+  ctl.push(H('Layers'),{type:'risk',t:'Path colors show risk: cool colors are contained, yellow to orange are exposed, red reaches the public internet',steps:['Contained','Exposed','Internet']},
+   {type:'choice',pick:'preset',label:'Layer presets',items:Object.keys(PRESET).map(p=>({v:p,t:PRESET[p].t,title:PRESET[p].d,on:same(PRESET[p].ks)}))},
+   {type:'layers',groups:GR.map(([t,ks])=>({t,ks:ks.filter(here)})).filter(g=>g.ks.length).map(g=>({...g,on:g.ks.every(k=>y[k]),items:g.ks.map(sw)}))},
+   H('Color by'),{type:'choice',pick:'color',label:'Color by',items:[['kind','Kind'],['health','Health'],['policy','Policy coverage'],['maker','Who made it']].map(([v,t])=>({v,t,on:state.colorBy===v}))},...colorLegend(state.colorBy));
+  say(...worth())}
+ if(L==='jarvis'){const fs=A.japps.flatMap(a=>a.find.map(f=>({a,f})));ctl.push(...colorLegend('maker'));
+  const pl=(x,w)=>x+' '+w+(x===1?'':'s');
+  say(...list('Hosted apps ('+A.japps.length+')',A.japps.map(a=>{const n=a.find.filter(f=>f.sev!=='info').length;return row(a.id,a.name,pl(a.asks.length,'ask')+', '+pl(a.grants.length,'grant')+'; '+(n?pl(n,'finding'):a.grants.length?'every grant matches an ask':'nothing granted'),a.ns,a.sev)}),'No App objects were read, so Jarvis was found from labels only. Add apps.hosting.jarvis.io to the dump.'));
+  if(fs.length)say(...list('Findings ('+fs.length+')',fs.map(x=>row(x.a.id,x.f.t,x.a.name,'',x.f.sev))));
   const core=A.nsList.filter(n=>n.layer==='platform'||n.layer==='feature');
-  if(core.length)h+='<h3>Core namespaces ('+core.length+')</h3>'+core.map(n=>row(n.id,n.name,n.layer+'; '+(n.pols.length?n.pols.length+' NetworkPolicies':'no NetworkPolicy'))).join('');
-  const jn=A.nodes.filter(n=>n.jroles.length);if(jn.length)h+='<h3>Node roles</h3>'+jn.map(n=>row(n.id,n.short,n.jroles.join(', '))).join('');
-  h+='<p class="note">Every grant should match an ask in the app\'s file. A grant with no ask, or a risky ask with no grant, is a finding.</p>'}
+  if(core.length)say(...list('Core namespaces ('+core.length+')',core.map(n=>row(n.id,n.name,n.layer+'; '+(n.pols.length?n.pols.length+' NetworkPolicies':'no NetworkPolicy')))));
+  const jn=A.nodes.filter(n=>n.jroles.length);if(jn.length)say(...list('Node roles',jn.map(n=>row(n.id,n.short,n.jroles.join(', ')))));
+  say(note('Every grant should match an ask in the app\'s file. A grant with no ask, or a risky ask with no grant, is a finding.'))}
  if(L==='exposure'){const g={};A.pub.forEach(p=>{const k=p.via+'|'+p.what+'|'+p.port+'|'+p.proto;(g[k]=g[k]||{p,n:[]}).n.push(p.node.short)});
   const lab={lb:'LoadBalancer',np:'NodePort',host:'host network',hostport:'hostPort'};
   ['lb','np','host','hostport'].forEach(v=>{const rs=Object.values(g).filter(x=>x.p.via===v).sort((a,b)=>a.p.port-b.p.port);if(!rs.length)return;
-   h+='<h3>'+({lb:'LoadBalancer ports',np:'NodePorts',host:'Host-network pods',hostport:'hostPorts'}[v])+'</h3>'+rs.map(x=>{const r=A.R[x.p.whatId],bk=r&&r.kind==='Service'?r.eps.filter(e=>e.ready).length+'/'+r.eps.length+' ready':'';
-    return row(x.p.whatId,x.p.port+'/'+x.p.proto+'  '+x.p.what,lab[v]+' on '+x.n.join(', ')+(bk?'; '+bk:''),'',v==='np'?'warn':'')}).join('')});
-  if(A.gws.length)h+='<h3>Hostnames through Gateways</h3>'+A.gws.flatMap(gw=>gw.routes.map(r=>row(r.id,r.hosts.join(', ')||r.name+(r.redirect?' (redirect)':''),'Gateway '+gw.name+(r.backs.length?' to '+r.backs.map(b=>b.svc+':'+b.port).join(', '):''),'',A.st[r.id]==='bad'?'bad':''))).join('');
-  if(A.ings.length)h+='<h3>Ingresses</h3>'+A.ings.map(i=>row(i.id,i.hosts.join(', ')||i.name,i.backs.map(b=>b.svc).join(', '))).join('');
-  const irs=A.routes.filter(r=>/^IngressRoute/.test(r.kind));if(irs.length)h+='<h3>Traefik IngressRoutes</h3>'+irs.map(r=>row(r.id,r.hosts.join(', ')||r.name,(r.entry.length?'entry points '+r.entry.join(', ')+'; ':'')+(r.backs.length?'to '+r.backs.map(b=>b.svc+(b.port?':'+b.port:'')).join(', '):'no Service backend'),'',A.st[r.id]==='bad'?'bad':'')).join('')}
+   say(...list({lb:'LoadBalancer ports',np:'NodePorts',host:'Host-network pods',hostport:'hostPorts'}[v],rs.map(x=>{const r=A.R[x.p.whatId],bk=r&&r.kind==='Service'?r.eps.filter(e=>e.ready).length+'/'+r.eps.length+' ready':'';
+    return row(x.p.whatId,x.p.port+'/'+x.p.proto+'  '+x.p.what,lab[v]+' on '+x.n.join(', ')+(bk?'; '+bk:''),'',v==='np'?'warn':'')})))});
+  if(A.gws.length)say(...list('Hostnames through Gateways',A.gws.flatMap(gw=>gw.routes.map(r=>row(r.id,r.hosts.join(', ')||r.name+(r.redirect?' (redirect)':''),'Gateway '+gw.name+(r.backs.length?' to '+r.backs.map(b=>b.svc+':'+b.port).join(', '):''),'',A.st[r.id]==='bad'?'bad':'')))));
+  if(A.ings.length)say(...list('Ingresses',A.ings.map(i=>row(i.id,i.hosts.join(', ')||i.name,i.backs.map(b=>b.svc).join(', ')))));
+  const irs=A.routes.filter(r=>/^IngressRoute/.test(r.kind));if(irs.length)say(...list('Traefik IngressRoutes',irs.map(r=>row(r.id,r.hosts.join(', ')||r.name,(r.entry.length?'entry points '+r.entry.join(', ')+'; ':'')+(r.backs.length?'to '+r.backs.map(b=>b.svc+(b.port?':'+b.port:'')).join(', '):'no Service backend'),'',A.st[r.id]==='bad'?'bad':''))))}
  if(L==='reach'){const live=A.nsList.filter(n=>n.pods.some(p=>!p.hostNet)),open=live.filter(n=>!n.ingPols.length&&!n.egPols.length),part=live.filter(n=>!open.includes(n)&&!(n.ingPols.length&&n.egPols.length&&n.ingCov===1&&n.egCov===1));
-  h+='<div class="legend"><span><i style="background:#3ddc84"></i>restricted both ways</span><span><i style="background:#ffc233"></i>partly</span><span><i style="background:#ff4d5e"></i>no policy</span></div>';
-  h+='<label class="sw"><input type="checkbox" id="dnsE"'+(state.dnsEdges?' checked':'')+'><span class="knob"></span><span>Show DNS lookups<small>Every namespace\'s path to cluster DNS</small></span></label>';
-  h+=MK;h+='<h3>Open: no NetworkPolicy ('+open.length+')</h3>'+(open.map(n=>row(n.id,n.name,'Any pod may reach it, and it may reach anything, unless the other side says no','','warn')).join('')||'<p class="note">None.</p>');
-  if(part.length)h+='<h3>Partly restricted ('+part.length+')</h3>'+part.map(n=>row(n.id,n.name,'Ingress '+(n.ingPols.length?Math.round(n.ingCov*100)+'%':'open')+', egress '+(n.egPols.length?Math.round(n.egCov*100)+'%':'open')+' of pods covered','','info')).join('');
-  h+='<h3>Paths policies allow ('+A.reach.filter(r=>!r.dns).length+')</h3>'+A.reach.filter(r=>!r.dns).map(r=>row('edge:reach|'+r.from.id+'>'+r.to.id,r.from.name+' to '+r.to.name,'on '+pstr(r.ports)+'; '+r.pods.src+' of '+r.pods.srcT+' pods to '+r.pods.dst+' of '+r.pods.dstT+(r.by.length?'; '+r.by.join(', '):''),'',r.pods.src<r.pods.srcT||r.pods.dst<r.pods.dstT?'info':'')).join('');
-  h+='<p class="note">Worked out pod by pod: for each pair of namespaces, which pods\' policies let a connection out and which let it in, with named ports matched to the pods\' own ports and port ranges kept. A blue dot means only some pods on one side are covered. '+A.openPairs+' more pairs are open on both sides and not drawn. Not modeled: host-network pods, which no policy covers; ipBlock rules that happen to match pod addresses; and anything a CNI adds beyond the NetworkPolicy standard.</p>'}
+  ctl.push(legend(POLICY),{type:'switch',id:'dnsE',t:'Show DNS lookups',sub:'Every namespace\'s path to cluster DNS',on:!!state.dnsEdges});
+  say(...list('Open: no NetworkPolicy ('+open.length+')',open.map(n=>row(n.id,n.name,'Any pod may reach it, and it may reach anything, unless the other side says no','','warn')),'None.'));
+  if(part.length)say(...list('Partly restricted ('+part.length+')',part.map(n=>row(n.id,n.name,'Ingress '+(n.ingPols.length?Math.round(n.ingCov*100)+'%':'open')+', egress '+(n.egPols.length?Math.round(n.egCov*100)+'%':'open')+' of pods covered','','info'))));
+  const paths=A.reach.filter(r=>!r.dns);
+  say(...list('Paths policies allow ('+paths.length+')',paths.map(r=>row('edge:reach|'+r.from.id+'>'+r.to.id,r.from.name+' to '+r.to.name,'on '+pstr(r.ports)+'; '+r.pods.src+' of '+r.pods.srcT+' pods to '+r.pods.dst+' of '+r.pods.dstT+(r.by.length?'; '+r.by.join(', '):''),'',r.pods.src<r.pods.srcT||r.pods.dst<r.pods.dstT?'info':''))),
+   note('Worked out pod by pod: for each pair of namespaces, which pods\' policies let a connection out and which let it in, with named ports matched to the pods\' own ports and port ranges kept. A blue dot means only some pods on one side are covered. '+A.openPairs+' more pairs are open on both sides and not drawn. Not modeled: host-network pods, which no policy covers; ipBlock rules that happen to match pod addresses; and anything a CNI adds beyond the NetworkPolicy standard.'))}
  if(L==='egress'){const by=k=>A.egress.filter(e=>e.kind===k);
-  h+='<h3>No egress policy: anywhere</h3>'+(by('open').map(e=>row(e.ns.id,e.ns.name,'Its pods may send to any address','','warn')).join('')||'<p class="note">None.</p>');
-  h+='<h3>Public addresses, by policy</h3>'+(by('net').map(e=>row(e.ns.id,e.ns.name,e.by.join(', ')+' on '+pstr(e.ports||'any')+(e.except?', except '+e.except.length+' private ranges':''))).join('')||'<p class="note">None.</p>');
-  h+='<h3>Private ranges, by policy</h3>'+(by('lan').map(e=>row('ext:'+e.to,e.ns.name+' to '+e.to,e.by.join(', ')+' on '+pstr(e.ports||'any'))).join('')||'<p class="note">None.</p>');
-  h+='<h3>From the nodes</h3>'+row('ext:public','Image pulls',A.nodes.filter(n=>n.pods.length).length+' nodes pull '+new Set(A.pods.flatMap(p=>p.images)).size+' distinct images; no NetworkPolicy covers them')+A.zones.filter(z=>z.targets.some(t=>t.file)).map(z=>row('ext:resolver','DNS: '+(z.zone==='.'?'everything else':z.zone),'CoreDNS forwards to the node\'s /etc/resolv.conf')).join('');
+  say(...list('No egress policy: anywhere',by('open').map(e=>row(e.ns.id,e.ns.name,'Its pods may send to any address','','warn')),'None.'));
+  say(...list('Public addresses, by policy',by('net').map(e=>row(e.ns.id,e.ns.name,e.by.join(', ')+' on '+pstr(e.ports||'any')+(e.except?', except '+e.except.length+' private ranges':''))),'None.'));
+  say(...list('Private ranges, by policy',by('lan').map(e=>row('ext:'+e.to,e.ns.name+' to '+e.to,e.by.join(', ')+' on '+pstr(e.ports||'any'))),'None.'));
+  say(...list('From the nodes',[row('ext:public','Image pulls',A.nodes.filter(n=>n.pods.length).length+' nodes pull '+new Set(A.pods.flatMap(p=>p.images)).size+' distinct images; no NetworkPolicy covers them'),...A.zones.filter(z=>z.targets.some(t=>t.file)).map(z=>row('ext:resolver','DNS: '+(z.zone==='.'?'everything else':z.zone),'CoreDNS forwards to the node\'s /etc/resolv.conf'))]));
   const srcs=A.fx.filter(f=>/Repository$|^Bucket$/.test(f.kind)),prov=A.fx.filter(f=>f.kind==='Provider'),acme=A.issuers.filter(i=>i.type==='ACME'),bk={};srcs.forEach(f=>bk[f.kind]=(bk[f.kind]||0)+1);
-  if((srcs.length&&A.fluxSrc)||(prov.length&&A.fluxNotif)||(acme.length&&A.cmPod))h+='<h3>From add-ons</h3>'+(srcs.length&&A.fluxSrc?row(A.fluxSrc,'Flux sources',Object.entries(bk).map(([k,n])=>n+' '+k).join(', ')+', fetched by source-controller. URLs are not shown.'):'')+
-   (prov.length&&A.fluxNotif?row(A.fluxNotif,'Flux alerts',prov.map(p=>p.name+(p.ptype?' ('+p.ptype+')':'')).join(', ')+', sent by notification-controller'):'')+(acme.length&&A.cmPod?row(A.cmPod,'ACME issuers',acme.map(i=>i.kind+' '+i.name).join(', ')+', reached by cert-manager'):'')}
- if(L==='control'){h+='<h3>API server</h3>'+A.nodes.filter(n=>n.api).map(n=>row(n.id,n.short+' '+n.ip+':'+n.api,'Endpoint of Service default/kubernetes'+(A.apiSvc?' ('+A.apiSvc.cip+':443)':''))).join('');
-  h+='<h3>Admission webhooks</h3>'+(A.hooks.map(x=>row(x.id,x.name,x.kind.replace('WebhookConfiguration','')+' to '+x.targets.map(t=>t.ns+'/'+t.svc).join(', ')+(x.fail?'; failurePolicy Fail':''),'',A.st[x.id])).join('')||'<p class="note">None.</p>');
-  h+='<h3>APIServices</h3>'+(A.apis.map(x=>row(x.id,x.name,x.ns+'/'+x.svc,'',A.st[x.id])).join('')||'<p class="note">None.</p>');
-  h+='<h3>On every node</h3>'+A.nodes.map(n=>row(n.id,n.short,(n.sys||[]).map(s=>s.port+'/'+s.proto+' '+s.what).join(', '))).join('')}
- if(L==='dns'){h+='<h3>Zones cluster DNS forwards</h3>'+(A.zones.map(z=>row(z.targets[0]&&z.targets[0].svc?z.targets[0].svc.id:'ext:resolver',z.zone==='.'?'Everything else':z.zone,z.targets.map(t=>t.file?'the node\'s '+t.file:t.svc?t.svc.ns+'/'+t.svc.name+' ('+t.svc.cip+')':t.ip).join(', ')+'; '+z.src)).join('')||'<p class="note">No CoreDNS ConfigMap read.</p>');
-  const d53=A.pub.filter(p=>p.port===53);h+='<h3>DNS published on the nodes</h3>'+(d53.map(p=>row(p.whatId,p.node.ip+':53/'+p.proto,p.what)).join('')||'<p class="note">None on port 53.</p>');
+  const more=[...(srcs.length&&A.fluxSrc?[row(A.fluxSrc,'Flux sources',Object.entries(bk).map(([k,n])=>n+' '+k).join(', ')+', fetched by source-controller. URLs are not shown.')]:[]),
+   ...(prov.length&&A.fluxNotif?[row(A.fluxNotif,'Flux alerts',prov.map(p=>p.name+(p.ptype?' ('+p.ptype+')':'')).join(', ')+', sent by notification-controller')]:[]),
+   ...(acme.length&&A.cmPod?[row(A.cmPod,'ACME issuers',acme.map(i=>i.kind+' '+i.name).join(', ')+', reached by cert-manager')]:[])];
+  if(more.length)say(...list('From add-ons',more))}
+ if(L==='control'){say(...list('API server',A.nodes.filter(n=>n.api).map(n=>row(n.id,n.short+' '+n.ip+':'+n.api,'Endpoint of Service default/kubernetes'+(A.apiSvc?' ('+A.apiSvc.cip+':443)':'')))));
+  say(...list('Admission webhooks',A.hooks.map(x=>row(x.id,x.name,x.kind.replace('WebhookConfiguration','')+' to '+x.targets.map(t=>t.ns+'/'+t.svc).join(', ')+(x.fail?'; failurePolicy Fail':''),'',A.st[x.id])),'None.'));
+  say(...list('APIServices',A.apis.map(x=>row(x.id,x.name,x.ns+'/'+x.svc,'',A.st[x.id])),'None.'));
+  say(...list('On every node',A.nodes.map(n=>row(n.id,n.short,(n.sys||[]).map(s=>s.port+'/'+s.proto+' '+s.what).join(', ')))))}
+ if(L==='dns'){say(...list('Zones cluster DNS forwards',A.zones.map(z=>row(z.targets[0]&&z.targets[0].svc?z.targets[0].svc.id:'ext:resolver',z.zone==='.'?'Everything else':z.zone,z.targets.map(t=>t.file?'the node\'s '+t.file:t.svc?t.svc.ns+'/'+t.svc.name+' ('+t.svc.cip+')':t.ip).join(', ')+'; '+z.src)),'No CoreDNS ConfigMap read.'));
+  say(...list('DNS published on the nodes',A.pub.filter(p=>p.port===53).map(p=>row(p.whatId,p.node.ip+':53/'+p.proto,p.what)),'None on port 53.'));
   const hs=[...A.gws.flatMap(g=>g.listeners.filter(l=>l.host).map(l=>({id:g.id,h:l.host,s:'Gateway '+g.name+' listener '+l.name}))),...A.routes.flatMap(r=>r.hosts.map(x=>({id:r.id,h:x,s:r.kind+' '+r.ns+'/'+r.name}))),...A.ings.flatMap(i=>i.hosts.map(x=>({id:i.id,h:x,s:'Ingress '+i.ns+'/'+i.name})))];
-  h+='<h3>Hostnames routes serve ('+hs.length+')</h3>'+hs.map(x=>row(x.id,x.h,x.s)).join('');
-  if(A.kgSvc)h+='<h3>Names k8s_gateway answers ('+A.kgNames.length+')</h3><p class="note">Worked out the way k8s_gateway does: route and Ingress hostnames'+(A.kgZones.length?' in the zones cluster DNS forwards to it ('+A.kgZones.join(', ')+')':'')+', and each LoadBalancer Service as name.namespace.zone. Served by '+A.kgSvc.ns+'/'+A.kgSvc.name+'.</p>'+A.kgNames.map(x=>row(x.id,x.h,(x.ips.join(', ')||'no address yet')+'; '+x.src)).join('');
-  else h+='<p class="note">No DNS add-on was found that answers for these names.</p>'}
- if(L==='health'&&A.issues.length)h+='<details class="raw"><summary>'+(A.issues.length===1?'The finding':'All '+A.issues.length+' findings')+' behind this</summary>'+A.issues.map(i=>row(i.id,i.t,'','',i.sev)).join('')+'</details>';
- if(L==='health'&&A.certs.length)h+='<h3>Certificates ('+A.certs.length+')</h3>'+A.certs.map(c=>row(c.id,c.ns+'/'+c.name,c.dns.slice(0,3).join(', ')+(c.dns.length>3?' and '+(c.dns.length-3)+' more':''),c.days!==null?(c.days<0?'expired':c.days+' days'):'',A.st[c.id])).join('');
- if(L==='health'&&A.fx.length){const nss=[...new Set(A.fx.map(f=>f.ns||'flux-system'))];h+='<h3>Flux</h3>'+nss.map(ns=>{const fs=A.fx.filter(f=>(f.ns||'flux-system')===ns),nb=fs.filter(f=>f.ready==='False').length;return row('flux:'+ns,'Flux objects in '+ns,fs.length+(fs.length===1?' object; ':' objects; ')+(nb?nb+' not Ready':'all Ready'),'',A.st['flux:'+ns])}).join('')}
- const mi=h.indexOf(MK),ctl=mi<0?h:h.slice(0,mi),fnd=mi<0?'':h.slice(mi+MK.length);
+  say(...list('Hostnames routes serve ('+hs.length+')',hs.map(x=>row(x.id,x.h,x.s))));
+  if(A.kgSvc)say(H('Names k8s_gateway answers ('+A.kgNames.length+')'),note('Worked out the way k8s_gateway does: route and Ingress hostnames'+(A.kgZones.length?' in the zones cluster DNS forwards to it ('+A.kgZones.join(', ')+')':'')+', and each LoadBalancer Service as name.namespace.zone. Served by '+A.kgSvc.ns+'/'+A.kgSvc.name+'.'),rows(A.kgNames.map(x=>row(x.id,x.h,(x.ips.join(', ')||'no address yet')+'; '+x.src))));
+  else say(note('No DNS add-on was found that answers for these names.'))}
+ if(L==='health'&&A.issues.length)say({type:'more',t:(A.issues.length===1?'The finding':'All '+A.issues.length+' findings')+' behind this',items:A.issues.map(i=>row(i.id,i.t,'','',i.sev))});
+ if(L==='health'&&A.certs.length)say(...list('Certificates ('+A.certs.length+')',A.certs.map(c=>row(c.id,c.ns+'/'+c.name,c.dns.slice(0,3).join(', ')+(c.dns.length>3?' and '+(c.dns.length-3)+' more':''),c.days!==null?(c.days<0?'expired':c.days+' days'):'',A.st[c.id]))));
+ if(L==='health'&&A.fx.length){const nss=[...new Set(A.fx.map(f=>f.ns||'flux-system'))];say(...list('Flux',nss.map(ns=>{const fs=A.fx.filter(f=>(f.ns||'flux-system')===ns),nb=fs.filter(f=>f.ready==='False').length;return row('flux:'+ns,'Flux objects in '+ns,fs.length+(fs.length===1?' object; ':' objects; ')+(nb?nb+' not Ready':'all Ready'),'',A.st['flux:'+ns])})))}
  return{ctl,fnd}}
 function tracePath(id){
  const r=A.R[id];if(!r)return null;
@@ -336,4 +342,4 @@ function tracePath(id){
  const title=r.kind==='App'?r.name:r.kind==='Namespace'?r.name:r.name;
  return{rootId:id,ns:nsName,title,ids,edgeKeys,edges:edgesOut,hops};
 }
-return{lensesNow,edgeKinds,colorMode,lensEdges,neighbors,touchIds,edgesFor,tracePath,describe,describe0,lensPanel,colorLegend,worth,row,PRESET,LD,RF,BADK,edgeOf}}
+return{lensesNow,edgeKinds,colorMode,lensEdges,neighbors,touchIds,edgesFor,tracePath,describe,describe0,lensPanel,colorLegend,worth,PRESET,LD,RF,BADK,edgeOf}}

@@ -6,7 +6,7 @@ export const wb = (v) => esc(v).replace(/([./:])/g, '$1<wbr>');
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /* status words */
-export const STATUS_TEXT = { ok: 'OK', warn: 'WARN', bad: 'CRITICAL', down: 'DOWN', locate: 'LOCATING' };
+export const STATUS_TEXT = { ok: 'OK', warn: 'Warn', bad: 'Critical', down: 'Down', locate: 'Locating' };
 
 /* utilization ramp: green → amber → orange → red */
 const RAMP = [[0, [61, 220, 132]], [0.5, [255, 194, 51]], [0.75, [255, 138, 31]], [1, [255, 77, 94]]];

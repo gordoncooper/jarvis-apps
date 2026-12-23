@@ -15,7 +15,7 @@ import { validateLab, assertLab, LAB_SCHEMA, LAB_MODELS, DEFAULT_NODE_MODEL, reg
 import { setDropInRoot } from './core/assets.js';
 import { ALTS, ALL_METRICS, NET_LENSES } from './world/atlas.js';
 
-export const VERSION = '0.3.0';
+export const VERSION = '0.3.1';
 export { sampleSource, httpSource, itemsOf, DUMP_COMMAND, validateLab, assertLab, LAB_SCHEMA, LAB_MODELS, DEFAULT_NODE_MODEL, registerModel, registerCatalog, modelSpec };
 
 /** The three elevations, lowest first. */
@@ -32,7 +32,7 @@ const DEFAULTS = {
   view: null,              // where to start: { elevation, lens, mode }
   chrome: 'full',          // 'full': Atlas's own panels · 'bare': only the world, for an app with its own panels
   dataDialog: true,        // let the user load a kubectl dump from a file (stays in the tab)
-  storage: 'local',        // where preferences live (X-ray): 'local' (localStorage), false (memory), or { get, set }
+  storage: 'local',        // where preferences live (X-ray, theme): 'local' (localStorage), false (memory), or { get, set }
   storageKey: 'jarvis.atlas.',
   assetsBase: null,        // where the drop-in models are served (default: ./drop-ins/ next to the page)
   pixelRatio: 0,           // a fixed render scale, or 0 for the device's
