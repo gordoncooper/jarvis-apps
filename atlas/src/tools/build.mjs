@@ -4,7 +4,7 @@
 //                                                and tree-shaken, code-split), atlas.css, atlas.d.ts, drop-ins/,
 //                                                schema/
 //                                     dist/app/  the standalone page (index.html), the same code
-//   node tools/build.mjs --artifact   pub/       the standalone page for a claude.ai artifact: no .glb served
+//   node tools/build.mjs --artifact   pub/       a single-file standalone page: no .glb served
 //                                                there, so the models ship as base64 JSON only
 //
 // Models are meshopt-compressed with gltfpack (lossless geometry; node names and materials kept, so the
