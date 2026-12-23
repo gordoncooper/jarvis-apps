@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Pins in this repository: GitHub Actions by commit (core's app-check Action included). Nothing merges on its own.",
+  "description": "Pins in this repository: GitHub Actions by commit (core's app-check Action included), plus upstream OCI charts and container images in each app folder. Nothing merges on its own.",
   "extends": [
     "config:recommended",
     "helpers:pinGitHubActionDigests"
@@ -9,6 +9,12 @@
   "ignorePaths": [
     "**/src/**"
   ],
+  "kubernetes": {
+    "description": "Container images in deploy/ app manifests.",
+    "managerFilePatterns": [
+      "/^[^/]+\\/deploy\\/.+\\.ya?ml$/"
+    ]
+  },
   "packageRules": [
     {
       "description": "Core's app-check Action follows core releases: read that release's notes in core's CHANGELOG.md before merging.",
@@ -16,6 +22,61 @@
         "gordoncooper/jarvis"
       ],
       "groupName": "jarvis core"
+    },
+    {
+      "description": "App upstream chart and image bumps require a VERSION bump in the same PR (checked by ci/check-versions), so hold them in the Dependency Dashboard until ready to review and bump VERSION.",
+      "matchFileNames": [
+        "*/app.yaml",
+        "*/deploy/**"
+      ],
+      "dependencyDashboardApproval": true,
+      "pinDigests": true,
+      "prBodyNotes": [
+        "Bump `<app>/VERSION` and review upstream release notes before merging (`ci/check-versions` requires a version bump when a tagged app changes)."
+      ]
+    },
+    {
+      "description": "Keep hermes-agent's upstream Helm chart and container image digest pins moving together in one PR.",
+      "matchDepNames": [
+        "ghcr.io/jyje/hermes-agent-helm/hermes-agent",
+        "nousresearch/hermes-agent"
+      ],
+      "groupName": "hermes-agent upstream"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "OCI Helm charts in <app>/app.yaml (spec.chart url, version, and optional sha256 digest).",
+      "managerFilePatterns": [
+        "/^[^/]+\\/app\\.yaml$/"
+      ],
+      "matchStrings": [
+        "url:\\s+oci://(?<depName>\\S+)\\n\\s+version:\\s+\"?(?<currentValue>[^\\s\"]+)\"?(?:\\n\\s+digest:\\s+\"?(?<currentDigest>sha256:[a-f0-9]+)\"?)?"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Digest-pinned Helm values images (repository + tag: <tag>@sha256:...) in <app>/app.yaml.",
+      "managerFilePatterns": [
+        "/^[^/]+\\/app\\.yaml$/"
+      ],
+      "matchStrings": [
+        "repository:\\s+\"?(?<depName>[^\\s\"]+)\"?\\n\\s+tag:\\s+\"?(?<currentValue>[^@\\s\"]+)@(?<currentDigest>sha256:[a-f0-9]+)\"?"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Digest-pinned inline images (image: <repo>:<tag>@sha256:...) in <app>/app.yaml (for example extraContainers / extraInitContainers).",
+      "managerFilePatterns": [
+        "/^[^/]+\\/app\\.yaml$/"
+      ],
+      "matchStrings": [
+        "image:\\s+\"?(?<depName>[^:\\s\"]+):(?<currentValue>[^@\\s\"]+)@(?<currentDigest>sha256:[a-f0-9]+)\"?"
+      ],
+      "datasourceTemplate": "docker"
     }
   ]
 }
