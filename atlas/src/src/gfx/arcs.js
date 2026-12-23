@@ -19,8 +19,8 @@ const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const VS = `
 attribute float aT; attribute float aSide;
 attribute vec3 aA; attribute vec3 aB; attribute vec3 aCol; attribute vec4 aP; attribute vec4 aQ; attribute vec3 aW;
-uniform float uTime, uSway;
-varying float vT, vSide; varying vec3 vCol; varying vec4 vP, vQ;
+uniform float uTime, uSway, uPx;
+varying float vT, vSide, vThin; varying vec3 vCol; varying vec4 vP, vQ;
 void main(){
   float d = distance(aA, aB);
   float lift = aP.y > 0. ? aP.y : min(8., .8 + d * .15);
@@ -31,13 +31,16 @@ void main(){
   float sw = sin(uTime * .8 + t * 5. + aQ.x * 6.2832) * .14 * sin(3.14159 * t) * uSway * min(1., d / 12.);
   p.x += sw; p.z += sw * .6;
   vec3 side = normalize(cross(tg, normalize(cameraPosition - p)) + vec3(1e-6));
-  p += side * aSide * aP.x * (aP.z > 1.5 ? 2.2 : aP.z > .9 ? 1. : .8);
+  // never thinner than about a pixel and a half: a thinner ribbon breaks into dots. It dims instead.
+  float w = aP.x * (aP.z > 1.5 ? 2.2 : aP.z > .9 ? 1. : .8), least = distance(cameraPosition, p) * uPx * .8;
+  vThin = min(1., w / least);
+  p += side * aSide * max(w, least);
   vT = t; vSide = aSide; vCol = aCol; vP = aP; vQ = aQ;
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
 }`;
 const FS = `
 uniform float uTime, uFade;
-varying float vT, vSide; varying vec3 vCol; varying vec4 vP, vQ;
+varying float vT, vSide, vThin; varying vec3 vCol; varying vec4 vP, vQ;
 void main(){
   float grow = clamp((uTime - vQ.y) / .55, 0., 1.);
   if (vT > grow * grow * (3. - 2. * grow)) discard;
@@ -48,7 +51,7 @@ void main(){
   float x = fract(tDir * n - uTime * sp * 3.2 / len * n + vQ.x);
   float pulse = step(0.001, sp) * (pow(x, 16.) * 1.6 + pow(x, 4.) * .25);
   float lit = vP.z;
-  float a = edge * (.2 + pulse) * lit * uFade;
+  float a = edge * (.2 + pulse) * lit * uFade * mix(.55, 1., vThin);
   if (vQ.w > .5) a *= .3 + .7 * smoothstep(-.2, .2, sin(uTime * 5.2));      // broken: an alarm blink, so it never reads as a risk color
   gl_FragColor = vec4(vCol, a);
 }`;
@@ -62,7 +65,7 @@ export function createArcs(parent) {
   const index = new THREE.Uint16BufferAttribute(idx, 1);
   const mat = new THREE.ShaderMaterial({
     vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-    uniforms: { uTime: { value: 0 }, uFade: { value: 1 }, uSway: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uFade: { value: 1 }, uSway: { value: 1 }, uPx: { value: 0.001 } },
   });
   const mesh = new THREE.Mesh(new THREE.InstancedBufferGeometry(), mat);
   mesh.frustumCulled = false; mesh.renderOrder = 6; mesh.layers.enable(GLOW_LAYER);

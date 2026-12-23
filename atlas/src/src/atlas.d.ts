@@ -55,6 +55,8 @@ export interface Telemetry {
   t: number;
   simulated?: boolean;
   dev: Record<string, NodeMetrics | SwitchMetrics>;
+  /** By '<namespace>/<name>': what each pod uses now (millicores, MiB, kb/s). The Floor's columns; no history. */
+  pods?: Record<string, { cpu_m: number; mem_mi: number; rx_kbps: number; tx_kbps: number }>;
   alerts?: Record<string, { sev: 'warn' | 'bad'; t: string }[]>;
   totals: { watts: number; cpu: number; ew: number };
   uplink?: { util: number };
@@ -64,7 +66,7 @@ export interface NodeMetrics {
   cpu: number; mem: number; temp: number; rx: number; tx: number; w: number;   // %, %, °C, Gb/s, Gb/s, W
   gpu?: boolean;
   /** net: rx + tx, Gb/s */
-  h: { cpu: ArrayLike<number>; temp: ArrayLike<number>; net: ArrayLike<number>; w: ArrayLike<number> };
+  h: { cpu: ArrayLike<number>; net: ArrayLike<number>; mem?: ArrayLike<number>; temp?: ArrayLike<number>; disk?: ArrayLike<number>; w?: ArrayLike<number> };
 }
 export interface SwitchMetrics {
   kind: 'switch';

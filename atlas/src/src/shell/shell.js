@@ -1,5 +1,5 @@
-// shell/shell.js: the interface around the world: the elevation rail, the floating panels and inspector, the
-// timeline, the top bar, search and commands, keys, back and forward, help and the data dialog.
+// shell/shell.js: the interface around the world: what needs attention, the elevations, the floating panels and
+// inspector, the timeline, the top bar, search and commands, keys, back and forward, help and the data dialog.
 //
 // createShell(root, options) builds all of it inside one root element, starts the data source, and returns
 // the pieces the public API (src/index.js) is made of. Nothing here touches the page outside the root except
@@ -11,7 +11,9 @@ import { row as rowHTML, cardHTML, tilesHTML, drawSparks, copyText } from './wid
 import { sampleSource, itemsOf, DUMP_COMMAND } from '../data/source.js';
 import { LAB_MODELS, modelSpec } from '../data/lab.js';
 import { createStage } from '../gfx/stage.js';
-import { createAtlas, ALTS, ALL_METRICS, metricsFor, NET_LENSES } from '../world/atlas.js';
+import { createAtlas, ALTS, ALL_METRICS, metricsFor, NET_LENSES, podUse } from '../world/atlas.js';
+import { layerOf, LAYER_C } from '../world/layout.js';
+import { workloadOf } from '../data/incidents.js';
 import { EK } from '../world/net.js';
 import { KEY_HTML } from '../world/key.js';
 import { createTimeline } from './timeline.js';
@@ -56,7 +58,7 @@ try {
 }
 stageEl.dataset.loading = 'loading';
 // the panels floating over the world, in canvas pixels: labels keep off them
-const panelRects = () => { const c = stage.canvas.getBoundingClientRect(); return ['#top', '#left', '#right', '#tl', '#alti', '#nav', '#camtools', '#fndPill'].map((s) => $(s)).filter((el) => el && el.getClientRects().length).map((el) => { const r = el.getBoundingClientRect(); return { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height }; }); };
+const panelRects = () => { const c = stage.canvas.getBoundingClientRect(); return ['#top', '#left', '#right', '#tl', '#nav', '#camtools'].map((s) => $(s)).filter((el) => el && el.getClientRects().length).map((el) => { const r = el.getBoundingClientRect(); return { x: r.left - c.left, y: r.top - c.top, w: r.width, h: r.height }; }); };
 W = createAtlas({ stage, store, labelsEl, blockers: panelRects, prefs: opts.prefs });
 if (opts.debug) window.__atlas = { store, stage, W };      // for tests and the console
 requestAnimationFrame(() => !dead && layoutInsets());
@@ -77,7 +79,12 @@ function onHover(e) {
   tip.hidden = !t;
   if (t) { const rr = root.getBoundingClientRect(); tip.textContent = t; tip.style.left = Math.min(e.clientX - rr.left + 14, rr.width - tip.offsetWidth - 8) + 'px'; tip.style.top = e.clientY - rr.top + 16 + 'px'; }
 }
-labelsEl.addEventListener('click', (e) => { const b = e.target.closest('.lb[data-id]'); if (b && !/^(band:|pending)/.test(b.dataset.id)) store.select(b.dataset.id, { from: 'label' }); });
+labelsEl.addEventListener('click', (e) => {
+  const id = e.target.closest('.lb[data-id]')?.dataset.id;
+  if (!id || /^(band:|pending)/.test(id)) return;
+  if (id.startsWith('inc:')) { const x = store.incidents.find((q) => 'inc:' + q.key === id); if (x) go(x.id); return; }
+  store.select(id.startsWith('top:') ? W.topOf(id) : id, { from: 'label' });
+});
 
 /* ---------------- panels and the camera's free space ---------------- */
 function layoutInsets(instant = false) {
@@ -87,14 +94,14 @@ function layoutInsets(instant = false) {
   const small = w <= 760, rect = (sel) => { const r = $(sel).getBoundingClientRect(); return { left: r.left - rr.left, right: r.right - rr.left, top: r.top - rr.top, bottom: r.bottom - rr.top }; };
   const shown = (sel) => $(sel).getClientRects().length > 0;
   const L = root.classList.contains('noleft') || !shown('#left') ? null : rect('#left'), R = root.classList.contains('noright') || !shown('#right') ? null : rect('#right');
-  const al = shown('#alti') ? rect('#alti') : { right: 0, top: h }, cam = shown('#camtools') ? rect('#camtools') : { left: w };
+  const cam = shown('#camtools') ? rect('#camtools') : { left: w };
   const top = shown('#top') ? rect('#top').bottom : 0, tl = shown('#tl') ? rect('#tl').top : h;
-  // the back/forward pill floats in the world: it does not push the middle down
+  // the navigation bar floats in the world: it does not push the middle down, except where it spans the width
   stage.insets({
-    l: small ? 0 : Math.max(L ? L.right : 0, al.right),
+    l: small ? 0 : L ? L.right : 0,
     r: small ? 0 : Math.max(R ? w - R.left : 0, w - cam.left),
-    t: top,
-    b: h - (small ? Math.min(tl, al.top) : tl),
+    t: small ? rect('#nav').bottom : top,
+    b: h - (small ? Math.min(tl, cam.top ?? tl, R ? R.top : tl) : tl),
   }, { instant });
   W.labels.resetSizes();
 }
@@ -108,7 +115,8 @@ function syncRight() {
   const hide = focusMode || (!store.sel && !pinned);
   if (root.classList.contains('noright') !== hide) { root.classList.toggle('noright', hide); layoutInsets(); }
 }
-$('#fndPill').addEventListener('click', () => { pinned = true; renderRight(); syncRight(); commit(); });
+const openFindings = () => { store.select(null); pinned = true; renderRight(); syncRight(); commit(); };
+$('#statusBtn').addEventListener('click', () => { if (!W.built) return; if (pinned && !store.sel) { pinned = false; syncRight(); commit(); } else openFindings(); });
 root.classList.add('noright');
 if (root.getBoundingClientRect().width <= 760) { root.classList.add('noleft'); root.querySelector('.unfold.left').hidden = false; }
 
@@ -168,14 +176,15 @@ on(window, 'mouseup', (e) => { if ((e.button === 3 || e.button === 4) && keysOn(
 function crumbs() {
   if (!W.built) return [];
   const a = W.st.alt, A = W.A, lens = W.net.lensesNow().find((l) => l.id === W.st.lens);
-  const out = [{ t: ALTS[a].t + (a === 2 && lens ? ' · ' + lens.t : ''), top: 1 }];
+  const out = a === 2 && lens ? [{ t: lens.t, top: 1 }] : [];
   const id = store.sel; if (!id) return out;
   const r = A.R[id], dv = W.hw.byId(id);
   let parent = null;
   if (r?.kind === 'Pod') parent = a === 2 ? 'ns:' + r.ns : r.node?.id ?? null;
   else if (r?.ns && r.kind !== 'Namespace' && a === 2) parent = 'ns:' + r.ns;
   if (parent && A.R[parent]) out.push({ t: A.R[parent].short || A.R[parent].name, id: parent });
-  const d = dv && !dv.nodeRec ? { t: dv.name, k: 'Switch' } : id === 'lab:router' ? { t: 'Router · LAN', k: 'Lab' } : W.net.describe0(id);
+  const arc = /^(seg:|phys\|)/.test(id) && W.arcOf(id), nm = (x) => W.hw.byId(x)?.name ?? (x === 'lab:router' ? 'Router · LAN' : W.net.describe0(x).t);
+  const d = arc ? { t: nm(arc.ids[0]) + ' to ' + nm(arc.ids[1]), k: 'Path' } : dv && !dv.nodeRec ? { t: dv.name, k: 'Switch' } : id === 'lab:router' ? { t: 'Router · LAN', k: 'Lab' } : W.net.describe0(id);
   out.push({ t: (d.t || id).replace(/^[^/]+\//, r?.kind === 'Pod' || r?.ns ? '' : '$&'), k: (d.k || '').replace(/ ·.*/, ''), cur: 1 });
   return out;
 }
@@ -210,12 +219,15 @@ $('#camtools').addEventListener('click', (e) => {
 stage.canvas.addEventListener('pointerup', camTouch);
 stageEl.addEventListener('wheel', camTouch, { passive: true });
 
-/* ---------------- the elevation rail ---------------- */
+/* ---------------- the elevations ---------------- */
 function renderAlti() {
   const a = W.st.alt;
-  $('#alti').innerHTML = [2, 1, 0].map((i, k) => `${k ? '<span class="rail" aria-hidden="true"></span>' : ''}<button type="button" data-alt="${i}" aria-current="${a === i}" ${i === 0 && !W.hasLab ? 'disabled title="No lab layout for this cluster"' : `title="${esc(ALTS[i].t)} (${i === 2 ? '↑' : i === 0 ? '↓' : '↑↓'})"`}><i></i><span>${esc(ALTS[i].t)}</span></button>`).join('') + '<kbd>↑↓</kbd>';
+  $('#alti').innerHTML = [0, 1, 2].map((i) => `<button type="button" data-alt="${i}" aria-current="${a === i}" ${i === 0 && !W.hasLab ? 'disabled title="No lab layout for this cluster"' : `title="${esc(ALTS[i].d)} (${i === 2 ? '↑' : i === 0 ? '↓' : '↑ ↓'})"`}>${esc(ALTS[i].t)}</button>`).join('');
 }
-$('#alti').addEventListener('click', (e) => { const b = e.target.closest('[data-alt]'); if (b && !b.disabled) W.setAlt(+b.dataset.alt); });
+$('#alti').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-alt]'); if (!b || b.disabled) return;
+  if (+b.dataset.alt === W.st.alt) { store.select(null, { from: 'crumb' }); W.reset(); commit(true); } else W.setAlt(+b.dataset.alt);
+});
 
 /* ---------------- left panel: what this elevation is about, and its controls ---------------- */
 const modelLabel = (dv) => modelSpec(dv.model)?.label || dv.d?.manifest?.name || dv.model;
@@ -232,7 +244,7 @@ function nodeBadges(nr) {
   return tags.join('');
 }
 function devRows(list) {
-  return `<div class="devlist">${list.map((dv) => `<button type="button" class="dev" data-go="${esc(dv.id)}" aria-current="${store.sel === dv.id}"><span class="dot"></span><b>${esc(dv.nodeRec?.short || dv.name)}${nodeBadges(dv.nodeRec)}<small>${esc(dv.kind === 'node' ? dv.ip : modelLabel(dv))}</small></b><em class="num"></em><span class="mb"><i></i></span></button>`).join('')}</div>`;
+  return `<div class="devlist">${list.map((dv) => `<button type="button" class="dev" data-go="${esc(dv.id)}" aria-current="${store.sel === dv.id}" title="${esc(dv.kind === 'node' ? dv.ip : modelLabel(dv))}"><span class="dot"></span><b>${esc(dv.nodeRec?.short || dv.name)}${nodeBadges(dv.nodeRec)}</b><em class="num"></em><span class="mb"><i></i></span></button>`).join('')}</div>`;
 }
 let lastMetricSig = '';
 function activeMetrics() { return metricsFor(store.metrics); }
@@ -249,35 +261,30 @@ function metricSeg() {
   const list = syncMetricMode();
   lastMetricSig = list.map((x) => x.id).join(',');
   const m = list.find((x) => x.id === W.st.mode) || list[0];
-  return `<h3>Color by</h3><div class="seg" role="group" aria-label="Metric">${list.map((x, i) => `<button type="button" data-mode="${x.id}" aria-pressed="${W.st.mode === x.id}" title="${esc(x.t)} (${i + 1})">${esc(x.b || x.t)}</button>`).join('')}</div>
+  return `<h3>Color by</h3><div class="seg${list.length > 5 ? ' three' : ''}" role="group" aria-label="Metric">${list.map((x, i) => `<button type="button" data-mode="${x.id}" aria-pressed="${W.st.mode === x.id}" title="${esc(x.t)} (${i + 1})">${esc(x.b || x.t)}</button>`).join('')}</div>
   <div class="ramp"><div class="g" style="background:${rampGradient()}"></div><div class="ax"><span>${esc(m.axis[0])}</span><span>${esc(m.axis[1])}</span></div></div>`;
 }
 const sw = (id, t, sub, on) => `<label class="sw"><input type="checkbox" id="${id}"${on ? ' checked' : ''}><span class="knob"></span><span>${esc(t)}<small>${esc(sub)}</small></span></label>`;
 function renderLeft() {
   if (!W.built) return;
   const a = W.st.alt, A = W.A, hw = W.hw;
-  let h = `<h1 class="ph">${esc(ALTS[a].t)}</h1><p class="pd">${esc(ALTS[a].d)}</p>`;
+  let h = '';
   if (a === 0) {
     const synth = !!W.lab?.synthetic;
     h += metricSeg() + `<h3>${synth ? 'Logical shelf (inferred)' : 'On the shelf'}</h3>` + devRows(hw.devices) +
       `<div class="toggles">${sw('tFlows', 'Flows', 'Traffic on the Ethernet, power on the cords', W.st.flows)}${sw('tLabels', 'Labels', 'Names and readings over each box', W.st.labels)}</div>
-      <p class="note">${synth ? 'Logical shelf inferred from Kubernetes nodes and GPUs. Physical cabling cannot be read from the cluster.' : 'Cabling and which box is which come from the env\'s lab layout file: they cannot be read from Kubernetes.'}</p>`;
+      <p class="note">${synth ? 'Inferred from the cluster\'s nodes and GPUs. Kubernetes cannot see the real cabling.' : 'Boxes and cabling come from the lab layout file. Kubernetes cannot see them.'}</p>`;
   } else if (a === 1) {
     const nodes = hw.devices.filter((d) => d.kind === 'node'), sws = hw.devices.filter((d) => d.kind !== 'node');
-    const activeM = ALL_METRICS.find((x) => x.id === W.st.mode) || ALL_METRICS[0];
-    const cableNote = W.lab?.synthetic
-      ? 'The lines show logical switch links inferred from the cluster\'s nodes, pulsing with each node\'s traffic.'
-      : W.hasLab
-        ? 'The lines are the real cables, pulsing with each link\'s traffic.'
-        : 'This cluster has no lab layout, so its nodes are drawn as generic machines.';
-    h += metricSeg() + `<h3>Nodes</h3>` + devRows(nodes) + (sws.length ? `<h3>Switches</h3>` + devRows(sws) : '') +
+    h += metricSeg() + `<h3>Pods using the most <span id="useWhat"></span></h3><div class="uses" id="uses"></div>
+      <div class="legend layers">${[...new Set(A.pods.filter((p) => !p.svclb).map((p) => layerOf(A.nsMap[p.ns])))].sort().map((k) => `<span><i style="background:#${LAYER_C[k].toString(16).padStart(6, '0')}"></i>${esc(['System', 'Platform', 'Apps', A.detect.jarvis ? 'Other' : 'Workloads'][k])}</span>`).join('')}</div>
+      <h3>Machines</h3>` + devRows([...nodes, ...sws]) +
       (W.pending.length ? `<h3>Not scheduled</h3>${W.pending.map((p) => rowHTML(p.id, p.name, p.ns + (p.phase ? ' · ' + p.phase : ''), '', 'warn')).join('')}` : '') +
-      `<div class="toggles">${sw('tLabels', 'Labels', 'Node names and readings', W.st.labels)}</div>
-      <p class="note">Each pod stands on the node that runs it: white, pink on the host network, amber or red when it is unhealthy. The glow under a node is its ${esc(activeM.t.toLowerCase())}. ${cableNote}</p>`;
+      `<div class="toggles">${sw('tLabels', 'Labels', 'Names and readings', W.st.labels)}</div>`;
   } else {
     const ls = W.net.lensesNow();
     const badge = (l) => {
-      if (l.id === 'health') { const n = A.issues.length; return `<span class="badge${!n ? ' ok' : A.issues.some((i) => i.sev === 'bad') ? '' : ' warn'}">${n}</span>`; }
+      if (l.id === 'health') { const xs = store.incidents, n = xs.length; return `<span class="badge${!n ? ' ok' : xs.some((i) => i.sev === 'bad') ? '' : ' warn'}">${n}</span>`; }
       if (l.id === 'jarvis') { const n = A.japps.reduce((t, x) => t + x.find.filter((f) => f.sev !== 'info').length, 0); return `<span class="badge${!n ? ' ok' : A.japps.some((x) => x.sev === 'bad') ? '' : ' warn'}">${n}</span>`; }
       return '';
     };
@@ -303,6 +310,20 @@ function refreshLeft() {
     b.querySelector('em').textContent = store.metrics ? m.txt : '–';
     const i = b.querySelector('.mb i'); i.style.width = (clamp(m.x, 0, 1) * 100).toFixed(1) + '%'; i.style.background = rampCSS(m.x);
   });
+  const box = leftBody.querySelector('#uses'); if (!box) return;
+  const u = podUse(W.st.mode), U = W.use, A = W.A, top = U.list.slice(0, 6).filter((x) => x.v > 0);
+  leftBody.querySelector('#useWhat').textContent = u.t;
+  // rows are reused in place, so a click never lands on one that was just replaced
+  if (box.firstElementChild?.matches('.note')) box.innerHTML = '';
+  while (box.children.length > top.length) box.lastChild.remove();
+  while (box.children.length < top.length) box.insertAdjacentHTML('beforeend', '<button type="button" class="use"><b></b><em class="num"></em><span class="mb"><i></i></span></button>');
+  top.forEach((x, k) => {
+    const el = box.children[k], sick = A.st[x.p.id], set = (n, v) => { if (n.textContent !== v) n.textContent = v; };
+    el.dataset.go = x.p.id; el.title = `${x.p.ns}/${x.p.name}`;
+    set(el.querySelector('b'), `${workloadOf(x.p)} · ${x.p.node?.short ?? 'no node'}`); set(el.querySelector('em'), u.fmt(x.v));
+    const i = el.querySelector('i'); i.style.width = (x.v / U.max * 100).toFixed(1) + '%'; i.style.background = sick === 'bad' ? 'var(--crit)' : '#' + LAYER_C[layerOf(A.nsMap[x.p.ns])].toString(16).padStart(6, '0');
+  });
+  if (!top.length) box.innerHTML = `<p class="note">${store.playT != null ? 'Pod readings are live only: they have no history to replay.' : store.metrics?.pods ? 'No readings yet.' : 'No pod telemetry for this cluster.'}</p>`;
 }
 leftBody.addEventListener('click', (e) => {
   const t = e.target.closest('[data-mode],[data-lens],[data-preset],[data-group],[data-color],[data-go]'); if (!t) return;
@@ -345,11 +366,11 @@ function card(id) {
       rows: l ? [['Cabled to', `${W.hw.devices.find((d) => d.key === l.a[0])?.name || l.a[0]} ${l.a[1]}`], ['Link', l.speed], ['Peer', l.peer || 'not named']] : [], actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   if (id.startsWith('seg:')) {
-    const a = W.arcOf(id), fs = a ? a.edges.map((k) => W.FL.find((f) => f.key === k)).filter(Boolean) : [];
+    const a = W.arcOf(id), rail = a?.ids[0] === 'bus:np', deck = a?.ids[1].startsWith('ns:'), fs = a ? a.edges.map((k) => W.FL.find((f) => f.key === k)).filter(Boolean) : [];
     const nm = (x) => W.hw.byId(x)?.name ?? (x === 'lab:router' ? 'Router · LAN' : W.net.describe0(x).t);
     return { kind: 'Cable · ' + (a ? EK[a.k].t : ''), title: a ? nm(a.ids[0]) + ' to ' + nm(a.ids[1]) : id,
-      made: 'One stretch of cable that several paths share. Selecting it lights every path that runs through it.',
-      rows: [['Carries', fs.map((f) => f.meta.t).join('\n')], ['Read from', 'The lab layout for the cabling; ' + (fs[0] ? W.net.RF[fs[0].k] : '')]], actions: [{ act: 'fly', t: 'Fly to it' }] };
+      made: rail ? 'Every node opens these ports, so they are drawn once. Select a Service or a node to see its own paths.' : deck ? 'Several paths between the same two places, drawn as one. Select either end to see each of them.' : 'One stretch of cable that several paths share. Selecting it lights every path that runs through it.',
+      rows: [['Carries', [...new Set(fs.map((f) => (rail ? f.meta.t.replace(/^NodePort on \S+ to /, '') + ' on ' + f.meta.ports : f.meta.t)))].join('\n')], ['Read from', (rail || deck ? '' : 'The lab layout for the cabling; ') + (fs[0] ? W.net.RF[fs[0].k] : '')]], actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   const d = dv && !dv.nodeRec
     ? { k: W.lab?.synthetic ? 'Switch (inferred)' : 'Switch', t: dv.name,
@@ -364,13 +385,17 @@ function card(id) {
     const why = s.why.filter((w) => !/Ready|NetworkUnavailable/.test(w.t));
     if (why.length) c.sections.push({ h: 'Alerts', html: why.map((w) => `<div class="li ${w.sev}">${esc(w.t)}</div>`).join('') });
   } else if (A.st[id]) c.status = { s: A.st[id], t: STATUS_TEXT[A.st[id]] };
-  const a = W.st.alt;
+  const a = W.st.alt, inc = store.incidentOf(id);
+  if (inc && inc.sev !== 'info') c.incident = inc;
   if (dv) {
     c.rows.unshift(['Hardware', modelLabel(dv) + ' · ' + dv.key + (dv.layout.extras ? ', ' + dv.layout.extras.map((e) => e.name).join(', ') : '') + (W.lab.synthetic ? ' (inferred)' : '')]);
     c.tiles = tiles(dv);
     if (dv.kind === 'node' && r) {
       const pods = r.pods.filter((p) => !p.svclb), lb = r.pods.length - pods.length;
-      if (pods.length) c.sections.push({ h: `Pods (${pods.length}${lb ? ` and ${lb} svclb` : ''})`, html: `<div class="pods">${pods.map((p) => `<button type="button" class="pod" data-go="${esc(p.id)}" title="${esc(p.ns + '/' + p.name)}"><i style="background:${A.st[p.id] === 'bad' ? '#ff4d5e' : A.st[p.id] === 'warn' ? '#ffc233' : p.hostNet ? '#ff6fb5' : '#dde5f0'}"></i>${esc(p.name.replace(/-[a-z0-9]{8,10}-[a-z0-9]{5}$/, ''))}</button>`).join('')}</div>` });
+      if (pods.length) {
+        const u = podUse(W.st.mode), S = store.metrics?.pods, use = (p) => (S?.[`${p.ns}/${p.name}`] ? u.of(S[`${p.ns}/${p.name}`]) : 0), max = Math.max(1e-6, ...pods.map(use));
+        c.sections.push({ h: `Pods (${pods.length}${lb ? ` and ${lb} svclb` : ''})`, sub: S ? `by ${u.t}` : '', live: 1, html: `<div class="uses">${pods.slice().sort((p, q) => use(q) - use(p)).map((p) => `<button type="button" class="use" data-go="${esc(p.id)}" title="${esc(p.ns + '/' + p.name)}"><b>${A.st[p.id] !== 'ok' && A.st[p.id] ? `<span class="sev ${A.st[p.id]}"></span>` : ''}${esc(workloadOf(p))}</b><em class="num">${S ? esc(u.fmt(use(p))) : ''}</em><span class="mb"><i style="width:${(use(p) / max * 100).toFixed(1)}%;background:#${LAYER_C[layerOf(A.nsMap[p.ns])].toString(16).padStart(6, '0')}"></i></span></button>`).join('')}</div>` });
+      }
     }
     const x = store.at(dv.key);
     if (x?.ports) c.sections.push({ h: 'Ports', html: `<table class="pt"><thead><tr><th>Port</th><th>To</th><th>Link</th><th class="r">Load</th></tr></thead><tbody>${Object.entries(x.ports).map(([p, v]) => { const pct = Math.round(v.util * 100); const lbl = pct > 0 ? `${pct}%` : v.active && v.gbps != null ? (v.gbps >= 0.001 ? `${Math.round(v.gbps * 1000)} Mb/s` : '<1%') : '0%'; return `<tr><td>${p}</td><td>${esc(hw.devices.find((q) => q.key === v.peer)?.name || v.peer || '')}</td><td>${esc(v.link)}</td><td class="r"><span class="ub"><i style="width:${(clamp(v.util, 0, 1) * 100).toFixed(0)}%;background:${rampCSS(v.util)}"></i></span>${lbl}</td></tr>`; }).join('')}</tbody></table>` });
@@ -406,6 +431,7 @@ function card(id) {
       if (kbps < 0) c.tiles = null;
     }
     if (r.gpuClaim) c.rows.unshift(['GPU', `${r.gpuClaim.product}${r.gpuClaim.memory ? ' (' + r.gpuClaim.memory + ')' : ''}`]);
+    c.rows = c.rows.filter(([k]) => k !== 'Node');
     if (r.node) c.rows.unshift(['Runs on', r.node.name + ' · ' + r.node.ip]);
     if (r.node) c.actions.push({ act: 'node', t: 'Its node' });
     c.actions.push(a === 2 ? { act: 'alt1', t: 'Down to its node' } : { act: 'alt2', t: 'Up to its namespace' });
@@ -423,9 +449,18 @@ function card(id) {
   }
   if ((!dv || a !== 0) && W.placed(id)) c.actions.unshift({ act: 'fly', t: 'Fly to it' });
   c.actions.push({ act: 'xray', t: 'X-ray', pressed: W.st.xray });
+  // the few facts people look for first; the rest one click away
+  const first = FIRST[r?.kind];
+  if (first && c.rows.length > first.length + 1) { c.more = c.rows.filter(([k]) => !first.includes(k)); c.rows = first.map((k) => c.rows.find((x) => x[0] === k)).filter(Boolean); }
   if (store.playT != null && dv) c.sections.unshift({ h: 'Replay', html: `<p class="replay-note">Readings from ${fmtAgo(store.metrics.t - store.playT)} ago. Live returns to now.</p>` });
   return c;
 }
+const FIRST = {
+  Node: ['Roles', 'Hardware', 'InternalIP', 'Version'],
+  Pod: ['Runs on', 'GPU', 'Pod IP', 'Ports', 'Behind', 'Images'],
+  Service: ['ClusterIP', 'Ports', 'Endpoints', 'status.loadBalancer'],
+  Namespace: ['Holds', 'Ingress', 'Egress', 'Reached from', 'Reaches', 'Leaves the cluster'],
+};
 const fmtAgo = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 function tiles(dv) {
   const m = store.metrics?.dev[dv.key], x = store.at(dv.key); if (!m || !x) return null;
@@ -454,9 +489,12 @@ function renderRight(soft) {
   if (!W.built) return;
   const id = store.sel;
   if (id) {
-    const c = card(id), sig = JSON.stringify([id, W.st.alt, W.st.xray, c.status, c.actions, (c.sections || []).map((s) => s.html), c.rows]), t = rightBody.querySelector('.tiles');
-    if (soft && shown === id && sig === shownSig && t && c.tiles) t.innerHTML = tilesHTML(c.tiles);
-    else if (!soft || shown !== id || sig !== shownSig) rightBody.innerHTML = cardHTML(c).replace('<div class="card-k"><span>', `<div class="card-k"><span>${H.i > 0 ? '<button type="button" class="cb" data-act="back" title="Back (Alt+←)">‹ Back</button>' : ''}`);
+    const c = card(id), sig = JSON.stringify([id, W.st.alt, W.st.xray, W.st.mode, c.status, c.actions, c.incident, (c.sections || []).map((s) => (s.live ? s.h : s.html)), c.rows]), t = rightBody.querySelector('.tiles');
+    if (soft && shown === id && sig === shownSig) {
+      if (t && c.tiles) t.innerHTML = tilesHTML(c.tiles);
+      rightBody.querySelectorAll('[data-live]').forEach((el) => { const s = c.sections[+el.dataset.live]; if (s && !el.matches(':hover')) el.innerHTML = s.html; });      // live lists hold still under the pointer
+    }
+    else rightBody.innerHTML = cardHTML(c).replace('<div class="card-k"><span>', `<div class="card-k"><span>${H.i > 0 ? '<button type="button" class="cb" data-act="back" title="Back (Alt+←)">‹ Back</button>' : ''}`);
     lastRight = '';
     drawSparks(rightBody, c); shown = id; shownSig = sig;
     return;
@@ -465,20 +503,18 @@ function renderRight(soft) {
   const A = W.A, a = W.st.alt;
   let h = '';
   if (store.playT != null) h += `<p class="replay-note">Replaying ${fmtAgo(store.metrics.t - store.playT)} ago. The machines, their lights and readings show that moment; the cluster objects are as last read.</p>`;
-  if (a === 2) h += W.net.lensPanel(W.st.lens).fnd || '';
-  else {
-    const al = Object.entries(store.metrics?.alerts || {}).flatMap(([k, v]) => v.map((x) => ({ k, ...x })));
-    h += `<h3>Now</h3>` + (al.length ? al.map((x) => { const dv = W.hw.devices.find((d) => d.key === x.k); return rowHTML(dv?.id || x.k, x.t, dv?.name || x.k, '', x.sev); }).join('') : `<p class="note">${store.metrics ? 'No alerts from the machines.' : 'No telemetry for this cluster.'}</p>`);
-    h += W.net.worth();
-  }
+  h += incidentsHTML();
+  if (a === 2 && W.st.lens !== 'health') h += W.net.lensPanel(W.st.lens).fnd || ''; else if (a === 2) h += W.net.lensPanel('health').fnd; else h += W.net.worth();
   if (A.det.length) h += `<h3>Found on this cluster</h3><div class="det">${A.det.map((d) => `<button type="button" data-go="det:${esc(d.id)}"${d.id === 'jarvis' ? ' class="j"' : ''}><i></i>${esc(d.t)}</button>`).join('')}</div>`;
-  h += '<p class="note">Click anything in the world, cables and labels included, or a row here, to see what it is and where it was read from.</p>';
-  h = `<div class="card-k"><span>Findings</span><button class="x" type="button" data-act="unpin" aria-label="Hide" title="Hide (W)">×</button></div>` + h;
-  const nf = A.issues.length + Object.values(store.metrics?.alerts || {}).flat().length;
-  $('#fndN').textContent = nf; $('#fndN').className = 'badge' + (!nf ? ' ok' : A.issues.some((i) => i.sev === 'bad') ? '' : ' warn');
+  h = `<div class="card-k"><span>Needs attention</span><button class="x" type="button" data-act="unpin" aria-label="Hide" title="Hide (W)">×</button></div>` + h;
   if (h !== lastRight) { rightBody.innerHTML = h; lastRight = h; }
 }
 let lastRight = '';
+const incRow = (x) => `<button type="button" class="incr ${x.sev}" data-go="${esc(x.id)}" title="${esc(x.where)}"><i></i><span><b>${esc(x.title)}</b>${x.why ? `<small>${esc(x.why)}</small>` : ''}${x.impact.length ? `<small class="hit">Takes down ${esc(x.impact.slice(0, 2).map((q) => q.t).join(', '))}${x.impact.length > 2 ? ` and ${x.impact.length - 2} more` : ''}</small>` : ''}</span></button>`;
+function incidentsHTML() {
+  const xs = store.incidents;
+  return xs.length ? `<div class="incs">${xs.map(incRow).join('')}</div>` : '<p class="clear"><i></i>Nothing is broken in what was read.</p>';
+}
 rightBody.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act],[data-go]'); if (!b) return;
   const id = store.sel;
@@ -491,7 +527,7 @@ rightBody.addEventListener('click', (e) => {
   else if (act === 'xray') toggleXray();
   else if (act === 'trace') { W.setTrace(id); renderRight(); navUI(); }
   else if (act === 'untrace') { W.clearTrace(); renderRight(); navUI(); }
-  else if (act === 'copy') copyText(b, rightBody.querySelector('.cmd code').textContent);
+  else if (act === 'copy') copyText(b, b.closest('.cmd').querySelector('code').textContent);
   else if (act === 'node') go(W.A.R[id].node.id);
   else if (act.startsWith('alt')) { W.setAlt(+act.slice(3)); setTimeout(() => W.flyTo(id), 50); }
 });
@@ -501,6 +537,7 @@ function setModeUI(m) {
   if (!ALL_METRICS.some((x) => x.id === m)) return;
   W.setMode(m);
   if (W.st.alt < 2) renderLeft();
+  if (store.sel) renderRight();
   tl.draw();
   setHash();
   commit();
@@ -523,12 +560,11 @@ function tlValue(d, i, md, text) {
   const v = H.tput?.[i]; return v == null ? null : f(v, Math.round(v) + '% throughput', 100);
 }
 const tl = createTimeline($('#tl'), store, {
-  rows: () => (W.built ? W.hw.devices.filter((d) => store.metrics?.dev[d.key]).map((d) => ({ id: d.id, key: d.key, name: d.nodeRec?.short || d.name })) : []),
+  // the switches only have a say in traffic and power
+  rows: () => (W.built ? W.hw.devices.filter((d) => store.metrics?.dev[d.key] && (d.kind === 'node' || /net|power/.test(W.st.mode))).map((d) => ({ id: d.id, key: d.key, name: d.nodeRec?.short || d.name })) : []),
   value: tlValue,
   mode: () => W.st.mode,
-  metrics: activeMetrics,
-  onMode: setModeUI,
-  describe: (m) => (ALL_METRICS.find((x) => x.id === m) || ALL_METRICS[0]).t + (W.hw?.devices.some((d) => d.kind === 'switch') && m !== 'power' ? ' (switches: tput)' : ''),
+  describe: (m) => (ALL_METRICS.find((x) => x.id === m) || ALL_METRICS[0]).t,
   onSelect: (id) => go(id),
 });
 
@@ -552,15 +588,13 @@ function updateTop() {
   live.querySelector('span').textContent = store.playT != null ? 'REPLAY −' + fmtAgo(m.t - store.playT) : store.paused ? 'PAUSED' : 'LIVE';
   if (!A) return;
   const ready = A.nodes.filter((n) => n.ready).length, pods = A.pods.filter((p) => !p.svclb), pr = pods.filter((p) => p.ready || p.phase === 'Succeeded').length;
-  const bad = A.issues.filter((i) => i.sev === 'bad').length, alerts = Object.values(m?.alerts || {}).flat();
-  let score = 100 - bad * 8 - (A.issues.length - bad) * 3 - (A.nodes.length - ready) * 15;
-  for (const a of alerts) score -= a.sev === 'bad' ? 12 : 5;
-  score = Math.max(0, Math.min(100, Math.round(score)));
-  $('#hScore').textContent = score; ring(score);
+  const xs = store.incidents, bad = xs.filter((x) => x.sev === 'bad').length, risk = xs.length - bad, sb = $('#statusBtn');
+  sb.className = 'status ' + (bad ? 'bad' : risk ? 'warn' : 'ok');
+  $('#stMain').textContent = bad ? `${bad} broken` : risk ? `${risk} at risk` : 'All clear';
+  $('#stSub').textContent = bad && risk ? `${risk} at risk` : '';
   const k = [
     ['Nodes', `${ready}<em>/${A.nodes.length} ready</em>`, ready < A.nodes.length ? 'bad' : '', 'floor', 'The machines on the Floor'],
     ['Pods', `${pr}<em>/${pods.length} ready</em>`, pr < pods.length ? 'warn' : '', 'floor', 'Where the pods run, on the Floor'],
-    ['Findings', `${A.issues.length}<em>${bad ? ' · ' + bad + ' broken' : ''}</em>`, bad ? 'bad' : A.issues.length ? 'warn' : '', 'health', 'The Health lens'],
     ...(m ? [
       ['CPU', `${Math.round(m.totals.cpu || 0)}<em>%</em>`, '', 'cpu', 'Color the machines by CPU'],
       m.totals.watts != null
@@ -571,10 +605,9 @@ function updateTop() {
               const used = gpus.filter((g) => g.claimedBy).length;
               return ['GPUs', `${used}<em>/${gpus.length} used</em>`, '', 'floor', 'GPU nodes on the Floor'];
             }
-            const ew = m.totals.ew || 0;
-            return ['E-W', ew >= 1 ? `${ew.toFixed(2)}<em>Gb/s</em>` : `${Math.round(ew * 1000)}<em>Mb/s</em>`, '', 'net', 'East-west cluster traffic'];
+            return ['Traffic', gbps(m.totals.ew || 0), '', 'net', 'Color the machines by traffic'];
           })(),
-      ['Alerts', `${alerts.length}`, alerts.some((a) => a.sev === 'bad') ? 'bad' : alerts.length ? 'warn' : '', 'alerts', 'What is worth a look'],
+      ...(m.totals.watts != null ? [['Traffic', gbps(m.totals.ew || 0), '', 'net', 'Color the machines by traffic']] : []),
     ] : []),
   ];
   // built once, then updated in place, so a click is never lost to a rebuild under the pointer
@@ -582,22 +615,14 @@ function updateTop() {
   if (box.dataset.sig !== sig) { box.dataset.sig = sig; box.innerHTML = k.map(([t, , , go, tt]) => `<button type="button" class="kpi" data-kpi="${go}" title="${tt}"><small>${t}</small><b class="num"></b></button>`).join(''); }
   [...box.children].forEach((b, i) => { b.className = 'kpi ' + k[i][2]; const v = b.querySelector('b'); if (v.innerHTML !== k[i][1]) v.innerHTML = k[i][1]; });
 }
-function ring(score) {
-  const g = $('#hRing').getContext('2d'), x = 1 - score / 100;
-  g.clearRect(0, 0, 60, 60); g.lineWidth = 6; g.lineCap = 'round';
-  g.strokeStyle = '#192231'; g.beginPath(); g.arc(30, 30, 24, 0, Math.PI * 2); g.stroke();
-  g.strokeStyle = rampCSS(x); g.beginPath(); g.arc(30, 30, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * score / 100); g.stroke();
-}
+const gbps = (v) => (v >= 1 ? `${v.toFixed(2)}<em>Gb/s</em>` : `${Math.round(v * 1000)}<em>Mb/s</em>`);
 $('#live').addEventListener('click', () => (store.playT != null ? store.setPlay(null) : togglePause()));
 $('#kpis').addEventListener('click', (e) => {
   const b = e.target.closest('[data-kpi]'); if (!b || !W.built) return;
   const g = b.dataset.kpi;
   if (g === 'floor') W.setAlt(1);
-  else if (g === 'health') { W.setLens('health'); pinned = true; renderRight(); syncRight(); commit(); }
-  else if (g === 'alerts') { pinned = true; renderRight(); syncRight(); commit(); }
   else { W.setMode(g); if (W.st.alt === 2) W.setAlt(1); renderLeft(); tl.draw(); setHash(); commit(); }
 });
-$('.health').addEventListener('click', () => { if (W.built) { W.setLens('health'); pinned = true; renderRight(); syncRight(); commit(); } });
 function togglePause() { store.paused = !store.paused; $('#live').setAttribute('aria-pressed', String(!store.paused)); updateTop(); }
 
 /* ---------------- store and world events ---------------- */
@@ -688,11 +713,12 @@ function entityHits(q) {
   }
   return hs.sort((a, b) => a.sc - b.sc).slice(0, 12);
 }
+const low = (t) => (t === 'CPU' ? t : t.toLowerCase());
 function commands() {
   const a = W.st.alt, out = [];
   ALTS.forEach((x, i) => { if (i !== a && (i || W.hasLab)) out.push({ t: `Go to ${x.t}`, k: i > a ? '↑' : '↓', run: () => W.setAlt(i) }); });
   W.net?.lensesNow().forEach((l, i) => out.push({ t: `Lens: ${l.t}`, k: a === 2 ? String(i + 1) : 'Network', run: () => W.setLens(l.id) }));
-  activeMetrics().forEach((m, i) => out.push({ t: `Color machines by ${m.t.toLowerCase()}`, k: a < 2 ? String(i + 1) : 'Floor', run: () => { W.setMode(m.id); if (a === 2) W.setAlt(1); renderLeft(); tl.draw(); setHash(); } }));
+  activeMetrics().forEach((m, i) => out.push({ t: `Color machines by ${low(m.t)}`, k: a < 2 ? String(i + 1) : 'Floor', run: () => { W.setMode(m.id); if (a === 2) W.setAlt(1); renderLeft(); tl.draw(); setHash(); } }));
   if (store.sel) out.push({ t: 'Fly to the selection', k: 'F', run: () => W.flyTo(store.sel) }, { t: W.st.xray ? 'Turn X-ray off' : 'Turn X-ray on', k: 'X', run: toggleXray });
   if (W.trace) out.push({ t: 'Clear path trace', k: 'T', run: () => W.clearTrace() });
   else if (store.sel && W.net?.tracePath(store.sel)) out.push({ t: 'Trace full path', k: 'T', run: () => W.setTrace(store.sel) });
@@ -704,6 +730,7 @@ function commands() {
   if (H.i < H.list.length - 1) out.unshift({ t: 'Forward', k: 'Alt+→', run: forward });
   out.push({ t: 'Reset the camera', k: 'R', run: () => { W.reset(); commit(true); } },
     { t: stage.Q.fx ? 'Effects off (glow, shadows)' : 'Effects on', k: 'E', run: () => stage.setFx(!stage.Q.fx) },
+    { t: 'What needs attention', k: 'W', run: openFindings },
     { t: 'Hide or show the panels', k: '\\', run: togglePanels },
     { t: 'Load a cluster dump…', k: 'data', run: openSrc });
 
@@ -744,17 +771,18 @@ root.querySelectorAll('dialog').forEach((d) => d.addEventListener('click', (e) =
 }));
 function openHelp() {
   const ls = W.net ? W.net.lensesNow() : NET_LENSES;
-  $('#helpBody').innerHTML = `<p class="made">One world, three elevations. Nothing is swapped when you move between them: the same machines lie down and stand up, the same pods fly from their node to their namespace and back, and whatever you selected stays selected.</p>
+  $('#helpBody').innerHTML = `<p class="made">One world, three elevations. Nothing is swapped when you move between them: the same machines lie down and stand up, the same pods fly from their node to their namespace and back, and whatever you selected stays selected. The status at the top opens what needs attention; Floor and Network mark it where it is, Hardware marks only the machines' own trouble.</p>
   <div class="alts3">${[0, 1, 2].map((i) => `<div><b>${esc(ALTS[i].t)}</b><p>${esc(ALTS[i].d)}</p></div>`).join('')}</div>
   <h3>Keys</h3><dl class="keys">
     <dt>Mouse</dt><dd>drag to turn · right or middle drag (or Shift + drag) to pan · wheel to zoom toward the pointer · double-click to fly to something</dd>
     <dt><span class="kbd">Alt</span> <span class="kbd">←</span> <span class="kbd">→</span></dt><dd>back and forward through what you looked at: elevation, lens, selection and camera (Backspace and the mouse's back button go back too)</dd>
     <dt><span class="kbd">↑</span> <span class="kbd">↓</span></dt><dd>rise or descend an elevation (PageUp, PageDown too)</dd>
-    <dt><span class="kbd">1</span>–<span class="kbd">9</span></dt><dd>Network: lenses · Hardware and Floor: ${esc(activeMetrics().map((m) => m.t.toLowerCase()).join(', '))}</dd>
+    <dt><span class="kbd">1</span>–<span class="kbd">9</span></dt><dd>Network: lenses · Hardware and Floor: ${esc(activeMetrics().map((m) => low(m.t)).join(', '))}</dd>
     <dt><span class="kbd">⌘K</span> <span class="kbd">/</span></dt><dd>search everything and run commands</dd>
     <dt><span class="kbd">F</span></dt><dd>fly to the selection</dd>
     <dt><span class="kbd">X</span></dt><dd>X-ray on or off: while something is selected, what it does not touch turns see-through</dd>
     <dt><span class="kbd">T</span></dt><dd>trace an app, route, Service or pod end to end (ingress → backend → GPU)</dd>
+    <dt><span class="kbd">W</span></dt><dd>what needs attention: each problem once, with its cause and what it takes down</dd>
     <dt><span class="kbd">J</span> <span class="kbd">K</span></dt><dd>next or previous machine</dd>
     <dt><span class="kbd">,</span> <span class="kbd">.</span> <span class="kbd">End</span></dt><dd>replay: step back or forward 5 seconds, back to live</dd>
     <dt><span class="kbd">R</span></dt><dd>reset the camera</dd>

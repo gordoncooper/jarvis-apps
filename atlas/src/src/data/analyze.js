@@ -54,7 +54,7 @@ export function analyze(items){
  B.Pod.forEach(o=>{const m=o.metadata,sp=o.spec||{},st=o.status||{},cs=st.containerStatuses||[],l=L(o),ns=nsOf(m.namespace||'default');
   const svclb=l['svccontroller.k3s.cattle.io/svcname']?{name:l['svccontroller.k3s.cattle.io/svcname'],ns:l['svccontroller.k3s.cattle.io/svcnamespace']||m.namespace}:null;
   const p=put({id:'pod:'+ns.name+'/'+m.name,kind:'Pod',ns:ns.name,name:m.name,node:nodeByName[sp.nodeName]||null,nodeName:sp.nodeName||'',ip:st.podIP||'',hostNet:!!sp.hostNetwork,phase:st.phase||'',
-   ready:cnd(st.conditions,'Ready')==='True',restarts:cs.reduce((s,c)=>s+(c.restartCount||0),0),labels:l,owner:(m.ownerReferences||[])[0]||null,
+   ready:cnd(st.conditions,'Ready')==='True',restarts:cs.reduce((s,c)=>s+(c.restartCount||0),0),reason:cs.map(c=>((c.state||{}).waiting||{}).reason||((c.state||{}).terminated||{}).reason||'').find(x=>x&&x!=='Completed'&&x!=='ContainerCreating'&&x!=='PodInitializing')||st.reason||'',labels:l,owner:(m.ownerReferences||[])[0]||null,
    images:(sp.containers||[]).map(c=>c.image),ports:(sp.containers||[]).flatMap(c=>(c.ports||[]).map(q=>({port:q.containerPort,proto:q.protocol||'TCP',name:q.name,hostPort:q.hostPort}))),svclb,maker:maker(o)});
   pods.push(p);if(p.node)p.node.pods.push(p);if(svclb)ns.svclb++;else ns.pods.push(p)});
  B.Service.forEach(o=>{const m=o.metadata,sp=o.spec||{},ns=nsOf(m.namespace||'default');

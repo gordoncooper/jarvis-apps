@@ -15,7 +15,7 @@ import { validateLab, assertLab, LAB_SCHEMA, LAB_MODELS, DEFAULT_NODE_MODEL, reg
 import { setDropInRoot } from './core/assets.js';
 import { ALTS, ALL_METRICS, NET_LENSES } from './world/atlas.js';
 
-export const VERSION = '0.1.0';
+export const VERSION = '0.3.0';
 export { sampleSource, httpSource, itemsOf, DUMP_COMMAND, validateLab, assertLab, LAB_SCHEMA, LAB_MODELS, DEFAULT_NODE_MODEL, registerModel, registerCatalog, modelSpec };
 
 /** The three elevations, lowest first. */
