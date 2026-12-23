@@ -26,7 +26,7 @@ If a change should show in every theme, it is not a theme's: make it in the shel
 3. **The stylesheet stays inside.** Every selector starts with `.atlas-<id>`, every `@keyframes` with `atlas-<id>-`, and none names the world's own `.stage`, `.labels`, `.lb`, `.tip` or `.load`.
 4. **A theme only draws.** No timers, listeners, storage or requests. It imports from its own folder, `../default/`, `../shared.js` and `../../core/util.js`, nothing else.
 5. **`esc()` every text.** Names and messages come from the cluster and must not become HTML.
-6. **It brings its own files.** Fonts are `.woff2` in its `fonts/` with their license beside them, because Atlas runs without the internet. File names are unique across themes: the bundle puts all fonts in one folder.
+6. **It brings its own files.** Fonts are `.woff2` in its `fonts/` with their license beside them, because Atlas runs without the internet. A font that two themes use is in `themes/fonts/`, once. The bundle puts all fonts in one folder and a `@font-face` reaches every theme, so a file name is used once, and so is a family and weight.
 
 No test sees these. A reviewer will look for them:
 
@@ -47,6 +47,7 @@ No test sees these. A reviewer will look for them:
    | `basalt` | warm dark, a few slabs over a world that fills the window |
    | `graphite` | neutral dark, a sidebar, and the machines as a table beside their timeline rows |
    | `slate` | blue gray, an icon rail, a top bar and one panel at the right |
+   | `afterdark` | near black, steel plates on posts at both sides, neon, light boxes and lamp boards |
 
 2. Rename the folder, `id`, `name`, and every `.atlas-<id>` in the stylesheet.
 3. Add it at the end of `THEMES` in `index.js`, and its stylesheet to `../shell/atlas.css`.
@@ -67,6 +68,7 @@ The shell puts these classes on the theme's root. They follow Atlas's own width,
 - Give the frame's grid the layout, and let the state classes change its sizes. For a low window use `@media (max-height:600px)`.
 - `insets()` tells the camera what is covered. `box(selector)` returns `left`, `right`, `top` and `bottom` in Atlas's own pixels, with no width or height, or `null` while the element is away.
 - Mark everything that floats over the world with `data-panel`, so labels keep off it.
+- An SVG `filter` is drawn once and kept, unless its element gets a layer of its own (`will-change`, a running animation): then it is drawn again with every frame of the world.
 - The bar is where things run out of room. Use container queries on it, and drop the least needed first.
 
 ### Backdrop

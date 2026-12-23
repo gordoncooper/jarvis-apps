@@ -10,7 +10,7 @@ Single source of truth for **Jarvis Atlas** (`../deploy/bundle/`). Everything ne
 - `src/gfx/` — Three.js stage (`stage.js`), Hardware shelf (`hardware.js`), Floor/Network pods & GPU halos (`things.js`), directional curved arcs (`arcs.js`), labels (`labels.js`), and scenery (`scenery.js`).
 - `src/world/` — top-level scene orchestration (`atlas.js`), Network graph & end-to-end `tracePath()` (`net.js`), Floor/Network layout (`layout.js`), and key constants (`key.js`).
 - `src/shell/` — UI shell: every fact, control and key, and no markup (`shell.js`), in-place updates and sparklines (`dom.js`), timeline scrubber (`timeline.js`), the styles of the world's own labels (`scene.css`), and self-hosted WOFF2 fonts (`fonts/`).
-- `src/themes/` — what the interface looks like: the rules (`README.md`), the list (`index.js`), what a theme must provide (`contract.js`), pieces several themes use (`shared.js`), and one folder per theme (its HTML frame, its pieces, its stylesheet and any fonts of its own).
+- `src/themes/` — what the interface looks like: the rules (`README.md`), the list (`index.js`), what a theme must provide (`contract.js`), pieces and fonts several themes use (`shared.js`, `fonts/`), and one folder per theme (its HTML frame, its pieces, its stylesheet and any fonts of its own).
 - `models/` — Python scripts that generate every 3D model (`minipc-1`, `switch-8p`, `switch-8x2g5`) in code, with pinned dependencies in `models/requirements.txt`.
 - `schema/` — `jarvis.lab/1` JSON Schema for optional physical lab overrides (`/lab.json`).
 - `test/` — Node unit tests (`node --test test/*.test.mjs`).

@@ -9,8 +9,8 @@
    SCOPE   every rule sits under .atlas-faceplate; w-lg/w-md/w-sm follow Atlas's own width; noleft and noright: the
            controls and the sheet are away */
 @font-face{font-family:"Barlow";font-weight:400;font-display:swap;src:url(./fonts/barlow-400.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url(./fonts/barlow-semi-condensed-500.woff2) format("woff2")}
-@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(./fonts/barlow-semi-condensed-600.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url(../fonts/barlow-semi-condensed-500.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(../fonts/barlow-semi-condensed-600.woff2) format("woff2")}
 .atlas-faceplate{
   --plate:#dce0e4;--face:#eff1f3;--ink:#12161b;--pencil:#48525c;--line:#bcc4cb;--edge:#97a1ab;
   --window:#0b0f13;--slot:#20272e;--lit:#4fd8ff;--pick:#005b82;

@@ -57,7 +57,7 @@ export const PARTS = {
   themes: { items: [{ id: 'default', t: 'Default', on: true }, { id: 'other', t: 'Other', on: false }] },      // data-settheme="<id>"
   elevations: { items: [{ i: 0, t: 'Hardware', title: 'No layout', on: false, off: true }, { i: 1, t: 'Floor', title: 'The machines', on: true, off: false }] },      // data-alt="<i>"
   crumbs: { items: [{ i: 0, t: 'Combined', title: 'Reset the view' }, { i: 1, t: 'chat', title: 'chat', k: 'Pod', cur: true }] },      // data-crumb="<i>", but not on cur
-  status: { n: 2, t: 'broken', more: '2 at risk' },      // all clear: n and more are ''
+  status: { n: 2, t: 'broken', more: '2 at risk', bad: 2, risk: 2 },      // all clear: n and more are ''. bad and risk: the same as two counts
   kpis: { items: [{ t: 'Nodes', v: '6', u: '/7', w: 'ready', s: 'bad', go: 'floor', title: 'The machines' }] },      // data-kpi="<go>"
   results: { items: [{ i: 0, t: 'node-3', k: 'node', ent: true, on: true }, { i: 1, t: 'Reset the camera', k: 'R', ent: false, on: false }] },      // data-result="<i>"; none: say so
   found: { items: [{ id: 'det:flux', t: 'Flux', own: false }, { id: 'det:jarvis', t: 'Jarvis', own: true }] },
