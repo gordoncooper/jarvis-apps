@@ -9,7 +9,8 @@ Single source of truth for **Jarvis Atlas** (`../deploy/bundle/`). Everything ne
 - `src/drop-ins/` — drop-in loader (`dropin.js`), procedural cable & flow kit (`dropin-cables.js`), and model manifests (`minipc-1/`, `switch-8p/`, `switch-8x2g5/`). Uncompressed `model.glb` files are build outputs and are not committed here; meshopt-compressed `.glb` files ship in `../deploy/bundle/models.part.*`.
 - `src/gfx/` — Three.js stage (`stage.js`), Hardware shelf (`hardware.js`), Floor/Network pods & GPU halos (`things.js`), directional curved arcs (`arcs.js`), labels (`labels.js`), and scenery (`scenery.js`).
 - `src/world/` — top-level scene orchestration (`atlas.js`), Network graph & end-to-end `tracePath()` (`net.js`), Floor/Network layout (`layout.js`), and key constants (`key.js`).
-- `src/shell/` — UI shell (`shell.js`), markup (`markup.js`), timeline scrubber (`timeline.js`), widgets (`widgets.js`), stylesheet (`atlas.css`), and self-hosted WOFF2 fonts (`fonts/`).
+- `src/shell/` — UI shell: every fact, control and key, and no markup (`shell.js`), in-place updates and sparklines (`dom.js`), timeline scrubber (`timeline.js`), the styles of the world's own labels (`scene.css`), and self-hosted WOFF2 fonts (`fonts/`).
+- `src/themes/` — what the interface looks like: the list (`index.js`), what a theme must provide (`contract.js`), and one folder per theme (`default/`, `faceplate/`: its HTML frame, its pieces, its stylesheet and any fonts of its own).
 - `models/` — Python scripts that generate every 3D model (`minipc-1`, `switch-8p`, `switch-8x2g5`) in code, with pinned dependencies in `models/requirements.txt`.
 - `schema/` — `jarvis.lab/1` JSON Schema for optional physical lab overrides (`/lab.json`).
 - `test/` — Node unit tests (`node --test test/*.test.mjs`).
@@ -56,6 +57,16 @@ From the repository root (or inside `atlas/src/`):
 ```
 
 **Important (`ConfigMap` split parts):** `pack-jarvis-app.sh` splits `app.tar.gz` into 170 KB parts (`app.part.0`, `app.part.1`, `app.part.2`, …) and `models.tar.gz` into 150 KB parts (`models.part.0`, `models.part.1`, `models.part.2`, …) so each generated ConfigMap stays comfortably below Kubernetes's 1 MiB object limit. If a change increases or decreases the number of `app.part.*` or `models.part.*` files, update `atlas/deploy/kustomization.yaml` (`configMapGenerator`) and `atlas/deploy/atlas.yaml` (the `prepare-web` `cat` command, `volumeMounts`, and `volumes`) to match.
+
+## Adding a theme
+
+A theme is the whole interface around the world: arrangement, HTML, buttons, fonts and colors. The world, its labels, the data and what every control does stay in the shell, so they are the same in every theme. People switch themes from the badge at the top left, and nowhere else.
+
+1. Make `src/themes/<id>/` with an `index.js` (`id`, `name`, `frame`, `parts`, `insets`, `colors`) and a `theme.css` whose every rule starts with `.atlas-<id>`. Reuse what you want to keep: `{ ...base.parts, card: mine }`, or the dialogs from `default/frame.js`.
+2. Add it to `THEMES` in `src/themes/index.js`, and its stylesheet to `src/shell/atlas.css`.
+3. Run the unit tests. `test/themes.test.mjs` fails on any control or reading the theme leaves out, and on any rule that reaches outside it.
+
+To move a section of the controls (`lenses`, `metric`, `machines`, …) out of the left panel, give the frame an element with `data-slot="<section>"`; what has no place of its own stays in the panel.
 
 ## Adding a new hardware model
 

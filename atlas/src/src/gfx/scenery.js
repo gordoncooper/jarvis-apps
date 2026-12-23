@@ -33,7 +33,7 @@ export function createScenery(scene) {
         'for(int a=0;a<4;a++){vec2 ax=a==0?vec2(1.,0.):a==1?vec2(-1.,0.):a==2?vec2(0.,1.):vec2(0.,-1.);' +
           // rp: each node's racer phase, advanced on the CPU at the node's own speed, so a change of speed never jumps them
           'float s=dot(d,ax),l=abs(dot(d,vec2(-ax.y,ax.x))),h=fract(rp[i]+P.z*3.7+float(a)*.29)*72.;' +
-          'float body=(s>2.6&&s<h)?exp(-(h-s)*.22):0.,head=exp(-pow((s-h)*.8,2.))*step(2.6,s);' +
+          'float body=(s>2.6&&s<h)?exp(-(h-s)*.22):0.,q=(s-h)*.8,head=exp(-q*q)*step(2.6,s);' +
           'g+=vec3(.3,.76,1.)*(body*.26+head*.8)*thin(l)*smoothstep(0.,9.,h)*(1.-h/72.)*k;}}' +
       'g*=(1.-smoothstep(45.,170.,dc))*act;vec3 c=uBloom>.5?g*.6:grid+g;' +
       'c=pow(c,vec3(2.2));float a=clamp(max(c.r,max(c.g,c.b))*4.,0.,1.)*fade;gl_FragColor=vec4(c,a);}' });
@@ -64,7 +64,7 @@ export function createScenery(scene) {
     const w = E.wallW;
     const wall = new THREE.Mesh(new THREE.PlaneGeometry(w, 13), shader({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 }, c: { value: new THREE.Color(0x4fd8ff) }, w: { value: w } }, vertexShader: VS_UV,
       fragmentShader: 'uniform float t,w;uniform vec3 c;varying vec2 u;void main(){vec2 p=vec2(u.x*w,u.y*13.);vec2 g=abs(fract(p/1.5)-.5);float grid=smoothstep(.45,.5,max(g.x,g.y));' +
-        'float band=exp(-pow((u.y-fract(t*.07))*9.,2.));float e=smoothstep(0.,.06,u.x)*smoothstep(1.,.94,u.x)*smoothstep(0.,.3,u.y)*smoothstep(1.,.72,u.y);float a=(grid*.07+band*.09+.008)*e;gl_FragColor=vec4(c,a);}' }));
+        'float q=(u.y-fract(t*.07))*9.,band=exp(-q*q);float e=smoothstep(0.,.06,u.x)*smoothstep(1.,.94,u.x)*smoothstep(0.,.3,u.y)*smoothstep(1.,.72,u.y);float a=(grid*.07+band*.09+.008)*e;gl_FragColor=vec4(c,a);}' }));
     wall.position.set(0, 6.5, E.curtZ); wall.renderOrder = 2; ext.add(wall); regs['ext:outside'] = wall;
     { // the rail NodePorts leave from: one line for every node, since every node opens them
       const R = L.npRail, g = new THREE.Group(), len = R.x1 - R.x0;
@@ -83,8 +83,8 @@ export function createScenery(scene) {
     { // public addresses: a planet
       const g = new THREE.Group();
       const core = new THREE.Mesh(new THREE.SphereGeometry(2.4, 64, 40), shader({ uniforms: { t: { value: 0 }, k: { value: 1 } }, vertexShader: 'varying vec3 n,v,p;void main(){n=normalize(normalMatrix*normal);p=position;vec4 mv=modelViewMatrix*vec4(position,1.);v=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}',
-        fragmentShader: 'uniform float t,k;varying vec3 n,v,p;' + NOISE + 'void main(){vec3 q=normalize(p);float l=smoothstep(.5,.56,fbm(q*2.4+1.7));float la=fract(asin(q.y)/3.1416*12.),lo=fract(atan(q.z,q.x)/6.2832*24.);float gl=max(1.-smoothstep(0.,.05,min(la,1.-la)),1.-smoothstep(0.,.03,min(lo,1.-lo)));' +
-          'vec3 c=mix(vec3(.07,.02,.03),vec3(.34,.06,.08),l);float city=step(.985,h3(floor(q*60.)))*l;c+=vec3(1.,.75,.5)*city*1.2;c+=vec3(1.,.4,.38)*gl*.22;float f=pow(1.-max(dot(n,v),0.),2.4);c+=vec3(1.,.28,.3)*f*1.1;gl_FragColor=vec4(pow(c,vec3(2.2))*k,1.);}' }));
+        fragmentShader: 'uniform float t,k;varying vec3 n,v,p;' + NOISE + 'void main(){vec3 q=normalize(p);float l=smoothstep(.5,.56,fbm(q*2.4+1.7));float la=fract(asin(clamp(q.y,-1.,1.))/3.1416*12.),lo=fract(atan(q.z,q.x)/6.2832*24.);float gl=max(1.-smoothstep(0.,.05,min(la,1.-la)),1.-smoothstep(0.,.03,min(lo,1.-lo)));' +
+          'vec3 c=mix(vec3(.07,.02,.03),vec3(.34,.06,.08),l);float city=step(.985,h3(floor(q*60.)))*l;c+=vec3(1.,.75,.5)*city*1.2;c+=vec3(1.,.4,.38)*gl*.22;float f=pow(clamp(1.-dot(n,v),0.,1.),2.4);c+=vec3(1.,.28,.3)*f*1.1;gl_FragColor=vec4(pow(c,vec3(2.2))*k,1.);}' }));
       const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(4.6, 1), new THREE.MeshBasicMaterial({ color: 0xff3b4f, wireframe: true, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
       const orbit = new THREE.Group(), ring = new THREE.Mesh(new THREE.TorusGeometry(5.6, 0.03, 6, 160), glow(0xff8a6a, 0.55)); ring.rotation.x = Math.PI / 2; orbit.add(ring);
       [0, 2.1, 4.2].forEach((a) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 12), glow(0xffc2b0)); m.position.set(Math.cos(a) * 5.6, 0, Math.sin(a) * 5.6); orbit.add(m); });
@@ -185,7 +185,7 @@ export function createAlarms(scene) {
 export function createBeacon(scene) {
   const g = new THREE.Group(), col = 0x4fd8ff;
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 16, 32, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color(col) }, t: { value: 0 } }, vertexShader: VS_UV,
-    fragmentShader: 'uniform vec3 c;uniform float t;varying vec2 u;void main(){float a=pow(1.-u.y,5.)*.1*(.7+.3*sin(u.y*46.-t*7.));gl_FragColor=vec4(c,a);}' }));
+    fragmentShader: 'uniform vec3 c;uniform float t;varying vec2 u;void main(){float a=pow(max(1.-u.y,0.),5.)*.1*(.7+.3*sin(u.y*46.-t*7.));gl_FragColor=vec4(c,a);}' }));
   beam.position.y = 8; g.add(beam);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.035, 8, 72), glow(col, 0.95)); ring.rotation.x = Math.PI / 2; g.add(ring);
   const r2 = new THREE.Group(); for (let k = 0; k < 4; k++) { const a = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.025, 6, 24, Math.PI * 0.3), glow(col, 0.8)); a.rotation.z = k * Math.PI / 2; r2.add(a); }

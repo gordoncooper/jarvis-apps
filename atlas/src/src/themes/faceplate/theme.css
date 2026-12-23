@@ -1,0 +1,386 @@
+/* VOICE   a lab instrument's front panel: one sheet of pale metal, plain lettering, a dark screen set into it
+   RULES   what is on is lit along the edge that faces the screen
+           whatever carries the world's own colors (levels, swatches, sparklines, the tape) sits in a dark window, as it
+           does in the world; on the metal itself color only means ok, at risk or broken
+           no boxes: a thin rule and a title part one group from the next
+   LAYOUT  levels at the left, one above the other as in the world; numbered soft keys and the tape under the screen;
+           readings, controls and the sheet of the selection at the right
+   TYPE    Barlow for text, Barlow Semi Condensed for lettering and figures, IBM Plex Mono for commands
+   SCOPE   every rule sits under .atlas-faceplate; w-lg/w-md/w-sm follow Atlas's own width; noleft and noright: the
+           controls and the sheet are away */
+@font-face{font-family:"Barlow";font-weight:400;font-display:swap;src:url(./fonts/barlow-400.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:500;font-display:swap;src:url(./fonts/barlow-semi-condensed-500.woff2) format("woff2")}
+@font-face{font-family:"Barlow Semi Condensed";font-weight:600;font-display:swap;src:url(./fonts/barlow-semi-condensed-600.woff2) format("woff2")}
+.atlas-faceplate{
+  --plate:#dce0e4;--face:#eff1f3;--ink:#12161b;--pencil:#48525c;--line:#bcc4cb;--edge:#97a1ab;
+  --window:#0b0f13;--slot:#20272e;--lit:#4fd8ff;--pick:#005b82;
+  --ok:#14703a;--warn:#7a4b00;--bad:#ad1029;
+  --lamp-ok:#22b562;--lamp-warn:#f7a800;--lamp-bad:#f0324b;
+  --text:var(--ink);
+  --letter:"Barlow Semi Condensed","Arial Narrow",system-ui,sans-serif;--body:"Barlow",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+  --rail:78px;--headH:48px;--readH:122px;--deckH:148px;--dock:316px;--sheet:0px;
+  display:contents;color-scheme:light;color:var(--ink);font:14.5px/1.42 var(--body);
+}
+.atlas-faceplate:not(.noright){--sheet:348px}
+.atlas-faceplate :focus-visible{outline:2px solid var(--pick);outline-offset:2px}
+.atlas-faceplate b,.atlas-faceplate kbd,.atlas-faceplate button,.atlas-faceplate em,.atlas-faceplate abbr{font-family:var(--letter);font-style:normal}
+.atlas-faceplate b{font-weight:600}
+.atlas-faceplate button{font-weight:500;letter-spacing:.005em}
+.atlas-faceplate button:disabled{opacity:.38;cursor:default}
+.atlas-faceplate small{font-size:13px;color:var(--pencil)}
+.atlas-faceplate abbr{text-decoration:none}
+.atlas-faceplate svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.atlas-faceplate code{font:12.5px/1.5 var(--mono);overflow-wrap:anywhere}
+.atlas-faceplate .note{margin:8px 0;color:var(--pencil)}
+.atlas-faceplate .lead,.atlas-faceplate .ld{margin:0 0 10px}
+/* ---------- the metal, and what is cut into it ---------- */
+.atlas-faceplate .screen{position:absolute;z-index:7;pointer-events:none;left:var(--rail);top:var(--headH);right:calc(var(--dock) + var(--sheet));bottom:var(--deckH);border-radius:10px;
+  box-shadow:0 1px 0 #fff,0 0 0 14px var(--plate),inset 0 0 0 1px #000,inset 0 2px 12px #000c}
+.atlas-faceplate .badge,.atlas-faceplate .head,.atlas-faceplate .rail,.atlas-faceplate .readouts,.atlas-faceplate .dock,.atlas-faceplate .sheet,.atlas-faceplate .deck{position:absolute;z-index:8;background:var(--plate)}
+.atlas-faceplate .scroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
+/* keys: raised, and dark while they are on */
+.atlas-faceplate .key{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:0 11px;border:1px solid var(--line);border-bottom-color:var(--edge);border-radius:5px;background:var(--face);font-size:14px;white-space:nowrap}
+.atlas-faceplate .key:hover:not(:disabled){background:#fff}
+.atlas-faceplate .key:active:not(:disabled){background:var(--line)}
+.atlas-faceplate .key[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
+.atlas-faceplate .ic{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:5px;font-size:19px;line-height:1}
+.atlas-faceplate .ic:hover:not(:disabled){background:var(--face)}
+.atlas-faceplate .link{padding:0;color:var(--pick);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;text-align:left}
+.atlas-faceplate .link:hover{color:var(--ink)}
+.atlas-faceplate .lamp{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:#a4adb6;box-shadow:inset 0 0 0 1px #0003}
+.atlas-faceplate .lamp.ok,.atlas-faceplate .ok>.lamp{background:var(--lamp-ok)}
+.atlas-faceplate .lamp.warn,.atlas-faceplate .warn>.lamp{background:var(--lamp-warn)}
+.atlas-faceplate .lamp.bad,.atlas-faceplate .bad>.lamp{background:var(--lamp-bad)}
+.atlas-faceplate .lamp.down{background:var(--ink)}
+.atlas-faceplate .lamp.info{background:#6c86c9}
+.atlas-faceplate .meter{display:block;height:6px;padding:1px;border-radius:3px;background:var(--slot);overflow:hidden}
+.atlas-faceplate .meter i{display:block;height:100%;border-radius:2px;transition:width .4s,background .4s}
+.atlas-faceplate .chip{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:12px;border-radius:3px;background:var(--window)}
+.atlas-faceplate .chip i{width:12px;height:4px;border-radius:2px}
+/* ---------- top left: the badge, and the themes behind it ---------- */
+.atlas-faceplate .badge{left:0;top:0;width:var(--rail);height:var(--headH);display:grid;place-items:center}
+.atlas-faceplate #themeBtn{display:grid;place-items:center;width:44px;height:40px;border-radius:8px}
+.atlas-faceplate #themeBtn i{width:26px;height:26px;border-radius:6px;background:radial-gradient(circle at 50% 50%,var(--window) 5.5px,transparent 6px),conic-gradient(from 210deg,#4fd8ff,#c98bff,#ff9f43,#3ddc84,#4fd8ff)}
+.atlas-faceplate .themes{position:absolute;z-index:20;left:10px;top:calc(var(--headH) + 2px);display:grid;gap:2px;min-width:190px;padding:6px;border:1px solid var(--edge);border-radius:8px;background:var(--face);box-shadow:0 12px 32px #0b0f1359}
+.atlas-faceplate .themes button{display:flex;justify-content:space-between;align-items:center;min-height:36px;padding:0 10px;border-radius:5px;font-size:15px}
+.atlas-faceplate .themes button:hover{background:var(--plate)}
+.atlas-faceplate .themes [aria-pressed=true]{background:var(--ink)!important;color:#fff;box-shadow:inset -3px 0 var(--lit)}
+/* ---------- the head ---------- */
+.atlas-faceplate .head{left:var(--rail);right:0;top:0;height:var(--headH);display:flex;align-items:center;gap:8px;padding:0 14px 0 2px}
+.atlas-faceplate .name{font-size:18px;letter-spacing:.005em;white-space:nowrap}
+.atlas-faceplate .ctx{margin-left:6px;color:var(--pencil);white-space:nowrap}
+.atlas-faceplate .src{display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:0 9px;border-radius:5px;font-size:14px;white-space:nowrap}
+.atlas-faceplate .src:hover:not(:disabled){background:var(--face)}
+.atlas-faceplate .src:disabled{opacity:1}
+.atlas-faceplate .src i{width:10px;height:10px;border-radius:50%;background:var(--lamp-warn);box-shadow:inset 0 0 0 1px #0003}
+.atlas-faceplate .src.own i{background:var(--lamp-ok)}
+.atlas-faceplate .path{flex:1;display:flex;align-items:center;min-width:0;margin-left:6px;padding-left:10px;border-left:1px solid var(--line)}
+.atlas-faceplate #crumbs{display:flex;align-items:center;min-width:0;margin:0 0 0 6px;padding:0;list-style:none;font-family:var(--letter);font-size:15px;white-space:nowrap}
+.atlas-faceplate #crumbs li{display:flex;align-items:center;min-width:0}
+.atlas-faceplate #crumbs li:first-child{flex:none}
+.atlas-faceplate #crumbs li+li::before{content:"/";margin:0 7px;color:var(--edge)}
+.atlas-faceplate #crumbs button{min-height:28px;padding:0;color:var(--pick);overflow:hidden;text-overflow:ellipsis}
+.atlas-faceplate #crumbs button:hover{text-decoration:underline;text-underline-offset:3px}
+.atlas-faceplate #crumbs .cur{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.atlas-faceplate #crumbs small{margin-left:7px;font-weight:500}
+.atlas-faceplate .live i{width:10px;height:10px;border-radius:50%;background:var(--lamp-bad)}
+.atlas-faceplate .key.live[aria-pressed]{background:var(--face);color:var(--ink);border-color:var(--line);border-bottom-color:var(--edge)}
+.atlas-faceplate .live[aria-pressed=false] i{background:#a4adb6}
+.atlas-faceplate .live.replay i{background:var(--pick)}
+.atlas-faceplate .find{min-width:150px;justify-content:flex-start;color:var(--pencil)}
+.atlas-faceplate .find kbd{margin-left:auto}
+.atlas-faceplate kbd,.atlas-faceplate .kbd{font:500 12.5px var(--letter);color:var(--pencil)}
+.atlas-faceplate .refresh.busy svg{animation:atlas-faceplate-turn 1s linear infinite}
+@keyframes atlas-faceplate-turn{to{transform:rotate(360deg)}}
+.atlas-faceplate.noleft .fold{display:none}
+/* ---------- left: the levels, and the camera ---------- */
+.atlas-faceplate .rail{left:0;top:var(--headH);bottom:0;width:var(--rail);display:flex;flex-direction:column;justify-content:space-between;gap:12px;padding:0 8px 12px}
+.atlas-faceplate .levels{display:grid;gap:3px}
+.atlas-faceplate .levels button{display:grid;justify-items:center;gap:3px;padding:9px 0 8px;border-radius:6px;font-size:13.5px;color:var(--pencil)}
+.atlas-faceplate .levels svg{width:26px;height:26px;stroke-width:1.5}
+.atlas-faceplate .levels button:hover:not(:disabled){background:var(--face);color:var(--ink)}
+.atlas-faceplate .levels [aria-current=true]{background:var(--ink)!important;color:#fff!important;box-shadow:inset -3px 0 var(--lit)}
+.atlas-faceplate .cam{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+.atlas-faceplate .cam button{display:grid;place-items:center;height:30px;border-radius:5px}
+.atlas-faceplate .cam button:hover:not(:disabled){background:var(--face)}
+.atlas-faceplate .cam .lit{grid-column:1/-1;display:flex;align-items:center;gap:7px;padding:0 5px;font-size:13.5px}
+.atlas-faceplate .cam .lit:first-of-type{margin-top:6px}
+.atlas-faceplate .lit i,.atlas-faceplate .sw>i{flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;background:var(--slot)}
+.atlas-faceplate .lit i::after,.atlas-faceplate .sw>i::after{content:"";width:8px;height:8px;border-radius:50%;background:#4a545e}
+.atlas-faceplate .lit[aria-pressed=true] i::after,.atlas-faceplate .sw input:checked+i::after{background:var(--c,var(--lit));box-shadow:0 0 5px var(--c,var(--lit))}
+.atlas-faceplate .lit[aria-pressed=false]{color:var(--pencil)}
+/* ---------- right: readings, then the controls ---------- */
+.atlas-faceplate .readouts{right:0;top:var(--headH);width:var(--dock);height:var(--readH);display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;padding:0 14px 8px 16px}
+.atlas-faceplate .kpis{display:contents}
+.atlas-faceplate .readouts button{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto 1fr;gap:0 4px;align-items:baseline;align-content:center;padding:4px 6px 4px 9px;border-left:1px solid var(--line);text-align:left;white-space:nowrap}
+.atlas-faceplate .kpis button:nth-child(3n){border-left:0;padding-left:0}
+.atlas-faceplate .readouts button:hover{background:var(--face)}
+.atlas-faceplate .kpis span{grid-column:1/-1;font:400 13px/1.3 var(--body);color:var(--pencil)}
+.atlas-faceplate .kpis b{font-size:23px;line-height:1.1;font-feature-settings:"tnum"}
+.atlas-faceplate .kpis small{font-family:var(--letter);font-weight:500}
+.atlas-faceplate .kpis .warn b{color:var(--warn)}
+.atlas-faceplate .kpis .bad b{color:var(--bad)}
+.atlas-faceplate .readouts .status{border-left:0;padding-left:0;grid-template-columns:auto 1fr;grid-template-rows:auto auto;align-items:center;gap:1px 7px}
+.atlas-faceplate .status b{font-size:17px;line-height:1.2}
+.atlas-faceplate .status.bad b{color:var(--bad)}
+.atlas-faceplate .status.warn b{color:var(--warn)}
+.atlas-faceplate .status #stSub{grid-column:2;font-size:13.5px;color:var(--warn)}
+.atlas-faceplate .status #stSub:empty{display:none}
+.atlas-faceplate .dock{right:0;top:calc(var(--headH) + var(--readH));bottom:0;width:var(--dock);border-top:1px solid var(--line)}
+.atlas-faceplate .scroll{padding:0 16px 20px}
+.atlas-faceplate.noleft .dock{display:none}
+.atlas-faceplate.noleft{--dock:108px}
+.atlas-faceplate.noleft .readouts{height:auto;bottom:0;align-content:start;grid-template-columns:1fr;grid-auto-rows:62px;padding:0 8px 0 14px}
+.atlas-faceplate.noleft .readouts button{border-left:0;border-bottom:1px solid var(--line);padding-left:2px}
+/* groups */
+.atlas-faceplate .group{padding:13px 0 12px;border-top:1px solid var(--line)}
+.atlas-faceplate .dock .group:first-child{border-top:0}
+.atlas-faceplate h3{margin:0 0 7px;font:600 15.5px/1.25 var(--letter)}
+.atlas-faceplate h3 span{font-weight:500;color:var(--pencil)}
+/* a list: a lamp, a name, a reading, and its level underneath */
+.atlas-faceplate .list{display:grid;margin:0 -8px}
+.atlas-faceplate .list>button,.atlas-faceplate .free{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px 8px;width:100%;margin:0;padding:6px 8px 7px;border-radius:5px;text-align:left;font-size:15px}
+.atlas-faceplate .list>button:hover{background:var(--face)}
+.atlas-faceplate .list>[aria-current=true]{background:#fff;box-shadow:inset 3px 0 var(--pick)}
+.atlas-faceplate .list .t{grid-column:2;overflow:hidden;text-overflow:ellipsis}
+.atlas-faceplate .list>:not(.rows *) .t{white-space:nowrap}
+.atlas-faceplate .list .lamp+.t{grid-column:2}
+.atlas-faceplate .list>button>.t:first-child{grid-column:1/3}
+.atlas-faceplate .list .v{grid-column:3;font-size:14.5px;font-feature-settings:"tnum";white-space:nowrap}
+.atlas-faceplate .list .meter{grid-column:1/-1}
+.atlas-faceplate .rows{gap:1px}
+.atlas-faceplate .rows>button,.atlas-faceplate .free{align-items:start;row-gap:1px}
+.atlas-faceplate .rows .lamp{margin-top:5px}
+.atlas-faceplate .rows .t{overflow-wrap:anywhere}
+.atlas-faceplate .rows small{grid-column:2/-1;font:400 13px/1.35 var(--body)}
+.atlas-faceplate .rows .t:first-child~small{grid-column:1/-1}
+.atlas-faceplate .rows .v{font-size:13.5px;color:var(--pencil)}
+.atlas-faceplate .t abbr{display:inline-block;margin-left:6px;padding:0 5px;border:1px solid var(--edge);border-radius:3px;font-size:11.5px;line-height:15px;font-weight:600;vertical-align:1px}
+.atlas-faceplate .t abbr.busy{background:var(--ink);border-color:var(--ink);color:#fff}
+.atlas-faceplate .legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0 2px;font-size:13.5px}
+.atlas-faceplate .legend span{display:inline-flex;align-items:center;gap:6px}
+/* choices that are not soft keys */
+.atlas-faceplate .pick{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 0 8px}
+.atlas-faceplate .pick.three{grid-template-columns:repeat(3,1fr)}
+.atlas-faceplate .pick button{min-height:32px;padding:0 6px;border:1px solid var(--line);border-bottom-color:var(--edge);border-radius:5px;background:var(--face);font-size:14px}
+.atlas-faceplate .pick button:hover{background:#fff}
+.atlas-faceplate .pick [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff;box-shadow:inset 3px 0 var(--lit)}
+.atlas-faceplate .risk{display:grid;grid-template-columns:1fr auto 1fr;gap:4px 8px;margin:2px 0 10px;font-size:13px;color:var(--pencil)}
+.atlas-faceplate .risk i{grid-column:1/-1;height:10px;border:3px solid var(--slot);border-radius:5px;background:linear-gradient(90deg,#6f86a6,#8f9bff 22%,#3fe0b0 34%,#ffe14d 50%,#ffc233 60%,#ff8a1f 72%,#ff5a36 86%,#ff3b4f)}
+.atlas-faceplate .risk span:last-child{text-align:right}
+.atlas-faceplate .layerg{margin-top:12px}
+.atlas-faceplate .layerg>button{display:flex;justify-content:space-between;width:100%;padding:3px 0;font-size:14.5px;font-weight:600;text-align:left}
+.atlas-faceplate .layerg>button span{font-weight:500;color:var(--pick)}
+.atlas-faceplate .layerg>button:hover span{text-decoration:underline;text-underline-offset:3px}
+.atlas-faceplate .sw{display:grid;grid-template-columns:auto 1fr;gap:10px;margin:0 -8px;padding:6px 8px;border-radius:5px;font:500 15px/1.3 var(--letter);cursor:pointer}
+.atlas-faceplate .sw:hover{background:var(--face)}
+.atlas-faceplate .sw input{position:absolute;opacity:0;pointer-events:none}
+.atlas-faceplate .sw>i{margin-top:2px}
+.atlas-faceplate .sw input:focus-visible+i{outline:2px solid var(--pick);outline-offset:2px}
+.atlas-faceplate .sw small{display:block;font:400 13px/1.35 var(--body)}
+/* ---------- the sheet: the selection, or what needs attention ---------- */
+.atlas-faceplate .sheet{right:var(--dock);top:var(--headH);bottom:var(--deckH);width:var(--sheet);border-right:1px solid var(--line)}
+.atlas-faceplate.noright .sheet{display:none}
+.atlas-faceplate .sheeth{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;min-height:40px;margin:0 -6px 0 0;background:var(--plate);color:var(--pencil)}
+.atlas-faceplate .sheeth>:not(button){flex:1;margin:0}
+.atlas-faceplate .sheeth h2{padding:12px 0 6px;color:var(--ink)}
+.atlas-faceplate .sheeth .ic{color:var(--ink)}
+.atlas-faceplate .sheeth .link{min-height:30px}
+.atlas-faceplate h2{margin:0 0 6px;font:600 25px/1.12 var(--letter);letter-spacing:-.003em;overflow-wrap:anywhere}
+.atlas-faceplate .state{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;font:500 15px/1.35 var(--letter)}
+.atlas-faceplate .state .lamp{align-self:center}
+.atlas-faceplate .state.bad{color:var(--bad)}
+.atlas-faceplate .state.warn{color:var(--warn)}
+.atlas-faceplate .state.ok{color:var(--ok)}
+.atlas-faceplate .acts{display:flex;flex-wrap:wrap;gap:5px;margin:10px 0 14px}
+.atlas-faceplate .gauges{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px;margin:0 0 14px}
+.atlas-faceplate .gauges div{display:grid;grid-template-columns:1fr auto;align-items:baseline}
+.atlas-faceplate .gauges span{color:var(--pencil)}
+.atlas-faceplate .gauges b{font-size:20px;line-height:1.25;font-feature-settings:"tnum"}
+.atlas-faceplate .gauges b small{margin-left:2px;font-family:var(--letter);font-weight:500}
+.atlas-faceplate .gauges canvas{grid-column:1/-1;display:block;width:100%;height:38px;padding:4px 5px 3px;border-radius:4px;background:var(--window)}
+.atlas-faceplate .facts{margin:0 0 12px}
+.atlas-faceplate .facts div{display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:10px;padding:5px 0;border-top:1px solid var(--line)}
+.atlas-faceplate .facts dt{color:var(--pencil);overflow-wrap:anywhere}
+.atlas-faceplate .facts dd{margin:0;font-family:var(--letter);font-weight:500;font-size:15px;white-space:pre-line;overflow-wrap:anywhere}
+.atlas-faceplate .more{margin:0 0 12px;border-top:1px solid var(--line)}
+.atlas-faceplate summary{padding:9px 0;font:500 15px var(--letter);color:var(--pick);cursor:pointer}
+.atlas-faceplate summary:hover{color:var(--ink)}
+.atlas-faceplate .cmd{display:flex;align-items:center;gap:8px;margin:8px 0;padding:7px 7px 7px 11px;border-radius:6px;background:var(--window)}
+.atlas-faceplate .cmd code{flex:1;color:#d5dde5}
+.atlas-faceplate .fault{margin:4px 0 14px;padding:11px 13px 9px;border-radius:7px;background:var(--face);box-shadow:inset 4px 0 var(--lamp-warn)}
+.atlas-faceplate .fault.bad{box-shadow:inset 4px 0 var(--lamp-bad)}
+.atlas-faceplate .fault>b{font-size:17px;line-height:1.25;color:var(--warn)}
+.atlas-faceplate .fault.bad>b{color:var(--bad)}
+.atlas-faceplate .fault p{margin:4px 0;overflow-wrap:anywhere}
+.atlas-faceplate .hits{margin:0 0 8px;padding:0;list-style:none}
+.atlas-faceplate .hits .link{min-height:26px;overflow-wrap:anywhere}
+.atlas-faceplate .faults{display:grid;margin:0 -8px 12px}
+.atlas-faceplate .faults button{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:9px 8px;text-align:left}
+.atlas-faceplate .faults button+button{border-top:1px solid var(--line)}
+.atlas-faceplate .faults button:hover{background:var(--face)}
+.atlas-faceplate .faults .lamp{margin-top:5px}
+.atlas-faceplate .faults b{display:block;font-size:16px;line-height:1.25}
+.atlas-faceplate .faults small{display:block;font:400 13.5px/1.4 var(--body);overflow-wrap:anywhere}
+.atlas-faceplate .replay-note{margin:0 0 12px;padding:8px 11px;border-radius:5px;background:var(--face);box-shadow:inset 3px 0 var(--pick)}
+.atlas-faceplate .det{display:flex;flex-wrap:wrap;gap:0 14px}
+.atlas-faceplate .det button{display:inline-flex;align-items:center;min-width:24px;min-height:26px;padding:0;color:var(--pick);font-size:15px;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.atlas-faceplate .det button:hover{color:var(--ink)}
+.atlas-faceplate .det button.j{font-weight:600}
+.atlas-faceplate .ports{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px;margin:0;padding:0;list-style:none}
+.atlas-faceplate .ports li{position:relative;display:grid;grid-template-columns:28px 1fr auto;gap:3px 8px;align-items:center;font:500 14.5px/1.2 var(--letter)}
+.atlas-faceplate .ports svg{width:28px;height:25px;fill:var(--slot);stroke:none}
+.atlas-faceplate .ports b{position:absolute;left:0;top:4px;width:28px;text-align:center;font-size:12.5px;color:#fff}
+.atlas-faceplate .ports small{display:block}
+.atlas-faceplate .ports em{font-size:13.5px;color:var(--pencil)}
+.atlas-faceplate .ports .meter{grid-column:1/-1}
+.atlas-faceplate .chain{margin:0;padding:0;list-style:none}
+.atlas-faceplate .chain li{position:relative;padding-left:20px}
+.atlas-faceplate .chain li::before{content:"";position:absolute;left:4px;top:14px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
+.atlas-faceplate .chain li+li::after{content:"";position:absolute;left:8px;bottom:calc(100% - 14px);height:calc(100% - 10px);width:2px;background:var(--ink)}
+.atlas-faceplate .chain button{display:block;width:100%;padding:7px 8px;border-radius:5px;text-align:left;font-size:15px;overflow-wrap:anywhere}
+.atlas-faceplate .chain button:hover{background:var(--face)}
+.atlas-faceplate .chain [aria-current=true]{background:#fff;font-weight:600}
+.atlas-faceplate .chain small{display:block;font:400 13px/1.35 var(--body)}
+/* ---------- under the screen: soft keys, and the tape ---------- */
+.atlas-faceplate .deck{left:var(--rail);right:var(--dock);bottom:0;height:var(--deckH);display:flex;flex-direction:column;gap:9px;padding:9px 14px 10px 0}
+.atlas-faceplate .keys{flex:none;display:flex;align-items:center;gap:12px;overflow-x:auto;scrollbar-width:none}
+.atlas-faceplate .keys:empty{display:none}
+.atlas-faceplate .keys h3{margin:0;font-size:14.5px;white-space:nowrap}
+.atlas-faceplate .soft{flex:1;display:flex;gap:5px}
+.atlas-faceplate .soft button{flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 10px;border:1px solid var(--line);border-bottom-color:var(--edge);border-radius:5px;background:var(--face);font-size:15px;white-space:nowrap}
+.atlas-faceplate .soft button:hover{background:#fff}
+.atlas-faceplate .soft [aria-pressed=true],.atlas-faceplate .soft [aria-current=true]{background:var(--ink);border-color:var(--ink);color:#fff;box-shadow:inset 0 3px var(--lit)}
+.atlas-faceplate .soft [aria-pressed=true] kbd,.atlas-faceplate .soft [aria-current=true] kbd{color:#aab4be}
+.atlas-faceplate .soft em{min-width:19px;padding:0 5px;border-radius:9px;font-weight:600;font-size:12.5px;line-height:18px;text-align:center;background:var(--bad);color:#fff}
+.atlas-faceplate .soft em.warn{background:var(--lamp-warn);color:var(--ink)}
+.atlas-faceplate .soft em.ok{background:var(--ok)}
+.atlas-faceplate .scale{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--pencil);white-space:nowrap}
+.atlas-faceplate .scale i{width:150px;height:12px;border:3px solid var(--slot);border-radius:5px}
+.atlas-faceplate .tape{flex:1;min-height:0;display:grid;grid-template-columns:150px 48px minmax(0,1fr);grid-template-rows:1fr auto 14px;gap:0 10px}
+.atlas-faceplate .tapeh{line-height:1.25;white-space:nowrap}
+.atlas-faceplate .tapeh b{font-size:14.5px}
+.atlas-faceplate .tapeh small{display:block}
+.atlas-faceplate .steps{grid-column:1;grid-row:2/4;display:flex;gap:4px;align-self:end}
+.atlas-faceplate .steps .key{flex:1;min-height:27px;padding:0 4px;font-size:13.5px}
+.atlas-faceplate .names{grid-column:2;grid-row:1/3;display:flex;flex-direction:column;justify-content:space-around;min-height:0;font-size:10px;line-height:1}
+.atlas-faceplate .names button{padding:0;font:inherit;font-family:var(--letter);font-weight:500;line-height:1;text-align:right;white-space:nowrap;color:var(--pencil)}
+.atlas-faceplate .names button:hover,.atlas-faceplate .names [aria-current=true]{color:var(--ink);font-weight:600}
+.atlas-faceplate .track{grid-column:3;grid-row:1/3;position:relative;border-radius:4px;background:var(--window);cursor:crosshair;touch-action:none}
+.atlas-faceplate .track canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:4px}
+.atlas-faceplate .head2{position:absolute;top:-3px;bottom:-3px;width:3px;margin-left:-1.5px;border-radius:2px;background:#fff;box-shadow:0 0 0 1px var(--ink);pointer-events:none}
+.atlas-faceplate .head2:not(.now)::before{content:attr(data-t);position:absolute;top:0;right:8px;padding:0 6px;border-radius:3px;background:var(--ink);color:#fff;font:500 13px/18px var(--letter);white-space:nowrap}
+.atlas-faceplate .hov{position:absolute;z-index:2;bottom:calc(100% + 5px);transform:translateX(-50%);padding:1px 8px;border-radius:4px;background:var(--ink);color:#fff;font:500 13.5px/20px var(--letter);white-space:nowrap;pointer-events:none}
+.atlas-faceplate .ticks{grid-column:3;grid-row:3;display:flex;justify-content:space-between;align-self:end;font:500 12px/12px var(--letter);color:var(--pencil)}
+/* ---------- search, help, data ---------- */
+.atlas-faceplate .modal{position:absolute;inset:0;z-index:30;display:grid;place-items:start center;padding-top:calc(var(--headH) + 24px);background:#0b0f1399}
+.atlas-faceplate .pal{width:min(620px,94%);border-radius:9px;background:var(--face);box-shadow:0 24px 70px #000a;overflow:hidden}
+.atlas-faceplate .pal input{width:100%;padding:16px 18px;border:0;border-bottom:1px solid var(--line);background:#fff;font-size:17px;outline:0}
+.atlas-faceplate .pal ul{max-height:420px;margin:0;padding:6px;overflow-y:auto;list-style:none}
+.atlas-faceplate .pal li{display:flex;justify-content:space-between;gap:14px;padding:7px 12px;border-radius:5px;font:500 15px var(--letter);cursor:pointer}
+.atlas-faceplate .pal li span{overflow:hidden;text-overflow:ellipsis;max-width:50%;color:var(--pencil);white-space:nowrap}
+.atlas-faceplate .pal li:hover{background:var(--plate)}
+.atlas-faceplate .pal [aria-selected=true]{background:var(--ink)!important;color:#fff}
+.atlas-faceplate .pal [aria-selected=true] span{color:#aab4be}
+.atlas-faceplate .dlg{width:min(800px,94vw);max-height:88%;overflow:auto;padding:0 26px 26px;border:0;border-radius:10px;background:var(--face);color:var(--ink);box-shadow:0 24px 70px #000a}
+.atlas-faceplate .dlg::backdrop{background:#0b0f1399}
+.atlas-faceplate .dlgh{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;margin:0 -8px 4px 0;padding:18px 0 8px;background:var(--face)}
+.atlas-faceplate .dlgh h2{margin:0}
+.atlas-faceplate .x{width:34px;height:34px;padding:0;border-radius:5px;font:400 26px/1 system-ui,sans-serif}
+.atlas-faceplate .x:hover{background:var(--plate)}
+.atlas-faceplate .dlg h3{margin:22px 0 8px}
+.atlas-faceplate .made{max-width:68ch;margin:0 0 12px}
+.atlas-faceplate .alts3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.atlas-faceplate .alts3 div{padding-top:8px;border-top:2px solid var(--ink)}
+.atlas-faceplate .alts3 b{font-size:16px}
+.atlas-faceplate .alts3 p{margin:3px 0 0;color:var(--pencil)}
+.atlas-faceplate .dlg .keys{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:0}
+.atlas-faceplate .keys dt{text-align:right;white-space:nowrap}
+.atlas-faceplate .keys dd{margin:0}
+.atlas-faceplate .dlg .kbd{display:inline-block;min-width:22px;padding:0 6px;border:1px solid var(--line);border-bottom-color:var(--edge);border-radius:4px;background:#fff;color:var(--ink);line-height:20px;text-align:center}
+.atlas-faceplate .key ul{margin:0;padding:0;list-style:none}
+.atlas-faceplate .dlg div.key{display:block;padding:0;border:0;background:none;white-space:normal;font:inherit}
+.atlas-faceplate div.key li{display:flex;gap:14px;align-items:center;padding:5px 0}
+.atlas-faceplate div.key svg{flex:none;width:52px;height:32px;padding:3px;border-radius:4px;background:var(--window);stroke:none;stroke-width:1}
+.atlas-faceplate .btn{min-height:36px;padding:0 14px;border:1px solid var(--line);border-bottom-color:var(--edge);border-radius:5px;background:#fff;font-size:15px}
+.atlas-faceplate .btn:hover{border-color:var(--ink)}
+.atlas-faceplate .drop{margin:8px 0;padding:14px;border:1px dashed var(--edge);border-radius:7px}
+.atlas-faceplate .drop.on{border-color:var(--pick);background:#fff}
+.atlas-faceplate textarea{width:100%;min-height:110px;padding:10px;border:1px solid var(--edge);border-radius:6px;background:#fff;font:12.5px/1.5 var(--mono)}
+/* ---------- narrower: the sheet takes the controls' place, and the soft keys stand in two rows ---------- */
+.atlas-faceplate.w-lg{--dock:296px}
+.atlas-faceplate.w-lg:not(.noright){--sheet:324px}
+.atlas-faceplate.w-lg.noleft{--dock:108px}
+.atlas-faceplate.w-lg .ctx{display:none}
+.atlas-faceplate.w-lg .soft button{padding:0 7px;gap:6px;font-size:14.5px}
+.atlas-faceplate.w-md{--deckH:188px}
+.atlas-faceplate.w-md:not(.noright){--sheet:0px;--dock:316px}
+.atlas-faceplate.w-md .find span,.atlas-faceplate.w-md .find kbd{display:none}
+.atlas-faceplate.w-md .find{min-width:0}
+.atlas-faceplate.w-md .sheet{z-index:9;right:0;top:calc(var(--headH) + var(--readH));bottom:0;width:var(--dock);border-right:0;border-top:1px solid var(--line)}
+.atlas-faceplate.w-md:not(.noright) .readouts{height:var(--readH);bottom:auto;align-content:stretch;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;padding:0 14px 8px 16px}
+/* what a sheet covers is away, not underneath: out of reach of the keyboard, and browsers can lose the world behind stacks of
+   solid layers */
+.atlas-faceplate.w-md:not(.noright) .dock{display:none}
+.atlas-faceplate.w-md .deck .keys{flex-wrap:wrap;gap:5px 12px;min-height:77px}
+.atlas-faceplate.w-md .deck h3{display:none}
+.atlas-faceplate.w-md .soft{display:grid;grid-template-columns:repeat(4,auto)}
+.atlas-faceplate.w-md .soft:has([data-mode]){grid-template-columns:repeat(6,1fr)}
+.atlas-faceplate.w-md .soft button{padding:0 5px}
+.atlas-faceplate.w-md .scale{flex:1 0 100%}
+.atlas-faceplate.w-md .scale i{flex:1}
+/* ---------- a short window (a phone on its side): one row of keys, a thin tape, levels without their pictures ---------- */
+@media (max-height:560px){
+.atlas-faceplate:not(.w-sm){--deckH:104px}
+.atlas-faceplate:not(.w-sm) .levels svg{display:none}
+.atlas-faceplate:not(.w-sm) .levels button{padding:6px 0}
+.atlas-faceplate:not(.w-sm) .deck{gap:7px;padding:8px 14px 8px 0}
+.atlas-faceplate:not(.w-sm) .deck .keys{flex-wrap:nowrap;min-height:0}
+.atlas-faceplate:not(.w-sm) .deck .soft{display:flex}
+.atlas-faceplate:not(.w-sm) .deck .soft button{flex:1 0 auto;padding:0 10px}
+.atlas-faceplate:not(.w-sm) .scale{flex:none}
+.atlas-faceplate:not(.w-sm) .scale i{flex:none;width:90px}
+.atlas-faceplate:not(.w-sm) .tape{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.atlas-faceplate:not(.w-sm) .tape>:not(.track){display:none}
+.atlas-faceplate:not(.w-sm) .track{grid-area:1/1}
+}
+/* ---------- a phone: the levels across the top, the camera and the keys at the thumb, sheets over the rest ---------- */
+.atlas-faceplate.w-sm{--rail:0px;--top:92px;--deckH:148px;--dock:0px}
+.atlas-faceplate.w-sm.noleft,.atlas-faceplate.w-sm:not(.noright){--dock:0px}
+.atlas-faceplate.w-sm .screen{top:var(--top);border-radius:8px}
+.atlas-faceplate.w-sm:not(.noright) .screen{bottom:54%}
+.atlas-faceplate.w-sm .badge{width:52px;z-index:9}
+.atlas-faceplate.w-sm .head{left:0;padding:0 8px 0 0;gap:6px;justify-content:flex-end}
+.atlas-faceplate.w-sm .head>:not(.key){display:none}
+.atlas-faceplate.w-sm .head .key{min-width:38px;min-height:38px;padding:0 9px}
+.atlas-faceplate.w-sm #liveText{display:none}
+.atlas-faceplate.w-sm .live.replay #liveText{display:inline}
+.atlas-faceplate.w-sm .readouts,.atlas-faceplate.w-sm .rail{display:contents}
+.atlas-faceplate.w-sm .readouts .status{position:absolute;z-index:9;left:54px;top:0;height:var(--headH);border:0;padding:0 6px 0 0}
+.atlas-faceplate.w-sm .kpis,.atlas-faceplate.w-sm.noleft .kpis{display:none}
+.atlas-faceplate.w-sm:not(.noleft) .kpis{position:absolute;z-index:12;left:0;right:0;top:var(--top);height:66px;display:flex;background:var(--plate);padding:4px 8px}
+.atlas-faceplate.w-sm .kpis button{flex:1 1 auto;border:0;padding:4px 5px}
+.atlas-faceplate.w-sm .kpis b{font-size:19px}
+.atlas-faceplate.w-sm .kpis small{font-size:12px}
+.atlas-faceplate.w-sm .levels{position:absolute;z-index:8;left:0;right:0;top:var(--headH);height:calc(var(--top) - var(--headH));grid-template-columns:repeat(3,1fr);gap:4px;padding:0 8px 6px;background:var(--plate)}
+.atlas-faceplate.w-sm .levels button{display:flex;align-items:center;justify-content:center;gap:7px;padding:0;font-size:15px}
+.atlas-faceplate.w-sm .levels svg{width:20px;height:20px}
+.atlas-faceplate.w-sm .levels [aria-current=true]{box-shadow:inset 0 -3px var(--lit)}
+.atlas-faceplate.w-sm .deck{left:0;right:0;gap:6px;padding:48px 8px 8px}
+.atlas-faceplate.w-sm .deck .keys{flex-wrap:nowrap;min-height:0;margin-right:-8px;padding-right:8px}
+.atlas-faceplate.w-sm .soft,.atlas-faceplate.w-sm .soft:has([data-mode]){display:flex}
+.atlas-faceplate.w-sm .soft{flex:none}
+.atlas-faceplate.w-sm .soft button{flex:none;height:38px;padding:0 13px}
+.atlas-faceplate.w-sm .soft kbd,.atlas-faceplate.w-sm .scale{display:none}
+.atlas-faceplate.w-sm .cam{position:absolute;z-index:9;left:8px;right:8px;bottom:calc(var(--deckH) - 46px);display:flex;gap:3px}
+.atlas-faceplate.w-sm .cam button{flex:1 1 auto;height:38px;min-width:36px;margin:0}
+.atlas-faceplate.w-sm .cam .lit{justify-content:center;gap:5px;padding:0 2px}
+.atlas-faceplate.w-sm .tape{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.atlas-faceplate.w-sm .tape>:not(.track){display:none}
+.atlas-faceplate.w-sm .track{grid-area:1/1}
+.atlas-faceplate.w-sm .dock{z-index:12;left:0;width:auto;top:calc(var(--top) + 66px)}
+.atlas-faceplate.w-sm .sheet{z-index:13;left:0;width:auto;top:46%;bottom:0}
+.atlas-faceplate.w-sm:not(.noright) .deck,.atlas-faceplate.w-sm:not(.noright) .cam,.atlas-faceplate.w-sm:not(.noright) .kpis,.atlas-faceplate.w-sm:not(.noleft) .deck,.atlas-faceplate.w-sm:not(.noleft) .cam{display:none}
+.atlas-faceplate.w-sm .themes{left:8px}
+.atlas-faceplate.w-sm .alts3{grid-template-columns:1fr;gap:12px}
+.atlas-faceplate.w-sm .dlg{padding:0 16px 18px}
