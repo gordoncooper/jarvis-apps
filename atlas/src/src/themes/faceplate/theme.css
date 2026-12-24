@@ -159,6 +159,18 @@
 .atlas-faceplate .t abbr.busy{background:var(--ink);border-color:var(--ink);color:#fff}
 .atlas-faceplate .legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0 2px;font-size:13.5px}
 .atlas-faceplate .legend span{display:inline-flex;align-items:center;gap:6px}
+/* what the lens lists: opened in the sheet */
+.atlas-faceplate .conts{display:grid;margin-top:8px}
+.atlas-faceplate .conts>*{display:flex;align-items:center;gap:8px;min-height:30px;padding:0 4px;border-top:1px solid var(--line);text-align:left;color:var(--ink)}
+.atlas-faceplate .conts b{flex:1;font-weight:500}
+.atlas-faceplate .conts em{font-style:normal;font-feature-settings:"tnum";color:var(--pencil)}
+.atlas-faceplate .conts svg{width:14px;height:14px;fill:none;stroke:var(--pencil);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.atlas-faceplate .conts span{color:var(--pencil)}
+.atlas-faceplate .conts span::after{content:"";width:14px}
+.atlas-faceplate .conts button:hover{background:#fff}
+.atlas-faceplate .conts [aria-expanded=true]{background:var(--ink);color:#fff}
+.atlas-faceplate .conts [aria-expanded=true] em{color:#fff}
+.atlas-faceplate .conts [aria-expanded=true] svg{stroke:#fff}
 /* choices that are not soft keys */
 .atlas-faceplate .pick{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 0 8px}
 .atlas-faceplate .pick.three{grid-template-columns:repeat(3,1fr)}

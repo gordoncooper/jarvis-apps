@@ -58,22 +58,23 @@ export interface Telemetry {
   /** By '<namespace>/<name>': what each pod uses now (millicores, MiB, kb/s). The Floor's columns; no history. */
   pods?: Record<string, { cpu_m: number; mem_mi: number; rx_kbps: number; tx_kbps: number }>;
   alerts?: Record<string, { sev: 'warn' | 'bad'; t: string }[]>;
-  totals: { watts: number; cpu: number; ew: number };
-  uplink?: { util: number };
+  /** rx, tx: every machine's own port, added up, Gb/s. */
+  totals: { watts: number | null; cpu: number; rx: number; tx: number };
 }
 export interface NodeMetrics {
   kind: 'node';
   cpu: number; mem: number; temp: number; rx: number; tx: number; w: number;   // %, %, °C, Gb/s, Gb/s, W
   gpu?: boolean;
   /** net: rx + tx, Gb/s */
-  h: { cpu: ArrayLike<number>; net: ArrayLike<number>; mem?: ArrayLike<number>; temp?: ArrayLike<number>; disk?: ArrayLike<number>; w?: ArrayLike<number> };
+  h: { cpu: ArrayLike<number>; rx: ArrayLike<number>; net: ArrayLike<number>; mem?: ArrayLike<number>; temp?: ArrayLike<number>; disk?: ArrayLike<number>; w?: ArrayLike<number> };
 }
 export interface SwitchMetrics {
   kind: 'switch';
-  tput: number; w: number;                                                      // %, W
-  /** By port number ('1' … '8'): link state, utilization 0–1, and the device key at the other end. */
-  ports: Record<string, { link: 'off' | '100m' | '1g' | '2.5g' | 'fault'; util: number; peer?: string }>;
-  h: { tput: ArrayLike<number>; w: ArrayLike<number> };
+  /** What the machines on it send and receive, Gb/s. null where no machine is on it: nothing reads a cable. */
+  gbps: number | null; w: number | null;
+  /** By port number ('1' … '8'): link state ('up': speed unknown), Gb/s or null, and the device key at the other end. */
+  ports: Record<string, { link: 'off' | 'up' | '100m' | '1g' | '2.5g' | 'fault'; gbps: number | null; active: boolean; peer?: string }>;
+  h: { net: ArrayLike<number>; w?: ArrayLike<number> };
 }
 
 /** Where data comes from. start() fills the store and resolves once the first snapshot is in. */
@@ -84,7 +85,8 @@ export interface AtlasSource {
 }
 /** What a source may call. */
 export interface AtlasStore {
-  setCluster(items: KubeObject[], source?: { kind: string; name: string }): void;
+  /** fetchedAt: when the objects were read. Certificates and Flux's checks are judged against it. */
+  setCluster(items: KubeObject[], source?: { kind: string; name: string; fetchedAt?: string }): void;
   setLab(layout: LabLayout | null): void;
   setMetrics(sample: Telemetry | null): void;
   readonly paused: boolean;

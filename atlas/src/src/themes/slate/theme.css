@@ -173,6 +173,17 @@
 .atlas-slate .sec>nav.lenses em{margin-left:auto;font-weight:500;font-feature-settings:"tnum"}
 .atlas-slate .sec>nav.lenses i{width:24px;margin-left:auto;text-align:right;font-size:12.4px;font-feature-settings:"tnum";color:var(--faint)}
 .atlas-slate .sec>nav.lenses em+i{margin-left:0}
+/* what the lens lists: a line each, opened beside the world */
+.atlas-slate .conts{display:grid;margin:11px -10px 0}
+.atlas-slate .conts>*{display:flex;align-items:center;gap:8px;min-height:29px;padding:0 10px;border-radius:6px;color:var(--text);text-align:left}
+.atlas-slate .conts b{flex:1;font-weight:400}
+.atlas-slate .conts em{font-style:normal;font-feature-settings:"tnum";color:var(--dim)}
+.atlas-slate .conts svg{width:13px;height:13px;fill:none;stroke:var(--faint);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.atlas-slate .conts span,.atlas-slate .conts span em{color:var(--faint)}
+.atlas-slate .conts span::after{content:"";width:13px}
+.atlas-slate .conts button:hover{background:var(--lift)}
+.atlas-slate .conts [aria-expanded=true]{background:#333f4b;color:#dcebf9}
+.atlas-slate .conts button:hover svg,.atlas-slate .conts [aria-expanded=true] svg{stroke:var(--text)}
 .atlas-slate em.ok{color:var(--ok)}
 .atlas-slate em.warn{color:var(--warn)}
 .atlas-slate em.bad{color:var(--bad)}

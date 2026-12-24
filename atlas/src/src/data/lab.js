@@ -163,8 +163,8 @@ function sanitizeKey(raw, fallback, used) {
  *
  * - Each Node becomes a shelf box (using node label `atlas.jarvis.io/model` if it names a
  *   registered node model, otherwise DEFAULT_NODE_MODEL) with GPU extras from ResourceSlice.
- * - Minimal logical 8-port 2.5G switch(es) are inferred to connect the nodes and a LAN uplink,
- *   chaining extra switches automatically when a cluster has more than 7 nodes.
+ * - One stand-in switch connects the nodes and the LAN (more, chained, past 7 nodes). It says so in its name,
+ *   and its cables carry no speed: Kubernetes knows neither.
  */
 export function synthesizeLab(A, { name = 'cluster' } = {}) {
   const rawNodes = Array.isArray(A?.nodes) ? A.nodes.slice() : [];
@@ -209,8 +209,7 @@ export function synthesizeLab(A, { name = 'cluster' } = {}) {
       const swDev = {
         key: swKey,
         model: DEFAULT_SWITCH_MODEL,
-        name: swIdx === 1 && !needsNext ? 'LAN switch' : `LAN switch ${swIdx}`,
-        capacityGbps: 20,
+        name: swIdx === 1 && !needsNext ? 'LAN switch (inferred)' : `LAN switch ${swIdx} (inferred)`,
       };
       devices.push(swDev);
       switches.push(swDev);
@@ -218,13 +217,13 @@ export function synthesizeLab(A, { name = 'cluster' } = {}) {
       const batch = nodeDevs.slice(cursor, cursor + nodeSlots);
       batch.forEach((nd, i) => {
         const nodePort = LAB_MODELS[nd.model]?.ports?.[0] || 'eth0';
-        links.push({ kind: 'eth', a: [nd.key, nodePort], b: [swKey, `port_${i + 1}`], speed: '2.5g' });
+        links.push({ kind: 'eth', a: [nd.key, nodePort], b: [swKey, `port_${i + 1}`] });
       });
       if (swIdx === 1) {
-        links.push({ kind: 'wan', a: [swKey, `port_${swPortCount}`], speed: '2.5g', peer: 'LAN (inferred)' });
+        links.push({ kind: 'wan', a: [swKey, `port_${swPortCount}`], peer: 'LAN (inferred)' });
       } else {
         const prevSw = switches[swIdx - 2];
-        links.push({ kind: 'uplink', a: [prevSw.key, `port_${swPortCount - 1}`], b: [swKey, `port_${swPortCount}`], speed: '2.5g' });
+        links.push({ kind: 'uplink', a: [prevSw.key, `port_${swPortCount - 1}`], b: [swKey, `port_${swPortCount}`] });
       }
       cursor += batch.length;
     }

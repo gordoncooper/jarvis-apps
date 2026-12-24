@@ -7,7 +7,7 @@
 //   store.setMetrics(m)       telemetry, repeatedly (shape in data/sim.js)
 // sampleSource() runs everything on example data. httpSource() reads raw cluster topology and
 // kubelet counters from core's cluster-read service and computes Atlas rates, history, switch
-// port estimates, and alerts client-side.
+// port readings, and alerts client-side.
 import { sampleCluster } from './sample-cluster.js';
 import { SAMPLE_LAB } from './sample-lab.js';
 import { createSim, HISTORY } from './sim.js';
@@ -31,22 +31,15 @@ class Ring {
     const o = new Array(this.len);
     for (let j = 0; j < this.len; j++) {
       const v = this.a[(this.i - this.len + j + this.n) % this.n];
-      o[j] = Number.isNaN(v) ? null : Number(v.toFixed(2));
+      o[j] = Number.isNaN(v) ? null : Number(v.toFixed(5));      // Gb/s: 10 Kb/s still shows
     }
     return o;
   }
 }
 
-function parseLinkGbps(speed) {
-  const s = String(speed || '').toLowerCase();
-  if (s.includes('10g')) return 10;
-  if (s.includes('2.5g')) return 2.5;
-  if (s.includes('100m')) return 0.1;
-  return 1;
-}
-
 function linkTag(speed) {
-  const s = String(speed || '').toLowerCase();
+  if (!speed) return 'up';      // an inferred cable: no speed to name
+  const s = String(speed).toLowerCase();
   if (s.includes('2.5g')) return '2.5g';
   if (s.includes('100m')) return '100m';
   return '1g';
@@ -65,8 +58,8 @@ function sumInterfaces(ifaces, predicate) {
 
 /**
  * Pure adapter from cluster-read's raw GET /stats payload to Atlas's telemetry shape.
- * Computes per-node CPU/mem/disk/NIC rates, flannel east-west traffic, per-pod rates,
- * optional unmanaged-switch port utilization, alerts, and 5-minute history client-side.
+ * Computes per-node CPU/mem/disk/NIC rates, per-pod rates, what each switch port with a machine on it
+ * carries, alerts, and 5-minute history client-side. A cable no machine is on has no reading.
  */
 export function createStatsAdapter() {
   let tick = 0;
@@ -78,12 +71,12 @@ export function createStatsAdapter() {
 
   function getNodeRings(key) {
     let r = nodeRings.get(key);
-    if (!r) { r = { cpu: new Ring(), mem: new Ring(), disk: new Ring(), net: new Ring() }; nodeRings.set(key, r); }
+    if (!r) { r = { cpu: new Ring(), mem: new Ring(), disk: new Ring(), rx: new Ring(), net: new Ring() }; nodeRings.set(key, r); }
     return r;
   }
   function getSwRings(key) {
     let r = swRings.get(key);
-    if (!r) { r = { tput: new Ring() }; swRings.set(key, r); }
+    if (!r) { r = { net: new Ring() }; swRings.set(key, r); }
     return r;
   }
 
@@ -97,7 +90,7 @@ export function createStatsAdapter() {
 
       const dev = {};
       const alerts = {};
-      let cpuSum = 0, cpuCount = 0, ewGbps = 0, physSumGbps = 0, hasFlannel = false;
+      let cpuSum = 0, cpuCount = 0, rxSum = 0, txSum = 0;
 
       const rawNodes = raw?.nodes || {};
       for (const [nodeName, n] of Object.entries(rawNodes)) {
@@ -140,26 +133,17 @@ export function createStatsAdapter() {
 
         let rx = prev?.lastRx ?? 0, tx = prev?.lastTx ?? 0;
         let nextPhysRx = prev?.physRx ?? null, nextPhysTx = prev?.physTx ?? null;
-        let nextFlRx = prev?.flRx ?? null, nextFlTx = prev?.flTx ?? null;
         if (hasNet) {
           let phys = sumInterfaces(n.interfaces, (name) => !VIRTUAL_IFACE_RE.test(name));
           if (!phys.matched) phys = sumInterfaces(n.interfaces, (name) => name !== 'lo');
-          const fl = sumInterfaces(n.interfaces, (name) => name.startsWith('flannel'));
           rx = 0; tx = 0;
           if (prev?.physRx != null && nodeDt > 0) {
             if (phys.rx >= prev.physRx) rx = ((phys.rx - prev.physRx) * 8) / (nodeDt * 1e9);
             if (phys.tx >= prev.physTx) tx = ((phys.tx - prev.physTx) * 8) / (nodeDt * 1e9);
-            if (fl.matched && prev.flRx != null) {
-              hasFlannel = true;
-              const flRx = fl.rx >= prev.flRx ? ((fl.rx - prev.flRx) * 8) / (nodeDt * 1e9) : 0;
-              const flTx = fl.tx >= prev.flTx ? ((fl.tx - prev.flTx) * 8) / (nodeDt * 1e9) : 0;
-              ewGbps += flRx + flTx;
-            }
           }
           nextPhysRx = phys.rx; nextPhysTx = phys.tx;
-          if (fl.matched) { nextFlRx = fl.rx; nextFlTx = fl.tx; }
         }
-        physSumGbps += rx + tx;
+        rxSum += rx; txSum += tx;
 
         prevNodes.set(nodeName, {
           cpuNs: hasCpu ? n.cpuNanoSeconds : (prev?.cpuNs ?? null),
@@ -167,8 +151,6 @@ export function createStatsAdapter() {
           sampleT: (hasCpu || hasNet) ? sampleT : (prev?.sampleT ?? null),
           physRx: nextPhysRx,
           physTx: nextPhysTx,
-          flRx: nextFlRx,
-          flTx: nextFlTx,
           lastCpu: cpu,
           lastMem: mem,
           lastDisk: disk,
@@ -180,7 +162,9 @@ export function createStatsAdapter() {
         rings.cpu.push(cpu != null ? cpu : NaN, step);
         rings.mem.push(mem != null ? mem : NaN, step);
         rings.disk.push(disk != null ? disk : NaN, step);
-        rings.net.push(hasNet || prev?.physRx != null ? rx + tx : NaN, step);
+        const netRead = hasNet || prev?.physRx != null;
+        rings.rx.push(netRead ? rx : NaN, step);
+        rings.net.push(netRead ? rx + tx : NaN, step);
 
         const gpus = Array.isArray(n.gpus) ? n.gpus : [];
         dev[key] = {
@@ -194,7 +178,7 @@ export function createStatsAdapter() {
           w: null,
           gpu: gpus.length > 0,
           gpus,
-          h: { cpu: rings.cpu.slice(), mem: rings.mem.slice(), ...(rings.disk.len ? { disk: rings.disk.slice() } : {}), net: rings.net.slice() },
+          h: { cpu: rings.cpu.slice(), mem: rings.mem.slice(), ...(rings.disk.len ? { disk: rings.disk.slice() } : {}), rx: rings.rx.slice(), net: rings.net.slice() },
         };
         if (n.ready !== false && cpu != null) { cpuSum += cpu; cpuCount++; }
         if (n.ready === false) (alerts[key] ??= []).push({ sev: 'bad', t: `${nodeName} is NotReady` });
@@ -242,68 +226,30 @@ export function createStatsAdapter() {
         };
       }
 
-      // Switch port utilization & activity derived 1:1 from connected nodes, inter-switch uplinks, and combined WAN traffic
-      if (lab?.devices && lab?.links) {
-        const swDevs = lab.devices.filter((d) => isSwitchModel(d.model));
-        const swKeys = new Set(swDevs.map((d) => d.key));
-        const swNodeSum = new Map(swDevs.map((d) => [d.key, 0]));
+      // A switch port carries what the machine on it sends and receives. Between switches, and on to the
+      // router, nothing is read: the link is up, and that is all there is to say.
+      for (const d of (lab?.links && lab.devices || []).filter((x) => isSwitchModel(x.model))) {
+        const ports = {};
+        let sum = null;
         for (const l of lab.links) {
-          if (l.kind !== 'eth' || !l.b) continue;
-          const nKey = l.a?.[0], sKey = l.b?.[0];
-          const nd = nKey ? dev[nKey] : null;
-          if (nd?.kind === 'node' && swNodeSum.has(sKey)) {
-            swNodeSum.set(sKey, swNodeSum.get(sKey) + (nd.rx || 0) + (nd.tx || 0));
-          }
-        }
-        const totalSwTraffic = [...swNodeSum.values()].reduce((a, b) => a + b, 0);
-
-        for (const d of swDevs) {
-          const cap = Number(d.capacityGbps || 8);
-          const ports = {};
-          let swSum = swNodeSum.get(d.key) || 0;
-          for (const l of lab.links) {
-            let rawPort = null, peerKey = null;
-            if (l.a?.[0] === d.key) { rawPort = String(l.a[1]); peerKey = l.b?.[0]; }
-            else if (l.b?.[0] === d.key) { rawPort = String(l.b[1]); peerKey = l.a?.[0]; }
-            if (!rawPort) continue;
-            // hardware.js builds `port_${p}_link` and shell.js renders `<td>${p}</td>`, so strip `port_` prefix
-            const swPort = rawPort.replace(/^port_/, '');
-            const peer = peerKey ? dev[peerKey] : null;
-            const peerDown = !!(peerKey && alerts[peerKey]?.some((a) => /NotReady/.test(a.t)));
-            const speedGbps = parseLinkGbps(l.speed);
-            let gbps = 0;
-            if (peer?.kind === 'node') {
-              gbps = (peer.rx || 0) + (peer.tx || 0);
-            } else if (!peerKey) {
-              // WAN uplink carries combined traffic across all connected switches/nodes
-              gbps = totalSwTraffic;
-            } else if (swKeys.has(peerKey)) {
-              // Inter-switch uplink carries traffic traversing between the peer switch and this switch
-              gbps = (swNodeSum.get(peerKey) || 0);
-              swSum += gbps;
-            }
-            ports[swPort] = {
-              link: peerDown ? 'off' : linkTag(l.speed),
-              util: Number(clamp(gbps / speedGbps, 0, 1).toFixed(4)),
-              gbps: Number(gbps.toFixed(5)),
-              active: !peerDown && gbps > ACTIVE_NET_GBPS,
-              peer: peerKey || l.peer || 'uplink',
-            };
-          }
-          const tput = clamp((swSum / Math.max(0.1, cap)) * 100, 0, 100);
-          const rings = getSwRings(d.key);
-          rings.tput.push(tput, step);
-          dev[d.key] = {
-            kind: 'switch',
-            tput: Number(tput.toFixed(1)),
-            w: null,
-            ports,
-            h: { tput: rings.tput.slice() },
+          const end = l.a?.[0] === d.key ? l.a : l.b?.[0] === d.key ? l.b : null;
+          if (!end) continue;
+          const peerKey = (end === l.a ? l.b : l.a)?.[0], peer = dev[peerKey];
+          const gbps = peer?.kind === 'node' ? peer.rx + peer.tx : null;
+          const down = !!alerts[peerKey]?.some((a) => /NotReady/.test(a.t));
+          if (gbps != null) sum = (sum ?? 0) + gbps;
+          ports[String(end[1]).replace(/^port_/, '')] = {
+            link: down ? 'off' : linkTag(l.speed),
+            gbps: gbps == null ? null : Number(gbps.toFixed(5)),
+            active: !down && gbps > ACTIVE_NET_GBPS,
+            peer: peerKey || l.peer || 'uplink',
           };
         }
+        const rings = getSwRings(d.key);
+        rings.net.push(sum ?? NaN, step);
+        dev[d.key] = { kind: 'switch', gbps: sum == null ? null : Number(sum.toFixed(5)), w: null, ports, h: { net: rings.net.slice() } };
       }
 
-      const ew = hasFlannel ? ewGbps : physSumGbps;
       return {
         t: tick,
         simulated: false,
@@ -313,9 +259,9 @@ export function createStatsAdapter() {
         totals: {
           watts: null,
           cpu: Number((cpuCount ? cpuSum / cpuCount : 0).toFixed(1)),
-          ew: Number(ew.toFixed(4)),
+          rx: Number(rxSum.toFixed(5)),
+          tx: Number(txSum.toFixed(5)),
         },
-        uplink: { util: Number(clamp(physSumGbps / 1.0, 0, 1).toFixed(3)) },
       };
     }
 
@@ -516,10 +462,11 @@ export function itemsOf(text) {
  */
 export const DUMP_COMMAND = [
   'kubectl get nodes,namespaces,pods,services,endpointslices,networkpolicies,ingresses,events,\\',
-  '  validatingwebhookconfigurations,mutatingwebhookconfigurations,validatingadmissionpolicies,apiservices,\\',
+  '  validatingwebhookconfigurations,mutatingwebhookconfigurations,validatingadmissionpolicies,\\',
+  '  validatingadmissionpolicybindings,apiservices,\\',
   '  gateways,httproutes,grpcroutes,tlsroutes,tcproutes,udproutes,\\',
   '  gitrepositories,ocirepositories,helmrepositories,kustomizations,helmreleases,providers,alerts,\\',
   '  certificates,issuers,clusterissuers,ingressroutes,ingressroutetcps,ingressrouteudps,\\',
-  '  apps.hosting.jarvis.io,resourceslices,resourceclaims,replicationsources -A -o json > cluster.json',
+  '  apps.hosting.jarvis.io,resourceslices,resourceclaims -A -o json > cluster.json',
   'kubectl -n kube-system get cm coredns coredns-custom -o json >> cluster.json 2>/dev/null || true',
 ].join('\n');

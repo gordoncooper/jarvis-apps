@@ -47,9 +47,11 @@ export const incident = (x) => `<div class="inc-card ${x.sev}"><b>${esc(x.title)
 export const offline = (x) => { const head = `<span>${esc(x.t)}</span><b>${esc(x.line)}</b>`;
   return `<div class="outage">${x.groups.length ? `<button type="button" class="outage-h" data-act="offline" aria-expanded="${!!x.open}">${head}</button>` : `<p class="outage-h">${head}</p>`}
   ${x.open ? `${x.groups.map((g) => `<small>${esc(g.t)}</small><ul>${g.items.map((i) => `<li>${i.id ? `<button type="button" data-go="${esc(i.id)}">${esc(i.t)}</button>` : `<b>${esc(i.t)}</b>`}${i.sub ? ` <span>${esc(i.sub)}</span>` : ''}</li>`).join('')}</ul>`).join('')}<p class="outage-n">${esc(x.note)}</p>` : ''}</div>`; };
-export const findings = (f, html) => `<div class="card-k"><span>Needs attention</span><button class="x" type="button" data-act="unpin" aria-label="Hide" title="Hide (W)">×</button></div>${f.replay ? replay({ t: f.replay }) : ''}${
-  f.incidents.length ? `<div class="incs">${f.incidents.map((x) => `<button type="button" class="incr ${x.sev}" data-go="${esc(x.id)}" title="${esc(x.where)}"><i></i><span><b>${esc(x.title)}</b>${x.why ? `<small>${esc(x.why)}</small>` : ''}${x.impact.length ? `<small class="hit">Takes down ${esc(x.impact.slice(0, 2).map((q) => q.t).join(', '))}${hits(x.impact, 2)}</small>` : ''}</span></button>`).join('')}</div>` : `<p class="clear"><i></i>${esc(f.clear)}</p>`}${
-  html(f.blocks)}${f.found.length ? `<h3>Found on this cluster</h3><div class="det">${found({ items: f.found })}</div>` : ''}`;
+const hide = (t) => `<button class="x" type="button" data-act="unpin" aria-label="Hide" title="${t}">×</button>`;
+export const findings = (f) => `<div class="card-k"><span>Needs attention</span>${hide('Hide (W)')}</div>${f.replay ? replay({ t: f.replay }) : ''}${
+  f.incidents.length ? `<div class="incs">${f.incidents.map((x) => `<button type="button" class="incr ${x.sev}" data-go="${esc(x.id)}" title="${esc(x.where)}"><i></i><span><b>${esc(x.title)}</b>${x.why ? `<small>${esc(x.why)}</small>` : ''}${x.impact.length ? `<small class="hit">Takes down ${esc(x.impact.slice(0, 2).map((q) => q.t).join(', '))}${hits(x.impact, 2)}</small>` : ''}</span></button>`).join('')}</div>` : `<p class="clear"><i></i>${esc(f.clear)}</p>`}`;
+export const details = (d, html) => `<div class="card-k stick"><span>${esc(d.t)}</span>${hide('Hide (Esc)')}</div>${d.replay ? replay({ t: d.replay }) : ''}${
+  d.sections.map((s) => `<section class="dsec" data-sec="${esc(s.id)}">${html([{ type: 'heading', t: s.t, sub: s.n ?? '' }, ...s.blocks])}</section>`).join('')}`;
 
 /* ---------------- the left panel ---------------- */
 export const section = (s, html) => (s.key === 'lens' ? `<div class="lensp">${html(s.blocks)}</div>` : html(s.blocks));
@@ -66,6 +68,9 @@ export const devices = (b) => `<div class="devlist">${b.items.map((d) => `<butto
 export const uses = (b) => `<div class="uses">${b.items.map((x) => `<button type="button" class="use" data-go="${esc(x.id)}" title="${esc(x.title)}"><b>${x.sev ? `<span class="sev ${x.sev}"></span>` : ''}${esc(x.t)}</b><em class="num">${esc(x.v)}</em><span class="mb"><i style="width:${pct(x.x)};background:${x.color}"></i></span></button>`).join('') || (b.empty ? note({ t: b.empty }) : '')}</div>`;
 export const legend = (b) => `<div class="legend${b.of === 'layers' ? ' layers' : ''}">${b.items.map(([c, t]) => `<span><i style="background:${c}"></i>${esc(t)}</span>`).join('')}</div>`;
 export const lenses = (b) => `<nav class="lenses" aria-label="Lenses">${b.items.map((l) => `${l.gap ? '<span class="sep" aria-hidden="true"></span>' : ''}<button type="button" class="lens" data-lens="${l.id}" aria-current="${l.on}" title="${esc(l.d)}"><span>${esc(l.t)}</span>${l.badge ? `<span class="badge${l.badge.s === 'bad' ? '' : ' ' + l.badge.s}">${l.badge.n}</span>` : ''}<kbd class="kbd">${l.n}</kbd></button>`).join('')}</nav>`;
+/* What a lens lists. It opens in the right panel, at that section. */
+export const contents = (b) => `<nav class="conts" aria-label="Details">${b.items.map((x) => (x.n === 0 ? `<span><b>${esc(x.t)}</b><em>0</em></span>`
+  : `<button type="button" data-details="${esc(x.id)}" aria-expanded="${!!x.on}"><b>${esc(x.t)}</b>${x.n ? `<em>${x.n}</em>` : ''}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3.5 4.5 4.5L6 12.5"/></svg></button>`)).join('')}</nav>`;
 export const risk = (b) => `<div class="riskbar" aria-label="${esc(b.t)}">${b.steps.map((t) => `<span>${esc(t)}</span>`).join('')}</div>`;
 export const layers = (b) => b.groups.map((g) => `<button type="button" class="lgrp" data-group="${g.ks.join(',')}" ${pressed(g.on)} title="Turn every layer in ${esc(g.t.toLowerCase())} ${g.on ? 'off' : 'on'}">${esc(g.t)}<span>${g.on ? 'none' : 'all'}</span></button>${g.items.map(toggle).join('')}`).join('');
 const toggle = (x) => `<label class="sw"${x.c ? ` style="--c:${x.c}"` : ''}><input type="checkbox" id="${x.id}"${x.on ? ' checked' : ''}><span class="knob"></span><span>${esc(x.t)}<small>${esc(x.sub)}${x.n != null ? `. ${paths(x.n)}` : ''}</small></span></label>`;
@@ -75,7 +80,7 @@ const row = (x) => `<button class="row" type="button" data-go="${esc(x.id)}">${x
 export const rows = (b) => b.items.map(row).join('');
 export const more = (b) => `<details class="raw"><summary>${esc(b.t)}</summary>${rows(b)}</details>`;
 export const alerts = (b) => b.items.map((x) => `<div class="li ${x.sev}">${esc(x.t)}</div>`).join('');
-export const ports = (b) => `<table class="pt"><thead><tr><th>Port</th><th>To</th><th>Link</th><th class="r">Load</th></tr></thead><tbody>${b.items.map((p) => `<tr><td>${esc(p.port)}</td><td>${esc(p.to)}</td><td>${esc(p.link)}</td><td class="r"><span class="ub"><i style="width:${(p.x * 100).toFixed(0)}%;background:${p.color}"></i></span>${esc(p.load)}</td></tr>`).join('')}</tbody></table>`;
+export const ports = (b) => `<table class="pt"><thead><tr><th>Port</th><th>To</th><th>Link</th><th class="r">Traffic</th></tr></thead><tbody>${b.items.map((p) => `<tr><td>${esc(p.port)}</td><td>${esc(p.to)}</td><td>${esc(p.link)}</td><td class="r"><span class="ub"><i style="width:${(p.x * 100).toFixed(0)}%;background:${p.color}"></i></span>${esc(p.load)}</td></tr>`).join('')}</tbody></table>`;
 export const gpus = (b) => b.items.map((g) => (g.by
   ? row({ id: g.by.id, t: g.t, sub: `${g.sub} · claimed by ${g.by.t}`, m: 'IN USE', sev: 'ok' })
   : `<div class="li">${esc(g.t)}${g.sub ? ` <small>${esc(g.sub)}</small>` : ''} · <em>Free</em></div>`)).join('');

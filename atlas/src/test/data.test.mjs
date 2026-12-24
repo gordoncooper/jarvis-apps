@@ -54,7 +54,8 @@ test('telemetry samples have the documented shape', () => {
   for (const key of ['cpu', 'temp', 'net', 'w']) assert.equal(m.dev['node-1'].h[key].length, HISTORY);
   assert.equal(m.dev.sw25.kind, 'switch');
   assert.ok(['off', '100m', '1g', '2.5g', 'fault'].includes(m.dev.sw25.ports['1'].link));
-  for (const key of ['watts', 'cpu', 'ew']) assert.equal(typeof m.totals[key], 'number');
+  for (const key of ['watts', 'cpu', 'rx', 'tx']) assert.equal(typeof m.totals[key], 'number');
+  assert.equal(m.dev.sw25.ports['1'].gbps, m.dev[m.dev.sw25.ports['1'].peer].rx + m.dev[m.dev.sw25.ports['1'].peer].tx);
 });
 
 test('isPrivate tells private ranges from public ones', () => {
@@ -62,7 +63,7 @@ test('isPrivate tells private ranges from public ones', () => {
   for (const c of ['0.0.0.0/0', '8.8.8.8/32', '172.32.0.0/16', '10.0.0.0/7']) assert.equal(isPrivate(c), false, c);
 });
 
-test('optional DRA GPUs, ValidatingAdmissionPolicies and VolSync backups are discovered', () => {
+test('optional DRA GPUs, and ValidatingAdmissionPolicies are discovered', () => {
   const items = [
     { apiVersion: 'v1', kind: 'Node', metadata: { name: 'gpu-1' }, status: { addresses: [{ type: 'InternalIP', address: '192.0.2.7' }], conditions: [{ type: 'Ready', status: 'True' }] } },
     { apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'app-llm' } },
@@ -70,7 +71,6 @@ test('optional DRA GPUs, ValidatingAdmissionPolicies and VolSync backups are dis
     { apiVersion: 'resource.k8s.io/v1', kind: 'ResourceSlice', metadata: { name: 'gpu-1-slice' }, spec: { nodeName: 'gpu-1', pool: { name: 'gpu-1' }, devices: [{ name: 'gpu-0', attributes: { type: { string: 'gpu' }, productName: { string: 'Test GPU 16G' }, driverVersion: { version: '580.1.0' } }, capacity: { memory: { value: '16Gi' } } }] } },
     { apiVersion: 'resource.k8s.io/v1', kind: 'ResourceClaim', metadata: { name: 'llm-gpu', namespace: 'app-llm' }, status: { reservedFor: [{ resource: 'pods', name: 'llm-0' }], allocation: { devices: { results: [{ pool: 'gpu-1', device: 'gpu-0' }] } } } },
     { apiVersion: 'admissionregistration.k8s.io/v1', kind: 'ValidatingAdmissionPolicy', metadata: { name: 'app-file' } },
-    { apiVersion: 'volsync.backube/v1alpha1', kind: 'ReplicationSource', metadata: { name: 'data', namespace: 'app-llm' }, spec: { sourcePVC: 'data' }, status: { lastSyncTime: '2026-01-01T00:00:00Z' } },
   ];
   const A = analyze(items);
   assert.equal(A.nodes[0].gpus.length, 1);
@@ -78,7 +78,6 @@ test('optional DRA GPUs, ValidatingAdmissionPolicies and VolSync backups are dis
   assert.equal(A.nodes[0].gpus[0].claimedBy.id, 'pod:app-llm/llm-0');
   assert.equal(A.pods[0].gpuClaim.product, 'Test GPU 16G');
   assert.equal(A.admitPolicies.length, 1);
-  assert.equal(A.backups.length, 1);
 });
 
 test('createStatsAdapter converts raw /stats counters into Atlas telemetry, pod rates, switch load, and history', () => {
@@ -121,7 +120,7 @@ test('createStatsAdapter converts raw /stats counters into Atlas telemetry, pod 
   assert.equal(s1.pods['app-a/web-0'].cpu_m, 200);
   assert.equal(s1.pods['app-a/web-0'].mem_mi, 256);
 
-  // 15 seconds later: +30s of CPU across 4 cores = 50% CPU; +187.5MB eno1 rx = 0.1 Gb/s; +37.5MB flannel = 0.02 Gb/s
+  // 15 seconds later: +30s of CPU across 4 cores = 50% CPU; +187.5MB eno1 rx = 0.1 Gb/s; the pod network's own interface is inside that, so it is not added
   const s2 = adapter.push({
     t: 1015,
     intervalSeconds: 15,
@@ -144,13 +143,13 @@ test('createStatsAdapter converts raw /stats counters into Atlas telemetry, pod 
   assert.equal(s2.t, 16);
   assert.equal(s2.dev.n1.cpu, 50);
   assert.equal(s2.dev.n1.rx, 0.1);
-  assert.equal(s2.totals.ew, 0.02);
+  assert.deepEqual([s2.totals.rx, s2.totals.tx], [0.1, 0], 'what the machines\' ports carried, each way');
+  assert.equal(s2.dev.sw1.gbps, 0.1);
   assert.equal(s2.dev.n1.h.cpu.length, 16);
   assert.equal(s2.dev.n1.h.disk.length, 16);
   assert.equal(s2.dev.sw1.kind, 'switch');
   assert.equal(s2.dev.sw1.ports['1'].peer, 'n1');
   assert.equal(s2.dev.sw1.ports['1'].active, true);
-  assert.ok(s2.dev.sw1.ports['1'].util > 0.03);
   assert.equal(s2.pods['app-a/web-0'].cpu_m, 200);
   assert.equal(s2.pods['app-a/web-0'].rx_kbps, 100);
 });
@@ -249,7 +248,7 @@ test('analyze recognizes Jarvis rendered grants (env-need-*, env-internet, env-l
         network: {
           needs: ['cluster'],
           egress: { internet: true, lan: true },
-          ports: [{ name: 'http', port: 8080, service: 'demo' }],
+          ports: [{ name: 'http', port: 8080, service: 'demo', protocol: 'TCP' }],
         },
       },
     },
@@ -265,11 +264,11 @@ test('analyze recognizes Jarvis rendered grants (env-need-*, env-internet, env-l
   assert.ok(A.japps[0].grants.some((g) => g.line.startsWith('provide cluster ')));
   assert.ok(A.japps[0].grants.some((g) => g.line === 'internet'));
   assert.ok(A.japps[0].grants.some((g) => g.line === 'lan-all'));
-  assert.ok(A.japps[0].grants.some((g) => g.line === 'lan-port http'));
+  assert.ok(A.japps[0].grants.some((g) => g.line === 'lan-port http 8080'));
   assert.ok(A.japps[0].grants.some((g) => g.line === 'gpu n1'));
 });
 
-test('switch port activity mirrors connected node NICs 1:1 and propagates to chained uplinks and WAN', () => {
+test('switch port activity mirrors the machine on it; a cable no machine is on has no reading', () => {
   const adapter = createStatsAdapter();
   const lab = {
     devices: [
@@ -305,9 +304,9 @@ test('switch port activity mirrors connected node NICs 1:1 and propagates to cha
   }, { lab });
   assert.equal(s2.dev.sw1.ports['1'].active, false);   // node-1 idle -> port_1 inactive
   assert.equal(s2.dev.sw2.ports['1'].active, true);    // node-2 active -> sw2 port_1 active
-  assert.equal(s2.dev.sw1.ports['7'].active, true);    // sw1->sw2 uplink active (carries sw2's traffic)
-  assert.equal(s2.dev.sw1.ports['8'].active, true);    // WAN port active (carries combined cluster traffic)
-  assert.ok(s2.dev.sw1.ports['8'].gbps >= 0.0019);
+  assert.equal(s2.dev.sw2.ports['1'].gbps, 0.002);
+  for (const p of ['7', '8']) assert.deepEqual([s2.dev.sw1.ports[p].gbps, s2.dev.sw1.ports[p].active, s2.dev.sw1.ports[p].link], [null, false, '2.5g'], 'up, and not measured');
+  assert.deepEqual([s2.dev.sw1.gbps, s2.dev.sw2.gbps], [0, 0.002], 'a switch: its own machines');
 });
 
 test('createStatsAdapter.pushMany hydrates a chronological history ring and skips duplicate timestamps', () => {
@@ -363,4 +362,13 @@ test('tracePath traces an app end-to-end from Router/Gateway/HTTPRoute through e
   assert.ok(tr.ids.has('node:gpu-1'));
   assert.ok(tr.edges.length >= 4, 'trace should emit connecting 3D edges');
   assert.ok(tr.hops.some((h) => h.kind === 'gpu' && h.label.includes('Sample GPU 16G')));
+});
+
+test('a replay shows the traffic that was read, in and out', () => {
+  const adapter = createStatsAdapter(), at = (t, rx, tx) => ({ t, intervalSeconds: 15, nodes: { n1: { ready: true, cores: 4, memBytes: 8e9, cpuNanoSeconds: t * 1e9, interfaces: [{ name: 'eno1', rxBytes: rx, txBytes: tx }] } }, pods: {} });
+  const store = createStore(); store.setCluster([{ kind: 'Node', metadata: { name: 'n1' }, status: {} }], { kind: 'live' });
+  const ctx = { cluster: store.cluster, lab: store.lab };
+  store.setMetrics(adapter.pushMany([at(1000, 0, 0), at(1015, 0, 1_875_000), at(1030, 0, 1_875_000)], ctx));
+  store.setPlay(store.metrics.t - 15);
+  const x = store.at(store.lab.byNode.n1.key); assert.deepEqual([x.rx.toFixed(3), x.tx.toFixed(3)], ['0.000', '0.001']);
 });

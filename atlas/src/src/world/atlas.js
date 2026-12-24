@@ -354,7 +354,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       return x;
     };
     if (hasLab && (st.alt === 1 || (st.alt === 2 && st.lens === 'combined' && st.layers.phys))) {
-      // the real cables, low over the floor, pulsing with each link's traffic
+      // the real cables, low over the floor, pulsing with the traffic of the machine on each
       for (const l of lab.links) if (l.b) add('phys', keyToId[l.a[0]], keyToId[l.b[0]], { lift: st.alt === 2 ? -0.45 : 0.6, speed: physSpeed(l), gain: 1.3 }).link = l;      // on Network the cabling arcs too, under the paths it carries
     }
     if (st.alt === 2) {
@@ -399,8 +399,8 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       const mag = 0.28 + Math.min(1, sum / 2.5) * 2.2;
       return rx > tx ? -mag : mag;
     }
-    const u = store.metrics?.uplink.util ?? 0;
-    return u > ACTIVE_NET_GBPS ? 0.28 + u * 2 : 0;
+    const all = store.metrics?.totals;      // between switches nothing is read
+    return (all?.rx || 0) + (all?.tx || 0) > ACTIVE_NET_GBPS ? 0.5 : 0;
   }
   const arcId = (a) => (a.edges.length > 1 ? 'seg:' + a.key : a.edges[0] ? 'edge:' + a.edges[0] : a.key);
   const arcOf = (id) => arcs.list.find((x) => x.key === id || 'seg:' + x.key === id || (id?.startsWith('edge:') && x.edges.includes(id.slice(5)))) ?? null;
@@ -410,13 +410,14 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (id?.startsWith('seg:')) arcOf(id)?.edges.forEach((k) => HI.add(k));
   }
   function relit() {
+    const all = !sel || nowhere();
     arcs.lit((a) => {
       if (trace) {
         const on = a.edges.some((k) => trace.edgeKeys.has(k)) || (a.link && a.ids.every((i) => trace.ids.has(i)));
         return on ? 2.2 : 0.08;
       }
       if (outage) return a.ids.every((i) => outage.has(i)) ? 2 : 0.08;
-      if (!sel) return a.bad ? 1.25 : 1;
+      if (all) return a.bad ? 1.25 : 1;
       const on = a.edges.some((k) => HI.has(k)) || a.ids.includes(sel) || a.key === sel || 'seg:' + a.key === sel;
       return on ? 2 : st.xray ? 0.1 : 0.3;
     });
@@ -639,6 +640,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     else if (dvOf(sel)) { const n = A.R[sel]; if (st.alt === 1 && n?.kind === 'Node') n.pods.forEach((p) => ids.add(p.id)); }
     else if (st.alt === 1) { const n = A.R[sel]; if (n?.kind === 'Pod' && n.node) ids.add(n.node.id); }
     else net.neighbors(sel).forEach((i) => ids.add(i));
+    if (nowhere()) { things.dim(null); return; }
     // the machines under whatever stays: a pod's node, a namespace's nodes
     for (const i of [...ids]) { const r = A.R[i]; if (r?.kind === 'Pod' && r.node) ids.add(r.node.id); if (!outage && r?.kind === 'Namespace') r.pods?.forEach((p) => p.node && ids.add(p.node.id)); }
     for (const i of ids) { const dv = dvOf(i); if (dv) devs.add(dv); }
@@ -657,6 +659,8 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     const base = isPod(r.t) ? r.p.y - 0.36 * r.s : r.t === 'svc' || r.t === 'lbsvc' ? r.p.y - r.h / 2 : r.p.y - 0.1;
     return { p: V(r.p.x, base, r.p.z), r: 0.72, beam: st.alt === 2 };
   }
+  /** Is what is selected only a card, with nothing in the world to show for it? Then nothing is dimmed. */
+  const nowhere = () => !outage && !!sel && !placed(sel) && !/^(node|dev|lab):/.test(sel) && sel !== 'bus:np' && ![...net.neighbors(sel)].some((i) => placed(i) || hw.byId(i));
   /** Does it have a place in the world? (A detection, say, is only a card.) */
   const placed = (id) => !!id && (has(id) || /^(edge:|seg:|phys\|)/.test(id));
   function flyTo(id) {

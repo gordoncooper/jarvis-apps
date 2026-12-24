@@ -9,7 +9,7 @@ export const HOOKS = {
   themeBtn: 'the Jarvis badge: opens the theme list, and is the only control that does',
   themeMenu: 'filled by parts.themes; starts hidden',
   ctxName: 'text: the cluster', srcBtn: 'opens the data dialog; class own when it is not the sample', srcName: 'text: where the data comes from',
-  statusBtn: 'opens the findings; filled by parts.status; class ok, warn or bad',
+  statusBtn: 'opens what needs attention; filled by parts.status; class ok, warn or bad',
   kpis: 'filled by parts.kpis',
   refreshBtn: 'hidden unless the source can refresh; class busy meanwhile', refreshAge: 'text',
   live: 'pauses or resumes; aria-pressed, class replay', liveText: 'text',
@@ -18,7 +18,7 @@ export const HOOKS = {
   // the panels: class noleft or noright on the theme's root when they are away
   leftBody: 'the controls of the elevation on show; a section with a [data-slot=<key>] of its own goes there instead',
   unfold: 'brings the controls back; hidden while they show',
-  rightBody: 'filled by parts.card or parts.findings',
+  rightBody: 'filled by parts.card, parts.findings or parts.details',
   // the timeline: class notimeline on the theme's root while it is collapsed
   tl: 'holds the timeline: see TIMELINE',
   // search, help, data
@@ -76,7 +76,9 @@ export const PARTS = {
   offline: { t: 'If this goes offline', line: '3 apps stop, 1 loses something it needs', open: true, note: 'Read from routes and needs.',
     groups: [{ t: 'Stops', items: [{ id: 'pod:a/b', t: 'chat', sub: 'chat.home.lan' }, { t: '2 system parts', sub: 'one, two' }] }, { t: 'Keeps running', items: [{ id: 'pod:a/c', t: 'notes', sub: '' }] }] },
   findings: { replay: 'Replaying 1:05 ago.', incidents: [{ id: 'pod:a/b', sev: 'bad', title: 'chat is down', why: 'its probe fails', where: 'a/chat', impact: [{ t: 'chat.home.lan' }] }],
-    clear: 'Nothing is broken.', blocks: [{ type: 'rows', items: rows }], found: [{ id: 'det:flux', t: 'Flux', own: false }] },      // data-act="unpin"; clear only when there are no incidents
+    clear: 'Nothing is broken.' },      // data-act="unpin"; clear only when there are no incidents
+  /* what the lens on show lists, for reading: each section in an element with data-sec="<id>", its count beside its title */
+  details: { t: 'DNS', replay: 'Replaying 1:05 ago.', sections: [{ id: 'hosts', t: 'Hostnames', n: 15, blocks: [{ type: 'rows', items: rows }, { type: 'note', t: 'Where these come from.' }] }] },      // data-act="unpin"; n may be missing
   /* a section of the controls: metric, uses, machines, pending, view, lenses, lens. More show only where the frame has a
      [data-slot] for them: where (the elevation's name), about (what it is), replay (the metrics, for beside the
      timeline), and machines on Network too */
@@ -92,6 +94,9 @@ export const PARTS = {
   uses: { items: uses },      // or { items: [], empty: 'why there are none' }
   legend: { of: 'layers', items: [['#4fd8ff', 'Apps']] },
   lenses: { items: [{ id: 'health', t: 'Health', d: 'What is broken', n: 7, on: true, gap: true, badge: { n: 4, s: 'warn' } }] },      // data-lens="<id>"
+  /* a lens's details, listed under what it is: data-details="<id>" opens them there; on: that one is open. n: how many rows,
+     0 for none, which is not a button; it may be missing */
+  contents: { items: [{ id: 'hosts', t: 'Hostnames', n: 15, on: true }, { id: 'zones', t: 'Zones', n: 0, on: false }, { id: 'policy', t: 'Openings', on: false }] },
   risk: { t: 'Cool colors are contained', steps: ['Contained', 'Exposed', 'Internet'] },
   layers: { groups: [{ t: 'Inside', ks: ['reach', 'dnsq'], on: false, items: [{ id: 'ly-reach', t: 'Allowed', sub: 'Pairs a policy allows', n: 3, on: true, c: '#8f9bff' }] }] },      // data-group="<ks>"; n: how many paths, 0 for none
   switch: { id: 'dnsE', t: 'Show DNS lookups', sub: 'To cluster DNS', on: false },      // a checkbox with that id
@@ -99,7 +104,7 @@ export const PARTS = {
   rows: { items: rows },
   more: { t: 'All 13 findings', items: rows },
   alerts: { items: [{ t: 'Disk 91%', sev: 'warn' }] },
-  ports: { items: [{ port: '3', to: 'node-3', link: '2.5G', load: '12%', x: 0.12, color: '#3ddc84' }] },
+  ports: { items: [{ port: '3', to: 'node-3', link: '2.5G', load: '620 Mb/s', x: 0.12, color: '#3ddc84' }] },
   gpus: { items: [{ t: 'A card', sub: '16 GiB', by: { id: 'pod:a/b', t: 'a/chat-1' } }, { t: 'Another card', sub: '' }] },
   trace: { items: [{ id: 'pod:a/b', t: 'chat-1', sub: 'on node-3', kind: 'pod', on: true }] },
 };

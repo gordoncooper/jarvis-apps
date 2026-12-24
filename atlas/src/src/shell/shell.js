@@ -10,7 +10,7 @@
 // what the options allow: keys on window ('global' or 'focus'), the URL hash (hash: true) and window.__atlas
 // (debug: true). destroy() removes every listener, timer, the renderer and the markup.
 import { createStore } from '../core/store.js';
-import { rampCSS, rampGradient, clamp, STATUS_TEXT } from '../core/util.js';
+import { rampCSS, rampGradient, clamp, rate, rateText, STATUS_TEXT } from '../core/util.js';
 import { morph, drawSparks, copyBeside } from './dom.js';
 import { THEMES, themeOf } from '../themes/index.js';
 import { sampleSource, itemsOf, DUMP_COMMAND } from '../data/source.js';
@@ -133,26 +133,42 @@ function fold(which, on) {
   $('#unfold').hidden = !ui.classList.contains('noleft'); $('[data-fold=timeline]').ariaExpanded = !ui.classList.contains('notimeline');
   layoutInsets();
 }
-let pinned = false;
-/** The inspector shows while something is selected, and the findings when asked for (W, or the pill). */
+/* What the right panel holds while nothing is selected: '', 'attention' (W, or the pill), or 'details', what the lens on
+   show lists. sec: the section they were opened at. */
+let panel = '', sec = '';
 function syncRight() {
-  const hide = focusMode || (!store.sel && !pinned);
+  const hide = focusMode || (!store.sel && !panel);
   if (ui.classList.contains('noright') !== hide) { ui.classList.toggle('noright', hide); layoutInsets(); }
 }
-const openFindings = () => { store.select(null); pinned = true; renderRight(); syncRight(); commit(); };
-const closeFindings = () => { pinned = false; syncRight(); commit(); };
+/** at: the section of the details to show, or '' for their start. */
+function openPanel(which, at = '') {
+  store.select(null); panel = which; sec = at;
+  renderRight(); syncRight(); renderLeft(); showSection(); commit();
+}
+function closePanel() { panel = sec = ''; syncRight(); renderLeft(); commit(); }
+const isOpen = (which, at) => panel === which && !store.sel && (at == null || sec === at);
+const toggleAttention = () => { if (W.built) isOpen('attention') ? closePanel() : openPanel('attention'); };
+/** A lens's details, at one section; the same one again puts them away. */
+const toggleDetails = (at) => (isOpen('details', at) ? closePanel() : openPanel('details', at));
+/** A lens picked, by its key or in the list; the one already on show opens or closes its details. */
+const pickLens = (id) => { if (W.st.alt === 2 && id === W.st.lens) isOpen('details') ? closePanel() : openPanel('details'); else W.setLens(id); };
+function showSection() {
+  const body = $('#rightBody'), el = sec && body.querySelector(`[data-sec="${CSS.escape(sec)}"]`);
+  body.scrollTop = 0;
+  if (el) body.scrollTop += el.getBoundingClientRect().top - body.getBoundingClientRect().top - (body.firstElementChild?.offsetHeight ?? 0);
+}
 ui.classList.add('noright');
 if (root.getBoundingClientRect().width <= 760) { ui.classList.add('noleft'); $('#unfold').hidden = false; }
 
 /* ---------------- back and forward: every step remembers what the world showed ----------------
-   A step is the elevation, lens, layers and colors, the machines' metric, the selection, whether the findings
-   were open, and the camera (X-ray is a setting, not a step). Navigating (changing elevation or lens, selecting, flying) makes a
+   A step is the elevation, lens, layers and colors, the machines' metric, the selection, what the right
+   panel held, and the camera (X-ray is a setting, not a step). Navigating (changing elevation or lens, selecting, flying) makes a
    new step once things settle; turning or zooming the camera by hand updates the current step's camera, so going
    back and then forward returns to exactly where you were looking. */
 const H = { list: [], i: -1, t: 0, restoring: false };
 const snap = () => ({ alt: W.st.alt, lens: W.st.lens, mode: W.st.mode, colorBy: W.st.colorBy, layers: { ...W.st.layers }, dnsEdges: W.st.dnsEdges,
-  sel: store.sel, pinned, cam: W.camState() });
-const stepKey = (s) => JSON.stringify([s.alt, s.alt === 2 ? s.lens : '', s.alt === 2 ? '' : s.mode, s.colorBy, s.layers, s.dnsEdges, s.sel, s.pinned]);
+  sel: store.sel, panel, cam: W.camState() });
+const stepKey = (s) => JSON.stringify([s.alt, s.alt === 2 ? s.lens : '', s.alt === 2 ? '' : s.mode, s.colorBy, s.layers, s.dnsEdges, s.sel, s.panel]);
 const camMoved = (a, b) => a.t.distanceTo(b.t) + Math.abs(a.p.distanceTo(a.t) - b.p.distanceTo(b.t)) > 0.04 * a.p.distanceTo(a.t);
 /** Something navigated: record a step once the world has settled. force: a camera jump counts as a step. */
 function commit(force = false) {
@@ -181,7 +197,7 @@ function restore(e) {
   H.restoring = true; clearTimeout(H.t);
   const st = W.st;
   st.mode = e.mode; st.colorBy = e.colorBy; Object.assign(st.layers, e.layers); st.dnsEdges = e.dnsEdges; st.lens = e.lens;
-  pinned = e.pinned;
+  panel = e.panel; sec = '';
   if (e.alt !== st.alt) W.setAlt(e.alt, { cam: e.cam });
   else { W.applyLens(); stage.orbit.flyTo(e.cam.p, e.cam.t, 1000); }
   store.select(e.sel, { from: 'history' });
@@ -320,7 +336,12 @@ function controls() {
   const kind = (l) => (!l ? '' : l.id === 'combined' ? 'c' : l.report ? 'r' : 'v');
   return [
     { key: 'lenses', blocks: [heading('Lenses'), { type: 'lenses', items: W.net.lensesNow().map((l, i, ls) => ({ id: l.id, t: l.t, d: l.d, n: i + 1, on: W.st.lens === l.id, gap: i > 0 && kind(l) !== kind(ls[i - 1]), badge: badge(l) })) }] },
-    { key: 'lens', blocks: W.net.lensPanel(W.st.lens).ctl }];
+    { key: 'lens', blocks: lensBlocks() }];
+}
+/** The lens on show: what it is, what its details hold, and its own controls. */
+function lensBlocks() {
+  const { head, more, sections } = W.net.lensPanel(W.st.lens);
+  return [...head, ...(sections.length ? [{ type: 'contents', items: sections.map(({ id, t, n }) => ({ id, t, n, on: panel === 'details' && sec === id })) }] : []), ...more];
 }
 const folds = new Map();      // which [data-keep] details are open, by key: a rebuilt panel keeps them as they were left
 on(ui, 'toggle', (e) => { if (e.target.dataset?.keep) folds.set(e.target.dataset.keep, e.target.open); }, { capture: true });
@@ -342,35 +363,42 @@ function placeControls(put) {
 }
 function renderLeft() {
   if (!W.built) return;
-  const f = document.activeElement, key = f?.closest?.('#leftBody,[data-slot]') && ui.contains(f) ? (f.id ? '#' + f.id : ['lens', 'mode', 'preset', 'group', 'color', 'go'].map((k) => f.dataset[k] != null && `[data-${k}="${CSS.escape(f.dataset[k])}"]`).find(Boolean)) : null;
+  const f = document.activeElement, key = f?.closest?.('#leftBody,[data-slot]') && ui.contains(f) ? (f.id ? '#' + f.id : ['lens', 'details', 'mode', 'preset', 'group', 'color', 'go'].map((k) => f.dataset[k] != null && `[data-${k}="${CSS.escape(f.dataset[k])}"]`).find(Boolean)) : null;
   placeControls((el, h) => { el.innerHTML = h; el.querySelectorAll('details[data-keep]').forEach((d) => { if (folds.has(d.dataset.keep)) d.open = folds.get(d.dataset.keep); }); });
   if (key) ui.querySelector(key)?.focus();
 }
 /** The controls again after a reading or a selection, changed in place. On Network only the extras hold readings. */
 const refreshLeft = () => { if (W.built) (W.st.alt < 2 ? placeControls : placeExtras)(morph); };
-/** A row or chip was clicked: a lens, a detection, or something to select and fly to. */
+/** A row or chip was clicked: a lens (lens:<id>, or lens:<id>/<section> for its details there), a detection, or something to select and fly to. */
 function go(id) {
-  if (id.startsWith('lens:')) { W.setLens(id.slice(5)); return; }
+  if (id.startsWith('lens:')) { const [l, at = ''] = id.slice(5).split('/'); W.setLens(l); if (panel === 'details') openPanel('details', at); return; }
   store.select(id, { from: 'list' });
   if (W.placed(id)) { W.flyTo(id); commit(true); }            // a detection is a card, not a place: the camera stays
 }
 
-/* ---------------- right panel: the selection, or what is worth a look ---------------- */
+/* ---------------- right panel: the selection, what needs attention, or a lens's details ---------------- */
+/** What can cross the router for the cluster is at most what its machines' own ports carry: nothing reads the router. */
+function crossing() {
+  const xs = nodes().map((d) => store.at(d.key)).filter(Boolean), sum = (k) => rateText(xs.reduce((a, x) => a + (x[k] || 0), 0));
+  return xs.length ? [['Cluster traffic', `At most ${sum('rx')} in and ${sum('tx')} out\nEvery machine's port added up. What the machines send each other is in it too, and nothing here can tell it apart.`]] : [];
+}
 function card(id) {
-  const A = W.A, hw = W.hw, dv = hw.byId(id), r = A.R[id];
+  const A = W.A, hw = W.hw, dv = hw.byId(id), r = A.R[id], synth = !!W.lab?.synthetic;
   if (id.startsWith('phys|')) {
     const a = W.physOf(id), l = a?.link, x = l && store.at(l.a[0]);
-    return { kind: 'Cable · Ethernet', title: a ? W.linkName(a) : id, made: 'From the lab layout: which port is cabled to which. Kubernetes cannot see cables.',
-      rows: l ? [['From', `${l.a[0]} ${l.a[1]}`], ['To', `${l.b[0]} ${l.b[1]}`], ['Link', l.speed], ...(x?.kind === 'node' ? [['Traffic', `${(x.rx + x.tx).toFixed(2)} Gb/s of 2.5`]] : store.metrics ? [['Uplink', `${Math.round(store.metrics.uplink.util * 100)}% of 1 Gb/s`]] : [])] : [],
+    return { kind: 'Cable · Ethernet' + (synth ? ' (inferred)' : ''), title: a ? W.linkName(a) : id,
+      made: synth ? 'A stand-in: Kubernetes cannot see cables, so every machine is drawn on one switch.' : 'From the lab layout: which port is cabled to which. Kubernetes cannot see cables.',
+      rows: !l ? [] : [...(synth ? [] : [['From', `${l.a[0]} ${l.a[1]}`], ['To', `${l.b[0]} ${l.b[1]}`], ['Link', l.speed || 'not named']]),
+        ...(x?.kind === 'node' ? [['Traffic', `${rateText(x.rx)} in and ${rateText(x.tx)} out, at the machine's port`]] : store.metrics ? [['Traffic', 'Not measured: no machine is on this cable.']] : [])],
       actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   if (id === 'lab:router') {
-    const l = W.lab.links.find((x) => x.kind === 'wan'), synth = !!W.lab?.synthetic;
+    const l = W.lab.links.find((x) => x.kind === 'wan');
     return { kind: synth ? 'Inferred from cluster' : 'From the lab layout', title: 'Router · LAN',
       made: synth
-        ? 'Logical LAN uplink inferred from the cluster. Physical cabling cannot be read from Kubernetes.'
+        ? 'Where the cluster meets the rest of the network. A stand-in: Kubernetes cannot see the router or the cables.'
         : 'Where the lab meets the rest of the network. Traffic from outside comes in here and down the switches to the node that publishes the port. Kubernetes cannot see it; the layout names it.',
-      rows: l ? [['Cabled to', `${W.hw.devices.find((d) => d.key === l.a[0])?.name || l.a[0]} ${l.a[1]}`], ['Link', l.speed], ['Peer', l.peer || 'not named']] : [], actions: [{ act: 'fly', t: 'Fly to it' }] };
+      rows: [...crossing(), ...(l && !synth ? [['Cabled to', `${W.hw.devices.find((d) => d.key === l.a[0])?.name || l.a[0]} ${l.a[1]}`], ['Link', l.speed || 'not named'], ['Peer', l.peer || 'not named']] : [])], actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   if (id.startsWith('seg:')) {
     const a = W.arcOf(id), rail = a?.ids[0] === 'bus:np', deck = a?.ids[1].startsWith('ns:'), fs = a ? a.edges.map((k) => W.FL.find((f) => f.key === k)).filter(Boolean) : [];
@@ -380,10 +408,10 @@ function card(id) {
       rows: [['Carries', [...new Set(fs.map((f) => (rail ? f.meta.t.replace(/^NodePort on \S+ to /, '') + ' on ' + f.meta.ports : f.meta.t)))].join('\n')], ['Read from', (rail || deck ? '' : 'The lab layout for the cabling; ') + (fs[0] ? W.net.RF[fs[0].k] : '')]], actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   const d = dv && !dv.nodeRec
-    ? { k: W.lab?.synthetic ? 'Switch (inferred)' : 'Switch', t: dv.name,
-        made: W.lab?.synthetic
-          ? 'A logical LAN switch inferred to connect the cluster\'s nodes. Port load reflects each connected node\'s live NIC traffic.'
-          : 'A physical device from the lab layout. It is not part of Kubernetes, so only the layout and its own telemetry describe it.',
+    ? { k: 'Switch', t: dv.name,
+        made: synth
+          ? 'A stand-in for whatever joins the machines: Kubernetes cannot see switches. The readings are the machines\' own.'
+          : 'A physical device from the lab layout. Kubernetes cannot see it. The traffic is what the machines on it send and receive.',
         rows: [] }
     : W.net.describe(id);
   const c = { kind: d.k, title: d.t, made: d.made, rows: (d.rows || []).slice(), cmd: d.cmd, actions: [], sections: [] };
@@ -397,7 +425,7 @@ function card(id) {
   const off = ifOffline(id);
   if (off) c.offline = { t: 'If this goes offline', line: off.line, open: whatIf && off.groups.length > 0, groups: off.groups, note: offlineNote() };
   if (dv) {
-    c.rows.unshift(['Hardware', modelLabel(dv) + ' · ' + dv.key + (dv.layout.extras ? ', ' + dv.layout.extras.map((e) => e.name).join(', ') : '') + (W.lab.synthetic ? ' (inferred)' : '')]);
+    c.rows.unshift(['Hardware', modelLabel(dv) + ' · ' + dv.key + (dv.layout.extras ? ', ' + dv.layout.extras.map((e) => e.name).join(', ') : '') + (synth ? ' (inferred)' : '')]);
     c.tiles = tiles(dv);
     if (dv.kind === 'node' && r) {
       const pods = r.pods.filter((p) => !p.svclb), lb = r.pods.length - pods.length;
@@ -408,8 +436,8 @@ function card(id) {
     }
     const x = store.at(dv.key);
     if (x?.ports) c.sections.push({ h: 'Ports', blocks: [{ type: 'ports', items: Object.entries(x.ports).map(([port, v]) => {
-      const pct = Math.round(v.util * 100);
-      return { port, to: hw.devices.find((q) => q.key === v.peer)?.name || v.peer || '', link: v.link, load: pct > 0 ? `${pct}%` : v.active && v.gbps != null ? (v.gbps >= 0.001 ? `${Math.round(v.gbps * 1000)} Mb/s` : '<1%') : '0%', x: clamp(v.util, 0, 1), color: rampCSS(v.util) };
+      const u = clamp((v.gbps ?? 0) / 5, 0, 1);      // the scale the machines are colored by
+      return { port, to: hw.devices.find((q) => q.key === v.peer)?.name || v.peer || '', link: v.link, load: v.gbps == null ? 'not read' : rateText(v.gbps), x: u, color: rampCSS(u) };
     }) }] });
     if (a !== 0 && W.hasLab) c.actions.push({ act: 'alt0', t: 'See the box' });
     if (a !== 1) c.actions.push({ act: 'alt1', t: 'On the Floor' });
@@ -484,27 +512,31 @@ function tiles(dv) {
     const t2 = x.temp != null
       ? { k: 'Temp', v: x.temp.toFixed(0), u: '°C', spark: m.h.temp, max: 100, metric: 'temp' }
       : { k: 'Memory', v: x.mem != null ? Math.round(x.mem) : '–', u: x.mem != null ? '%' : '', spark: m.h.mem, max: 100, metric: 'mem' };
-    const netG = (x.rx || 0) + (x.tx || 0);
+    const [net, netU] = rate((x.rx || 0) + (x.tx || 0));
     const t4 = x.w != null
       ? { k: 'Power', v: x.w.toFixed(1), u: 'W', spark: m.h.w, metric: 'power' }
       : { k: 'Disk', v: x.disk != null ? Math.round(x.disk) : '–', u: x.disk != null ? '%' : '', spark: m.h.disk, max: 100, metric: 'disk' };
     return [
       { k: 'CPU', v: x.cpu != null ? Math.round(x.cpu) : '–', u: x.cpu != null ? '%' : '', spark: m.h.cpu, max: 100, metric: 'cpu' },
       t2,
-      { k: 'Network', v: netG >= 1 ? netG.toFixed(2) : Math.round(netG * 1000), u: netG >= 1 ? 'Gb/s' : 'Mb/s', spark: m.h.net, max: 2.5, metric: 'net' },
+      { k: 'Network', v: net, u: netU, spark: m.h.net, max: 2.5, metric: 'net' },
       t4,
     ];
   }
+  const [v, u] = x.gbps == null ? ['Not read', ''] : rate(x.gbps);
   return [
-    { k: 'Throughput', v: Math.round(x.tput || 0), u: '%', spark: m.h.tput, max: 100, metric: 'net' },
+    { k: 'Traffic', v, u, spark: x.gbps == null ? null : m.h.net, metric: 'net' },
     ...(x.w != null ? [{ k: 'Power', v: x.w.toFixed(1), u: 'W', spark: m.h.w, metric: 'power' }] : []),
   ];
 }
-let shown = undefined, lastRight = '';
+// what is in the panel: the card of an id, or null and a list's HTML; which list, and how far down each was read
+let shown = undefined, lastRight = '', lastKey = '';
+const readAt = new Map();
 /** soft: only readings changed, so the panel is updated in place. */
 function renderRight(soft) {
   if (!W.built) return;
   const id = store.sel, body = $('#rightBody');
+  if (lastRight) readAt.set(lastKey, body.scrollTop);
   if (id) {
     const c = { ...card(id), back: H.i > 0 }, h = theme.parts.card(c, html);
     if (soft && shown === id) morph(body, h); else body.innerHTML = h;
@@ -513,17 +545,18 @@ function renderRight(soft) {
     shown = id;
     return;
   }
-  shown = null;
-  const A = W.A, a = W.st.alt;
-  const h = theme.parts.findings({
-    replay: store.playT != null ? `Replaying ${fmtAgo(store.metrics.t - store.playT)} ago. The machines, their lights and readings show that moment; the cluster objects are as last read.` : '',
-    incidents: store.incidents, clear: 'Nothing is broken in what was read.',
-    blocks: a === 2 ? W.net.lensPanel(W.st.lens).fnd : W.net.worth(),
-    found: foundItems(A),
-  }, html);
+  const from = shown; shown = null;
+  const lens = panel === 'details' && W.st.alt === 2 && W.net.lensPanel(W.st.lens).sections;
+  if (panel === 'details' && !lens?.length) { panel = sec = ''; syncRight(); }      // no lens on show, or nothing to list
+  if (!panel) { lastRight = ''; return; }
+  const replay = store.playT != null ? `Replaying ${fmtAgo(store.metrics.t - store.playT)} ago. The machines, their lights and readings show that moment; the cluster objects are as last read.` : '';
+  const h = lens?.length ? theme.parts.details({ t: W.net.lensesNow().find((l) => l.id === W.st.lens).t, replay, sections: lens }, html)
+    : theme.parts.findings({ replay, incidents: store.incidents, clear: 'Nothing is broken in what was read.' }, html);
   if (h === lastRight) return;
-  if (soft && lastRight) morph(body, h); else body.innerHTML = h;
-  lastRight = h;
+  const key = lens ? W.st.lens : panel;
+  if (soft && lastRight) morph(body, h);
+  else { body.innerHTML = h; body.scrollTop = from || key === lastKey ? readAt.get(key) ?? 0 : 0; }      // back from a card: where it was left
+  lastRight = h; lastKey = key;
 }
 /** The add-ons that were recognized, each a card of its own. */
 const foundItems = (A) => A.det.map((d) => ({ id: 'det:' + d.id, t: d.t, own: d.id === 'jarvis' }));
@@ -545,7 +578,7 @@ function tlValue(d, i, md, text) {
   if (md === 'net') {
     const v = H.net?.[i];
     if (v == null) return null;
-    return text ? (v >= 1 ? v.toFixed(2) + ' Gb/s' : Math.round(v * 1000) + ' Mb/s') : Math.sqrt(clamp(v / 2.5, 0, 1));
+    return text ? rateText(v) : Math.sqrt(clamp(v / 2.5, 0, 1));
   }
   if (md === 'power') { const v = H.w?.[i]; return v == null ? null : f(v, v.toFixed(1) + ' W', 60); }
   if (md === 'disk') { const v = H.disk?.[i]; return v == null ? null : f(v, Math.round(v) + '%', 100); }
@@ -588,12 +621,12 @@ function updateTop() {
     kpi('Pods', pr, `/${pods.length}`, 'ready', 'floor', 'Where the pods run, on the Floor', pr < pods.length ? 'warn' : ''),
   ];
   if (m) {
-    const ew = m.totals.ew || 0, traffic = kpi('Traffic', ew >= 1 ? ew.toFixed(2) : Math.round(ew * 1000), ew >= 1 ? 'Gb/s' : 'Mb/s', '', 'net', 'Color the machines by traffic');
+    const [v, u] = rate((m.totals.rx || 0) + (m.totals.tx || 0));
     k.push(kpi('CPU', Math.round(m.totals.cpu || 0), '%', '', 'cpu', 'Color the machines by CPU'));
     const gpus = A.nodes.flatMap((n) => n.gpus || []);
-    if (m.totals.watts != null) k.push(kpi('Power', m.totals.watts.toFixed(0), 'W', '', 'power', 'Color the machines by power'), traffic);
+    if (m.totals.watts != null) k.push(kpi('Power', m.totals.watts.toFixed(0), 'W', '', 'power', 'Color the machines by power'));
     else if (gpus.length) k.push(kpi('GPUs', gpus.filter((g) => g.claimedBy).length, `/${gpus.length}`, 'used', 'floor', 'GPU nodes on the Floor'));
-    else k.push(traffic);
+    k.push(kpi('Traffic', v, u, '', 'net', 'What every machine\'s network port sends and receives, added up. Colors the machines by traffic'));
   }
   // changed in place, so a click is never lost to a rebuild under the pointer
   morph($('#kpis'), theme.parts.kpis({ items: k }));
@@ -618,7 +651,7 @@ const layersOnly = (ks) => { Object.keys(W.st.layers).forEach((k) => (W.st.layer
 const ACTS = {
   themes: () => showThemes($('#themeMenu').hidden),
   data: () => openSrc(), search: () => openPal(), help: () => openHelp(),
-  findings: () => { if (W.built) pinned && !store.sel ? closeFindings() : openFindings(); }, unpin: () => closeFindings(),
+  findings: () => toggleAttention(), unpin: () => closePanel(),
   refresh: () => refreshSource(), live: () => (store.playT != null ? store.setPlay(null) : togglePause()),
   back: () => back(), forward: () => forward(),
   deselect: () => store.select(null), fly: () => { W.flyTo(store.sel); commit(true); }, xray: () => toggleXray(), node: () => go(W.A.R[store.sel].node.id),
@@ -639,7 +672,7 @@ const CLICKS = {
   kpi: (v) => openKpi(v),
   fold: (v) => fold(v, !ui.classList.contains('no' + v)),
   mode: (v) => setModeUI(v),
-  lens: (v) => W.setLens(v),
+  lens: (v) => pickLens(v), details: (v) => toggleDetails(v),
   preset: (v) => layersOnly(W.net.PRESET[v].ks),
   group: (v) => { const ks = v.split(','), on = !ks.every((k) => W.st.layers[k]); ks.forEach((k) => (W.st.layers[k] = on ? 1 : 0)); W.applyLens(); },
   color: (v) => { W.st.colorBy = v; W.applyLens(); },
@@ -785,7 +818,8 @@ function commands() {
   if (H.i < H.list.length - 1) out.unshift({ t: 'Forward', k: 'Alt+→', run: forward });
   out.push({ t: 'Reset the camera', k: 'R', run: () => { W.reset(); commit(true); } },
     { t: stage.Q.fx ? 'Effects off (glow, shadows)' : 'Effects on', k: 'E', run: () => stage.setFx(!stage.Q.fx) },
-    { t: 'What needs attention', k: 'W', run: openFindings },
+    { t: 'What needs attention', k: 'W', run: () => openPanel('attention') },
+    ...(W.st.alt === 2 ? [{ t: `Details: ${W.net.lensesNow().find((l) => l.id === W.st.lens).t}`, k: String(W.net.lensesNow().findIndex((l) => l.id === W.st.lens) + 1), run: () => openPanel('details') }] : []),
     { t: 'Hide or show the panels', k: '\\', run: togglePanels },
     { t: 'Load a cluster dump…', k: 'data', run: openSrc });
 
@@ -822,7 +856,7 @@ const KEYS = () => [
   ['Mouse', 'drag to turn · right or middle drag (or Shift + drag) to pan · wheel to zoom toward the pointer · double-click to fly to something'],
   [['Alt', '←', '→'], 'back and forward through what you looked at: elevation, lens, selection and camera (Backspace and the mouse\'s back button go back too)'],
   [['↑', '↓'], 'rise or descend an elevation (PageUp, PageDown too)'],
-  [['1', '–', '9'], `Network: lenses · Hardware and Floor: ${activeMetrics().map((m) => low(m.t)).join(', ')}`],
+  [['1', '–', '9'], `Network: lenses, and the same key again for what that lens lists · Hardware and Floor: ${activeMetrics().map((m) => low(m.t)).join(', ')}`],
   [['⌘K', '/'], 'search everything and run commands'],
   [['F'], 'fly to the selection'],
   [['X'], 'X-ray on or off: while something is selected, what it does not touch turns see-through'],
@@ -924,12 +958,12 @@ on(window, 'keydown', (e) => {
   else if (k === 'ArrowDown' || k === 'PageDown') { e.preventDefault(); W.setAlt(W.st.alt - 1); }
   else if (/^[1-9]$/.test(k)) {
     const i = +k - 1;
-    if (W.st.alt === 2) { const l = W.net.lensesNow()[i]; if (l) W.setLens(l.id); }
+    if (W.st.alt === 2) { const l = W.net.lensesNow()[i]; if (l) pickLens(l.id); }
     else if (activeMetrics()[i]) { setModeUI(activeMetrics()[i].id); }
   }
   else if (k === '/') { e.preventDefault(); openPal(); }
   else if (k === '?') openHelp();
-  else if (k === 'Escape') { if (W.trace) { W.clearTrace(); return; } if (whatIf) { toggleOffline(false); return; } if (!store.sel && pinned) { pinned = false; syncRight(); } store.select(null); }
+  else if (k === 'Escape') { if (W.trace) { W.clearTrace(); return; } if (whatIf) { toggleOffline(false); return; } if (!store.sel && panel) closePanel(); else store.select(null); }
   else if (k === ' ' && flips) return;
   else if (k === ' ' && store.metrics) { e.preventDefault(); togglePause(); }
   else if (k === 'f') { W.flyTo(store.sel); commit(true); }
@@ -939,7 +973,7 @@ on(window, 'keydown', (e) => {
   else if (k === 'e') { stage.setFx(!stage.Q.fx); navUI(); }
   else if (k === 'l') { W.st.labels = !W.st.labels; renderLeft(); navUI(); }
   else if (k === '\\') togglePanels();
-  else if (k === 'w') { pinned = !pinned; renderRight(); syncRight(); commit(); }
+  else if (k === 'w') toggleAttention();
   else if (k === ',') tl.step(-5);
   else if (k === '.') tl.step(5);
   else if (k === 'End') store.setPlay(null);
