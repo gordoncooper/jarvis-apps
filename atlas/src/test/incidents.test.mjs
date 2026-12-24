@@ -56,6 +56,16 @@ test('one replica of three down is degraded, not down; a crash points to the las
   assert.equal(workloadOf(A.pods[0]), 'web');
 });
 
+test('a warning about one of k3s\'s own svclb pods is a problem like any other', () => {
+  const lb = (on) => ({ kind: 'Pod', metadata: meta(`svclb-web-1a2b3c4d-${on}`, 'kube-system', { labels: { 'svccontroller.k3s.cattle.io/svcname': 'web' }, ownerReferences: [{ kind: 'DaemonSet', name: 'svclb-web-1a2b3c4d' }] }),
+    spec: { nodeName: on, containers: [{ image: 'x' }] }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }], containerStatuses: [{ restartCount: 0, state: {} }] } });
+  const event = { kind: 'Event', type: 'Warning', reason: 'BackOff', message: 'Back-off restarting failed container', count: 4, metadata: meta('e1', 'kube-system'), involvedObject: { kind: 'Pod', namespace: 'kube-system', name: 'svclb-web-1a2b3c4d-a' } };
+  const xs = incidents(analyze([node('a', '192.0.2.1'), node('b', '192.0.2.2'), lb('a'), lb('b'), event]));
+  assert.equal(xs.length, 1);
+  assert.equal(xs[0].id, 'pod:kube-system/svclb-web-1a2b3c4d-a');
+  assert.match(xs[0].why, /Back-off restarting failed container \(×4\)/);
+});
+
 test('the store adds the machines\' alerts, keeps the list stable, and finds the incident an object is part of', () => {
   const s = createStore();
   s.setCluster(sampleCluster().items, { kind: 'sample', name: 'test' }); s.setLab(SAMPLE_LAB);

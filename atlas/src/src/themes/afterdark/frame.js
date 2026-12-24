@@ -6,34 +6,11 @@ const tool = (k, t, d, more = '') => `<button type="button" class="key" data-cam
 const lit = ' aria-pressed="true"';
 const NEXT = icon('<path d="m6 3 5 5-5 5"/>'), PREV = icon('<path d="M10 3 5 8l5 5"/>');
 
-/* The metal. The stylesheet gives a plate its color and says where light falls on it; these filters give it a surface:
-   orange peel, dents and standing water lit from one side, and dirt that ran down. The browser draws all of it. */
-const noise = (f, o, seed, r) => `<feTurbulence type="fractalNoise" baseFrequency="${f}" numOctaves="${o}" seed="${seed}" result="${r}"/>`;
-const gray = (k, b) => `<feColorMatrix values="${`${k} 0 0 0 ${b} `.repeat(3)}0 0 0 0 1" result="g"/>`;
-const all = 'x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"';
-const steel = (id, from) => `<filter id="atlas-afterdark-${id}" ${all}>
-  ${noise('.85', 2, 3, 'n')}<feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 .3 0 0 0 0" result="peel"/>
-  ${noise('.1', 2, 8, 'w')}<feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 24 0 0 -16.2"/><feGaussianBlur stdDeviation=".65" result="drops"/>
-  <feComposite in="peel" in2="drops" operator="arithmetic" k2="1" k3=".2" result="h"/>
-  <feDiffuseLighting in="h" surfaceScale="2" diffuseConstant="1.45" lighting-color="#fff" result="d"><feDistantLight azimuth="${from}" elevation="44"/></feDiffuseLighting>
-  ${noise('.09 .012', 3, 21, 's')}${gray(1.25, .33)}<feComposite in="d" in2="g" operator="arithmetic" k1="1.12" result="t"/>
-  <feComposite in="SourceGraphic" in2="t" operator="arithmetic" k1=".92" result="c"/>
-  <feSpecularLighting in="h" surfaceScale="2" specularConstant=".7" specularExponent="18" lighting-color="#fff" result="q"><feDistantLight azimuth="${from}" elevation="22"/></feSpecularLighting>
-  <feComposite in="SourceGraphic" in2="q" operator="arithmetic" k1="1.9" result="r"/><feComposite in="c" in2="r" operator="arithmetic" k2="1" k3="1"/></filter>`;
-const filters = `<svg class="defs" aria-hidden="true"><defs>${steel('left', 180)}${steel('right', 0)}${steel('below', 90)}
-  <filter id="atlas-afterdark-worn" ${all}>${noise('.24', 3, 5, 'n')}${gray(3, -.55)}<feComposite in="SourceGraphic" in2="g" operator="arithmetic" k1=".95" k2=".22"/></filter>
-  <filter id="atlas-afterdark-tube" x="-12%" y="-20%" width="124%" height="140%" color-interpolation-filters="sRGB">
-    <feMorphology in="SourceAlpha" operator="erode" radius="1"/><feGaussianBlur stdDeviation=".6" result="e"/><feFlood flood-color="#ffb08a"/><feComposite in2="e" operator="in" result="core"/>
-    <feOffset in="SourceAlpha" dy="5"/><feGaussianBlur stdDeviation="1.6"/><feColorMatrix values="0 0 0 0 .03 0 0 0 0 0 0 0 0 0 0 0 0 0 .75 0" result="shade"/>
-    <feGaussianBlur in="SourceGraphic" stdDeviation="2.2"/><feComponentTransfer result="near"><feFuncA type="linear" slope=".62"/></feComponentTransfer>
-    <feGaussianBlur in="SourceGraphic" stdDeviation="9"/><feComponentTransfer result="far"><feFuncA type="linear" slope=".7"/></feComponentTransfer>
-    <feMerge><feMergeNode in="shade"/><feMergeNode in="far"/><feMergeNode in="near"/><feMergeNode in="SourceGraphic"/><feMergeNode in="core"/></feMerge></filter>
-</defs></svg>`;
-
 /* What the plates hang on. It is only drawn over the world, so labels ignore it. */
 const wire = (d, c) => `<path d="${d}" class="w0"/><path d="${d}" stroke="${c}"/>`;
 const wires = (k, w, h, x) => `<svg class="wires ${k}" viewBox="0 0 ${w} ${h}">${x}</svg>`;
-const rig = `<div class="rig" data-trim aria-hidden="true">${filters}
+const NIGHT = '<path d="M16.8 46Q16.7 45.6 16.3 44.9Q15.9 44.1 15.5 43.4Q15.1 42.6 14.7 42.3Q18.3 41.2 21.5 39.6Q24.7 37.9 27.4 35.7Q25.6 33.9 24.1 31.8Q22.7 29.8 21.7 27.6Q20.7 28.7 19.7 29.7Q18.6 30.7 17.6 31.5Q16.9 30.9 16.1 30Q15.3 29.1 14.5 28.6Q16.4 27.2 18.3 25.1Q20.1 23.1 21.7 20.7Q23.4 18.3 24.6 15.9Q25.8 13.4 26.4 11.1H15.2L18.3 12.5Q17.4 14.6 16.2 16.6Q15 18.7 13.6 20.6V45.7H9.2V26Q6.6 28.7 3.9 30.9Q3.6 30.5 3 29.9Q2.4 29.2 1.8 28.6Q1.2 28 0.7 27.8Q2.4 26.7 4.4 24.8Q6.4 23 8.3 20.6Q10.1 18.2 11.7 15.8Q13.2 13.3 14.2 11.1H2.9V7.3H21.6V2H26.4V7.3H45.1V11.1H26.9L30.7 12.2Q30.4 13.3 29.9 14.4Q29.5 15.5 28.9 16.6H40.7L42.8 17.8Q41.7 22.9 39.3 27.4Q37 32 33.6 35.7Q36.2 37.7 39.5 39.2Q42.7 40.7 46.2 41.5Q45.8 41.9 45.3 42.7Q44.8 43.5 44.4 44.4Q44.1 45.2 43.9 45.6Q40.4 44.8 37 43Q33.5 41.2 30.4 38.6Q27.6 41 24.2 42.9Q20.8 44.7 16.8 46ZM30.3 32.9Q35.5 27.5 37.7 20.4H26.9Q25.7 22.4 24.2 24.5Q25.3 26.7 26.9 28.9Q28.4 31 30.3 32.9ZM31.2 29Q30.5 27.8 29.1 26.3Q27.7 24.7 26.5 23.7L29.2 21.5Q30.6 22.5 32 24Q33.4 25.5 34.2 26.5Q33.9 26.6 33.3 27.2Q32.7 27.7 32.1 28.2Q31.5 28.8 31.2 29Z"/>';
+const rig = `<div class="rig" data-trim aria-hidden="true">
   <i class="haze"></i><i class="post a"></i><i class="post b"></i><i class="post c"></i><i class="post d"></i><i class="beam"></i>
   ${wires('top l', 400, 60, wire('M4 14C84 50 174 34 264 13C324 40 344 30 394 12', '#4a1a14') + wire('M4 18C104 28 154 20 224 12', '#33291f'))}
   ${wires('top r', 400, 60, wire('M30 13C100 46 200 40 310 14C350 24 370 20 400 40', '#1c4650') + wire('M180 12C250 30 320 26 396 24', '#5e2142'))}
@@ -42,7 +19,7 @@ const rig = `<div class="rig" data-trim aria-hidden="true">${filters}
   ${wires('foot l', 60, 160, wire('M8 6C40 50 36 110 10 156', '#8a4a1e') + wire('M14 16C48 66 44 112 22 158', '#6d2a1c'))}
   ${wires('foot r', 60, 160, wire('M50 6C18 50 22 110 52 156', '#2a6f80'))}
   <i class="tube red"></i><i class="tube teal"></i><i class="tube flat red"></i><i class="tube flat teal"></i>
-  <span class="night pl"><i></i><svg viewBox="0 0 48 48"><path d="M16.8 46Q16.7 45.6 16.3 44.9Q15.9 44.1 15.5 43.4Q15.1 42.6 14.7 42.3Q18.3 41.2 21.5 39.6Q24.7 37.9 27.4 35.7Q25.6 33.9 24.1 31.8Q22.7 29.8 21.7 27.6Q20.7 28.7 19.7 29.7Q18.6 30.7 17.6 31.5Q16.9 30.9 16.1 30Q15.3 29.1 14.5 28.6Q16.4 27.2 18.3 25.1Q20.1 23.1 21.7 20.7Q23.4 18.3 24.6 15.9Q25.8 13.4 26.4 11.1H15.2L18.3 12.5Q17.4 14.6 16.2 16.6Q15 18.7 13.6 20.6V45.7H9.2V26Q6.6 28.7 3.9 30.9Q3.6 30.5 3 29.9Q2.4 29.2 1.8 28.6Q1.2 28 0.7 27.8Q2.4 26.7 4.4 24.8Q6.4 23 8.3 20.6Q10.1 18.2 11.7 15.8Q13.2 13.3 14.2 11.1H2.9V7.3H21.6V2H26.4V7.3H45.1V11.1H26.9L30.7 12.2Q30.4 13.3 29.9 14.4Q29.5 15.5 28.9 16.6H40.7L42.8 17.8Q41.7 22.9 39.3 27.4Q37 32 33.6 35.7Q36.2 37.7 39.5 39.2Q42.7 40.7 46.2 41.5Q45.8 41.9 45.3 42.7Q44.8 43.5 44.4 44.4Q44.1 45.2 43.9 45.6Q40.4 44.8 37 43Q33.5 41.2 30.4 38.6Q27.6 41 24.2 42.9Q20.8 44.7 16.8 46ZM30.3 32.9Q35.5 27.5 37.7 20.4H26.9Q25.7 22.4 24.2 24.5Q25.3 26.7 26.9 28.9Q28.4 31 30.3 32.9ZM31.2 29Q30.5 27.8 29.1 26.3Q27.7 24.7 26.5 23.7L29.2 21.5Q30.6 22.5 32 24Q33.4 25.5 34.2 26.5Q33.9 26.6 33.3 27.2Q32.7 27.7 32.1 28.2Q31.5 28.8 31.2 29Z"/></svg></span>
+  <span class="night pl"><i></i><svg viewBox="0 0 48 48">${NIGHT.replace('<path', '<path class="g"').repeat(2)}${NIGHT}</svg></span>
 </div>`;
 
 export const frame = `${rig}

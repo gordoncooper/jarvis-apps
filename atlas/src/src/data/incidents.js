@@ -54,7 +54,7 @@ export function incidents(A, alerts = {}, lab = null) {
     const rest = hit.filter((r) => !/Route$|^Ingress/.test(r.kind)).map((r) => ({ id: r.id, t: `${r.kind === 'Service' ? 'Service' : r.kind} ${r.name}` }));
 
     if (key.startsWith('wl:')) {
-      const all = A.pods.filter((p) => !p.svclb && wlKey(p) === key), sick = all.filter((p) => !p.ready && p.phase !== 'Succeeded');
+      const all = A.pods.filter((p) => wlKey(p) === key), sick = all.filter((p) => !p.ready && p.phase !== 'Succeeded');
       const p = sick[0] || all.find((x) => ids.has(x.id)) || all[0], name = workloadOf(p);
       const evs = eventsOf(new Set([...ids, ...all.map((x) => x.id)])).sort((a, b) => b.count - a.count), ev = evs[0];
       const crash = CRASH.test(p.reason || '') || evs.some((e) => CRASH.test(e.reason));

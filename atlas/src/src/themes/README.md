@@ -26,15 +26,16 @@ If a change should show in every theme, it is not a theme's: make it in the shel
 3. **The stylesheet stays inside.** Every selector starts with `.atlas-<id>`, every `@keyframes` with `atlas-<id>-`, and none names the world's own `.stage`, `.labels`, `.lb`, `.tip` or `.load`.
 4. **A theme only draws.** No timers, listeners, storage or requests. It imports from its own folder, `../default/`, `../shared.js` and `../../core/util.js`, nothing else.
 5. **`esc()` every text.** Names and messages come from the cluster and must not become HTML.
-6. **It brings its own files.** Fonts are `.woff2` in its `fonts/` with their license beside them, because Atlas runs without the internet. A font that two themes use is in `themes/fonts/`, once. The bundle puts all fonts in one folder and a `@font-face` reaches every theme, so a file name is used once, and so is a family and weight.
+6. **It brings its own files.** Fonts are `.woff2` in its `fonts/` with their license beside them, because Atlas runs without the internet. A font that two themes use is in `themes/fonts/`, once. The bundle puts all fonts in one folder and a `@font-face` reaches every theme, so a file name is used once, and so is a family and weight. Pictures are small `.avif` files in its `img/`; the bundle puts them inside the stylesheet.
+7. **No filters:** no CSS `filter` or `backdrop-filter`, no SVG `<filter>`. Chrome repaints a panel, filters and all, each time a reading in it changes, and a `backdrop-filter` with every frame of the world. After Dark once did this and stalled Chrome. Make glow with `box-shadow` or `text-shadow`, and texture with a small picture.
 
 No test sees these. A reviewer will look for them:
 
-7. **Default stays first and as it is.** Adding a theme changes no other theme's look.
-8. **Show what you are given.** Do not filter, rename or add rows. The machine lists and the timeline have the machines and not the switches: the shell decides that.
-9. **What a narrow window hides stays reachable** there: elsewhere on the screen, in a `title`, or in a panel that opens.
-10. **What needs attention (`statusBtn`) and the timeline's button (`data-fold="timeline"`) always show,** with the panels away and the timeline collapsed too. The one exception is a phone, where an open panel may cover the timeline.
-11. **An original look.** No other product's name, logo or trade dress.
+8. **Default stays first and as it is.** Adding a theme changes no other theme's look.
+9. **Show what you are given.** Do not filter, rename or add rows. The machine lists and the timeline have the machines and not the switches: the shell decides that.
+10. **What a narrow window hides stays reachable** there: elsewhere on the screen, in a `title`, or in a panel that opens.
+11. **What needs attention (`statusBtn`) and the timeline's button (`data-fold="timeline"`) always show,** with the panels away and the timeline collapsed too. The one exception is a phone, where an open panel may cover the timeline.
+12. **An original look.** No other product's name, logo or trade dress.
 
 ## Build one
 
@@ -68,7 +69,7 @@ The shell puts these classes on the theme's root. They follow Atlas's own width,
 - Give the frame's grid the layout, and let the state classes change its sizes. For a low window use `@media (max-height:600px)`.
 - `insets()` tells the camera what is covered. `box(selector)` returns `left`, `right`, `top` and `bottom` in Atlas's own pixels, with no width or height, or `null` while the element is away.
 - Mark everything that floats over the world with `data-panel`, so labels keep off it.
-- An SVG `filter` is drawn once and kept, unless its element gets a layer of its own (`will-change`, a running animation): then it is drawn again with every frame of the world.
+- Scenery that never changes goes in one element with `will-change:transform`: it is painted once, not again with every reading in front of it.
 - The bar is where things run out of room. Use container queries on it, and drop the least needed first.
 
 ### Backdrop
@@ -99,7 +100,7 @@ Then look at it with `preview.sh`, at **1680×930, 1280×760, 1000×760, 844×39
 
 At each, nothing is cut off, overlaps, or scrolls sideways. Text has a contrast of 4.5:1 (3:1 when large), a control is at least 24 px to click, and keyboard focus shows.
 
-Switch to another theme and back with something selected: the view, selection and layers stay. Then check a live cluster if you can ([how](../../README.md#develop--preview-locally)). It has longer names than the sample, a refresh button, and may have no temperature or power.
+Switch to another theme and back with something selected: the view, selection and layers stay. Then check a live cluster if you can ([how](../../README.md#develop--preview-locally)). It has longer names than the sample, a refresh button, and may have no temperature or power. Check there that Chrome stays smooth, on a computer with a graphics card: headless Chrome paints in another way and hides a slow stylesheet.
 
 ## Ship it
 
