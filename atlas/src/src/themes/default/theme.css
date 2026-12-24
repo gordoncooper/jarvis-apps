@@ -19,7 +19,7 @@
 .atlas-default code{font:12.5px/1.45 var(--mono);overflow-wrap:anywhere}
 .atlas-default .kbd{display:inline-block;min-width:18px;padding:0 5px;border:1px solid var(--rule2);border-bottom-width:2px;border-radius:4px;font:11px/16px var(--mono);color:var(--dim);text-align:center;background:#0b1018}
 .atlas-default .note{font-size:13px;color:var(--dim);margin:8px 0}
-.atlas-default .glass{background:#070b12d4;border:1px solid var(--rule2);border-radius:10px;backdrop-filter:blur(10px) saturate(1.15);-webkit-backdrop-filter:blur(10px) saturate(1.15);box-shadow:0 10px 40px #0007}
+.atlas-default .glass{background:#070b12e8;border:1px solid var(--rule2);border-radius:10px;box-shadow:0 10px 40px #0007}
 @keyframes atlas-default-spin{to{transform:rotate(360deg)}}
 /* ---------- top bar ---------- */
 .atlas-default .top{position:absolute;z-index:10;top:var(--gap);left:var(--gap);right:var(--gap);height:var(--topH);display:flex;align-items:center;gap:12px;padding:0 10px}

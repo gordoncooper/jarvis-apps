@@ -9,7 +9,7 @@ const NEXT = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"
 /* ---------- lamp boards ---------- */
 /* Digits, five lamps by seven: each row is a number whose bits are the lamps that are lit. */
 const GLYPH = { 0: [14, 17, 19, 21, 25, 17, 14], 1: [4, 12, 4, 4, 4, 4, 14], 2: [14, 17, 1, 2, 4, 8, 31], 3: [31, 2, 4, 2, 1, 17, 14], 4: [2, 6, 10, 18, 31, 2, 2], 5: [31, 16, 30, 1, 1, 17, 14], 6: [6, 8, 16, 30, 17, 17, 14], 7: [31, 1, 2, 4, 8, 8, 8], 8: [14, 17, 17, 14, 17, 17, 14], 9: [14, 17, 17, 15, 1, 2, 12], '/': [0, 1, 2, 4, 8, 16, 0], '%': [24, 25, 2, 4, 8, 19, 3], '.': [0, 0, 0, 0, 0, 3, 3], '-': [0, 0, 0, 31, 0, 0, 0] };
-const board = (w, h, d, c = '') => `<svg class="dots${c}" viewBox="0 0 ${w} ${h}" style="--w:${w}" aria-hidden="true"><path d="${d}"/></svg>`;
+const board = (w, h, d, c = '') => `<svg class="dots${c}" viewBox="0 0 ${w} ${h}" style="--w:${w}" aria-hidden="true">${d.length < 2500 ? `<path class="g" d="${d}"/>` : ''}<path d="${d}"/></svg>`;
 /** A number in lamps; text the board has no glyph for, as text. */
 const digits = (s) => {
   let x = 1, d = '';
@@ -37,7 +37,7 @@ const lamps = (x, color) => `<span class="lamps"><i style="width:${Math.max(x > 
 /* ---------- the stack at the left, and the views ---------- */
 /** Broken / at risk, each in its own color; nothing of a kind leaves its digit unlit. */
 export const status = (x) => {
-  const said = `${x.n} ${x.t}`.trim(), n = `${x.bad}${x.risk}`.length, clear = !x.bad && !x.risk, num = (v, c) => `<b class="${v ? c : 'off'}"><i>${v}</i></b>`;
+  const said = `${x.n} ${x.t}`.trim(), n = `${x.bad}${x.risk}`.length, clear = !x.bad && !x.risk, num = (v, c) => `<b class="${v ? c : 'off'}" data-t="${v}"><i>${v}</i></b>`;
   return `<span class="wall pl"><span class="glass"></span><span class="tally" style="--fs:${Math.min(104, 132 / (n * .51 + .45)).toFixed(0)}px" aria-hidden="true">${num(x.bad, 'bad')}<b class="off"><i>/</i></b>${num(x.risk, 'risk')}</span><small aria-hidden="true">${clear ? esc(x.t) : '<i class="bad">broken</i> / <i class="risk">at risk</i>'}</small><span class="said">${esc(said)} ${esc(x.more)}</span></span><span class="lbox pl"><span class="box">Needs attention${NEXT}</span></span>`;
 };
 export const kpis = (b) => {
@@ -52,8 +52,8 @@ export const elevations = (b) => b.items.map((x) => `<button type="button" class
 /* ---------- the controls: each section a module on the posts at the right ---------- */
 const PLACED = new Set(['where', 'about', 'replay']);
 export const section = (s, html) => (PLACED.has(s.key) ? html(s.blocks) : `<section class="mod ${s.key === 'machines' ? '' : 'pl '}${s.key}">${html(s.blocks)}</section>`);
-/** "Logical shelf (inferred)": what is in parentheses goes beside the title. */
-export const heading = (b) => { const [, t, aside] = b.t.match(/^(.*?)(?: \(([a-z ]+)\))?$/); return `<h3>${esc(t)}${b.sub || aside ? ` <span>${esc(b.sub || aside)}</span>` : ''}</h3>`; };
+/** "Logical shelf (inferred)": what is in parentheses goes beside the title. The sign draws its words twice, from data-t. */
+export const heading = (b) => { const [, t, aside] = b.t.match(/^(.*?)(?: \(([a-z ]+)\))?$/); return `<h3 data-t="${esc(t)}">${esc(t)}${b.sub || aside ? ` <span>${esc(b.sub || aside)}</span>` : ''}</h3>`; };
 export const choice = (b) => `<div class="opts${b.items.length > 4 ? ' three' : ''}" role="group" aria-label="${esc(b.label)}">${b.items.map((x) => `<button type="button" class="key" data-${b.pick}="${esc(x.v)}" ${pressed(x.on)}${x.title ? ` title="${esc(x.title)}"` : ''}>${esc(x.t)}</button>`).join('')}</div>`;
 export const ramp = (b) => `<div class="strip"><i style="background-image:${b.css}"></i></div><div class="ends"><span>${esc(b.from)}</span><span>${esc(b.to)}</span></div>`;
 export const risk = (b) => `<div class="strip" role="img" aria-label="${esc(b.t)}"><i class="risk"></i></div><div class="ends">${b.steps.map((t) => `<span>${esc(t)}</span>`).join('')}</div>`;

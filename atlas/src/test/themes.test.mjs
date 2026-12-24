@@ -93,9 +93,14 @@ for (const t of THEMES) {
     for (const [name, data] of Object.entries(PARTS)) assert.ok(!t.parts[name](spoil(data, name, name), html).includes('<q>'), `parts.${name}: esc() every text`);
   });
 
+  test(`theme ${t.id}: no filters, Chrome repaints them with every reading`, () => {
+    assert.doesNotMatch(read(`themes/${t.id}/theme.css`).replace(/\/\*[\s\S]*?\*\//g, ''), /[\s;{-]filter\s*:/);
+    for (const f of fs.readdirSync(new URL(`../src/themes/${t.id}/`, import.meta.url)).filter((x) => x.endsWith('.js'))) assert.doesNotMatch(read(`themes/${t.id}/${f}`), /<filter|\bfilter\s*[:=]/, f);
+  });
+
   test(`theme ${t.id}: it brings its own files`, () => {
     const css = read(`themes/${t.id}/theme.css`), at = `themes/${t.id}/fonts`, has = fs.existsSync(new URL(`../src/${at}`, import.meta.url));
-    for (const [, u] of css.matchAll(/url\(\s*['"]?([^'")]+)/g)) assert.match(u, /^(\.\.?\/fonts\/[\w.-]+\.woff2$|data:|#)/, `${u}: Atlas runs without the internet`);
+    for (const [, u] of css.matchAll(/url\(\s*['"]?([^'")]+)/g)) assert.match(u, /^(\.\.?\/fonts\/[\w.-]+\.woff2$|\.\/img\/[\w.-]+\.avif$|data:|#)/, `${u}: Atlas runs without the internet`);
     assert.doesNotMatch(css, /@import/);
     if (has) assert.ok(fs.readdirSync(new URL(`../src/${at}`, import.meta.url)).some((f) => /^(OFL|LICENSE)/.test(f)), `${at}: the fonts' license beside them`);
   });

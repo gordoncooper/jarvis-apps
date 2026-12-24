@@ -11,7 +11,7 @@
 import { sampleCluster } from './sample-cluster.js';
 import { SAMPLE_LAB } from './sample-lab.js';
 import { createSim, HISTORY } from './sim.js';
-import { isSwitchModel, registerCatalog } from './lab.js';
+import { isSwitchModel, loadCatalog } from './lab.js';
 
 const VIRTUAL_IFACE_RE = /^(lo|flannel|cni|veth|docker|tailscale|kube-ipvs|cilium|wg|virbr|br-|cali)/;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -455,10 +455,7 @@ export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-i
       clusterEtag = null;
       statsEtag = null;
       adapter = createStatsAdapter();
-      try {
-        const cat = await fetch(catalogUrl);
-        if (cat.ok && (cat.headers.get('Content-Type') || '').includes('json')) registerCatalog(await cat.json());
-      } catch { /* catalog is optional */ }
+      await loadCatalog(catalogUrl).catch(() => null);
       await loadCluster(store, { preserve: false });
       try {
         const l = await fetch(labUrl);

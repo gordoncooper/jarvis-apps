@@ -8,8 +8,8 @@
 // Built models are meshopt-compressed (EXT_meshopt_compression), so the loader carries the decoder.
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { loadDropIn, loadDropInFromBuffer } from '../drop-ins/dropin.js';
-import { registerCatalog } from '../data/lab.js';
+import { loadDropInFromBuffer } from '../drop-ins/dropin.js';
+import { loadCatalog as readCatalog } from '../data/lab.js';
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -41,25 +41,16 @@ async function load(id) {
   const raw = new URL('model.raw.glb.b64.json', base);
   if (!(await meshoptOK)) return fromB64(raw, manifest);
   try {
-    const r = await fetch(glb, { method: 'HEAD' });
-    if (r.ok && !(r.headers.get('content-type') ?? '').includes('html')) return await loadDropIn(url.href, { loader });
+    const r = await fetch(glb);
+    if (r.ok && !(r.headers.get('content-type') ?? '').includes('html')) return await loadDropInFromBuffer(manifest, await r.arrayBuffer(), { loader });
     return await fromB64(new URL('model.glb.b64.json', base), manifest);
   } catch (e) {
     try { return await fromB64(raw, manifest); } catch { throw e; }
   }
 }
 
-let catalogPromise = null;
-/** Load optional drop-ins/catalog.json so custom drop-in models auto-register before layout validation. */
-export function loadCatalog() {
-  if (!catalogPromise) {
-    catalogPromise = fetch(new URL('catalog.json', root))
-      .then((r) => (r.ok ? r.json() : null))
-      .then((c) => { if (c) registerCatalog(c); return c; })
-      .catch(() => null);
-  }
-  return catalogPromise;
-}
+/** The optional drop-ins/catalog.json, so custom drop-in models are known before a layout is checked. */
+export const loadCatalog = () => readCatalog(new URL('catalog.json', root));
 
 /** The shared base instance of any drop-in model (e.g. 'minipc-1', 'switch-8x2g5', 'switch-8p'). Clone it. */
 export function dropIn(id) {

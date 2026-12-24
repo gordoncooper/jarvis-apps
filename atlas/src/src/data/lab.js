@@ -47,6 +47,19 @@ export function registerCatalog(catalog) {
   }
 }
 
+const catalogs = new Map();
+/** Read a drop-ins/catalog.json and register its models. The data and the 3D side both ask: it is downloaded once. */
+export async function loadCatalog(url) {
+  const at = new URL(url, globalThis.document?.baseURI).href;
+  if (!catalogs.has(at)) {
+    catalogs.set(at, fetch(at)
+      .then((r) => (r.ok && (r.headers.get('Content-Type') ?? '').includes('json') ? r.json() : null))
+      .then((c) => { if (c) registerCatalog(c); return c; })
+      .catch(() => { catalogs.delete(at); return null; }));      // it is optional
+  }
+  return catalogs.get(at);
+}
+
 export const modelSpec = (id) => LAB_MODELS[id] || null;
 export const isNodeModel = (id) => (LAB_MODELS[id] ? LAB_MODELS[id].kind === 'node' : !/^switch/.test(id || ''));
 export const isSwitchModel = (id) => (LAB_MODELS[id] ? LAB_MODELS[id].kind === 'switch' : /^switch/.test(id || ''));

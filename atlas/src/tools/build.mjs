@@ -54,7 +54,7 @@ function models(to, { glb = true, b64 = true, raw = false } = {}) {
 /** The standalone page: index.html with the import map swapped for module preloads. */
 async function app(out) {
   const r = await build({ ...common, entryPoints: [path.join(src, 'standalone.js')], outdir: out });
-  await build({ entryPoints: [path.join(src, 'shell', 'atlas.css')], outfile: path.join(out, 'atlas.css'), bundle: true, loader: { '.woff2': 'file' }, assetNames: 'fonts/[name]', minify: true, logLevel: 'warning' });
+  await build({ entryPoints: [path.join(src, 'shell', 'atlas.css')], outfile: path.join(out, 'atlas.css'), bundle: true, loader: { '.woff2': 'file', '.avif': 'dataurl' }, assetNames: 'fonts/[name]', minify: true, logLevel: 'warning' });
   const boot = Object.entries(r.metafile.outputs).find(([f]) => f.endsWith('/standalone.js'))[1];
   const pre = boot.imports.filter((i) => i.kind === 'import-statement').map((i) => `<link rel="modulepreload" href="${path.relative(out, path.join(root, i.path))}">`).join('\n');
   const html = fs.readFileSync(path.join(src, 'index.html'), 'utf8')
@@ -92,7 +92,7 @@ if (jarvisApp) {
   fs.rmSync(dist, { recursive: true, force: true });
   // the library
   report.push(await build({ ...common, entryPoints: { atlas: path.join(src, 'index.js') }, outdir: lib, sourcemap: true }));
-  await build({ entryPoints: [path.join(src, 'shell', 'atlas.css')], outfile: path.join(lib, 'atlas.css'), bundle: true, loader: { '.woff2': 'file' }, assetNames: 'fonts/[name]', minify: true, logLevel: 'warning' });
+  await build({ entryPoints: [path.join(src, 'shell', 'atlas.css')], outfile: path.join(lib, 'atlas.css'), bundle: true, loader: { '.woff2': 'file', '.avif': 'dataurl' }, assetNames: 'fonts/[name]', minify: true, logLevel: 'warning' });
   fs.copyFileSync(path.join(src, 'atlas.d.ts'), path.join(lib, 'atlas.d.ts'));
   fs.cpSync(path.join(root, 'schema'), path.join(lib, 'schema'), { recursive: true });
   models(lib, { raw: true });
