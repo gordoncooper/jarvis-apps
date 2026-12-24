@@ -10,7 +10,7 @@ export type ColorBy = 'kind' | 'health' | 'policy' | 'maker';
 export type Layer =
   | 'in' | 'lb' | 'np' | 'host' | 'web' | 'back'          // into the cluster
   | 'reach' | 'dnsq'                                       // inside
-  | 'open' | 'net' | 'lan' | 'pull' | 'fwd' | 'src' | 'alert' | 'acme'   // out of the cluster
+  | 'open' | 'net' | 'lan' | 'pull' | 'fwd'                               // out of the cluster
   | 'ctl' | 'hook' | 'mesh' | 'phys';                      // platform
 export const ELEVATIONS: Elevation[];
 export const MODES: Mode[];

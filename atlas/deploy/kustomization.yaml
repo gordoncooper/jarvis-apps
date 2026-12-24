@@ -27,6 +27,12 @@ configMapGenerator:
         kustomize.toolkit.fluxcd.io/substitute: disabled
     files:
       - part=bundle/app.part.3
+  - name: atlas-app-4
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled
+    files:
+      - part=bundle/app.part.4
   - name: atlas-models-0
     options:
       annotations:

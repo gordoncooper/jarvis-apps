@@ -91,7 +91,7 @@ export function createScenery(scene) {
       orbit.rotation.set(0.35, 0, 0.18); g.add(core, shell, orbit, halo(0xff3b4f, 15, 0.22)); g.userData.spin = [core, shell, orbit];
       g.position.set(E.public.x, E.public.y, E.public.z); ext.add(G(g)); regs['ext:public'] = g;
     }
-    { // upstream DNS: a satellite
+    if (E.resolver) { // upstream DNS: a satellite
       const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: 0x9fe8ff, emissive: 0x9fe8ff, emissiveIntensity: 0.5 })));
       [-1, 1].forEach((s) => { const pn = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.03, 0.42), glow(0x8f9bff, 0.7)); pn.position.x = s * 0.75; g.add(pn); });
       const rg = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.04, 8, 64), glow(0x9fe8ff, 0.8)); rg.rotation.x = 1.2; g.add(rg, halo(0x9fe8ff, 3, 0.4)); g.userData.spin = [g];

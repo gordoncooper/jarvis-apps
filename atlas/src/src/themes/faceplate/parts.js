@@ -2,6 +2,7 @@
 // themes/contract.js.
 import { esc, wb } from '../../core/util.js';
 import { grouped, paths } from '../shared.js';
+export { offline } from '../default/parts.js';
 
 const pressed = (on) => `aria-pressed="${!!on}"`;
 const lamp = (s) => (s ? `<span class="lamp ${s}"></span>` : '');
@@ -60,6 +61,7 @@ export function card(c, html) {
   <h2>${wb(c.title)}</h2>
   ${c.status ? `<p class="state ${c.status.s}">${lamp(c.status.s)}${esc(c.status.t)}</p>` : ''}
   ${c.incident ? html([{ type: 'incident', ...c.incident }]) : c.made ? `<p class="note">${esc(c.made)}</p>` : ''}
+  ${c.offline ? html([{ type: 'offline', ...c.offline }]) : ''}
   ${c.actions?.length ? `<div class="acts">${c.actions.map((a) => `<button type="button" class="key" data-act="${esc(a.act)}"${a.pressed != null ? ' ' + pressed(a.pressed) : ''}>${esc(a.t)}</button>`).join('')}</div>` : ''}
   ${c.tiles?.length ? `<div class="gauges">${c.tiles.map((t, i) => `<div><span>${esc(t.k)}</span><b>${esc(t.v)}<small>${esc(t.u)}</small></b>${t.spark ? `<canvas data-spark="${i}"></canvas>` : ''}</div>`).join('')}</div>` : ''}
   ${facts(c.rows)}

@@ -93,7 +93,7 @@ node --test atlas/src/test/*.test.mjs      # Node 22, nothing to install
 
 Then look at it with `preview.sh`, at **1680×930, 1280×760, 1000×760, 844×390 and 390×844**, on all three elevations:
 
-- a machine selected, a pod selected on Network, the findings open, a traced path
+- a machine selected, a pod selected on Network, the findings open, a traced path, "If this goes offline" open
 - replaying (drag across the timeline): the live button's text gets longer
 - the controls away, the timeline collapsed, and both
 - the theme list, search, help and the data dialog

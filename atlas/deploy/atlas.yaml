@@ -96,7 +96,7 @@ spec:
               case "$ns" in *:*) ns="[$ns]" ;; esac
               sed "s/__NS__/$ns/" /template/default.conf.template > /conf/default.conf
               mkdir -p /www/drop-ins
-              cat /bundles/app-0/part /bundles/app-1/part /bundles/app-2/part /bundles/app-3/part | tar -xz -C /www
+              cat /bundles/app-0/part /bundles/app-1/part /bundles/app-2/part /bundles/app-3/part /bundles/app-4/part | tar -xz -C /www
               cat /bundles/mod-0/part /bundles/mod-1/part /bundles/mod-2/part | tar -xz -C /www/drop-ins
           securityContext:
             allowPrivilegeEscalation: false
@@ -124,6 +124,9 @@ spec:
               readOnly: true
             - name: app-3
               mountPath: /bundles/app-3
+              readOnly: true
+            - name: app-4
+              mountPath: /bundles/app-4
               readOnly: true
             - name: mod-0
               mountPath: /bundles/mod-0
@@ -203,6 +206,9 @@ spec:
         - name: app-3
           configMap:
             name: atlas-app-3
+        - name: app-4
+          configMap:
+            name: atlas-app-4
         - name: mod-0
           configMap:
             name: atlas-models-0

@@ -283,6 +283,23 @@
 .atlas-slate .hits button,.atlas-slate .det button{min-height:25px;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:#5b6875;text-decoration-thickness:1px;text-underline-offset:3px}
 .atlas-slate .hits button:hover,.atlas-slate .det button:hover{text-decoration-color:var(--text)}
 .atlas-slate .hits span{color:var(--dim)}
+/* "If this goes offline": what is asked, not what is wrong, so it stays quiet */
+.atlas-slate .outage{margin:12px 0 4px;border:1px solid #3a4550;border-radius:8px;background:var(--lift)}
+.atlas-slate .outage-h{position:relative;display:block;width:100%;margin:0;text-align:left;padding:8px 13px 9px}
+.atlas-slate button.outage-h{padding-right:34px;cursor:pointer}
+.atlas-slate button.outage-h::after{content:"";position:absolute;right:15px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.atlas-slate button.outage-h[aria-expanded=true]::after{margin-top:-1px;transform:rotate(225deg)}
+.atlas-slate button.outage-h:hover b{text-decoration:underline;text-decoration-color:var(--text);text-decoration-thickness:1px;text-underline-offset:3px}
+.atlas-slate .outage-h span{display:block;color:var(--dim)}
+.atlas-slate .outage-h b{display:block;font-weight:500}
+.atlas-slate .outage>small{display:block;margin:8px 13px 2px;color:var(--dim)}
+.atlas-slate .outage ul{margin:0;padding:0 12px;list-style:none}
+.atlas-slate .outage li{padding:3px 0;line-height:1.35;overflow-wrap:anywhere}
+.atlas-slate .outage li b{font-weight:inherit}
+.atlas-slate .outage li button{display:inline;min-height:24px;padding:0;text-align:left;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:#5b6875;text-decoration-thickness:1px;text-underline-offset:3px}
+.atlas-slate .outage li button:hover{text-decoration:underline;text-decoration-color:var(--text);text-decoration-thickness:1px;text-underline-offset:3px}
+.atlas-slate .outage li span{display:inline-block;max-width:100%;margin-left:5px;color:var(--dim)}
+.atlas-slate .outage-n{margin:8px 0 0;padding:8px 12px 10px;border-top:1px solid #3a4550;font-size:12.4px;color:var(--dim)}
 .atlas-slate .det{display:flex;flex-wrap:wrap;gap:0 16px}
 .atlas-slate .det button{min-width:24px}
 .atlas-slate .det .j{font-weight:600}

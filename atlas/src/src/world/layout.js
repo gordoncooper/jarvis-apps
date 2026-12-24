@@ -9,8 +9,9 @@ export const S = 25;                  // hardware scale: meters → world units
 export const NODE_TOP = 0.039 * S;    // height of a mini-PC lying flat
 const CELL = 1.45, COLS = 5, RISE = 2.3, NODE_X = 7, NODE_Z = 7.6;
 const LAYER = { platform: 1, feature: 1, app: 2 };
-/** 0 system, 1 Jarvis platform, 2 hosted apps, 3 the rest: the bands on Network, the pods' colors on the Floor. */
-export const layerOf = (n) => (/^kube-|^default$/.test(n?.name || '') ? 0 : LAYER[n?.layer] ?? 3);
+/** 0 system, 1 Jarvis platform, 2 hosted apps, 3 the rest: the bands on Network, the pods' colors on the Floor. Kubernetes
+ *  keeps names that start with kube- for itself; default is only its own while no pod runs there. */
+export const layerOf = (n) => (/^kube-/.test(n?.name || '') || (n?.name === 'default' && !n.pods?.length) ? 0 : LAYER[n?.layer] ?? 3);
 /** A deck's name, without the prefix its band already says. */
 export const deckName = (n) => (n.layer ? n.name.replace(/^(app|platform)-/, '') : n.name);
 export const LAYER_C = [0x9aa8bd, 0xb98cff, 0x46c4f0, 0x6f8dff];
@@ -37,7 +38,7 @@ export function layout(A, { showEmpty = false, hardware = false } = {}) {
     });
   });
   /* namespaces: decks on terraces */
-  const show = A.nsList.filter((n) => showEmpty || !n.empty), sysNs = show.filter((n) => /^kube-/.test(n.name) || n.name === 'default'), rest = show.filter((n) => !sysNs.includes(n)), groups = [];
+  const show = A.nsList.filter((n) => showEmpty || !n.empty), sysNs = show.filter((n) => layerOf(n) === 0), rest = show.filter((n) => !sysNs.includes(n)), groups = [];
   if (A.detect.jarvis) {
     const core = rest.filter((n) => n.layer === 'platform' || n.layer === 'feature').sort((a, b) => a.layer.localeCompare(b.layer) * -1 || a.name.localeCompare(b.name)), apps = rest.filter((n) => n.layer === 'app');
     groups.push(core, apps, rest.filter((n) => !core.includes(n) && !apps.includes(n)));
@@ -104,7 +105,7 @@ export function layout(A, { showEmpty = false, hardware = false } = {}) {
     addrs: A.ext.map((ip, i) => ({ id: 'addr:' + ip, x: xmin + 4 + i * 4, y: 5, z: curtZ - 3 })),
     cidrs: A.cidrs.map((c, i) => ({ id: 'ext:' + c, cidr: c, big: !c.endsWith('/32'), x: -((A.cidrs.length - 1) * 10) / 2 + i * 10, y: topY + 1.6 + (i % 2) * 2.4, z: backZ - (i % 2) * 2 })),
     public: { id: 'ext:public', x: side, y: topY + 4.5, z: backZ - 9 },
-    resolver: { id: 'ext:resolver', x: -side, y: topY + 2, z: backZ - 3 },
+    resolver: A.zones.some((z) => z.by.length && z.targets.some((t) => t.file)) ? { id: 'ext:resolver', x: -side, y: topY + 2, z: backZ - 3 } : null,
     wan: { id: 'lab:router', x: 0, y: 1.6, z: curtZ },
   };
   // NodePorts answer on every node alike: they leave from one rail behind the machines, not from each of them

@@ -67,8 +67,14 @@ export const PARTS = {
   card: { back: true, kind: 'Pod', title: 'chat-1', status: { s: 'bad', t: 'Critical' }, made: 'Made by Flux',
     actions: [{ act: 'fly', t: 'Fly to it' }, { act: 'xray', t: 'X-ray', pressed: true }],      // also data-act="deselect", and "back" when back is set
     tiles: [{ metric: 'cpu', k: 'CPU', v: '31', u: '%', spark: [1, 2], max: 100 }],      // <canvas data-spark="<index>"> where a tile has spark
-    rows: [['Runs on', 'node-3']], sections: [{ h: 'Pods (3)', sub: 'by CPU', live: true, blocks: [{ type: 'uses', items: uses }] }], more: [['UID', 'abc-1']], cmd: 'kubectl get pod' },
+    rows: [['Runs on', 'node-3']],
+    offline: { t: 'If this goes offline', line: '1 app stops', open: false, groups: [] },      // may come with an incident, when that takes nothing down
+    sections: [{ h: 'Pods (3)', sub: 'by CPU', live: true, blocks: [{ type: 'uses', items: uses }] }], more: [['UID', 'abc-1']], cmd: 'kubectl get pod' },
   incident: { sev: 'bad', title: 'chat is down', why: 'its probe fails', impact: [{ id: 'rt:a/b', t: 'chat.home.lan' }], cmd: 'kubectl logs chat' },
+  /* what would stop without the selection: one line, a button (data-act="offline", aria-expanded) while there are groups to
+     show; the groups and the note only when open. Nothing is wrong: no alarm colors. An item without an id is only text */
+  offline: { t: 'If this goes offline', line: '3 apps stop, 1 loses something it needs', open: true, note: 'Read from routes and needs.',
+    groups: [{ t: 'Stops', items: [{ id: 'pod:a/b', t: 'chat', sub: 'chat.home.lan' }, { t: '2 system parts', sub: 'one, two' }] }, { t: 'Keeps running', items: [{ id: 'pod:a/c', t: 'notes', sub: '' }] }] },
   findings: { replay: 'Replaying 1:05 ago.', incidents: [{ id: 'pod:a/b', sev: 'bad', title: 'chat is down', why: 'its probe fails', where: 'a/chat', impact: [{ t: 'chat.home.lan' }] }],
     clear: 'Nothing is broken.', blocks: [{ type: 'rows', items: rows }], found: [{ id: 'det:flux', t: 'Flux', own: false }] },      // data-act="unpin"; clear only when there are no incidents
   /* a section of the controls: metric, uses, machines, pending, view, lenses, lens. More show only where the frame has a

@@ -19,6 +19,7 @@ import { createStage } from '../gfx/stage.js';
 import { createAtlas, ALTS, ALL_METRICS, metricsFor, NET_LENSES, podUse } from '../world/atlas.js';
 import { layerOf, LAYER_C } from '../world/layout.js';
 import { workloadOf } from '../data/incidents.js';
+import { offline } from '../data/offline.js';
 import { EK } from '../world/net.js';
 import { KEY_HTML } from '../world/key.js';
 import { createTimeline } from './timeline.js';
@@ -391,8 +392,10 @@ function card(id) {
     const why = s.why.filter((w) => !/Ready|NetworkUnavailable/.test(w.t));
     if (why.length) c.sections.push({ h: 'Alerts', blocks: [{ type: 'alerts', items: why }] });
   } else if (A.st[id]) c.status = { s: A.st[id], t: STATUS_TEXT[A.st[id]] };
-  const a = W.st.alt, inc = store.incidentOf(id);
+  const a = W.st.alt, inc = incidentFor(id);
   if (inc && inc.sev !== 'info') c.incident = inc;
+  const off = ifOffline(id);
+  if (off) c.offline = { t: 'If this goes offline', line: off.line, open: whatIf && off.groups.length > 0, groups: off.groups, note: offlineNote() };
   if (dv) {
     c.rows.unshift(['Hardware', modelLabel(dv) + ' · ' + dv.key + (dv.layout.extras ? ', ' + dv.layout.extras.map((e) => e.name).join(', ') : '') + (W.lab.synthetic ? ' (inferred)' : '')]);
     c.tiles = tiles(dv);
@@ -453,6 +456,21 @@ function card(id) {
   if (store.playT != null && dv) c.sections.unshift({ h: 'Replay', blocks: [{ type: 'replay', t: `Readings from ${fmtAgo(store.metrics.t - store.playT)} ago. Live returns to now.` }] });
   return c;
 }
+/* ---- "If this goes offline": the same question as an incident's "Takes down", asked while all is well. Never both. ---- */
+let whatIf = false;      // opened; it stays so from one selection to the next, until it or the selection is closed
+const offlineNote = () => { const jarvis = W.A.detect.jarvis; return `Read from the cluster's objects: owners, endpoints, routes${jarvis ? ' and the needs apps declare' : ''}. What is set only inside an app does not show${jarvis ? '' : ', nor which app needs which'}, nor whether something would start again on another machine.`; };
+/** The problem behind a selection; an app's is its pod's. */
+const incidentFor = (id) => store.incidentOf(id) ?? (W.A.R[id]?.kind === 'App' ? W.A.nsMap[W.A.R[id].ns].pods.map((p) => store.incidentOf(p.id)).find(Boolean) : null) ?? null;
+function ifOffline(id) {
+  const o = offline(W.A, id), inc = incidentFor(id);
+  if (!o || inc?.sev === 'bad' || inc?.impact.length) return null;
+  const cut = (xs) => (xs.length > 9 ? [...xs.slice(0, 8), { t: `${xs.length - 8} more`, sub: xs.slice(8).map((x) => x.t).join(', ') }] : xs);
+  const groups = [['Stops', o.stops], [o.needs.length === 1 ? 'Loses something it needs' : 'Lose something they need', o.needs], ['Keeps running', o.stops.length || o.needs.length || W.A.R[id].kind === 'Node' ? o.stays : []]];
+  return { line: o.line, ids: o.ids, groups: groups.filter(([, xs]) => xs.length).map(([t, xs]) => ({ t, items: cut(xs) })) };
+}
+/** Light up what it names, or put the light out. */
+function showOffline() { const o = whatIf && store.sel ? ifOffline(store.sel) : null; W.setOutage(o?.groups.length ? o.ids : null); }
+function toggleOffline(on = !whatIf) { whatIf = on; if (on && W.trace) W.clearTrace(); showOffline(); renderRight(true); }
 const FIRST = {
   Node: ['Roles', 'Hardware', 'InternalIP', 'Version'],
   Pod: ['Runs on', 'GPU', 'Pod IP', 'Ports', 'Behind', 'Images'],
@@ -549,7 +567,7 @@ function updateTop() {
   $('#srcName').textContent = kind === 'live' ? 'Live cluster' : kind === 'sample' ? 'Sample cluster' : store.source.name;
   $('#srcBtn').classList.toggle('own', own);
   $('#srcBtn').disabled = opts.dataDialog === false;
-  $('#ctxName').textContent = clusterName() || 'k3s';
+  $('#ctxName').textContent = clusterName() || distro();
   const refreshable = kind === 'live' && typeof source.refresh === 'function';
   $('#refreshBtn').hidden = !refreshable;
   if (refreshable) {
@@ -605,6 +623,7 @@ const ACTS = {
   back: () => back(), forward: () => forward(),
   deselect: () => store.select(null), fly: () => { W.flyTo(store.sel); commit(true); }, xray: () => toggleXray(), node: () => go(W.A.R[store.sel].node.id),
   trace: () => { W.setTrace(store.sel); renderRight(); navUI(); }, untrace: () => { W.clearTrace(); renderRight(); navUI(); },
+  offline: () => toggleOffline(),
   alt0: () => standAt(0), alt1: () => standAt(1), alt2: () => standAt(2),
   copy: copyBeside, dismiss: (b) => b.closest('dialog').close(),
   'to-live': () => backToLive(), 'to-sample': () => backToSample(), load: () => loadPasted(),
@@ -676,12 +695,14 @@ store.on('data', async (d = {}) => {
   try { await W.build({ preserve: !!d.preserve }); } finally { stageEl.dataset.loading = ''; }
 });
 store.on('world', ({ what, preserve }) => {
-  if (what === 'built') { syncMetricMode(); renderAlti(); renderLeft(); renderRight(); tl.draw(); updateTop(); layoutInsets(!preserve); if (!preserve) { W.reset(true); resetHistory(); } setHash(); }
+  if (what === 'built') { showOffline(); syncMetricMode(); renderAlti(); renderLeft(); renderRight(); tl.draw(); updateTop(); layoutInsets(!preserve); if (!preserve) { W.reset(true); resetHistory(); } setHash(); }
   if (what === 'alt') { renderAlti(); renderLeft(); renderRight(); setHash(); navUI(); commit(); }
   if (what === 'lens') { if (W.st.alt === 2) renderLeft(); renderRight(); setHash(); navUI(); commit(); }
-  if (what === 'trace') { renderRight(); navUI(); }
+  if (what === 'trace') { if (W.trace && whatIf) { whatIf = false; showOffline(); } renderRight(); navUI(); }
 });
 store.on('select', ({ id, from }) => {
+  if (!id) whatIf = false;
+  showOffline();
   W.select(id);
   navUI(); commit();
   renderRight();
@@ -824,7 +845,9 @@ function openHelp() {
   $('#helpDlg').showModal();
 }
 /** What the lab layout calls this cluster, or '' without one: Kubernetes has no name for it. */
-const clusterName = () => (!store.lab?.synthetic && store.lab?.name ? `k3s · ${store.lab.name}` : '');
+/** What the nodes say they run. */
+const distro = () => (W.A && !W.A.detect.k3s ? 'Kubernetes' : 'k3s');
+const clusterName = () => (!store.lab?.synthetic && store.lab?.name ? `${distro()} · ${store.lab.name}` : '');
 function openSrc() {
   const A = store.cluster, kind = store.source.kind;
   // the name is here too, for where a theme has no room for it
@@ -906,7 +929,7 @@ on(window, 'keydown', (e) => {
   }
   else if (k === '/') { e.preventDefault(); openPal(); }
   else if (k === '?') openHelp();
-  else if (k === 'Escape') { if (W.trace) { W.clearTrace(); return; } if (!store.sel && pinned) { pinned = false; syncRight(); } store.select(null); }
+  else if (k === 'Escape') { if (W.trace) { W.clearTrace(); return; } if (whatIf) { toggleOffline(false); return; } if (!store.sel && pinned) { pinned = false; syncRight(); } store.select(null); }
   else if (k === ' ' && flips) return;
   else if (k === ' ' && store.metrics) { e.preventDefault(); togglePause(); }
   else if (k === 'f') { W.flyTo(store.sel); commit(true); }
