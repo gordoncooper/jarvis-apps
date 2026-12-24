@@ -224,6 +224,23 @@
 .atlas-basalt .hits button,.atlas-basalt .det button{min-height:26px;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:var(--faint);text-decoration-thickness:1px;text-underline-offset:3px}
 .atlas-basalt .hits button:hover,.atlas-basalt .det button:hover{color:var(--sand);text-decoration-color:var(--sand)}
 .atlas-basalt .hits span{color:var(--faint)}
+/* "If this goes offline": what is asked, not what is wrong, so it stays quiet */
+.atlas-basalt .outage{margin:12px 0 4px;border-radius:10px;background:var(--lift)}
+.atlas-basalt .outage-h{position:relative;display:block;width:100%;margin:0;text-align:left;padding:9px 12px 10px}
+.atlas-basalt button.outage-h{padding-right:34px;cursor:pointer}
+.atlas-basalt button.outage-h::after{content:"";position:absolute;right:15px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid var(--dim);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.atlas-basalt button.outage-h[aria-expanded=true]::after{margin-top:-1px;transform:rotate(225deg)}
+.atlas-basalt button.outage-h:hover b{color:var(--sand);text-decoration-color:var(--sand)}
+.atlas-basalt .outage-h span{display:block;color:var(--dim)}
+.atlas-basalt .outage-h b{display:block;font-weight:600}
+.atlas-basalt .outage>small{display:block;margin:8px 12px 2px;color:var(--faint)}
+.atlas-basalt .outage ul{margin:0;padding:0 12px;list-style:none}
+.atlas-basalt .outage li{padding:3px 0;line-height:1.35;overflow-wrap:anywhere}
+.atlas-basalt .outage li b{font-weight:inherit}
+.atlas-basalt .outage li button{display:inline;min-height:24px;padding:0;text-align:left;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:var(--faint);text-decoration-thickness:1px;text-underline-offset:3px}
+.atlas-basalt .outage li button:hover{color:var(--sand);text-decoration-color:var(--sand)}
+.atlas-basalt .outage li span{display:inline-block;max-width:100%;margin-left:5px;color:var(--dim)}
+.atlas-basalt .outage-n{margin:8px 0 0;padding:8px 12px 10px;border-top:1px solid var(--line);font-size:12.5px;color:var(--dim)}
 .atlas-basalt .det{display:flex;flex-wrap:wrap;gap:0 16px}
 .atlas-basalt .det button{min-width:24px}
 .atlas-basalt .det .j{color:var(--sand)}

@@ -31,6 +31,7 @@ export function card(c, html) {
   return `<div class="card-k"><span>${c.back ? '<button type="button" class="cb" data-act="back" title="Back (Alt+←)">‹ Back</button>' : ''}${esc(c.kind || '')}</span><button class="x" type="button" data-act="deselect" aria-label="Clear selection">×</button></div>
   <div class="ih"><h2>${wb(c.title)}</h2>${c.status ? `<span class="st ${c.status.s}">${esc(c.status.t)}</span>` : ''}</div>
   ${c.incident ? html([{ type: 'incident', ...c.incident }]) : c.made ? `<p class="made">${esc(c.made)}</p>` : ''}
+  ${c.offline ? html([{ type: 'offline', ...c.offline }]) : ''}
   ${c.actions?.length ? `<div class="acts">${c.actions.map((a) => `<button class="btn sm" type="button" data-act="${esc(a.act)}"${a.pressed != null ? ' ' + pressed(a.pressed) : ''}>${esc(a.t)}</button>`).join('')}</div>` : ''}
   ${c.tiles?.length ? `<div class="tiles">${c.tiles.map((t, i) => `<div class="tile"><small>${esc(t.k)}</small><b class="num">${esc(t.v)}<em>${esc(t.u)}</em></b>${t.spark ? `<canvas data-spark="${i}"></canvas>` : ''}</div>`).join('')}</div>` : ''}
   ${kv(c.rows)}
@@ -42,6 +43,10 @@ export function card(c, html) {
 export const incident = (x) => `<div class="inc-card ${x.sev}"><b>${esc(x.title)}</b>${x.why ? `<p>${esc(x.why)}</p>` : ''}
   ${x.impact.length ? `<small>Takes down</small><div class="hits">${x.impact.slice(0, 6).map((q) => `<button type="button" data-go="${esc(q.id)}">${esc(q.t)}</button>`).join('')}${x.impact.length > 6 ? `<span>${hits(x.impact, 6).trim()}</span>` : ''}</div>` : ''}
   ${x.cmd ? `<small>Look here first</small>${command(x.cmd)}` : ''}</div>`;
+/** What would stop without it: one line, and what it counts when opened. */
+export const offline = (x) => { const head = `<span>${esc(x.t)}</span><b>${esc(x.line)}</b>`;
+  return `<div class="outage">${x.groups.length ? `<button type="button" class="outage-h" data-act="offline" aria-expanded="${!!x.open}">${head}</button>` : `<p class="outage-h">${head}</p>`}
+  ${x.open ? `${x.groups.map((g) => `<small>${esc(g.t)}</small><ul>${g.items.map((i) => `<li>${i.id ? `<button type="button" data-go="${esc(i.id)}">${esc(i.t)}</button>` : `<b>${esc(i.t)}</b>`}${i.sub ? ` <span>${esc(i.sub)}</span>` : ''}</li>`).join('')}</ul>`).join('')}<p class="outage-n">${esc(x.note)}</p>` : ''}</div>`; };
 export const findings = (f, html) => `<div class="card-k"><span>Needs attention</span><button class="x" type="button" data-act="unpin" aria-label="Hide" title="Hide (W)">×</button></div>${f.replay ? replay({ t: f.replay }) : ''}${
   f.incidents.length ? `<div class="incs">${f.incidents.map((x) => `<button type="button" class="incr ${x.sev}" data-go="${esc(x.id)}" title="${esc(x.where)}"><i></i><span><b>${esc(x.title)}</b>${x.why ? `<small>${esc(x.why)}</small>` : ''}${x.impact.length ? `<small class="hit">Takes down ${esc(x.impact.slice(0, 2).map((q) => q.t).join(', '))}${hits(x.impact, 2)}</small>` : ''}</span></button>`).join('')}</div>` : `<p class="clear"><i></i>${esc(f.clear)}</p>`}${
   html(f.blocks)}${f.found.length ? `<h3>Found on this cluster</h3><div class="det">${found({ items: f.found })}</div>` : ''}`;

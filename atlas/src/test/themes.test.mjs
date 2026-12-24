@@ -63,6 +63,10 @@ for (const t of THEMES) {
     assert.ok(layers.includes('data-group="reach,dnsq"') && layers.includes('id="ly-reach"'));
     assert.ok(findings.includes('data-act="unpin"') && findings.includes('data-go="pod:a/b"') && findings.includes('data-go="det:flux"'));
     assert.ok(incident.includes('data-go="rt:a/b"') && incident.includes('data-act="copy"') && gpus.includes('data-go="pod:a/b"'));
+    const off = (x) => t.parts.offline({ ...PARTS.offline, ...x }, html);
+    assert.ok(/data-act="offline"[^>]*aria-expanded="true"/.test(off({})) && off({}).includes('data-go="pod:a/b"'));
+    assert.ok(/aria-expanded="false"/.test(off({ open: false })) && !off({ open: false }).includes('data-go'), 'offline: closed, one line');
+    assert.ok(!off({ open: false, groups: [] }).includes('data-act'), 'offline: nothing to open, no button');
     assert.ok(plain(t.parts.findings({ ...PARTS.findings, incidents: [] }, html)).includes(PARTS.findings.clear));
     assert.ok(t.parts.uses({ items: [], empty: 'No readings yet.' }, html).includes('No readings yet.'));
     assert.ok(t.parts.results({ items: [] }, html).length > 0, 'results: something to say when nothing matches');

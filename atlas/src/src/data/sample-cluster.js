@@ -46,7 +46,7 @@ export function sampleCluster(){
   spec:{type,clusterIP:cip,ports:ports.map(([port,proto,nm,tp,np])=>({name:nm||undefined,port,protocol:proto||'TCP',targetPort:tp??port,nodePort:np})),selector:sel,allocateLoadBalancerNodePorts:o.alloc},
   status:{loadBalancer:o.lb?{ingress:o.lb.map(ip=>({ip,ipMode:'VIP'}))}:{}}};S.push(s);I.push(s);return s};
  const EIP=['node-1','node-2'].map(n=>NIP[n]);
- pod('kube-system','coredns-6799fbcd5-7kq2x','node-1',{'k8s-app':'kube-dns'},[[53,'UDP','dns'],[53,'TCP','dns-tcp'],[9153,'TCP','metrics']],{image:'docker.io/rancher/mirrored-coredns-coredns:1.12.1'});
+ pod('kube-system','coredns-6799fbcd5-7kq2x','node-1',{'k8s-app':'kube-dns'},[[53,'UDP','dns'],[53,'TCP','dns-tcp'],[9153,'TCP','metrics']],{image:'docker.io/rancher/mirrored-coredns-coredns:1.12.1'}).spec.volumes=[{name:'config-volume',configMap:{name:'coredns'}},{name:'custom-config-volume',configMap:{name:'coredns-custom',optional:true}}];
  pod('kube-system','traefik-6b8c4d97f-p4m9z','node-2',{'app.kubernetes.io/name':'traefik'},[[8000,'TCP','web'],[8443,'TCP','websecure']],{image:'docker.io/rancher/mirrored-library-traefik:3.3.6'});
  pod('kube-system','metrics-server-5985cbc9d7-hx2lw','node-3',{'k8s-app':'metrics-server'},[[10250,'TCP','https']],{image:'docker.io/rancher/mirrored-metrics-server:v0.7.2'});
  pod('kube-system','local-path-provisioner-5cf85fd84d-9tq7c','node-4',{app:'local-path-provisioner'},[],{image:'docker.io/rancher/local-path-provisioner:v0.0.31'});
@@ -167,6 +167,6 @@ export function sampleCluster(){
  fx('notification.toolkit.fluxcd.io/v1beta3','Provider','alerts',{type:'discord',secretRef:{name:'alerts-address'}});fx('notification.toolkit.fluxcd.io/v1beta3','Alert','cluster',{providerRef:{name:'alerts'}});
  I.push({apiVersion:'cert-manager.io/v1',kind:'ClusterIssuer',metadata:{name:'internal-ca'},spec:{ca:{secretName:'cert-manager-ca'}},status:{conditions:[{type:'Ready',status:'True'}]}});
  const cert=(name,secret,dns,days)=>I.push({apiVersion:'cert-manager.io/v1',kind:'Certificate',metadata:{namespace:'platform-gateway',name,labels:{'kustomize.toolkit.fluxcd.io/name':'platform-configs','kustomize.toolkit.fluxcd.io/namespace':'flux-system'}},
-  spec:{secretName:secret,dnsNames:dns,issuerRef:{kind:'ClusterIssuer',name:'internal-ca'}},status:{conditions:[{type:'Ready',status:'True'}],notAfter:new Date(Date.now()+days*864e5).toISOString()}});
+  spec:{secretName:secret,dnsNames:dns,issuerRef:{kind:'ClusterIssuer',name:'internal-ca'}},status:{conditions:[{type:'Ready',status:'True'}],notAfter:new Date(Date.now()+days*864e5).toISOString(),renewalTime:new Date(Date.now()+(days-30)*864e5).toISOString()}});
  cert('wildcard','wildcard-tls',['*.'+Z],74);cert('wildcard-apps','wildcard-apps-tls',['*.'+AZ],15);
  return{apiVersion:'v1',kind:'List',items:I}}

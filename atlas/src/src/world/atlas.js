@@ -15,7 +15,7 @@
 // Emits store 'world' events: { what: 'alt' | 'lens' | 'built' }.
 import * as THREE from 'three';
 import { layout as lay, layerOf, deckName, LAYER_C, NZ, S as SCALE, NODE_TOP } from './layout.js';
-import { createNet, LENS, EK, MAKER, BAD, START_LAYERS } from './net.js';
+import { createNet, LENS, EK, BAD, START_LAYERS } from './net.js';
 import { createThings } from '../gfx/things.js';
 import { createArcs } from '../gfx/arcs.js';
 import { isNodeModel, synthesizeLab } from '../data/lab.js';
@@ -75,7 +75,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   const st = { alt: 0, want: 0, lens: 'combined', mode: 'cpu', colorBy: 'kind', layers: { ...START_LAYERS }, dnsEdges: false, xray: XRAY0(), flows: true, labels: true };
   let A = null, L = null, lab = null, hw = null, net = null, hasLab = false, built = false, buildN = 0;
   let INC = null, calls = [], tops = [];
-  let FL = [], HI = new Set(), trace = null, arcsAt = 0, endsUntil = 0, sel = null, hov = null, selLabel = null;
+  let FL = [], HI = new Set(), trace = null, outage = null, arcsAt = 0, endsUntil = 0, sel = null, hov = null, selLabel = null;
   const arcFade = { k: 1, out: false, alt: 1 };   // paths leaving an elevation fade out before they are cleared
   /* X-ray: while something is selected, everything it does not touch turns see-through, so the selection and
      its cables stand out and stay visible behind the rest. On by default; X turns it off and on, remembered in
@@ -295,10 +295,10 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     const sysP = (f) => (n.sys || []).filter(f).map((s) => ({ id: pid(s), c: COL.plumb }));
     const pubP = (f) => n.pins.filter(f).map((p) => ({ id: pid(p), c: p.via === 'lb' ? COL.yel : p.via === 'np' ? COL.org : COL.rose }));
     if (Lz === 'control') return sysP(() => true);
-    if (Lz === 'dns') return pubP((p) => p.port === 53 || /dns/i.test(p.what)).map((p) => ({ ...p, c: COL.light }));
+    if (Lz === 'dns') return pubP((p) => p.port === 53).map((p) => ({ ...p, c: COL.light }));
     if (Lz === 'reach' || Lz === 'egress') return [];
     let ps = pubP((p) => Lz !== 'combined' || y.np || p.via !== 'np');
-    if (Lz === 'combined' && (y.ctl || y.mesh)) ps = ps.concat(sysP((s) => y.ctl || /flannel/.test(s.what)));
+    if (Lz === 'combined' && y.ctl) ps = ps.concat(sysP(() => true));
     return ps;
   }
   function applyLens({ arcsDelay = 0 } = {}) {
@@ -415,6 +415,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
         const on = a.edges.some((k) => trace.edgeKeys.has(k)) || (a.link && a.ids.every((i) => trace.ids.has(i)));
         return on ? 2.2 : 0.08;
       }
+      if (outage) return a.ids.every((i) => outage.has(i)) ? 2 : 0.08;
       if (!sel) return a.bad ? 1.25 : 1;
       const on = a.edges.some((k) => HI.has(k)) || a.ids.includes(sel) || a.key === sel || 'seg:' + a.key === sel;
       return on ? 2 : st.xray ? 0.1 : 0.3;
@@ -425,10 +426,10 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   function colorOf(r, mode) {
     const id = r.id, R = A.R[id], s = A.st[id];
     if (r.t === 'deck') {
-      const n = R; let c = /^kube-|^default$/.test(n.name) ? 0x7d8aa0 : 0x3b6fd4;
+      const n = R; let c = layerOf(n) === 0 ? 0x7d8aa0 : 0x3b6fd4;
       if (mode === 'policy') { const iso = n.ingPols.length && n.egPols.length, part = n.ingPols.length || n.egPols.length; c = !n.pods.some((p) => !p.hostNet) ? 0x4b576b : iso && n.ingCov === 1 && n.egCov === 1 ? COL.ok : part ? COL.yel : COL.red; }
       if (mode === 'health') c = SC[s] || 0x4b576b;
-      if (mode === 'maker') c = MAKER[n.maker?.who] || 0x4b576b;
+      if (mode === 'maker') c = net.makerColor(n.maker?.who);
       return c;
     }
     if (r.t === 'token') { const p = R; return p?.types?.includes('Egress') && !p.types.includes('Ingress') ? COL.org : COL.blue; }
@@ -436,7 +437,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       : r.t === 'app' ? COL.violet : r.t === 'flux' ? COL.blue : COL.plumb;
     if (isPod(r.t) && st.alt === 1) return s && s !== 'ok' ? SC[s] : LAYER_C[layerOf(A.nsMap[R.ns])];       // the Floor: trouble first, then which layer it belongs to
     if (mode === 'health' && s && /^(pod|svc|rt|ir|gw|cert|flux):/.test(id)) c = SC[s];
-    if (mode === 'maker' && R?.maker && /^(pod|svc|rt|ir|gw|cert|app|ing):/.test(id)) c = MAKER[R.maker.who] || MAKER.Other;
+    if (mode === 'maker' && R?.maker && /^(pod|svc|rt|ir|gw|cert|app|ing):/.test(id)) c = net.makerColor(R.maker.who);
     return c;
   }
   function paint() {
@@ -608,6 +609,12 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     setArcs(); isolate(); relit();
     emit('trace');
   }
+  /** What an outage would reach (ids): it stays solid and lit, the rest steps back. The camera and the view stay. Null: off. */
+  function setOutage(ids) {
+    if (!ids && !outage) return;
+    outage = ids;
+    if (built) { isolate(); relit(); }
+  }
   /** What stays solid in X-ray: ids (things, labels) and hardware devices, or null when X-ray is not acting. */
   let XR = null;
   function isolate() { keepOnly(); scenery.dim(XR && st.alt === 2 ? XR.ids : null); }
@@ -621,18 +628,19 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       things.dim(ids);
       return;
     }
-    if (!st.xray || !sel) { things.dim(null); return; }
-    const ids = new Set([sel]), devs = new Set();
+    if (!sel || !(st.xray || outage)) { things.dim(null); return; }
+    const ids = new Set(outage ?? [sel]), devs = new Set();
     const dvOf = (id) => (id ? hw.byId(id) : null);
     const arc = /^(phys\||seg:|edge:)/.test(sel) ? arcOf(sel) : null;
-    if (arc) { arc.ids.forEach((i) => ids.add(i)); arc.edges.forEach((k) => FL.find((f) => f.key === k)?.ids.forEach((i) => ids.add(i))); }
+    if (outage) { /* already the whole answer */ }
+    else if (arc) { arc.ids.forEach((i) => ids.add(i)); arc.edges.forEach((k) => FL.find((f) => f.key === k)?.ids.forEach((i) => ids.add(i))); }
     else if (sel === 'bus:np') FL.forEach((f) => { if (f.k === 'np') { ids.add(f.ids[1]); ids.add('ns:' + A.R[f.ids[1]].ns); ids.add(f.ids[0]); } });
     else if (sel === 'lab:router') hw.wanDevices().forEach((dv) => ids.add(dv.id));
     else if (dvOf(sel)) { const n = A.R[sel]; if (st.alt === 1 && n?.kind === 'Node') n.pods.forEach((p) => ids.add(p.id)); }
     else if (st.alt === 1) { const n = A.R[sel]; if (n?.kind === 'Pod' && n.node) ids.add(n.node.id); }
     else net.neighbors(sel).forEach((i) => ids.add(i));
     // the machines under whatever stays: a pod's node, a namespace's nodes
-    for (const i of [...ids]) { const r = A.R[i]; if (r?.kind === 'Pod' && r.node) ids.add(r.node.id); if (r?.kind === 'Namespace') r.pods?.forEach((p) => p.node && ids.add(p.node.id)); }
+    for (const i of [...ids]) { const r = A.R[i]; if (r?.kind === 'Pod' && r.node) ids.add(r.node.id); if (!outage && r?.kind === 'Namespace') r.pods?.forEach((p) => p.node && ids.add(p.node.id)); }
     for (const i of ids) { const dv = dvOf(i); if (dv) devs.add(dv); }
     XR = { ids, devs };
     things.dim(ids);
@@ -723,7 +731,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   return {
     st, build, has, placed, setAlt, setLens, applyLens, pick, tip, select, flyTo, reset, tick, update, isolate, relit, paint, posOf, needs,
     get A() { return A; }, get L() { return L; }, get net() { return net; }, get hw() { return hw; }, get lab() { return lab; },
-    get hasLab() { return hasLab; }, get trace() { return trace; }, setTrace, clearTrace, arcOf,
+    get hasLab() { return hasLab; }, get trace() { return trace; }, setTrace, clearTrace, setOutage, arcOf,
     /** Anything still moving between places (an elevation change, paths about to appear)? */
     get busy() { return things.busy || hw?.busy || !!arcsAt || arcFade.out; },
     camState: () => ({ p: camera.position.clone(), t: orbit.controls.target.clone() }), get built() { return built; }, get pending() { return pending; }, get FL() { return FL; },

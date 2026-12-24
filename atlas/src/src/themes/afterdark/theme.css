@@ -421,6 +421,23 @@
 .atlas-afterdark .hits button,.atlas-afterdark .det button{min-height:25px;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:#4a6a72;text-decoration-thickness:1px;text-underline-offset:3px}
 .atlas-afterdark .hits button:hover,.atlas-afterdark .det button:hover{text-decoration-color:#fff}
 .atlas-afterdark .hits span{color:var(--dim)}
+/* "If this goes offline": what is asked, not what is wrong, so it stays quiet */
+.atlas-afterdark .outage{margin:9px 0 4px;border-radius:3px;background:linear-gradient(180deg,#43cfee12,#0000 60%),#0d1417;box-shadow:inset 0 0 0 1.5px #2f6a78,0 0 0 1px #000}
+.atlas-afterdark .outage-h{position:relative;display:block;width:100%;margin:0;text-align:left;padding:8px 12px 9px}
+.atlas-afterdark button.outage-h{padding-right:34px;cursor:pointer}
+.atlas-afterdark button.outage-h::after{content:"";position:absolute;right:15px;top:50%;width:6px;height:6px;margin-top:-5px;border:solid var(--teal);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}
+.atlas-afterdark button.outage-h[aria-expanded=true]::after{margin-top:-1px;transform:rotate(225deg)}
+.atlas-afterdark button.outage-h:hover b{text-decoration:underline;text-decoration-color:#fff;text-decoration-thickness:1px;text-underline-offset:3px}
+.atlas-afterdark .outage-h span{display:block;color:var(--soft)}
+.atlas-afterdark .outage-h b{display:block;font-weight:600;font-size:15.5px;line-height:20px}
+.atlas-afterdark .outage>small{display:block;margin:7px 12px 1px;color:var(--dim)}
+.atlas-afterdark .outage ul{margin:0;padding:0 12px;list-style:none}
+.atlas-afterdark .outage li{padding:3px 0;line-height:1.35;overflow-wrap:anywhere}
+.atlas-afterdark .outage li b{font-weight:inherit}
+.atlas-afterdark .outage li button{display:inline;min-height:24px;padding:0;text-align:left;overflow-wrap:anywhere;text-decoration:underline;text-decoration-color:#4a6a72;text-decoration-thickness:1px;text-underline-offset:3px}
+.atlas-afterdark .outage li button:hover{text-decoration:underline;text-decoration-color:#fff;text-decoration-thickness:1px;text-underline-offset:3px}
+.atlas-afterdark .outage li span{display:inline-block;max-width:100%;margin-left:5px;color:var(--soft)}
+.atlas-afterdark .outage-n{margin:8px 0 0;padding:8px 12px 10px;border-top:1px solid #2f7f9240;font-size:13px;line-height:16px;color:var(--dim)}
 .atlas-afterdark .det{display:flex;flex-wrap:wrap;gap:0 16px}
 .atlas-afterdark .det button{min-width:24px}
 .atlas-afterdark .det .j{font-weight:600}

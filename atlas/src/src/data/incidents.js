@@ -58,8 +58,8 @@ export function incidents(A, alerts = {}, lab = null) {
       const p = sick[0] || all.find((x) => ids.has(x.id)) || all[0], name = workloadOf(p);
       const evs = eventsOf(new Set([...ids, ...all.map((x) => x.id)])).sort((a, b) => b.count - a.count), ev = evs[0];
       const crash = CRASH.test(p.reason || '') || evs.some((e) => CRASH.test(e.reason));
-      const lost = sick.length && sick.every((x) => !x.nodeName);      // no machine took it
-      const title = !sick.length ? `${name} keeps restarting` : lost ? `${name} fits on no machine` : sick.length < all.length ? `${name} is degraded` : `${name} is down`;
+      const lost = sick.length && sick.every((x) => !x.nodeName), unfit = lost && sick.some((x) => x.unfit);      // the scheduler said so
+      const title = !sick.length ? `${name} keeps restarting` : unfit ? `${name} fits on no machine` : lost ? `${name} has no machine yet` : sick.length < all.length ? `${name} is degraded` : `${name} is down`;
       const bits = [];
       if (sick.length && all.length > 1) bits.push(`${all.length - sick.length} of ${all.length} pods ready`);
       if (p.reason) bits.push(p.reason);
