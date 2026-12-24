@@ -63,7 +63,7 @@ The shell puts these classes on the theme's root. They follow Atlas's own width,
 |---|---|
 | `w-lg`, `w-md`, `w-sm` | at most 1380, 1100 and 760 px wide. They add up: a phone has all three |
 | `noleft` | the controls are away. A phone starts this way |
-| `noright` | nothing is selected and no findings are open. This is the usual state |
+| `noright` | nothing is selected, and neither what needs attention nor a lens's details are open. This is the usual state |
 | `notimeline` | the timeline is collapsed. It always starts open |
 
 - Give the frame's grid the layout, and let the state classes change its sizes. For a low window use `@media (max-height:600px)`.
@@ -93,7 +93,7 @@ node --test atlas/src/test/*.test.mjs      # Node 22, nothing to install
 
 Then look at it with `preview.sh`, at **1680×930, 1280×760, 1000×760, 844×390 and 390×844**, on all three elevations:
 
-- a machine selected, a pod selected on Network, the findings open, a traced path, "If this goes offline" open
+- a machine selected, a pod selected on Network, what needs attention open, a lens's details open, a traced path, "If this goes offline" open
 - replaying (drag across the timeline): the live button's text gets longer
 - the controls away, the timeline collapsed, and both
 - the theme list, search, help and the data dialog

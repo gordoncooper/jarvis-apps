@@ -302,6 +302,16 @@
 .atlas-afterdark nav.lenses .dots{margin-top:-1.2px;--gl:#ff9a2e;stroke:#ffb646}
 .atlas-afterdark nav.lenses .ok .dots{--gl:#2ee07e;stroke:#50f096}
 .atlas-afterdark nav.lenses .bad .dots{--gl:#ff3a2c;stroke:#ff6a58}
+/* what the lens lists: a line each, opened beside the world */
+.atlas-afterdark .conts{display:grid;margin-top:9px;border-top:1px solid #ffffff14}
+.atlas-afterdark .conts>*{display:flex;align-items:center;gap:8px;min-height:26px;padding:0 4px 0 2px;border-bottom:1px solid #ffffff14;text-align:left;font-size:15px;color:var(--soft)}
+.atlas-afterdark .conts b{flex:1;font-weight:500}
+.atlas-afterdark .conts em{font-style:normal;font-feature-settings:"tnum"}
+.atlas-afterdark .conts svg{width:13px;height:13px;fill:none;stroke:var(--faint);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.atlas-afterdark .conts span{color:var(--faint)}
+.atlas-afterdark .conts span::after{content:"";width:13px}
+.atlas-afterdark .conts button:hover,.atlas-afterdark .conts [aria-expanded=true]{color:#fff;background:#ffffff0d}
+.atlas-afterdark .conts button:hover svg,.atlas-afterdark .conts [aria-expanded=true] svg{stroke:#fff}
 .atlas-afterdark .mod.lens{display:flex;flex-direction:column;flex:0 0 auto;--c3:12px}
 .atlas-afterdark .mod.lens>.ends+.opts{order:-1}
 .atlas-afterdark .mod.lens>h3:first-child{order:-2}

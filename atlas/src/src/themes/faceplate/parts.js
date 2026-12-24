@@ -2,7 +2,7 @@
 // themes/contract.js.
 import { esc, wb } from '../../core/util.js';
 import { grouped, paths } from '../shared.js';
-export { offline } from '../default/parts.js';
+export { contents, offline } from '../default/parts.js';
 
 const pressed = (on) => `aria-pressed="${!!on}"`;
 const lamp = (s) => (s ? `<span class="lamp ${s}"></span>` : '');
@@ -73,8 +73,9 @@ export const incident = (x) => `<div class="fault ${x.sev}"><b>${esc(x.title)}</
   ${x.impact.length ? `<p>Takes down${x.impact.length > 6 ? ` ${x.impact.length} things, among them` : ''}:</p><ul class="hits">${x.impact.slice(0, 6).map((q) => `<li><button type="button" class="link" data-go="${esc(q.id)}">${esc(q.t)}</button></li>`).join('')}</ul>` : ''}
   ${x.cmd ? `<p>Look here first:</p>${command(x.cmd)}` : ''}</div>`;
 export const findings = (f, html) => `${head('<h2>Needs attention</h2>', 'unpin', 'Hide (W)')}${f.replay ? html([{ type: 'replay', t: f.replay }]) : ''}${
-  f.incidents.length ? `<div class="faults">${f.incidents.map((x) => `<button type="button" class="${x.sev}" data-go="${esc(x.id)}" title="${esc(x.where)}">${lamp(x.sev)}<span><b>${esc(x.title)}</b>${x.why ? `<small>${esc(x.why)}</small>` : ''}${x.impact.length ? `<small>Takes down ${esc(x.impact.slice(0, 2).map((q) => q.t).join(', '))}${more2(x.impact, 2)}</small>` : ''}</span></button>`).join('')}</div>` : `<p class="state ok">${lamp('ok')}${esc(f.clear)}</p>`}${
-  groups(f.blocks, html)}${f.found.length ? `<section class="group"><h3>Found on this cluster</h3><div class="det">${html([{ type: 'found', items: f.found }])}</div></section>` : ''}`;
+  f.incidents.length ? `<div class="faults">${f.incidents.map((x) => `<button type="button" class="${x.sev}" data-go="${esc(x.id)}" title="${esc(x.where)}">${lamp(x.sev)}<span><b>${esc(x.title)}</b>${x.why ? `<small>${esc(x.why)}</small>` : ''}${x.impact.length ? `<small>Takes down ${esc(x.impact.slice(0, 2).map((q) => q.t).join(', '))}${more2(x.impact, 2)}</small>` : ''}</span></button>`).join('')}</div>` : `<p class="state ok">${lamp('ok')}${esc(f.clear)}</p>`}`;
+export const details = (d, html) => `${head(`<h2>${esc(d.t)}</h2>`, 'unpin', 'Hide (Esc)')}${d.replay ? html([{ type: 'replay', t: d.replay }]) : ''}${
+  d.sections.map((s) => `<section class="group" data-sec="${esc(s.id)}">${html([{ type: 'heading', t: s.t, sub: s.n ?? '' }, ...s.blocks])}</section>`).join('')}`;
 export const alerts = (b) => b.items.map((x) => `<p class="state ${x.sev}">${lamp(x.sev)}${esc(x.t)}</p>`).join('');
 /* A switch's ports, as sockets in the order they sit on the box. */
 export const ports = (b) => `<ol class="ports">${b.items.map((p) => `<li><svg viewBox="0 0 20 18" aria-hidden="true"><path d="M2 2h16v10h-3v3H5v-3H2z"/></svg><b>${esc(p.port)}</b><span>${esc(p.to) || 'Nothing plugged in'}<small>${esc(p.link)}</small></span><em>${esc(p.load)}</em>${meter(p.x, p.color)}</li>`).join('')}</ol>`;

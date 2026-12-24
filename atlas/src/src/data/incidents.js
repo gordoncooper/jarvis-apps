@@ -18,6 +18,9 @@ export function workloadOf(p) {
 }
 const CRASH = /CrashLoop|OOMKilled|Error|BackOff/;
 
+/** A sentence's first letter, unless a name starts it. */
+const up = (s) => (!s || /^\S+\//.test(s) ? s : s[0].toUpperCase() + s.slice(1));
+
 export function incidents(A, alerts = {}, lab = null) {
   if (!A) return [];
   const wlKey = (p) => `wl:${p.ns}/${workloadOf(p)}`;
@@ -25,19 +28,38 @@ export function incidents(A, alerts = {}, lab = null) {
   function rootOf(id, depth = 0) {
     const r = A.R[id];
     if (!r || depth > 5) return id;
+    if (r.flux) return fluxRoot(r);
     if (r.kind === 'Pod') return r.node && !r.node.ready ? r.node.id : wlKey(r);
     if (r.kind === 'Service') {
       const down = r.eps.length && !r.eps.some((e) => e.ready) ? r.backs[0] : null;
-      return down ? rootOf(down.id, depth + 1) : id;
+      return down ? rootOf(down.id, depth + 1) : empty(r) && !A.nsMap[r.ns].pods.length ? A.nsMap[r.ns].id : id;      // nothing runs in the whole namespace
     }
-    const behind = r.backs?.map((b) => A.svcBy(b.ns, b.svc)) ?? r.targets?.map((t) => A.svcBy(t.ns, t.svc)) ?? (r.kind === 'APIService' ? [A.svcBy(r.ns, r.svc)] : []);
-    const broken = behind.find((s) => s && A.st[s.id] === 'bad');
-    return broken ? rootOf(broken.id, depth + 1) : id;
+    const behind = r.backs ?? r.targets ?? (r.kind === 'APIService' && r.svc ? [r] : []);
+    for (const b of behind) {
+      const s = A.svcBy(b.ns, b.svc);
+      if (!s) return `svc:${b.ns}/${b.svc}`;      // it names one that isn't there
+      if (A.st[s.id] === 'bad' || empty(s)) return rootOf(s.id, depth + 1);
+    }
+    return id;
   }
+  const empty = (s) => !!s.sel && !s.eps.length;
+  /** A Flux object that isn't Ready, followed through what it waits on to the one that waits on nothing broken. */
+  function fluxRoot(f) {
+    const path = [f];
+    for (;;) {
+      const next = path.at(-1).waits.map((id) => A.R[id]).find((x) => x?.bad), i = path.indexOf(next);
+      if (!next) return path.at(-1).id;
+      if (i >= 0) return path.slice(i).map((x) => x.id).sort()[0];      // they wait on each other
+      path.push(next);
+    }
+  }
+  /** What has not been checked comes down to the workload that does the checking, when that is what is down:
+      its name ends the one that signs the object's status (managedFields). */
+  const checker = (i) => { const p = A.pods.find((x) => !x.ready && x.phase !== 'Succeeded' && i.id === `flux:${x.ns}` && `-${i.by}`.endsWith(`-${workloadOf(x)}`)); return p ? rootOf(p.id) : i.of; };
 
   const groups = new Map();
   for (const i of A.issues) {
-    const key = rootOf(i.id);
+    const key = i.of === 'late' ? checker(i) : rootOf(i.of ?? i.id);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(i);
   }
@@ -51,7 +73,7 @@ export function incidents(A, alerts = {}, lab = null) {
     // what a broken root takes down: the hostnames people use first, then Services and the rest
     const hit = uniq(iss.map((i) => A.R[i.id]).filter((r) => r && r.kind !== 'Pod' && r.kind !== 'Node'));
     const hosts = hit.filter((r) => /Route$|^Ingress/.test(r.kind)).map((r) => ({ id: r.id, t: r.hosts[0] || r.name }));
-    const rest = hit.filter((r) => !/Route$|^Ingress/.test(r.kind)).map((r) => ({ id: r.id, t: `${r.kind === 'Service' ? 'Service' : r.kind} ${r.name}` }));
+    const rest = hit.filter((r) => !/Route$|^Ingress/.test(r.kind)).map((r) => ({ id: r.id, t: `${r.kind.replace(/^(\w+)WebhookConfiguration$/, '$1 webhook')} ${r.name}` }));
 
     if (key.startsWith('wl:')) {
       const all = A.pods.filter((p) => wlKey(p) === key), sick = all.filter((p) => !p.ready && p.phase !== 'Succeeded');
@@ -77,10 +99,30 @@ export function incidents(A, alerts = {}, lab = null) {
         impact: [...hosts, ...rest, ...gone.map((p) => ({ id: p.id, t: p.name }))], cmd: `kubectl describe node ${r.name}` });
       continue;
     }
+    if (r?.kind === 'App') {      // Jarvis: what its file asks for against what it was granted, worst first
+      const all = r.find.filter((f) => f.sev !== 'info').sort((a, b) => (a.sev === 'bad' ? 0 : 1) - (b.sev === 'bad' ? 0 : 1));
+      out.push({ ...base, id: r.id, title: `${r.name}: grant mismatch`, why: all[0].t + (all.length > 1 ? ` · and ${all.length - 1} more` : ''), where: r.ns, node: null, cmd: `kubectl -n ${r.ns} get apps.hosting.jarvis.io ${r.name} -o yaml` });
+      continue;
+    }
+    // a Service with nothing behind it, or that isn't there, or a namespace where nothing runs
+    const gone = /^svc:/.test(key) && !r, none = iss.filter((i) => A.R[i.id]?.kind === 'Service').length;
+    if (gone || r?.kind === 'Service' && empty(r) || r?.kind === 'Namespace' && none) {
+      const refused = hit.filter((x) => x.kind.endsWith('WebhookConfiguration') && x.fail).length, named = [...hosts, ...rest].filter((x) => x.id !== key);
+      out.push({ ...base, id: r?.id ?? iss[0].id, title: gone ? `Service ${key.split('/')[1]} is missing` : r.kind === 'Service' ? `Service ${r.name} selects no pods` : `${r.name} has no pods`,
+        why: [r?.kind === 'Namespace' ? `${none === 1 ? '1 Service there selects' : `${none} Services there select`} none` : '', refused ? `The API server refuses what ${refused === 1 ? '1 webhook covers' : `${refused} webhooks cover`}` : gone ? (named.length === 1 ? `Named by ${named[0].t}` : `${named.length} objects name it`) : ''].filter(Boolean).join('. '),
+        where: r?.kind === 'Namespace' ? '' : r?.ns ?? key.slice(4).split('/')[0], node: null, impact: named });
+      continue;
+    }
+    if (r?.flux) {
+      const mine = iss.find((i) => i.of === key), more = iss.length - 1;
+      out.push({ ...base, id: mine.id, title: `Flux ${r.kind} ${r.name} is not Ready`, why: [up(r.msg.replace(/[.\s]+$/, '')), more ? `${more} more ${more === 1 ? 'waits' : 'wait'} on it` : ''].filter(Boolean).join('. '), where: r.ns, node: null });
+      continue;
+    }
     // anything else is its own cause: its worst finding, cut where the sentence turns to the reason
     const first = iss.find((i) => i.sev === sev), cut = /, so |: |\. /.exec(first.t);
     const why = cut ? first.t.slice(cut.index + cut[0].length) : '';
-    out.push({ ...base, id: first.id, title: (cut ? first.t.slice(0, cut.index) : first.t).replace(r?.ns ? `${r.ns}/` : /$^/, ''), why: why && why[0].toUpperCase() + why.slice(1), where: r?.ns || '', node: null,
+    out.push({ ...base, id: first.id, title: (cut ? first.t.slice(0, cut.index) : first.t).replace(r?.ns ? `${r.ns}/` : /$^/, ''), why: up(why),
+      where: r?.ns || '', node: null,
       impact: [...hosts, ...rest].filter((x) => x.id !== first.id) });
   }
 

@@ -71,7 +71,7 @@ test('who made it: what the object is marked with, whoever that is', () => {
   const mk = (name, more) => ({ kind: 'Service', metadata: meta(name, 'x', more), spec: {} });
   const A = analyze([
     mk('a', { labels: { 'app.kubernetes.io/managed-by': 'some-operator' } }), mk('b', { managedFields: [{ manager: 'argocd-controller', operation: 'Apply', time: '2026-01-01' }, { manager: 'k3s', operation: 'Update', subresource: 'status', time: '2026-02-01' }] }),
-    mk('c', { ownerReferences: [{ kind: 'Cluster', name: 'db' }] }), mk('d', { ownerReferences: [{ kind: 'ReplicaSet', name: 'web' }] }), mk('e', {})]);
+    mk('c', { ownerReferences: [{ kind: 'Cluster', name: 'db' }] }), mk('d', { ownerReferences: [{ kind: 'ReplicaSet', name: 'web' }], managedFields: [{ manager: 'k3s', operation: 'Update', time: '2026-01-01' }] }), mk('e', {})]);
   assert.deepEqual(A.svcs.map((s) => s.maker.who), ['some-operator', 'argocd-controller', 'Cluster', 'Kubernetes', 'Other']);
 });
 

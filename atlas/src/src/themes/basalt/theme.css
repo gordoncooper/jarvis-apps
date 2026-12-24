@@ -132,6 +132,18 @@
 .atlas-basalt .lenses em{margin-left:auto;font-weight:600;font-feature-settings:"tnum"}
 .atlas-basalt .lenses [aria-current=true],.atlas-basalt .lenses [aria-current=true] i{color:var(--sand)}
 .atlas-basalt .lenses [aria-current=true] span{font-weight:600}
+/* what the lens lists: a line each, opened beside the world */
+.atlas-basalt .conts{display:grid;margin:11px 0 0}
+.atlas-basalt .conts>*{display:flex;align-items:center;gap:8px;min-height:27px;padding:0 0;border-radius:6px;color:var(--text);text-align:left}
+.atlas-basalt .conts b{flex:1;font-weight:400}
+.atlas-basalt .conts em{font-style:normal;font-feature-settings:"tnum";color:var(--dim)}
+.atlas-basalt .conts svg{width:13px;height:13px;fill:none;stroke:var(--faint);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.atlas-basalt .conts span,.atlas-basalt .conts span em{color:var(--faint)}
+.atlas-basalt .conts span::after{content:"";width:13px}
+.atlas-basalt .conts>*{border-top:1px solid var(--line);border-radius:0}
+.atlas-basalt .conts button:hover,.atlas-basalt .conts [aria-expanded=true]{color:var(--sand)}
+.atlas-basalt .conts [aria-expanded=true] b{font-weight:600}
+.atlas-basalt .conts button:hover svg,.atlas-basalt .conts [aria-expanded=true] svg{stroke:var(--sand)}
 .atlas-basalt em.ok{color:var(--ok)}
 .atlas-basalt em.warn{color:var(--warn)}
 .atlas-basalt em.bad{color:var(--bad)}

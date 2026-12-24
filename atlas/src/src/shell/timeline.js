@@ -19,7 +19,7 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
   const off = document.createElement('canvas');
   let R = [], n = 0, dirty = true;
 
-  const hist = () => { const m = store.metrics; if (!m) return 0; const d = Object.values(m.dev)[0]; return d ? (d.h.cpu || d.h.tput).length : 0; };
+  const hist = () => { const m = store.metrics; if (!m) return 0; const d = Object.values(m.dev)[0]; return d ? d.h.net.length : 0; };
   function draw() {
     const m = store.metrics;
     R = rows(); el.style.setProperty('--rows', R.length);

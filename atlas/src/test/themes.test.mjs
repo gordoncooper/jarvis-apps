@@ -48,6 +48,7 @@ for (const t of THEMES) {
       const see = (v, what) => assert.ok(out.includes(String(v)), `parts.${name} leaves out ${what}: ${v}`);
       (function walk(v, key, parent) {
         if (v == null || typeof v === 'boolean' || SILENT.has(key) || SILENT.has(`${parent}.${key}`)) return;
+        if (name === 'contents' && v === 'zones') return;      // no rows, nothing to open: its id does nothing
         if (Array.isArray(v)) v.forEach((x) => walk(x, key, parent));
         else if (typeof v === 'object') for (const k in v) walk(v[k], k, key);
         else see(v, key);
@@ -55,13 +56,15 @@ for (const t of THEMES) {
       const act = ACTS[name];
       if (act) for (const x of data.items) see(`data-${act[0]}="${x[act[1]]}"`, 'its action');
     }
-    const { card, crumbs, choice, layers, findings, incident, gpus } = Object.fromEntries(Object.keys(PARTS).map((k) => [k, t.parts[k](PARTS[k], html)]));
+    const { card, crumbs, choice, layers, findings, details, contents, incident, gpus } = Object.fromEntries(Object.keys(PARTS).map((k) => [k, t.parts[k](PARTS[k], html)]));
     for (const a of ['fly', 'xray', 'back', 'deselect', 'copy']) assert.ok(card.includes(`data-act="${a}"`), `card: ${a}`);
     assert.ok(card.includes('data-spark="0"') && /data-hold/.test(card), 'card: sparklines, and a live list that holds still');
     assert.ok(crumbs.includes('data-crumb="0"') && !crumbs.includes('data-crumb="1"'));
     for (const v of ['cpu', 'temp']) assert.ok(choice.includes(`data-mode="${v}"`));
     assert.ok(layers.includes('data-group="reach,dnsq"') && layers.includes('id="ly-reach"'));
-    assert.ok(findings.includes('data-act="unpin"') && findings.includes('data-go="pod:a/b"') && findings.includes('data-go="det:flux"'));
+    assert.ok(findings.includes('data-act="unpin"') && findings.includes('data-go="pod:a/b"'));
+    assert.ok(details.includes('data-act="unpin"') && details.includes('data-sec="hosts"') && details.includes('data-go="svc:a/b"'));
+    assert.ok(/data-details="hosts"[^>]*aria-expanded="true"/.test(contents) && /data-details="policy"[^>]*aria-expanded="false"/.test(contents) && !contents.includes('data-details="zones"'), 'contents: a button for what has rows');
     assert.ok(incident.includes('data-go="rt:a/b"') && incident.includes('data-act="copy"') && gpus.includes('data-go="pod:a/b"'));
     const off = (x) => t.parts.offline({ ...PARTS.offline, ...x }, html);
     assert.ok(/data-act="offline"[^>]*aria-expanded="true"/.test(off({})) && off({}).includes('data-go="pod:a/b"'));

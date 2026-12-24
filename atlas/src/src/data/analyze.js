@@ -3,12 +3,13 @@
 // Pure: no three.js, no DOM. It runs in the page today and can move to a Web Worker or to the
 // server (behind a read-only service account) unchanged, so the page only draws.
 //
-//   const A = analyze(items);   // items: a kubectl List's items (any kinds; unknown ones are skipped)
+//   const A = analyze(items, { at });   // items: a kubectl List's items (any kinds; unknown ones are skipped)
+//                                       // at: when they were read; without it, the newest heartbeat a node reports
 //
 // A holds records by id (A.R), lists (nodes, nsList, pods, svcs, pols, gws, routes, ings, hooks, apis,
 // zones, events, fx, certs, issuers, japps), findings (pub, sys, reach, openPairs, egress, outIn, cidrs,
 // ext, issues, st) and what was detected (det, detect). Record ids are prefixed by kind:
-// node:, ns:, pod:, svc:, pol:, gw:, rt:, ir:, ing:, cert:, fx:, app:, hook:, api:.
+// node:, ns:, pod:, svc:, pol:, gw:, rt:, ir:, ing:, cert:, fx:, app:, hook:, vap:, api:.
 // Everything here is a field some object holds, or what the Kubernetes API itself says that field means. Nothing is found
 // by a product's name or image, and no sentence says how a product behaves: that would have to be kept right for every
 // product and version. Add-ons are read by their API group, k3s and Jarvis by their own labels and annotations (and k3s's
@@ -26,18 +27,22 @@ function parseCorefile(txt,src){const out=[];let zone=null,depth=0;
  return out}
 const scrubU=x=>String(x).replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"]+/gi,'(a URL)').replace(/\b[\w.-]+@[\w.-]+:[\w.\/~-]+/g,'(a URL)');
 function maker(o){const m=o.metadata||{},l=m.labels||{},a=m.annotations||{};
- if(a['jarvis.io/grant'])return{who:'Jarvis render',how:'written by render for the grant "'+a['jarvis.io/grant'].split('\n')[0]+'"'+(a['jarvis.io/grant'].includes('\n')?' and more':''),via:l['kustomize.toolkit.fluxcd.io/name']?'applied by Flux Kustomization '+l['kustomize.toolkit.fluxcd.io/name']:''};
  if(l['kustomize.toolkit.fluxcd.io/name'])return{who:'Flux',how:'Kustomization '+(l['kustomize.toolkit.fluxcd.io/namespace']?l['kustomize.toolkit.fluxcd.io/namespace']+'/':'')+l['kustomize.toolkit.fluxcd.io/name']};
  if(l['helm.toolkit.fluxcd.io/name'])return{who:'Flux',how:'HelmRelease '+(l['helm.toolkit.fluxcd.io/namespace']?l['helm.toolkit.fluxcd.io/namespace']+'/':'')+l['helm.toolkit.fluxcd.io/name']};
  if(l['svccontroller.k3s.cattle.io/svcname'])return{who:'k3s',how:'ServiceLB, for Service '+l['svccontroller.k3s.cattle.io/svcname']};
  if('objectset.rio.cattle.io/id' in a)return{who:'k3s',how:'k3s\'s bundled manifests'};
  if(l['endpointslice.kubernetes.io/managed-by'])return{who:'Kubernetes',how:l['endpointslice.kubernetes.io/managed-by']};
  const by=l['app.kubernetes.io/managed-by'];if(by)return{who:by,how:'label app.kubernetes.io/managed-by'+(a['meta.helm.sh/release-name']?', release '+(a['meta.helm.sh/release-namespace']?a['meta.helm.sh/release-namespace']+'/':'')+a['meta.helm.sh/release-name']:'')};
+ const ow=(m.ownerReferences||[])[0];if(ow)return{who:/^(ReplicaSet|StatefulSet|DaemonSet|Job|CronJob|Deployment|Node)$/.test(ow.kind)?'Kubernetes':ow.kind,how:'owned by '+ow.kind+' '+ow.name};
  const mf=(m.managedFields||[]).filter(x=>x.manager&&!x.subresource).sort((x,y)=>String(y.time||'').localeCompare(String(x.time||'')));      // a status is written by whoever runs it, not by its maker
  if(mf.length)return{who:mf[0].manager.replace(/@.*/,''),how:'last written by '+mf[0].manager+(mf[0].operation?' ('+mf[0].operation+')':'')+', from managedFields'};
- const ow=(m.ownerReferences||[])[0];if(ow)return{who:/^(ReplicaSet|StatefulSet|DaemonSet|Job|CronJob|Deployment|Node)$/.test(ow.kind)?'Kubernetes':ow.kind,how:'owned by '+ow.kind+' '+ow.name};
  return{who:'Other',how:'nothing on the object says'}}
-export function analyze(items){
+/** A Go duration ('1h30m', '10m0s') in milliseconds, or 0. */
+const dur=s=>[...String(s||'').matchAll(/([\d.]+)(h|ms|m|s)/g)].reduce((t,[,n,u])=>t+n*{h:36e5,m:6e4,s:1e3,ms:1}[u],0);
+/** A moment as text, to the minute, in UTC. */
+export const stamp=t=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC';
+export function analyze(items,{at}={}){
+ const read=Date.parse(at)||Math.max(0,...items.filter(o=>o&&o.kind==='Node').flatMap(o=>((o.status||{}).conditions||[]).map(c=>Date.parse(c.lastHeartbeatTime)||0))),now=read||Date.now();
  const B={};['Node','Namespace','Pod','Service','EndpointSlice','NetworkPolicy','Ingress','Gateway','HTTPRoute','GRPCRoute','TLSRoute','TCPRoute','UDPRoute','ValidatingWebhookConfiguration','MutatingWebhookConfiguration','APIService','Event','ConfigMap'].forEach(k=>B[k]=[]);
  items.forEach(o=>{if(o&&o.kind&&B[o.kind]&&o.metadata&&o.metadata.name)B[o.kind].push(o)});
  const L=o=>o.metadata.labels||{},AN=o=>o.metadata.annotations||{},cnd=(cs,t)=>((cs||[]).find(c=>c.type===t)||{}).status;
@@ -61,7 +66,7 @@ export function analyze(items){
  B.Service.forEach(o=>{const m=o.metadata,sp=o.spec||{},ns=nsOf(m.namespace||'default');
   const s=put({id:'svc:'+ns.name+'/'+m.name,kind:'Service',ns:ns.name,name:m.name,type:sp.type||'ClusterIP',cip:sp.clusterIP||'',headless:sp.clusterIP==='None',
    ports:(sp.ports||[]).map(q=>({port:q.port,proto:q.protocol||'TCP',name:q.name,target:q.targetPort??q.port,nodePort:q.nodePort})),sel:sp.selector||null,ann:AN(o),
-   lb:(((o.status||{}).loadBalancer||{}).ingress||[]).map(x=>x.ip||x.hostname).filter(Boolean),eps:[],alloc:sp.allocateLoadBalancerNodePorts,maker:maker(o),grant:AN(o)['jarvis.io/grant']||'',grantApp:AN(o)['jarvis.io/grant-app']||''});
+   lb:(((o.status||{}).loadBalancer||{}).ingress||[]).map(x=>x.ip||x.hostname).filter(Boolean),eps:[],alloc:sp.allocateLoadBalancerNodePorts,maker:maker(o)});
   svcs.push(s);ns.svcs.push(s)});
  const svcBy=(ns,n)=>R['svc:'+ns+'/'+n];
  B.EndpointSlice.forEach(o=>{const s=svcBy(o.metadata.namespace,L(o)['kubernetes.io/service-name']);if(!s)return;
@@ -73,7 +78,7 @@ export function analyze(items){
   const peer=x=>x.ipBlock?{ip:x.ipBlock}:{ns:x.namespaceSelector,pod:x.podSelector};
   const rule=(r,k)=>({peers:(r[k]||[]).map(peer),ports:r.ports&&r.ports.length?r.ports.map(q=>({port:q.port,protocol:q.protocol||'TCP',endPort:q.endPort})):'any'});
   const types=sp.policyTypes||(['Ingress'].concat(sp.egress?['Egress']:[]));
-  const p=put({id:'pol:'+ns.name+'/'+o.metadata.name,kind:'NetworkPolicy',ns:ns.name,name:o.metadata.name,sel:sp.podSelector||{},types,ing:(sp.ingress||[]).map(r=>rule(r,'from')),eg:(sp.egress||[]).map(r=>rule(r,'to')),ann:AN(o),maker:maker(o),grant:AN(o)['jarvis.io/grant']||'',grantApp:AN(o)['jarvis.io/grant-app']||''});
+  const p=put({id:'pol:'+ns.name+'/'+o.metadata.name,kind:'NetworkPolicy',ns:ns.name,name:o.metadata.name,sel:sp.podSelector||{},types,ing:(sp.ingress||[]).map(r=>rule(r,'from')),eg:(sp.egress||[]).map(r=>rule(r,'to')),ann:AN(o),maker:maker(o)});
   pols.push(p);ns.pols.push(p)});
  B.Ingress.forEach(o=>{const sp=o.spec||{},ns=nsOf(o.metadata.namespace||'default'),backs=[],hosts=[];
   (sp.rules||[]).forEach(r=>{if(r.host)hosts.push(r.host);((r.http||{}).paths||[]).forEach(pa=>{const s=(pa.backend||{}).service;if(s)backs.push({ns:ns.name,svc:s.name,port:(s.port||{}).number||(s.port||{}).name})})});
@@ -102,23 +107,37 @@ export function analyze(items){
  items.filter(o=>has(o,/traefik/)&&/^IngressRoute(TCP|UDP)?$/.test(o.kind)).forEach(o=>{const ns=nsOf(o.metadata.namespace||'default'),sp=o.spec||{},hosts=[],backs=[];
   (sp.routes||[]).forEach(r=>{String(r.match||'').replace(/Host(?:SNI)?\(([^)]*)\)/g,(_,x)=>{x.replace(/`([^`]+)`/g,(__,h)=>{if(h!=='*')hosts.push(h)})});(r.services||[]).forEach(v=>{if(!v.kind||v.kind==='Service')backs.push({ns:v.namespace||ns.name,svc:v.name,port:v.port})})});
   const rt=put({id:'ir:'+ns.name+'/'+o.metadata.name+(o.kind==='IngressRoute'?'':'#'+o.kind),kind:o.kind,ns:ns.name,name:o.metadata.name,hosts,parents:[],backs,redirect:false,accepted:true,resolved:true,entry:sp.entryPoints||[],maker:maker(o)});routes.push(rt);ns.routes.push(rt)});
+ const fluxOf=o=>{const sp=o.spec||{},st=o.status||{},ns=o.metadata.namespace||'',src=sp.sourceRef||sp.chartRef||((sp.chart||{}).spec||{}).sourceRef,chart=String(st.helmChart||'').split('/');
+  return{paused:sp.suspend===true,interval:sp.interval||'',every:dur(sp.interval),checked:Math.max(0,...(st.history||[]).map(h=>Date.parse(h.lastReconciled)||0)),
+   by:((o.metadata.managedFields||[]).find(x=>x.subresource==='status')||{}).manager||'',
+   waits:[...(chart[1]?['fx:HelmChart/'+chart.join('/')]:[]),...(src&&src.kind?['fx:'+src.kind+'/'+(src.namespace||ns)+'/'+src.name]:[]),...(sp.dependsOn||[]).map(d=>'fx:'+o.kind+'/'+(d.namespace||ns)+'/'+d.name)]}};
  const fx=items.filter(o=>has(o,/\.toolkit\.fluxcd\.io\//)).map(o=>{const c=((o.status||{}).conditions||[]).find(x=>x.type==='Ready')||{};
-  return put({id:'fx:'+o.kind+'/'+(o.metadata.namespace||'')+'/'+o.metadata.name,kind:o.kind,flux:1,ns:o.metadata.namespace||'',name:o.metadata.name,ready:c.status,msg:scrubU(c.message||''),ptype:(o.spec||{}).type||''})});
- fx.forEach(f=>{const n=nsOf(f.ns||'flux-system');n.fluxN++;if(f.ready==='False')issues.push({sev:'bad',id:'flux:'+n.name,t:'Flux '+f.kind+' '+f.ns+'/'+f.name+' is not Ready'+(f.msg?': '+f.msg:'')})});
+  return put({id:'fx:'+o.kind+'/'+(o.metadata.namespace||'')+'/'+o.metadata.name,kind:o.kind,flux:1,ns:o.metadata.namespace||'',name:o.metadata.name,ready:c.status,msg:scrubU(c.message||''),ptype:(o.spec||{}).type||'',...fluxOf(o)})});
+ /* What each Flux object waits on: its source, the chart made for it, and what its dependsOn names. Paused (spec.suspend)
+    is a choice, not a problem. A finding on one is shown at its namespace's token; of says which object it is about. */
+ fx.forEach(f=>{const n=nsOf(f.ns||'flux-system');n.fluxN++;f.bad=f.ready==='False'&&!f.paused;if(f.bad)issues.push({sev:'bad',id:'flux:'+n.name,of:f.id,t:'Flux '+f.kind+' '+f.ns+'/'+f.name+' is not Ready'+(f.msg?': '+f.msg:'')})});
+ /* Silence: Flux notes when it last checked a Kustomization, and the object says how often it should. Three of its own
+    intervals without one, and nobody is checking. One that is not Ready, or is being
+    applied right now, says so itself. */
+ const checks=fx.filter(f=>f.kind==='Kustomization'&&f.every&&f.checked&&!f.paused),late=read?checks.filter(f=>f.ready==='True'&&read-f.checked>3*f.every):[];
+ if(late.length){const by=late.slice().sort((x,y)=>x.every-y.every),a=by[0].interval,b=by.at(-1).interval,last=late.reduce((x,f)=>f.checked>x.checked?f:x);
+  issues.push({sev:'warn',id:'flux:'+(last.ns||'flux-system'),of:'late',by:last.by,t:late.length+' of '+checks.length+(checks.length===1?' Kustomization':' Kustomizations')+(late.length===1?' is':' are')+' not being checked: due every '+(a===b?a:a+' to '+b)+', and none since '+stamp(last.checked)})}
  const certs=items.filter(o=>has(o,/cert-manager\.io/)&&o.kind==='Certificate').map(o=>{const sp=o.spec||{},st=o.status||{},ns=nsOf(o.metadata.namespace||'default');
   const c=put({id:'cert:'+ns.name+'/'+o.metadata.name,kind:'Certificate',ns:ns.name,name:o.metadata.name,secret:sp.secretName||'',dns:sp.dnsNames||[],issuer:((sp.issuerRef||{}).kind||'Issuer')+' '+((sp.issuerRef||{}).name||''),
-   ready:cnd(st.conditions,'Ready'),notAfter:st.notAfter||'',renew:st.renewalTime||'',maker:maker(o)});c.days=c.notAfter?Math.round((Date.parse(c.notAfter)-Date.now())/864e5):null;c.late=!!c.renew&&Date.parse(c.renew)<Date.now();ns.certs.push(c);
+   ready:cnd(st.conditions,'Ready'),notAfter:st.notAfter||'',renew:st.renewalTime||'',maker:maker(o)});c.days=c.notAfter?Math.round((Date.parse(c.notAfter)-now)/864e5):null;c.late=!!c.renew&&Date.parse(c.renew)<now;ns.certs.push(c);
   if(c.ready==='False')issues.push({sev:'bad',id:c.id,t:'Certificate '+c.ns+'/'+c.name+' is not Ready'});
   else if(c.days!==null&&c.days<0)issues.push({sev:'bad',id:c.id,t:'Certificate '+c.ns+'/'+c.name+' has expired'});
   else if(c.late)issues.push({sev:'warn',id:c.id,t:'Certificate '+c.ns+'/'+c.name+' expires in '+c.days+' days: its renewal was due '+c.renew.slice(0,10)});return c});
  const issuers=items.filter(o=>has(o,/cert-manager\.io/)&&/^(Cluster)?Issuer$/.test(o.kind)).map(o=>{const sp=o.spec||{};return{kind:o.kind,name:o.metadata.name,ns:o.metadata.namespace||'',type:sp.acme?'ACME':sp.ca?'CA':sp.selfSigned?'self-signed':sp.vault?'Vault':'other'}});
  gws.forEach(g=>g.listeners.forEach(l=>l.certObjs=l.certs.map(x=>certs.find(c=>c.ns===g.ns&&c.secret===x)).filter(Boolean)));
  const appObjs=items.filter(o=>has(o,/^hosting\.jarvis\.io\//)&&o.kind==='App');
- /* DRA GPUs (ResourceSlice + ResourceClaim), ValidatingAdmissionPolicies, and VolSync backups (all optional) */
+ /* DRA GPUs (ResourceSlice + ResourceClaim) and ValidatingAdmissionPolicies (all optional) */
  const gpuSlices=items.filter(o=>has(o,/^resource\.k8s\.io\//)&&o.kind==='ResourceSlice');
  const gpuClaims=items.filter(o=>has(o,/^resource\.k8s\.io\//)&&o.kind==='ResourceClaim');
- const admitPolicies=items.filter(o=>has(o,/^admissionregistration\.k8s\.io\//)&&o.kind==='ValidatingAdmissionPolicy').map(o=>({id:'vap:'+o.metadata.name,kind:'ValidatingAdmissionPolicy',name:o.metadata.name,maker:maker(o)}));
- const backups=items.filter(o=>has(o,/^volsync\.backube\//)&&o.kind==='ReplicationSource').map(o=>{const sp=o.spec||{},st=o.status||{},ns=nsOf(o.metadata.namespace||'default');const b={id:'bak:'+ns.name+'/'+o.metadata.name,kind:'ReplicationSource',ns:ns.name,name:o.metadata.name,pvc:sp.sourcePVC||'',lastSync:st.lastSyncTime||'',maker:maker(o)};(ns.backups=ns.backups||[]).push(b);return b});
+ const binds=items.filter(o=>has(o,/^admissionregistration\.k8s\.io\//)&&o.kind==='ValidatingAdmissionPolicyBinding').map(o=>o.spec||{});
+ const admitPolicies=items.filter(o=>has(o,/^admissionregistration\.k8s\.io\//)&&o.kind==='ValidatingAdmissionPolicy').map(o=>{const sp=o.spec||{},mine=binds.filter(b=>b.policyName===o.metadata.name),any=xs=>(xs||[]).map(x=>x==='*'?'any':x);
+  return put({id:'vap:'+o.metadata.name,kind:'ValidatingAdmissionPolicy',name:o.metadata.name,fail:sp.failurePolicy!=='Ignore',bound:binds.length?mine.length:null,acts:[...new Set(mine.flatMap(b=>b.validationActions||[]))],
+   covers:((sp.matchConstraints||{}).resourceRules||[]).map(r=>any(r.operations).join(', ')+' '+(r.apiGroups||[]).map(g=>g==='*'?'anything':g).filter(Boolean).map(g=>g==='anything'?g:g+'/').join(', ')+((r.apiGroups||[])[0]==='*'?'':(r.resources||[]).join(', '))),maker:maker(o)})});
  gpuSlices.forEach(o=>{const sp=o.spec||{},n=nodeByName[sp.nodeName];if(!n)return;
   (sp.devices||[]).forEach(d=>{const at=d.attributes||{},cp=d.capacity||{};
    if((at.type&&at.type.string==='gpu')||at.productName){
@@ -185,18 +204,15 @@ export function analyze(items){
   if(!s.eps.length){mark(s.id,'warn');issues.push({sev:'warn',id:s.id,t:'Service '+s.ns+'/'+s.name+' selects no pods'})}
   else if(!r){mark(s.id,'bad');issues.push({sev:'bad',id:s.id,t:'Service '+s.ns+'/'+s.name+' has no ready endpoints'})}
   else mark(s.id,r<s.eps.length?'warn':'ok');if(s.type==='LoadBalancer'&&!s.lb.length)mark(s.id,'bad')});
- routes.forEach(r=>{let s='ok';if(!r.accepted||!r.resolved){s='bad';issues.push({sev:'bad',id:r.id,t:r.kind+' '+r.ns+'/'+r.name+(r.accepted?' has a backend it can\'t resolve':' is not accepted')})}
+ [...routes,...ings].forEach(r=>{let s='ok';if(r.kind!=='Ingress'&&(!r.accepted||!r.resolved)){s='bad';issues.push({sev:'bad',id:r.id,t:r.kind+' '+r.ns+'/'+r.name+(r.accepted?' has a backend it can\'t resolve':' is not accepted')})}
   r.backs.forEach(b=>{const v=svcBy(b.ns,b.svc);if(!v){s='bad';issues.push({sev:'bad',id:r.id,t:r.kind+' '+r.ns+'/'+r.name+' points at a missing Service '+b.svc})}else if(st[v.id]==='bad'){s='bad';issues.push({sev:'bad',id:r.id,t:(r.hosts[0]||r.name)+' has no ready backend behind '+b.svc})}});mark(r.id,s)});
  certs.forEach(c=>mark(c.id,c.ready==='False'||(c.days!==null&&c.days<0)?'bad':c.late?'warn':'ok'));
- Object.values(nsMap).forEach(n=>{if(n.fluxN)mark('flux:'+n.name,fx.some(f=>f.ns===n.name&&f.ready==='False')?'bad':'ok')});
- gws.forEach(g=>{mark(g.id,g.addrs.length&&g.ok?'ok':'warn');if(!g.addrs.length)issues.push({sev:'warn',id:g.id,t:'Gateway '+g.ns+'/'+g.name+' has no address'})});
+ Object.values(nsMap).forEach(n=>{if(n.fluxN)mark('flux:'+n.name,fx.some(f=>f.ns===n.name&&f.bad)?'bad':late.some(f=>f.ns===n.name)?'warn':'ok')});
+ gws.forEach(g=>{mark(g.id,g.addrs.length&&g.ok?'ok':'warn');if(!g.addrs.length)issues.push({sev:'warn',id:g.id,t:'Gateway '+g.ns+'/'+g.name+' has no address'});else if(!g.ok)issues.push({sev:'warn',id:g.id,t:'Gateway '+g.ns+'/'+g.name+' is not Programmed'})});
  hooks.forEach(h=>{let s='ok';h.targets.forEach(t=>{const v=svcBy(t.ns,t.svc);if(!v||!v.eps.some(e=>e.ready)){s=h.fail?'bad':'warn';issues.push({sev:s,id:h.id,t:'Webhook '+h.name+': '+t.ns+'/'+t.svc+' has no ready endpoint'+(h.fail?'. With failurePolicy Fail, the API server refuses what it covers':'')})}});mark(h.id,s)});
  apis.forEach(a=>{mark(a.id,a.ok?'ok':'bad');if(!a.ok)issues.push({sev:'bad',id:a.id,t:'APIService '+a.name+' is not Available'})});
  events.forEach(e=>{const id=e.obj.kind==='Pod'?'pod:'+e.obj.namespace+'/'+e.obj.name:e.obj.kind==='Service'?'svc:'+e.obj.namespace+'/'+e.obj.name:e.obj.kind==='Node'?'node:'+e.obj.name:'ns:'+(e.obj.namespace||'default');
   issues.push({sev:'warn',id:R[id]?id:'ns:'+(e.obj.namespace||'default'),t:e.reason+' on '+(e.obj.kind||'')+' '+(e.obj.namespace?e.obj.namespace+'/':'')+(e.obj.name||'')+': '+e.msg+(e.count>1?' (×'+e.count+')':'')})});
- nsList.forEach(n=>{const items=[...n.pods.map(p=>p.id),...n.svcs.map(s=>s.id),...n.routes.map(r=>r.id),...n.gws.map(g=>g.id)];items.forEach(i=>{if(st[i])mark(n.id,st[i])});if(!st[n.id])st[n.id]='ok'});
- const sevO={bad:0,warn:1,info:2};issues.sort((a,b)=>sevO[a.sev]-sevO[b.sev]);
- const seenI=new Set(),iss=issues.filter(i=>{const k=i.sev+i.t;if(seenI.has(k))return false;seenI.add(k);return true});
  /* what's installed, and how we know */
  const anyLab=re=>items.some(o=>o&&o.metadata&&Object.keys(o.metadata.labels||{}).some(k=>re.test(k)));
  const det=[],D=(id,t,ev,adds)=>{ev=ev.filter(Boolean);if(ev.length)det.push({id,t,ev,adds})};
@@ -208,38 +224,45 @@ export function analyze(items){
  D('traefik','Traefik routes',[irs.length&&irs.length+' IngressRoutes'],'IngressRoutes in Exposure and DNS');
  D('jarvis','Jarvis',[appObjs.length&&appObjs.length+' App objects (hosting.jarvis.io)',Object.values(nsMap).some(n=>n.layer)&&'namespaces labeled jarvis.io/layer or hosting.jarvis.io/app',nodes.some(n=>n.jroles.length)&&'node-role.jarvis.io node labels'],'the Jarvis openings lens, node roles, and namespaces grouped by layer');
  const detect={};det.forEach(d=>detect[d.id]=d);
- /* Jarvis: what each app asks for, against what the env granted */
- const japps=[];if(detect.jarvis)appObjs.forEach(o=>{const ns=nsOf(o.metadata.namespace||'default'),sp=o.spec||{},nw=sp.network||{},rk=sp.risky||{},eg=nw.egress||{},app=o.metadata.name;
-  const asks=[];(nw.web||[]).forEach(w=>asks.push({k:'web',key:w.name||'',t:'web '+(w.name?w.name+': ':'')+w.service+':'+w.port}));
-  (nw.ports||[]).forEach(p=>asks.push({k:'lan-port',key:p.name||String(p.listen),t:'named port '+(p.name||p.listen)+(p.service?' ('+p.service+':'+p.port+')':p.target?' (to '+p.target+')':'')}));
-  (nw.needs||[]).forEach(x=>asks.push({k:'provide',key:x,t:'need '+x}));
-  if(eg.internet)asks.push({k:'internet',key:'',t:'egress.internet'});
-  if(eg.lan===true||(Array.isArray(eg.lan)&&eg.lan.length))asks.push({k:'lan-all',key:'',t:'egress.lan'+(Array.isArray(eg.lan)?': '+eg.lan.join(', '):'')});
-  (eg.apps||[]).forEach(x=>asks.push({k:'app',key:x,t:'calls app '+x}));
-  Object.keys(rk).filter(x=>rk[x]).forEach(x=>asks.push({k:'risky',key:x,t:'risky.'+x}));
-  if(sp.gpu)asks.push({k:'gpu',key:'',t:'gpu'+(sp.gpu.memory?' ('+sp.gpu.memory+')':'')});
-  const grants={};const addG=(line,id)=>{(grants[line]=grants[line]||[]).push(id)};
-  Object.values(R).forEach(r=>{if(!r.grant)return;const owner=r.grantApp||(nsMap[r.ns]&&nsMap[r.ns].labels['hosting.jarvis.io/app']);if(owner!==app)return;r.grant.split('\n').filter(Boolean).forEach(line=>addG(line,r.id))});
-  // Jarvis app-hosting materializes grants as named NetworkPolicies, LoadBalancer Services, and namespace annotations.
+ /* Jarvis: what each app's file asks for, against what the env granted. The rules are core's own (asks and unopened in its
+    app hosting); a grant shows as the object core makes for it, or as a flag on the app's namespace. */
+ const japps=[],RISKY={privileged:'privileged',root:'root','host-network':'hostNetwork','host-path':'hostPath'};
+ if(detect.jarvis)appObjs.forEach(o=>{const ns=nsOf(o.metadata.namespace||'default'),sp=o.spec||{},nw=sp.network||{},rk=sp.risky||{},eg=nw.egress||{},app=o.metadata.name;
+  const asks=[],ask=(k,key,t)=>asks.push({k,key,t});
+  (nw.web||[]).forEach(w=>ask('web',w.name||'','web '+(w.name?w.name+': ':'')+w.service+':'+w.port));
+  (nw.ports||[]).forEach(p=>ask('lan-port',p.name,'named port '+p.name+' ('+p.service+':'+p.port+'/'+(p.protocol||'TCP')+')'));
+  (nw.needs||[]).forEach(x=>ask('provide',x,'need '+x));
+  if(eg.internet)ask('internet','','egress.internet');
+  if(eg.lan)ask('lan-all','','egress.lan');
+  Object.entries(RISKY).forEach(([g,f])=>{if(rk[f])ask(g,'','risky.'+f)});
+  if(sp.gpu)ask('gpu','','gpu'+(sp.gpu.memory?' ('+sp.gpu.memory+')':''));
+  const grants=[],grant=(k,key,line,id)=>{const g=grants.find(x=>x.line===line);if(g)g.objs.push(id);else grants.push({k,key,line,objs:[id]})};
   ns.pols.forEach(p=>{
-   if(p.name==='env-internet')addG('internet',p.id);
-   else if(p.name==='env-lan-all')addG('lan-all',p.id);
-   else if(p.name.startsWith('env-need-')){const need=p.name.slice(9),cf=p.ann&&p.ann['hosting.jarvis.io/copied-from'];addG('provide '+need+(cf?' '+cf:''),p.id)}
-   else if(p.name.startsWith('lan-'))addG('lan-port '+p.name.slice(4),p.id);
-  });
-  ns.svcs.forEach(s=>{if(s.type==='LoadBalancer'&&s.name.startsWith('lan-'))addG('lan-port '+s.name.slice(4),s.id)});
-  const na=ns.ann||{};['privileged','root','host-network','host-path'].forEach(x=>{if(na['hosting.jarvis.io/'+x]==='true')addG(x,ns.id)});
-  if(na['hosting.jarvis.io/gpu']==='true')addG('gpu'+(na['hosting.jarvis.io/gpu-node']?' '+na['hosting.jarvis.io/gpu-node']:''),ns.id);
-  [['lan-ports','lan-port'],['lan-targets','lan-target'],['hostnames','hostname']].forEach(([x,w])=>String(na['hosting.jarvis.io/'+x]||'').split(/[,\s]+/).filter(Boolean).forEach(v=>addG(w+' '+v,ns.id)));if(na['hosting.jarvis.io/lan-all']==='true')addG('lan-all',ns.id);
-  const RK={'host-network':'hostNetwork','host-path':'hostPath',privileged:'privileged',root:'root'};
-  const matches=line=>{const[w,a1]=line.split(' ');return asks.find(q=>(w==='lan-port'&&q.k==='lan-port'&&(q.key===a1||line.includes(q.key)))||(w==='provide'&&q.k==='provide'&&q.key===a1)||(w==='internet'&&q.k==='internet')||(w==='lan-all'&&q.k==='lan-all')||(w==='lan-target'&&q.k==='lan-all')||(w==='hostname'&&q.k==='web')||(w==='gpu'&&q.k==='gpu')||(RK[w]&&q.k==='risky'&&q.key===RK[w]))};
-  const glist=Object.keys(grants).map(line=>({line,objs:grants[line],ask:matches(line)}));
-  const find=[];glist.filter(g=>!g.ask).forEach(g=>find.push({sev:'bad',t:'Granted "'+g.line+'", which the app\'s file doesn\'t ask for'}));
-  asks.forEach(q=>{const got=glist.some(g=>g.ask===q);if(q.k==='internet'&&!got)find.push({sev:'info',t:'Asks for the internet; nothing granted'});
-   if(q.k==='lan-all'&&!got)find.push({sev:'info',t:'Asks for the LAN; nothing granted'});if(q.k==='provide'&&!got)find.push({sev:'warn',t:'Needs '+q.key+', which nothing provides'});
-   if(q.k==='gpu'&&!got)find.push({sev:'bad',t:'Asks for a GPU; nothing granted'});
-   if(q.k==='risky'&&!got)find.push({sev:'bad',t:'Asks for risky.'+q.key+'; nothing granted'})});
-  const r=put({id:'app:'+ns.name+'/'+app,kind:'App',ns:ns.name,name:app,asks,grants:glist,find,maker:maker(o),sev:find.some(f=>f.sev==='bad')?'bad':find.some(f=>f.sev==='warn')?'warn':'ok'});japps.push(r);ns.apps.push(r)});
+   if(p.name==='env-internet')grant('internet','','internet',p.id);
+   else if(p.name==='env-lan-all')grant('lan-all','','lan-all',p.id);
+   else if(p.name.startsWith('env-need-')){const need=p.name.slice(9),from=(p.ann||{})['hosting.jarvis.io/copied-from'];grant('provide',need,'provide '+need+(from?' '+from:''),p.id)}});
+  /* a LAN port is a LoadBalancer and a policy of one name; the Service holds its number */
+  ns.svcs.filter(s=>s.type==='LoadBalancer'&&s.name.startsWith('lan-')).forEach(s=>{const name=s.name.slice(4),line='lan-port '+name+' '+s.ports.map(q=>q.port).join(', ');
+   grant('lan-port',name,line,s.id);ns.pols.filter(p=>p.name===s.name).forEach(p=>grant('lan-port',name,line,p.id))});
+  const flag=x=>(ns.ann||{})['hosting.jarvis.io/'+x];
+  Object.keys(RISKY).forEach(g=>{if(flag(g)==='true')grant(g,'',g,ns.id)});
+  if(flag('gpu')==='true')grant('gpu','','gpu'+(flag('gpu-node')?' '+flag('gpu-node'):''),ns.id);
+  const met=(a,g)=>a.k===g.k&&a.key===g.key;
+  grants.forEach(g=>{g.ask=asks.find(a=>met(a,g))});
+  const find=grants.filter(g=>!g.ask).map(g=>({sev:'bad',t:'Granted "'+g.line+'", which its file does not ask for'}));
+  /* its grants were read when its namespace was, with the policies core always puts there; if not, no ask is judged */
+  const read=B.Namespace.some(n=>n.metadata.name===ns.name)&&ns.pols.length>0;
+  /* what admission refuses is bad, a need nobody meets is a warning; the internet and the LAN stay closed until granted, which is for the env to decide */
+  if(read)asks.filter(a=>!grants.some(g=>met(a,g))).forEach(a=>{
+   if(a.k==='internet'||a.k==='lan-all')find.push({sev:'info',t:'Asks for the '+(a.k==='internet'?'internet':'LAN')+', which is not granted'});
+   else if(a.k==='provide')find.push({sev:'warn',t:'Needs '+a.key+', which nothing provides'});
+   else if(a.k==='gpu')find.push({sev:'bad',t:'Asks for a GPU, which is not granted'});
+   else if(RISKY[a.k])find.push({sev:'bad',t:'Asks for '+a.t+', which is not granted'})});
+  const r=put({id:'app:'+ns.name+'/'+app,kind:'App',ns:ns.name,name:app,asks,grants,find,read,maker:maker(o),sev:find.some(f=>f.sev==='bad')?'bad':find.some(f=>f.sev==='warn')?'warn':'ok'});japps.push(r);ns.apps.push(r)});
+ japps.forEach(a=>{mark(a.id,a.sev);a.find.filter(f=>f.sev!=='info').forEach(f=>issues.push({sev:f.sev,id:a.id,t:'App '+a.name+': '+f.t}))});
+ const sevO={bad:0,warn:1,info:2};issues.sort((a,b)=>sevO[a.sev]-sevO[b.sev]);
+ const seenI=new Set(),iss=issues.filter(i=>{const k=i.sev+i.t;if(seenI.has(k))return false;seenI.add(k);return true});
+ nsList.forEach(n=>{const items=[...n.pods.map(p=>p.id),...n.svcs.map(s=>s.id),...n.routes.map(r=>r.id),...n.gws.map(g=>g.id),...n.ings.map(g=>g.id),...n.certs.map(c=>c.id),...n.apps.map(a=>a.id)];items.forEach(i=>{if(st[i])mark(n.id,st[i])});if(!st[n.id])st[n.id]='ok'});
  /* The Service a Gateway or Ingress comes in through: the one that publishes the address in its status and takes the ports
     it listens on. When that is not exactly one, null: there is nothing to say. An IngressRoute names none. */
  const lbs=svcs.filter(s=>s.type==='LoadBalancer');
@@ -252,5 +275,5 @@ export function analyze(items){
  pods.forEach(p=>p.images.filter(Boolean).forEach(i=>{const name=registryOf(i),h=name.replace(/:\d+$/,'');let r=registries.find(x=>x.name===name);
   if(!r)registries.push(r={name,nodes:new Set(),images:new Set(),outside:!(/^[\d.]+$/.test(h)?isPrivate(h):!h.includes('.')||/\.(local|internal|svc|home\.arpa)$/.test(h)||served.has(h))});r.images.add(i);if(p.node)r.nodes.add(p.node)}));
  return{R,nodes,nsList,nsMap,pods,svcs,pols,gws,routes,ings,hooks,apis,zones,events,pub,sys,reach,openPairs,egress,outIn,cidrs,ext,issues:iss,st,apiSvc,svcBy,nodeByIp,
-  det,detect,fx,certs,issuers,japps,admitPolicies,backups,doorsOf,registries}}
+  det,detect,fx,certs,issuers,japps,admitPolicies,doorsOf,registries}}
 

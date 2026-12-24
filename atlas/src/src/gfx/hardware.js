@@ -11,7 +11,7 @@ import { isNodeModel, isSwitchModel, modelSpec } from '../data/lab.js';
 import { ACTIVE_NET_GBPS } from '../data/source.js';
 import { createCableKit } from '../drop-ins/dropin-cables.js';
 import { findDropIn, GLOW_LAYER } from '../drop-ins/dropin.js';
-import { rampRGB, clamp } from '../core/util.js';
+import { rampRGB, clamp, rateText } from '../core/util.js';
 
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -293,13 +293,12 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
       } else {
         if (!dv.ledInit) { dv.d.applyPreset('off'); dv.d.setState('power_led', 'on'); dv.ledInit = 1; }
         if (x) {
-          dv.d.setLevel('throughput', x.tput ?? 0);
+          dv.d.setLevel('throughput', metric(dv, 'net').x * 100);
           const fast = ['2.5g', '5g', '10g'].includes(modelSpec(dv.model)?.maxPortSpeed);
           for (const [p, v] of Object.entries(x.ports || {})) {
-            const st = v.link === 'off' ? 'off' : v.link === '2.5g' && fast ? '2.5g' : '1g';
-            const portActive = v.active != null ? v.active : (v.util || 0) > 0.00005;
+            const st = v.link === 'off' ? 'off' : (v.link === '2.5g' || v.link === 'up') && fast ? '2.5g' : '1g';
             dv.d.setState(`port_${p}_link`, st);
-            dv.d.setState(`port_${p}_act`, st !== 'off' && portActive ? 'traffic' : 'off');
+            dv.d.setState(`port_${p}_act`, st !== 'off' && v.active ? 'traffic' : 'off');
           }
         }
       }
@@ -308,10 +307,14 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
   const metric = (dv, mode) => {
     const x = store.at(dv.key);
     if (!x) return { x: 0, txt: '–' };
-    if (dv.kind === 'switch') return mode === 'power' ? (x.w != null ? { x: x.w / 60, txt: `${x.w.toFixed(1)} W` } : { x: 0, txt: '–' }) : { x: x.tput / 100, txt: `${Math.round(x.tput)}% tput` };
+    if (dv.kind === 'switch') {
+      if (mode === 'power') return x.w != null ? { x: x.w / 60, txt: `${x.w.toFixed(1)} W` } : { x: 0, txt: '–' };
+      // what its machines send and receive, against what the layout says it can carry, or against 5 Gb/s for each, as they are
+      return x.gbps == null ? { x: 0, txt: '–' } : { x: x.gbps / (dv.layout.capacityGbps || 5 * Object.values(x.ports).filter((p) => p.gbps != null).length), txt: rateText(x.gbps) };
+    }
     if (mode === 'temp') return x.temp != null ? { x: (x.temp - 30) / 60, txt: `${Math.round(x.temp)} °C` } : { x: 0, txt: '–' };
     if (mode === 'mem') return x.mem != null ? { x: x.mem / 100, txt: `${Math.round(x.mem)}%` } : { x: 0, txt: '–' };
-    if (mode === 'net') { const g = (x.rx || 0) + (x.tx || 0); return { x: g / 5, txt: g >= 1 ? `${g.toFixed(2)} Gb/s` : `${Math.round(g * 1000)} Mb/s` }; }
+    if (mode === 'net') { const g = (x.rx || 0) + (x.tx || 0); return { x: g / 5, txt: rateText(g) }; }
     if (mode === 'power') return x.w != null ? { x: x.w / 60, txt: `${x.w.toFixed(1)} W` } : { x: 0, txt: '–' };
     if (mode === 'disk') return x.disk != null ? { x: x.disk / 100, txt: `${Math.round(x.disk)}%` } : { x: 0, txt: '–' };
     return x.cpu != null ? { x: x.cpu / 100, txt: `${Math.round(x.cpu)}%` } : { x: 0, txt: '–' };
@@ -381,13 +384,13 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
         }
       });
       if (alt === 0 && !anim.size) {
-        const up = store.metrics?.uplink.util ?? 0, on = flows && !RM;
+        const all = store.metrics?.totals, on = flows && !RM;
         cables.forEach((c) => {
           const x = c.dev && store.at(c.dev.key), dn = c.dev && store.status(c.dev.id).base === 'down';
-          const ethActive = c.kind === 'eth' ? ((x?.rx || 0) + (x?.tx || 0) > ACTIVE_NET_GBPS) : up > ACTIVE_NET_GBPS;
+          const ethActive = c.kind === 'eth' ? ((x?.rx || 0) + (x?.tx || 0) > ACTIVE_NET_GBPS) : (all?.rx || 0) + (all?.tx || 0) > ACTIVE_NET_GBPS;      // what runs on from a switch is not read: it moves when the cluster does, always alike
           c.setFlowVisible(on && show > 0.9 && c.xr > 0.5 && !dn && (c.kind === 'power' ? true : (mode !== 'power' && ethActive)));
           if (c.kind === 'eth' && x) { c.speed = 0.08 + Math.min(1, x.rx / 2.5) * 0.6; c.speedBack = 0.08 + Math.min(1, x.tx / 2.5) * 0.6; }
-          else if (c.kind === 'uplink' || c.kind === 'wan') { c.speed = 0.10 + up * 0.45; c.speedBack = 0.08 + up * 0.3; }
+          else if (c.kind === 'uplink' || c.kind === 'wan') { c.speed = 0.2; c.speedBack = 0.15; }
           else if (c.kind === 'power') c.speed = c.dev.kind === 'node' && x ? 0.15 + (x.cpu || 0) / 100 * 0.55 : 0.14;
           if (mode === 'net' && c.kind === 'eth' && x) c.setTint(rampCol(Math.sqrt(clamp((x.rx + x.tx) / 2.5, 0, 1))), 0.75); else if (c._tint) c.setTint(null);
           c.setHighlight(sel && c.devs.includes(sel) ? 0x4fd8ff : null);

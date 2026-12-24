@@ -5,6 +5,10 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 export const wb = (v) => esc(v).replace(/([./:])/g, '$1<wbr>');
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+/** A rate in Gb/s, in the unit that says something: [value, unit]. */
+export const rate = (g) => (g >= 1 ? [g.toFixed(2), 'Gb/s'] : g >= 0.01 || !g ? [String(Math.round(g * 1e3)), 'Mb/s'] : g >= 0.001 ? [(g * 1e3).toFixed(1), 'Mb/s'] : [String(Math.round(g * 1e6)), 'kb/s']);
+export const rateText = (g) => rate(g).join(' ');
+
 /* status words */
 export const STATUS_TEXT = { ok: 'OK', warn: 'Warn', bad: 'Critical', down: 'Down', locate: 'Locating' };
 

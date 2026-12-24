@@ -202,6 +202,20 @@
 .atlas-default .lens:hover{background:#111824;color:var(--text)}
 .atlas-default .lens[aria-current=true]{background:#0f2231;color:#d8f6ff;box-shadow:inset 2px 0 0 var(--sel)}
 .atlas-default .lens .kbd{opacity:.7}
+/* what the lens lists: a line each, opened in the right panel */
+.atlas-default .conts{display:grid;margin:8px -6px 6px;border-top:1px solid var(--rule)}
+.atlas-default .conts>*{display:flex;gap:9px;align-items:center;min-height:32px;padding:3px 7px 3px 9px;border-bottom:1px solid var(--rule);text-align:left;font:500 13px var(--body);color:var(--text)}
+.atlas-default .conts b{flex:1;font-weight:500}
+.atlas-default .conts em{font:500 12px var(--mono);color:var(--dim)}
+.atlas-default .conts svg{width:14px;height:14px;fill:none;stroke:var(--faint);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.atlas-default .conts span{color:var(--faint)}
+.atlas-default .conts span::after{content:"";width:14px}
+.atlas-default .dsec{display:flow-root}
+.atlas-default .card-k.stick span,.atlas-default .dsec h3{color:var(--dim)}
+.atlas-default .conts span em{color:var(--faint)}
+.atlas-default .conts button:hover{background:#111824}
+.atlas-default .conts [aria-expanded=true]{background:#0f2231;color:#d8f6ff}
+.atlas-default .conts button:hover svg,.atlas-default .conts [aria-expanded=true] svg{stroke:var(--sel)}
 .atlas-default .badge{display:inline-block;min-width:22px;padding:0 6px;border-radius:9px;font:600 10.5px/18px var(--mono);text-align:center;background:#3a1218;color:#ffb3bb}
 .atlas-default .badge.warn{background:#2a2108;color:#ffd98a}
 .atlas-default .badge.ok{background:#0c2418;color:#9fe7bf}
@@ -235,6 +249,7 @@
 .atlas-default .toggles{display:grid;gap:0;margin-top:6px}
 /* ---------- inspector ---------- */
 .atlas-default .card-k{display:flex;justify-content:space-between;align-items:center;font:500 10.5px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-top:12px}
+.atlas-default .card-k.stick{position:sticky;top:-4px;z-index:2;margin:-4px -14px 0;padding:14px 14px 8px;background:#080d15}
 .atlas-default .ih{display:flex;align-items:center;gap:8px;margin:6px 0}
 .atlas-default .ih h2{margin:0!important;font:600 19px/1.15 var(--display);letter-spacing:.02em;flex:1;overflow-wrap:anywhere}
 .atlas-default .st{text-transform:uppercase;white-space:nowrap;font:600 10.5px var(--mono);letter-spacing:.08em;padding:2px 7px;border-radius:5px;background:#0c2418;color:#9fe7bf;border:1px solid #1f6b45}
