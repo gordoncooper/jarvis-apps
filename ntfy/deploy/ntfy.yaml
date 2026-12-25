@@ -51,10 +51,16 @@ spec:
           envFrom:
             - configMapRef:
                 name: ntfy
-            # The logins, sealed by the env (README.md). The pod waits for it: with no login nobody could read a message.
+            # Sealed by the env (README.md): the logins below, and any rule, token or other setting it adds.
             - secretRef:
                 name: ntfy-credentials
           env:
+            # Named here too, so the pod waits for it: with no login ntfy would run and nobody could read a message.
+            - name: NTFY_AUTH_USERS
+              valueFrom:
+                secretKeyRef:
+                  name: ntfy-credentials
+                  key: NTFY_AUTH_USERS
             # Phones and the web app use exactly this address, and iPhone pushes carry its hash.
             - name: NTFY_BASE_URL
               value: https://${app_host}
@@ -108,11 +114,12 @@ spec:
           resources:
             requests:
               cpu: 10m
-              memory: 128Mi
+              memory: 256Mi
             limits:
               # Every request signed with a password costs one bcrypt check.
               cpu: 500m
-              memory: 128Mi
+              # It idles at 16Mi. A message sent in a header can be near 1 MB, and each phone that catches up reads them all.
+              memory: 256Mi
           volumeMounts:
             - name: data
               mountPath: /data

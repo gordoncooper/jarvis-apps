@@ -1,6 +1,6 @@
 # ntfy
 
-One place every app can send a notice that reaches your phone: [ntfy](https://ntfy.sh), upstream's image as it is, non-root and with a read-only root filesystem. It asks for no risky grant.
+One place every app can send a notice that reaches your phone: [ntfy](https://ntfy.sh), unchanged from upstream.
 
 - **Reading needs a login.** The logins come from one Secret your env seals.
 - **Writing to the topic `home` needs none.** An app sends there with no key to keep, once the env lets it reach ntfy.
@@ -8,14 +8,15 @@ One place every app can send a notice that reaches your phone: [ntfy](https://nt
 
 ## Turn it on
 
-`<env>` is your env's name, and the commands run in your instance repository.
+`<env>` is your env's name, and the commands run in your instance repository. If this is your env's first hosted app, do steps 1 and 2 of Jarvis's [Add a hosted app](https://github.com/gordoncooper/jarvis/blob/main/docs/add-a-hosted-app.md#turn-it-on-in-an-env) first: it turns app hosting on and starts `values/apps.yaml`.
 
-**1. Make a login.** Pick a name (`me` here) and a password. The Secret holds the password's hash, which the first of these prints; the second does the same with Docker.
+**1. Make a login.** Pick a name (`me` here) and a password. The Secret holds the password's hash. Print it with your env's core release, in the folder named after it:
 
 ```bash
 ~/.cache/jarvis/core/<tag>-<commit>/.venv/bin/python -c 'import bcrypt, getpass; print(bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt(10)).decode())'
-docker run --rm -it binwiederhier/ntfy:v2.39.0 user hash
 ```
+
+or with Docker: `docker run --rm -it binwiederhier/ntfy:v2.39.0 user hash`.
 
 **2. Seal the Secret.** ntfy's pod waits until it's there. Write it outside the repository with mode `0600`, keep the single quotes, seal it, then delete it:
 
@@ -33,32 +34,31 @@ stringData:
 jarvis encrypt --env <env> --folder app-ntfy --name ntfy-credentials <file>
 ```
 
-**3. List the app** in `envs/<env>/values/apps.yaml`, and give each app that sends notices its `notify`:
+**3. List the app** in `envs/<env>/values/apps.yaml`:
 
 ```yaml
-apps:
   ntfy:
     version: v0.1.0
     grants:
-      - internet                     # only if someone has an iPhone
-  myapp:
-    grants:
-      - provide notify ntfy:http
+      - internet      # only if someone has an iPhone
 ```
 
-Then `jarvis render --env <env>`, commit and push. The web app is at `https://ntfy.apps.<dns suffix>`: sign in, subscribe to `home`, and send yourself a message.
+**4. Let an app send notices:** add `provide notify ntfy:http` to that app's own `grants`. Its file has to ask for `notify`.
 
-| Grant | What it's for | Without it |
-| --- | --- | --- |
-| `internet` | Waking iPhones. Apple delivers a push only from the app's own maker, so ntfy asks `ntfy.sh` to send one. It's free and needs no account, and it gets a hash of the topic's address and a message number, never the text | Android and the browser work as ever. An iPhone shows messages when you open the app, and each message logs one `Unable to publish poll request` |
-| `provide notify ntfy:http`, under another app | Lets that app send notices | That app can't reach ntfy |
+Then `jarvis render --env <env>`, `jarvis validate`, commit and push. The web app is at `https://ntfy.apps.<dns suffix>`: sign in, subscribe to `home`, and send yourself a message.
+
+`internet` is for waking iPhones. Apple takes a push only from the app's own maker, so ntfy asks `ntfy.sh` to send it. That's free, needs no account and covers 250 messages a day. It gets a hash of the topic's address and a message number, never the text. Without the grant an iPhone may show messages hours late, each message logs one `Unable to publish poll request`, and everything else works.
 
 ## On a phone
 
-The phone has to reach the web address and trust your env's certificate authority, `envs/<env>/ca.crt`. In the ntfy app, use the address exactly as it is above, with no slash at the end.
+It has to reach the web address and trust your env's certificate authority, `envs/<env>/ca.crt` ([how](https://github.com/gordoncooper/jarvis/blob/main/docs/quickstart.md#7-reach-it)). Use the address exactly as it is above, with no slash at the end.
 
-- **Android:** install the certificate on the phone, which ntfy then trusts. In ntfy, add your login under Settings → Manage users, then subscribe to `home` on your server.
-- **iPhone:** install the certificate as a profile, and switch it on under Settings → General → About → Certificate Trust Settings. In ntfy, set your server as the default server and add your login, then subscribe to `home`. When the phone can't reach your network, the push says only "New message".
+- **Android:** install the certificate on the phone, which ntfy then trusts. Don't accept it in ntfy's own warning: that trusts one certificate, which your env replaces every few months. In ntfy, add your login under Settings → Manage users, then subscribe to `home` on your server.
+- **iPhone:** install the certificate as a profile, and switch it on under Settings → General → About → Certificate Trust Settings. In ntfy, set your server as the default server and add your login, then subscribe to `home`.
+
+**Away from home** a phone can't reach ntfy. An iPhone then shows only "New message". An Android phone gets everything once it's back, if that's within twelve hours.
+
+**When a phone stops getting messages,** check that it opens the web address without a warning and that its password is the current one. On an iPhone, remove the subscription and add it again. On Android, let ntfy run in the background without battery limits.
 
 ## Send a notice from an app
 
@@ -70,29 +70,42 @@ curl -H "Title: Laundry" -d "The washer is done" "http://<address>/home"
 
 Titles, priorities, tags and buttons: [ntfy's publishing guide](https://docs.ntfy.sh/publish/).
 
-## More logins and topics
+## Logins, rules and tokens
 
-All in the same Secret. ntfy reads it when it starts, and a login, rule or token you took out is then gone. So seal it again (`--force`), push, and once Flux has applied it, restart the pod:
-
-```bash
-kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-ntfy delete pod -l app=ntfy
-```
+All are in the same Secret, which can hold any other [ntfy setting](https://docs.ntfy.sh/config/#config-options) too, but for the ones `deploy/ntfy.yaml` sets.
 
 | Key | Value |
 | --- | --- |
 | `NTFY_AUTH_USERS` | `<name>:<hash>:<role>`, separated by commas. An `admin` reads and writes every topic; a `user` only what the rules allow |
 | `NTFY_AUTH_ACCESS` | `<name>:<topic>:<ro, wo, rw or deny>`, separated by commas; the name `*` is anyone with no login. It replaces this app's own rule, so start it with `*:home:wo`: `'*:home:wo,kid:home:ro'` |
-| `NTFY_AUTH_TOKENS` | `<name>:<token>`, separated by commas, for a script that shouldn't hold a password. `ntfy token generate` prints a token |
+| `NTFY_AUTH_TOKENS` | `<name>:<token>`, separated by commas, for a script that shouldn't hold a password. It can do all that login can. Make one with `docker run --rm binwiederhier/ntfy:v2.39.0 token generate` |
 
-Any other [ntfy setting](https://docs.ntfy.sh/config/#config-options) can go there too, but not one that `deploy/ntfy.yaml` sets.
+To change any of it, open the Secret, edit it, and seal it again with `--force`. Sealing replaces all of it, so keep the lines you still want:
+
+```bash
+SOPS_AGE_KEY_FILE=<age_key_file> "$(mise -C ~/.cache/jarvis/core/<tag>-<commit> which sops)" -d envs/<env>/secrets/app-ntfy/ntfy-credentials.sops.yaml > <file>
+```
+
+Push it, and once it's applied, restart ntfy, which reads it only when it starts:
+
+```bash
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-ntfy delete pod -l app=ntfy
+```
+
+If ntfy can't read what you wrote, it doesn't start and its log says why. What you took out is gone. A changed password has to be entered on each phone, but a browser that's signed in stays so for up to three days: to end that, take the login out for one restart.
 
 ## Limits
 
-- **Any device on your network can write to `home`,** through the web address. ntfy can't tell it from an app. It can't read anything.
-- **A message is text, up to 4,096 bytes.** ntfy refuses a longer one, and pictures and files. It would keep those under links that open without a login, so they are off.
+- **Any device on your network can write to `home`,** through the web address, and can replace or delete a notice there. It can't read one. For a notice that nobody may tamper with, use another topic, which only a login or a token can write to.
+- **A message is text, up to 4,096 bytes.** ntfy refuses a longer one, and files. It would keep those under links that open without a login, so they are off.
 - **One caller gets 60 requests at once, then one every five seconds,** and `429` after that. Each app counts on its own. All phones and browsers count as one, because k3s's load balancer hides their addresses. If they run into it, raise `NTFY_VISITOR_REQUEST_LIMIT_BURST`.
-- **Messages are kept for twelve hours,** and the volume isn't backed up. If it's lost, so are those messages, and browsers sign in and subscribe again. Phones carry on, and the logins come back from the Secret.
+- **Wrong passwords count together too:** thirty, then one a minute. A handful of devices that keep trying an old password use that up, and then nobody can sign in until they're changed.
+- **Messages are kept for twelve hours,** and the volume isn't backed up. If it's lost, so are they, and browsers sign in again. Phones carry on.
 
-## Upgrading
+## Go back a version
 
-Move the image in `deploy/ntfy.yaml`, version and digest together, read [ntfy's release notes](https://docs.ntfy.sh/releases/), and bump `VERSION`. ntfy moves its databases to the new version itself. An older ntfy may refuse them: then `kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-ntfy delete deployment/ntfy pvc/data`, and Flux makes both again within ten minutes, empty.
+Set the old `version` in `values/apps.yaml`, render and push. If ntfy then refuses to start, its database is too new for it. Nothing in it has to be kept, so delete it, and Flux makes an empty one within ten minutes:
+
+```bash
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-ntfy delete deployment/ntfy pvc/data
+```
