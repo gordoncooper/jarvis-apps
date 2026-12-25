@@ -68,6 +68,9 @@ spec:
         # Not /etc/hermes, Hermes's default: the image keeps its Chromium path there.
         - name: HERMES_MANAGED_DIR
           value: /etc/hermes-managed
+        # The image lets the agent's file tools write under /opt/data only.
+        - name: HERMES_WRITE_SAFE_ROOT
+          value: /opt/data:/work
         # Caches stay out of the backed-up volume.
         - name: XDG_CACHE_HOME
           value: /work/.cache
