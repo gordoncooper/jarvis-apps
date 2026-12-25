@@ -2,6 +2,7 @@
 
 import { TEST_HOSTS, Unreadable } from "./config.ts";
 
+const PROXY = process.env.HTTPS_PROXY || process.env.https_proxy;
 const AGENT = "Recall/0.1 (a private search app; reads a page once a day)";
 
 /** An address nobody outside could reach: this machine, the cluster, a private network. */
@@ -25,14 +26,32 @@ export function address(text: string): URL {
   return url;
 }
 
-async function mustBePublic(url: URL): Promise<void> {
-  if (TEST_HOSTS.includes(url.host)) return;
+/** The public addresses of a site, IPv4 first. One private address among them is enough to refuse it. */
+async function addressesOf(url: URL): Promise<string[]> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
+  if (TEST_HOSTS.includes(url.host)) return [host];
   let ips = /^[\d.]+$|:/.test(host) ? [host] : [];
-  // Behind a proxy that looks names up itself, there may be no answer here; the proxy then decides.
-  if (!ips.length) try { ips = (await Bun.dns.lookup(host)).map((a) => a.address); } catch { if (!process.env.HTTPS_PROXY) throw new Unreadable(`There's no site called ${host}, or Recall can't reach the internet.`); }
+  if (!ips.length) try { ips = (await Bun.dns.lookup(host)).map((a) => a.address); } catch { if (!PROXY) throw new Unreadable(`There's no site called ${host}, or Recall can't reach the internet.`); }
   if (host === "localhost" || ips.some(isPrivate)) throw new Unreadable("That's an address on a private network. Recall can only read public ones.");
+  return [...new Set(ips)].sort((a, b) => Number(a.includes(":")) - Number(b.includes(":")));
 }
+
+/** Asks the very address that was checked, by the site's name: asked again, a name may answer with another. */
+async function ask(url: URL, init: RequestInit): Promise<Response> {
+  const ips = await addressesOf(url);
+  // A proxy looks names up by itself; there's one where Recall is developed, and none in a cluster.
+  if (PROXY && url.protocol === "https:" && !TEST_HOSTS.includes(url.host)) return fetch(url, init);
+  let failed: unknown;
+  for (const ip of ips.slice(0, 4)) {
+    const to = new URL(url);
+    to.hostname = ip.includes(":") ? `[${ip}]` : ip;
+    try { return await fetch(to, { ...init, headers: { ...(init.headers as Record<string, string>), host: url.host }, tls: { serverName: url.hostname } } as RequestInit); } catch (error) { failed = error; if (init.signal?.aborted) break; }
+  }
+  throw failed;
+}
+
+/** A part of an address as people read it, or as it is where it's written in nothing known. */
+export const decoded = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
 
 export type Fetched = { status: number; headers: Headers; url: string; bytes: number };
 
@@ -44,10 +63,9 @@ export async function fetchTo(path: string, start: string, opts: { most: number;
   let begun = false;
   try {
     for (let hop = 0; hop <= 6; hop++) {
-      await mustBePublic(url);
       begun = false;
       const quiet = setTimeout(() => stop.abort(), 20_000);
-      const res = await fetch(url, { redirect: "manual", signal, decompress: false, headers: { "user-agent": AGENT, "accept-encoding": "gzip", accept: "text/html,application/xhtml+xml,text/*;q=0.9,application/pdf;q=0.8,*/*;q=0.5", ...opts.headers } } as RequestInit).finally(() => clearTimeout(quiet));
+      const res = await ask(url, { redirect: "manual", signal, decompress: false, headers: { "user-agent": AGENT, "accept-encoding": "gzip", accept: "text/html,application/xhtml+xml,text/*;q=0.9,application/pdf;q=0.8,*/*;q=0.5", ...opts.headers } } as RequestInit).finally(() => clearTimeout(quiet));
       begun = true;
       const to = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && res.status !== 304 && to) {

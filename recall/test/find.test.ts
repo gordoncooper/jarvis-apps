@@ -36,6 +36,17 @@ test("half a word, a slip, another form of it and a joined word all find it", as
   expect((await titles("14:32"))[0]).toBe("Tides");
 });
 
+test("a number and its unit, a maker's letters and theirs, however they're written", async () => {
+  const written = { "Drill\n\nAn 18 mm bit.": ["18mm", "18 mm"], "Filter\n\nFor the LV450 only.": ["LV 450", "lv 450", "LV-450"], "Disk\n\nA 4TB one.": ["4 TB", "4tb"], "Flour\n\nTake 500g of rye.": ["500 g", "500g rye"], "Roof\n\nIt came to £1,250.": ["1250", "£1,250"], "Paint\n\nRAL9010, matt.": ["RAL 9010"], "鍵\n\n合鍵は朝に渡す。": ["鍵", "朝"], "Cake 🎂\n\nThree eggs.": ["🎂"], "Ключи\n\nКлючи у соседа.": ["ключ", "ключы"], "Police\n\nHaftpflichtversicherung läuft im Mai aus.": ["Haftpflicht"] };
+  const ids: number[] = [];
+  for (const [text, queries] of Object.entries(written)) {
+    const { id } = await recall.ask("/api/note", { text });
+    ids.push(id);
+    for (const q of queries) { const { results } = await recall.find(q); expect([q, results[0]?.doc, results[0]?.missing]).toEqual([q, id, []]); }
+  }
+  for (const id of ids) await recall.ask(`/api/doc/${id}`, undefined, "DELETE");
+});
+
 test("a phrase in quotes has to be there", async () => {
   expect(await titles('"spare key"')).toEqual(["Boathouse"]);
   expect(await titles('"key spare"')).toEqual([]);

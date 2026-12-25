@@ -96,6 +96,7 @@ export async function files(all) {
     for (let next; (next = waiting.shift()); ) {
       const [file, it] = next;
       try {
+        if (file.size > 256 * 2 ** 20) throw Object.assign(new Error("It's bigger than 256 MB, which is more than Recall takes."), { said: true });
         let last = 0;
         const { id, title, had } = await api.file(file, (part) => { const now = Date.now(); if (now - last > 200 || part === 1) { last = now; line(it, part < 1 ? `Sending, ${Math.floor(part * 100)}%` : "Sent. Now it's being read."); } });
         Object.assign(it, { id, name: title, link: { doc: id }, done: had });

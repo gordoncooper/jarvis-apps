@@ -18,8 +18,10 @@ export type Shown = {
   text: string; marks: [number, number][]; line: number; light: number; by: Found["by"]; found: string[]; missing: string[]; how: Read["how"];
   more: { seq: number; loc: number; at: number; trail: string; text: string; marks: [number, number][]; by: Found["by"] }[];
 };
-export type Answer = { q: string; results: Shown[]; kinds: Record<string, number>; instead: [string, string][]; meaning: boolean; ms: number };
+export type Answer = { q: string; results: Shown[]; kinds: Record<string, number>; instead: [string, string][]; absent: string[]; meaning: boolean; ms: number };
 
+/** A word as FTS5 takes it, whatever is in it. */
+const quoted = (w: string) => `"${w.replaceAll('"', '""')}"`;
 const CANDIDATES = 160;
 const NEAR = 80;
 
@@ -39,61 +41,69 @@ export class Finder {
   /** What FTS5 finds, best first by its own ranking, with each term's weight worked out on the way. */
   private words(q: Query, allowed: number[] | null, gone: number[]): number[] {
     const { db } = this;
-    const quoted = (w: string) => `"${w.replaceAll('"', '""')}"`;
     const terms = q.terms.filter((t) => t.weight > 0);
     if (!terms.length) return [];
     // A word that is nearly everywhere says little about where to look, if others say more.
     const rare = terms.filter((t) => t.known && t.idf > 1);
     const looked = rare.length >= 2 || (rare.length && rare[0].w.length > 2) ? rare : terms;
-    const any = looked.flatMap((t) => [...new Set([quoted(t.w), quoted("~" + t.s), quoted(t.s), ...t.alts.map(quoted), ...(t.prefix && t.w.length > 1 ? [quoted(t.w) + "*"] : [])])]);
+    const any = looked.flatMap((t) => [...new Set([quoted(t.w), quoted("~" + t.s), quoted(t.s), ...t.alts.map(quoted), ...(t.prefix && !/^[a-z0-9]$/.test(t.w) ? [quoted(t.w) + "*"] : [])])]);
     let match = `{title trail body} : (${any.join(" OR ")})`;
     if (allowed) match += ` AND src : (${allowed.map((id) => `"s${id}"`).join(" OR ") || '"none"'})`;
     if (gone.length) match += ` NOT src : (${gone.map((id) => `"s${id}"`).join(" OR ")})`;
     return (db.query("SELECT rowid FROM words WHERE words MATCH ? ORDER BY bm25(words, 0, 2.5, 2, 1) LIMIT ?").all(match, CANDIDATES) as { rowid: number }[]).map((r) => r.rowid);
   }
 
-  /** Gives each term its weight by how rare it is, and a word that's nowhere the nearest ones that are somewhere. */
-  private weigh(q: Query): [string, string][] {
+  /**
+   * Gives each term its weight by how rare it is, and a word that's nowhere the nearest ones that are somewhere. With
+   * `within` only those sources count, so what another app gets tells it nothing about the words in the rest.
+   */
+  private weigh(q: Query, within: number[] | null): { instead: [string, string][]; absent: string[] } {
     const { db } = this;
-    if (Date.now() - this.counted > 5000) {
-      this.count = (db.query("SELECT coalesce(sum(pieces), 0) AS n FROM docs").get() as { n: number }).n;
-      this.counted = Date.now();
-    }
-    const in_ = db.query("SELECT coalesce(sum(doc), 0) AS n FROM vocabulary WHERE term IN (?, ?, ?)");
-    const from = db.query("SELECT coalesce(sum(doc), 0) AS n FROM (SELECT doc FROM vocabulary WHERE term >= ? AND term < ? LIMIT 300)");
-    const often = (t: Term) => {
-      const n = (in_.get(t.w, "~" + t.s, t.s === t.w ? "" : t.s) as { n: number }).n;
-      return n || !t.prefix || t.w.length < 2 ? n : (from.get(t.w, t.w + "\u{10ffff}") as { n: number }).n;
-    };
-    const instead: [string, string][] = [];
-    for (let i = 0; i < q.terms.length; i++) {
-      const t = q.terms[i];
+    const total = within
+      ? (db.query("SELECT coalesce(sum(pieces), 0) AS n FROM docs WHERE source IN (SELECT value FROM json_each(?))").get(JSON.stringify(within)) as { n: number }).n
+      : this.total();
+    const all = db.query("SELECT coalesce(sum(doc), 0) AS n FROM vocabulary WHERE term IN (?, ?, ?)"), some = db.query("SELECT count(*) AS n FROM (SELECT 1 FROM words WHERE words MATCH ? LIMIT 20000)");
+    const starting = db.query("SELECT coalesce(sum(doc), 0) AS n FROM (SELECT doc FROM vocabulary WHERE term >= ? AND term < ? LIMIT 300)");
+    const src = within && ` AND src : (${within.map((id) => `"s${id}"`).join(" OR ") || '"none"'})`;
+    const count = (sql: typeof some, ...args: string[]) => (sql.get(...args) as { n: number }).n;
+    const often = (t: Pick<Term, "w" | "s">) => (src ? count(some, `{title trail body} : (${quoted(t.w)} OR ${quoted("~" + t.s)} OR ${quoted(t.s)})${src}`) : count(all, t.w, "~" + t.s, t.s === t.w ? "" : t.s));
+    const begin = (w: string) => (src ? count(some, `{title trail body} : (${quoted(w)}*)${src}`) : count(starting, w, w + "\u{10ffff}"));
+    const instead: [string, string][] = [], absent: string[] = [];
+    let looked = 0;
+    for (const t of q.terms) {
       let n = often(t);
+      if (!n && t.prefix && !/^[a-z0-9]$/.test(t.w)) n = begin(t.w);
       if (!n && !t.whole) {
-        const apart = /^(\p{L}+)(\d+)$/u.exec(t.w);
-        if (apart && q.terms.length < 32) {
-          // LV450 is written LV 450 as often.
-          t.weight = 0;
-          for (const w of apart.slice(1)) if (!q.terms.some((o) => o.w === w)) q.terms.push({ ...t, w, s: w, prefix: false, parts: [], alts: [], weight: 1 });
-          continue;
+        // Nowhere as it stands: as the beginning of another word, else as a slip. Looking for slips takes time, so only for the first few.
+        if (!t.prefix && t.w.length > 2 && (n = begin(t.w))) t.prefix = true;
+        else if (looked++ < 4) {
+          t.alts = this.nearest(t.w, (w) => !src || often({ w, s: w }) > 0);
+          if (t.alts.length) { instead.push([t.raw, t.alts[0]]); n = t.alts.reduce((sum, w) => sum + often({ w, s: w }), 0); }
         }
-        t.alts = this.nearest(t.w);
-        if (t.alts.length) { instead.push([t.w, t.alts[0]]); n = t.alts.reduce((sum, w) => sum + (in_.get(w, "", "") as { n: number }).n, 0); }
       }
       t.known = n > 0;
-      t.idf = Math.log(1 + (this.count - Math.min(n, this.count) + 0.5) / (n + 0.5));
+      t.idf = Math.log(1 + (total - Math.min(n, total) + 0.5) / (n + 0.5));
       // A joined word that is somewhere says it all; one that is nowhere leaves it to its parts.
       if (t.whole) { if (n) for (const part of t.parts) q.terms[part].weight = 0.3; else t.weight = 0; }
     }
+    for (const t of q.terms) if (!t.known && t.weight === 1) absent.push(t.raw);
     // A word that's nowhere can't tell one passage from another, so it counts for no more than one that can.
     const most = Math.max(0, ...q.terms.filter((t) => t.known).map((t) => t.idf));
     if (most) for (const t of q.terms) if (!t.known) t.idf = Math.min(t.idf, most);
-    return instead;
+    return { instead, absent };
+  }
+
+  private total(): number {
+    if (Date.now() - this.counted > 5000 || Date.now() < this.counted) {
+      this.count = (this.db.query("SELECT coalesce(sum(pieces), 0) AS n FROM docs").get() as { n: number }).n;
+      this.counted = Date.now();
+    }
+    return this.count;
   }
 
   /** Words one or two slips away from `w`, the most used first. */
-  private nearest(w: string): string[] {
-    if (w.length < 4 || w.length > 24 || /\d/.test(w) || !/^[\x61-\x7a\u00df-\u024f]+$/.test(w)) return [];
+  private nearest(w: string, allowed: (w: string) => boolean): string[] {
+    if (w.length < 4 || w.length > 24 || !/^(?:\p{Script=Latin}+|\p{Script=Cyrillic}+|\p{Script=Greek}+|\p{Script=Arabic}+|\p{Script=Hebrew}+)$/u.test(w)) return [];
     const most = w.length > 7 ? 2 : 1;
     const found: [string, number, number][] = [];
     // The first letter is nearly always right; a swap of the first two is the exception.
@@ -105,18 +115,19 @@ export class Finder {
       }
     }
     found.sort((a, b) => a[1] - b[1] || b[2] - a[2]);
-    return found.filter((f) => f[1] === found[0][1]).slice(0, 3).map((f) => f[0]);
+    const seen = found.slice(0, 200).filter((f) => allowed(f[0]));
+    return seen.filter((f) => f[1] === seen[0][1]).slice(0, 3).map((f) => f[0]);
   }
 
   /** The passages for a query, best first, each with why. */
-  find(ask: Ask): { found: Found[]; query: Query; instead: [string, string][]; meaning: boolean } {
+  find(ask: Ask): { found: Found[]; query: Query; instead: [string, string][]; absent: string[]; meaning: boolean } {
     const { db } = this;
     const q = parse(ask.q, ask.typing);
     const sources = db.query("SELECT id, kind, shared, state FROM sources").all() as { id: number; kind: string; shared: number; state: string }[];
     const gone = sources.filter((s) => s.state === "gone").map((s) => s.id);
     const some = Boolean(ask.shared || ask.kind || ask.source);
     const allowed = sources.filter((s) => s.state !== "gone" && (!ask.shared || s.shared) && (!ask.kind || s.kind === ask.kind) && (!ask.source || s.id === ask.source)).map((s) => s.id);
-    const instead = this.weigh(q);
+    const { instead, absent } = this.weigh(q, some ? allowed : null);
     const ids = new Set(some && !allowed.length ? [] : this.words(q, some ? allowed : null, gone));
     const W = WEIGHTS;
 
@@ -145,7 +156,7 @@ export class Finder {
       SELECT p.id AS piece, p.doc, p.seq, p.loc, p.at, p.trail, p.text, d.title, d.key, d.type, d.source, d.changed, d.lines, d.outline, d.pieces, s.kind, s.title AS "from", s.key AS url, CASE s.tag WHEN '' THEN '' ELSE coalesce(json_extract(s.tag, '$.sha'), '') END AS sha
       FROM pieces p JOIN docs d ON d.id = p.doc JOIN sources s ON s.id = d.source
       WHERE p.id IN (SELECT value FROM json_each(?)) AND d.state <> 'gone' AND s.state <> 'gone'`).all(JSON.stringify([...ids])) as Passage[]) {
-      const r = read({ title: p.title, trail: p.trail, text: p.text, path: p.kind === "repo" || p.kind === "files" ? p.key : undefined }, q, match);
+      const r = read({ title: p.title, trail: p.trail, text: p.text, path: p.kind === "page" ? new URL(p.url).hostname : p.kind === "notes" ? undefined : p.key }, q, match);
       if (q.phrases.length && !r.phrase) continue;
       const meaning = closeness(p.piece);
       if (r.cover < 0.3 && meaning < W.alone) continue;
@@ -155,13 +166,13 @@ export class Finder {
       found.push({ ...p, score, read: r, meaning, light: by === "meaning" ? Math.min(4, Math.max(1, Math.floor((meaning - W.alone) / 0.35) + 1)) : lit, by });
     }
     found.sort((a, b) => b.score - a.score || b.changed - a.changed || a.piece - b.piece);
-    return { found, query: q, instead, meaning: near !== null };
+    return { found, query: q, instead, absent, meaning: near !== null };
   }
 
   /** The same, one result a document, as the page shows it. */
   shown(ask: Ask): Answer {
     const start = performance.now();
-    const { found, query, instead, meaning } = this.find(ask);
+    const { found, query, instead, absent, meaning } = this.find(ask);
     const docs = new Map<number, Found[]>();
     for (const f of found) { const had = docs.get(f.doc); if (had) had.push(f); else docs.set(f.doc, [f]); }
     // How many documents of each kind, whichever kind is looked at.
@@ -175,14 +186,14 @@ export class Finder {
         more: rest.filter((r) => r.score > best.score * 0.45).slice(0, 6).map((r) => { const c = excerpt(r.text, r.read.hits, false, 110); return { seq: r.seq, loc: r.loc, at: r.at, trail: r.trail, text: c.text, marks: c.marks, by: r.by }; }),
       };
     });
-    return { q: query.text, results, kinds, instead, meaning, ms: Math.round((performance.now() - start) * 10) / 10 };
+    return { q: query.text, results, kinds, instead, absent, meaning, ms: Math.round((performance.now() - start) * 10) / 10 };
   }
 
   /** Where in one document the query is found, from its start to its end. */
   places({ doc, q: text }: { doc: number; q: string }): { seq: number; at: number; loc: number }[] {
     const { db } = this;
     const q = parse(text);
-    this.weigh(q);
+    this.weigh(q, null);
     const ends = db.query("SELECT min(id) AS a, max(id) AS b FROM pieces WHERE doc = ?").get(doc) as { a: number; b: number };
     const any = q.terms.filter((t) => t.weight > 0).flatMap((t) => [t.w, "~" + t.s, t.s, ...t.alts]).map((w) => `"${w.replaceAll('"', '""')}"`).join(" OR ");
     if (!any || !ends.a) return [];
@@ -194,9 +205,9 @@ export class Finder {
   }
 
   /** Full passages, at most `most`, and at most three of one document. */
-  passages(ask: Ask): Found[] {
-    const per = new Map<number, number>();
-    return this.find(ask).found.filter((f) => { const n = (per.get(f.doc) ?? 0) + 1; per.set(f.doc, n); return n <= 3; }).slice(0, ask.most ?? 8);
+  passages(ask: Ask): { found: Found[]; instead: [string, string][]; absent: string[] } {
+    const per = new Map<number, number>(), { found, instead, absent } = this.find(ask);
+    return { found: found.filter((f) => { const n = (per.get(f.doc) ?? 0) + 1; per.set(f.doc, n); return n <= 3; }).slice(0, ask.most ?? 8), instead, absent };
   }
 }
 
@@ -205,7 +216,7 @@ export function link(p: Pick<Passage, "kind" | "url" | "key" | "sha" | "loc" | "
   if (p.kind === "page") return p.url;
   if (p.kind !== "repo") return "";
   const { repo, ref } = ofKey(p.url);
-  return `https://github.com/${repo}/blob/${p.sha || encodeURIComponent(ref || "HEAD")}/${p.key.split("/").map(encodeURIComponent).join("/")}${p.type === "markdown" ? "?plain=1" : ""}#L${p.loc + line}`;
+  return `https://github.com/${repo}/blob/${p.sha || encodeURIComponent(ref || "HEAD")}/${p.key.split("/").map(encodeURIComponent).join("/")}${p.type === "html" ? "" : `${p.type === "markdown" ? "?plain=1" : ""}#L${p.loc + line}`}`; // an HTML file's lines aren't its text's
 }
 
 /** Slips between two words: a letter wrong, missing, extra, or two swapped. Gives up past `most`. */
@@ -245,7 +256,7 @@ if (!Bun.isMainThread) {
     try {
       let answer: unknown = null;
       if (op === "shown") answer = finder.shown(args);
-      else if (op === "passages") answer = finder.passages(args).map(({ read: r, ...rest }) => ({ ...rest, found: r.found, link: link(rest) }));
+      else if (op === "passages") { const { found, ...rest } = finder.passages(args); answer = { ...rest, found: found.map(({ read: r, ...f }) => ({ ...f, found: r.found, link: link(f) })) }; }
       else if (op === "places") answer = finder.places(args);
       else if (op === "learned") for (const [piece, source, v] of args as [number, number, Float16Array][]) finder.meanings.add(piece, source, v);
       else if (op === "dropped") for (const piece of args as number[]) finder.meanings.drop(piece);

@@ -34,7 +34,7 @@ export async function embed(texts: string[], ms: number): Promise<Float32Array[]
   if (!res.ok) throw new NoAnswer(`the embeddings server answered ${res.status}: ${(await res.text().catch(() => "")).slice(0, 200)}`, res.status);
   const body = (await res.json().catch(() => null)) as { data?: { index?: number; embedding: number[] }[] } | null;
   const out: Float32Array[] = [];
-  body?.data?.forEach((d, i) => { if (Array.isArray(d?.embedding) && d.embedding.length) out[d.index ?? i] = unit(d.embedding, MAX_DIMS); });
+  body?.data?.forEach((d, i) => { if (Array.isArray(d?.embedding) && d.embedding.length && d.embedding.every(Number.isFinite)) out[d.index ?? i] = unit(d.embedding, MAX_DIMS); });
   if (out.length !== texts.length || out.includes(undefined as never)) throw new NoAnswer("the embeddings server answered with something else");
   return out;
 }

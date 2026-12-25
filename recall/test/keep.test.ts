@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isPrivate } from "../src/net.ts";
@@ -143,13 +144,102 @@ test("a damaged library goes back to the newest copy and says so", async () => {
   const back = also(await start({}, recall.data));
   expect((await back.ask("/api/state")).said).toContain("this is the copy made");
   expect((await back.find("quokka")).results).toHaveLength(1);
-  expect(existsSync(join(recall.data, "recall.db.damaged"))).toBe(true);
+  expect(readdirSync(recall.data).filter((f) => /^recall\.db\.damaged-[\dT-]+$/.test(f))).toHaveLength(1);
   await back.ask("/api/said", undefined, "DELETE");
   expect((await back.ask("/api/state")).said).toBe("");
 }, 60_000);
+
+test("a database that's empty where it wasn't goes back to a copy too, and trouble that isn't damage touches nothing", async () => {
+  const recall = also(await start({ RECALL_COPY_MS: "200" }));
+  await recall.ask("/api/note", { text: "The quokka was copied in time." });
+  await Bun.sleep(2200);
+  await recall.stop();
+  for (const end of ["-wal", "-shm"]) rmSync(join(recall.data, `recall.db${end}`), { force: true });
+  await Bun.write(join(recall.data, "recall.db"), "");
+  const back = also(await start({}, recall.data));
+  expect((await back.find("quokka")).results).toHaveLength(1);
+}, 30_000);
+
+test("a source removed while it's being read leaves nothing behind", async () => {
+  const stand = also(web());
+  const recall = also(await start({ RECALL_TEST_HOSTS: stand.host, RECALL_TEST_GITHUB: stand.url }));
+  for (const wait of [0, 30, 80, 150]) {
+    const { id } = await recall.ask("/api/add", { address: "example/tidepool" });
+    await Bun.sleep(wait);
+    await recall.ask(`/api/source/${id}`, undefined, "DELETE");
+    for (let i = 0; i < 60 && (await recall.ask("/api/add", { address: "example/tidepool-x" })).error; i++) await Bun.sleep(50);
+    for (let i = 0; i < 100; i++) { const { error } = await recall.ask("/api/add", { address: "example/tidepool" }); if (!error) break; await Bun.sleep(50); }
+    const again = (await recall.settle()).sources.find((s: any) => s.key === "example/tidepool");
+    expect((await recall.find("MAX_WAITING_BATCHES")).results).toHaveLength(1);
+    await recall.ask(`/api/source/${again.id}`, undefined, "DELETE");
+    for (let i = 0; i < 100 && (await recall.ask("/api/state")).pieces; i++) await Bun.sleep(50);
+    expect((await recall.ask("/api/state")).pieces).toBe(0);
+  }
+}, 60_000);
+
+test("a site that's away for long is still looked at when it's back", async () => {
+  const pages = mkdtempSync(join(tmpdir(), "recall-pages-"));
+  const stand = also(web({ pages }));
+  const recall = also(await start({ RECALL_TEST_HOSTS: stand.host }));
+  const { id } = await recall.ask("/api/add", { address: `${stand.url}/a.html` });
+  const look = async () => { const s = await recall.settle(); return s.sources.find((x: any) => x.id === id); };
+  await look();
+  await recall.stop();
+  const db = new Database(join(recall.data, "recall.db"));
+  let last = recall;
+  for (let i = 0; i < 7; i++) {
+    db.run("UPDATE sources SET next = 1 WHERE kind = 'page'");
+    if (i === 6) writeFileSync(join(pages, "a.html"), "<title>Quokkas</title><p>They smile a great deal, and nobody knows why.");
+    last = also(await start({ RECALL_TEST_HOSTS: stand.host }, recall.data));
+    await Bun.sleep(150);
+    const s = (await last.settle()).sources.find((x: any) => x.id === id);
+    expect([i, s.state]).toEqual([i, i === 6 ? "ready" : "failed"]);
+    await last.stop();
+  }
+  db.close();
+}, 60_000);
+
+test("a download that broke off is fetched whole the next time, though it's the same", async () => {
+  const stand = also(web());
+  let short = true;
+  const github = also(Object.assign(Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path.endsWith("HEAD.tar.gz")) return Response.redirect(`http://127.0.0.1:${github.port}/tar/${stand.commit}`, 302);
+    const body = await (await fetch(`${stand.url}/tar/${stand.commit}`)).bytes();
+    return new Response(short ? body.slice(0, body.length * 0.7) : body);
+  } }), {}));
+  const recall = also(await start({ RECALL_TEST_HOSTS: `127.0.0.1:${github.port}`, RECALL_TEST_GITHUB: `http://127.0.0.1:${github.port}` }));
+  const { id } = await recall.ask("/api/add", { address: "example/tidepool" });
+  const first = (await recall.settle()).sources.find((s: any) => s.id === id);
+  expect([first.note.includes("damaged"), first.docs < 55]).toEqual([true, true]);
+  short = false;
+  await recall.ask(`/api/source/${id}`, { refresh: true });
+  const then = (await recall.settle()).sources.find((s: any) => s.id === id);
+  expect([then.note, then.docs]).toEqual(["", 55]);
+}, 30_000);
+
+test("an embeddings server that says 429 for a while costs nothing for good", async () => {
+  let up = true;
+  const real = also(embeddings({ dims: 64 }));
+  const gate = also(Object.assign(Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async (req) => (up ? fetch(`http://${real.host}/v1/embeddings`, { method: "POST", body: await req.text() }) : new Response("slow down", { status: 429 })) }), {}));
+  const recall = also(await start({ RECALL_EMBEDDINGS: `127.0.0.1:${gate.port}` }));
+  await recall.ask("/api/note", { text: "First." });
+  await recall.settle(true);
+  up = false;
+  for (let i = 0; i < 20; i++) await recall.ask("/api/note", { text: `Note ${i}` });
+  await Bun.sleep(1500);
+  expect((await recall.ask("/api/state")).unlearned).toBe(20);
+  up = true;
+  expect((await recall.settle(true, 20_000)).unlearned).toBe(0);
+  const db = new Database(join(recall.data, "recall.db"), { readwrite: true });
+  expect(db.query("SELECT count(*) AS n FROM vectors").get()).toEqual({ n: 21 });
+  db.close();
+}, 40_000);
 
 test("another site can't write here", async () => {
   const recall = also(await start());
   const post = (site: string) => fetch(`${recall.url}/api/note`, { method: "POST", headers: { "sec-fetch-site": site }, body: JSON.stringify({ text: "hello there" }) }).then((r) => r.status);
   expect([await post("cross-site"), await post("same-site"), await post("same-origin")]).toEqual([403, 403, 200]);
+  const from = (origin: string) => fetch(`${recall.url}/api/note`, { method: "POST", headers: { origin }, body: JSON.stringify({ text: "hello there" }) }).then((r) => r.status);
+  expect([await from("http://evil.example"), await from(recall.url)]).toEqual([403, 200]);
 });

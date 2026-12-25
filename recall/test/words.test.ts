@@ -9,13 +9,16 @@ test("an identifier is found whole, by its parts, and however it's joined", () =
   for (const written of ["min_bar", "minBar", "min-bar", "MIN_BAR"]) expect(words(written)).toEqual(["min", "bar", "minbar"]);
   expect(words("parseHTTPResponse")).toEqual(["parse", "http", "response", "parsehttpresponse"]);
   expect(words("v3.1.1")).toEqual(["v3", "1", "1", "v3.1.1", "3.1.1"]);
-  expect(words("LV460i E04")).toEqual(["lv460i", "e04"]);
+  expect(words("LV460i E04")).toEqual(["lv", "460i", "lv460i", "e04"]);
+  // Apart or together, a number and its unit are one word.
+  for (const written of ["18mm", "18 mm", "18\u00a0mm"]) expect(words(written)).toEqual(["18", "mm", "18mm"]);
+  expect(words("LV 450 in 2026, £1,250")).toEqual(["lv", "450", "lv450", "in", "2026", "1", "250", "1250"]);
 });
 
 test("accents, apostrophes and scripts without spaces", () => {
   expect(words("Müller’s don't l'eau Straße")).toEqual(["muller", "dont", "eau", "strasse"]);
-  expect(words("避難場所")).toEqual(["避難", "難場", "場所"]);
-  expect(words("E04エラー")).toEqual(["e04", "エラ", "ラー"]);
+  expect(words("避難場所")).toEqual(["避難", "難場", "場所", "所"]);
+  expect(words("E04エラー")).toEqual(["e04", "エラ", "ラー", "ー"]);
 });
 
 test("every word's place is its own", () => {

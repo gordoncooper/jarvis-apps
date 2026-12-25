@@ -6,6 +6,7 @@ import { createReadStream } from "node:fs";
 import { createGunzip, createInflateRaw, createBrotliDecompress, createInflate } from "node:zlib";
 import { MAX_PAGE, MAX_REPO_FILE, MAX_REPO_FILES, MAX_REPO_TEXT, MAX_TEXT, MAX_UNPACKED, Unreadable } from "./config.ts";
 import { readHtml } from "./html.ts";
+import { decoded } from "./net.ts";
 import { clean, Outline, split, typeOf, type Piece, type Type } from "./pieces.ts";
 
 export type Row = [text: string, trail: string, loc: number, at: number];
@@ -14,7 +15,7 @@ export type Line =
   | { rows: Row[] }
   | { end: { outline: string; lines: number; note: string } }
   | { total: number }
-  | { skipped: Record<string, number>; examples: Record<string, string[]>; note: string }
+  | { skipped: Record<string, number>; examples: Record<string, string[]>; note: string; again: boolean }
   | { problem: string };
 
 const mb = (n: number) => `${Math.max(1, Math.round(n / 1048576))} MB`;
@@ -114,6 +115,7 @@ async function plain(bytes: Uint8Array, name: string, type: Type, size = bytes.l
   const text = clean(html ? html.text : raw);
   if (html && !/[\p{L}\p{N}]/u.test(text)) throw new Unreadable("There's no text in the page itself. It's probably put together by a script in a browser, which Recall doesn't run.");
   mustRead(text);
+  hash ||= Bun.hash(text).toString(36);
   await say({ doc: { key: name, title: clean(html?.title || "") || titleOf(text, type, base(name)), type, hash, bytes: size } });
   const doc = new Doc(type);
   await doc.add(text);
@@ -129,7 +131,7 @@ async function page(path: string, url: string, mime: string, packed: string): Pr
     [bytes, cut] = await upTo(createReadStream(path).pipe(via), MAX_PAGE);
   } else bytes = await Bun.file(path).bytes();
   const start = new TextDecoder("latin1").decode(bytes.slice(0, 3000));
-  const name = decodeURIComponent(base(new URL(url).pathname).replace(/%(?![0-9a-f]{2})/gi, "%25")) || new URL(url).hostname;
+  const name = decoded(base(new URL(url).pathname)) || new URL(url).hostname;
   if (start.includes("%PDF-")) return pdf(bytes, name);
   const kind = mime.split(";")[0].trim().toLowerCase();
   const charset = /charset=["']?([\w-]+)/i.exec(mime)?.[1] ?? "";
@@ -386,7 +388,7 @@ const LOCK = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm
 
 async function repo(path: string, under: string): Promise<void> {
   const skipped: Record<string, number> = {}, examples: Record<string, string[]> = {};
-  let note = "";
+  let note = "", again = false;
   const skip = (why: string, name: string) => { skipped[why] = (skipped[why] ?? 0) + 1; if ((examples[why] ??= []).length < 5) examples[why].push(name.slice(0, 200)); return false; };
   /** The path inside the repository, or "" for one that can't be. */
   const inside = (name: string) => {
@@ -420,7 +422,8 @@ async function repo(path: string, under: string): Promise<void> {
     })) { /* nothing is read yet */ }
   } catch (error) {
     if (!seen) throw new Unreadable("What came back isn't a repository's archive.");
-    note = (error as Error).message === "too much" ? "It unpacks to more than Recall takes, so the rest was left." : "The download was damaged, so part of it is missing.";
+    again = (error as Error).message !== "too much";
+    note = !again ? "It unpacks to more than Recall takes, so the rest was left." : "The download was damaged, so part of it is missing.";
   }
   if (!seen) throw new Unreadable(under ? `There's nothing under ${under} in that repository.` : "What came back isn't a repository's archive.");
   if (!total) throw new Unreadable("There's no text or code in it that Recall reads.");
@@ -438,8 +441,8 @@ async function repo(path: string, under: string): Promise<void> {
         await plain(bytes, key, type, bytes.length, "", Bun.hash(bytes).toString(36));
       } catch (error) { if (!(error instanceof Unreadable)) throw error; skip("not text", key); }
     }
-  } catch (error) { if (!files) throw error; note ||= "The download was damaged, so part of it is missing."; }
-  await say({ skipped, examples, note });
+  } catch (error) { if (!files) throw error; if (!note) { note = "The download was damaged, so part of it is missing."; again = true; } }
+  await say({ skipped, examples, note, again });
 }
 
 function count10(bytes: Uint8Array): number { let n = 0; for (const b of bytes) if (b === 10) n++; return n; }

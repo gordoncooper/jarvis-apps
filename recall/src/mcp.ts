@@ -20,9 +20,10 @@ export const TOOLS = [
   {
     name: "search", title: "Search the library",
     description:
-      "Find passages in the person's own library: their notes, saved files, repositories and web pages. It matches words and meaning together, so a plain question, a few key words, an error code, an identifier, or an \"exact phrase\" in double quotes all work, and typing slips are forgiven. " +
-      "Returns the best passages in full, best first, each with an `id` for `read`, its title, where it's from, and when it last changed: when two disagree, trust the newer. " +
-      "Ask one thing at a time; for a question with two parts, search twice. If nothing fits, it says so: try other words once, then tell the person it isn't in there rather than guessing.",
+      "Find passages in the person's own library: their notes, saved files, repositories and web pages. It matches words and meaning together: a few key words work best, a plain question works too, and so does an error code, an identifier, or an \"exact phrase\" in double quotes. Slips are forgiven. " +
+      "Returns the best passages in full, best first, each with an `id` for `read`, its title, where it's from, and which of your words it has. It says which words are nowhere in the library, and where the weaker matches begin. " +
+      "When two passages disagree, go by the dates written in them, and check for a later note that replaces an older one: the date in the heading is when a note was last written, but for files and pages only when Recall got them. " +
+      "Ask one thing at a time. Documents may be in other languages: if you expect one, search in that language too. If nothing fits, try other words once, then tell the person it isn't in there rather than guessing.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["query"],
       properties: {
@@ -37,23 +38,23 @@ export const TOOLS = [
     name: "read", title: "Read a document",
     description:
       "Open a document at a passage, with what stands before and after it. Use it after `search` when a passage is cut off, refers to something nearby, or you need the whole document. " +
-      "Give the `id` as `search` or `list` shows it: 214:7 opens document 214 around its passage 7, and 214 opens it from the start. Returns up to about 1,500 words, and the `id` that carries on from there.",
+      "Give the `id` as `search` or `list` shows it: 214 opens document 214 from its start, 214:7 opens it around its passage 7. Returns up to about 1,500 words, and at the end the `id` to read on with, such as 214:15+.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["id"],
-      properties: { id: { type: "string", pattern: "^\\d+(:\\d+)?$", description: "The id from `search` or `list`, such as 214:7 or 214." } },
+      properties: { id: { type: "string", description: "What stands after \"id\" in an answer of `search` or `list`, such as 214 or 214:7." } },
     },
     annotations: { title: "Read a document", ...only },
   },
   {
     name: "list", title: "List what's in the library",
     description:
-      "Show what the library holds. Without arguments: its sources, each with its number, kind, size and how fresh it is. With `source`: the documents in that one, newest first for notes and files, by path for a repository, 100 at a time. " +
-      "To find something by what it says, use `search`; this is for seeing what there is, or finding a document by its name.",
+      "Show what the library holds. Without arguments: its sources, each with its number and how much is in it. With `source`: the documents in that one, newest first for notes and files, by path for a repository, 100 at a time. With `name`: every document that has it in its name or path. " +
+      "To find something by what it says, use `search`; this is for seeing what there is.",
     inputSchema: {
       type: "object", additionalProperties: false,
       properties: {
         source: { type: "integer", description: "A source's number, to list its documents." },
-        name: { type: "string", maxLength: 200, description: "With `source`: only documents whose name or path contains this." },
+        name: { type: "string", maxLength: 200, description: "Only documents whose name or path contains this." },
         page: { type: "integer", minimum: 1, default: 1, description: "With `source`: which hundred." },
       },
     },
@@ -70,7 +71,9 @@ export async function mcp(req: Request, tools: Tools): Promise<Response> {
   let body: Rpc | Rpc[];
   try { body = (await req.json()) as Rpc | Rpc[]; } catch { return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "That isn't JSON." } }, { status: 400 }); }
   if (Array.isArray(body)) {
-    const all = (await Promise.all(body.slice(0, 50).map((one) => answer(one, req.headers, tools)))).filter((a) => a.body).map((a) => a.body);
+    if (body.length > 20) return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "At most 20 requests at once." } }, { status: 400 });
+    const all: object[] = [];
+    for (const one of body) { const { body: said } = await answer(one, req.headers, tools); if (said) all.push(said); }
     return all.length ? Response.json(all) : new Response(null, { status: 202 });
   }
   const { status, body: out } = await answer(body, req.headers, tools);

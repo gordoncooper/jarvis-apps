@@ -65,7 +65,8 @@ function head() {
   if (at !== undefined) $("kinds").querySelector(`[data-kind="${at}"]`)?.focus();
   put($("aside"),
     only && h("p", `Only in ${only.title}. `, h("button.t", { type: "button", onclick: () => { want.source = ""; address(); run(false); } }, "Look everywhere")),
-    got?.instead.length > 0 && h("p", got.instead.slice(0, 3).map(([typed, near]) => `“${typed}” isn't in here, so this is “${near}”. `)));
+    got?.instead.length > 0 && h("p", got.instead.slice(0, 3).map(([typed, near]) => `“${typed}” isn't in here, so this is “${near}”. `)),
+    got?.last && !typed && got.absent.length > 0 && rows.length > 0 && h("p", `${got.absent.slice(0, 3).map((w) => `“${w}”`).join(", ")} ${got.absent.length > 1 ? "are" : "is"} nowhere in here.`));
   foot();
 }
 

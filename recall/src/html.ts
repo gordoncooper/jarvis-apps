@@ -35,6 +35,7 @@ export function readHtml(html: string): { title: string; text: string } {
     }
   };
 
+  const open = new Set<string>(); // elements that never end, so their end is looked for only once
   for (let i = 0; i < html.length; ) {
     const lt = html.indexOf("<", i);
     const chars = html.slice(i, lt < 0 ? html.length : lt);
@@ -63,7 +64,8 @@ export function readHtml(html: string): { title: string; text: string } {
     if (RAW.has(name)) {
       const re = new RegExp(`</${name}[\\s>/]`, "ig");
       re.lastIndex = i;
-      const stop = re.exec(html);
+      const stop = open.has(name) ? null : re.exec(html);
+      if (!stop) open.add(name);
       if (name === "title" && !title && !top().skip) title = entities(html.slice(i, stop ? stop.index : html.length)).replace(/\s+/g, " ").trim().slice(0, 300);
       if (!stop) { if (name === "title") continue; break; }
       i = html.indexOf(">", stop.index) + 1 || html.length;

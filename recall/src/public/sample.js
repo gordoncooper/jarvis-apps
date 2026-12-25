@@ -252,7 +252,7 @@ function shown(ask, meaning, last) {
     ...seen(f.d), seq: f.p.seq, loc: f.p.loc, at: f.p.at, trail: f.p.trail, ...excerpt(f.p.text, f.r.hits, f.d.type === "code"), light: f.by === "meaning" ? 3 : f.lit, by: f.by, found: f.r.found, missing: f.r.missing, how: f.r.how,
     more: rest.slice(0, 6).map((m) => ({ seq: m.p.seq, loc: m.p.loc, at: m.p.at, trail: m.p.trail, ...excerpt(m.p.text, m.r.hits, false, 110), by: m.by })),
   }));
-  return { q: query.text, results, kinds, instead, meaning, ms: 1, last };
+  return { q: query.text, results, kinds, instead, absent: [], meaning, ms: 1, last };
 }
 
 export default {
@@ -262,7 +262,7 @@ export default {
     return { version, docs: docs.length, pieces: 99, unlearned: 0, embeddings: true, learning: true, model: true, said: "", sources: counted };
   },
   async find(ask, heard, signal) {
-    if (!ask.q.trim()) return heard({ q: "", results: [], kinds: {}, instead: [], meaning: false, ms: 0, last: true });
+    if (!ask.q.trim()) return heard({ q: "", results: [], kinds: {}, instead: [], absent: [], meaning: false, ms: 0, last: true });
     heard(shown(ask, false, false));
     await later(120, signal);
     heard(shown(ask, true, true));

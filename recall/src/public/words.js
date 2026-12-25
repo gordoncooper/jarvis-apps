@@ -2,10 +2,12 @@
 // How text becomes the words search compares. The server indexes, ranks and marks with this file, and so does the
 // page, so what is marked is always what matched.
 
-const JOINED = /[\p{L}\p{N}\p{M}]{1,64}(?:[._:/@'’-][\p{L}\p{N}\p{M}]{1,64}){0,9}/gu;
+const JOINED = /[\p{L}\p{N}\p{M}]{1,64}(?:(?:[._:/@'’-]|(?<=\d),(?=\d{3}(?!\d)))[\p{L}\p{N}\p{M}]{1,64}){0,9}|\p{Extended_Pictographic}/gu;
 const PLAIN = /^(?:[A-Za-z]?[a-z]*|[A-Z]+|[0-9]+)$/;
 const ASCII = /^[\x00-\x7f]*$/;
 const CAMEL = /[a-z0-9][A-Z][a-z]|[a-z][A-Z]|[A-Z]{2}[a-z]{2}/;
+// 18mm and LV450, which others write as 18 mm and LV 450. A code of one letter, E04, stays one word.
+const MIXED = /^(?:(\d+)([A-Za-z]{1,4})|([A-Za-z]{2,5})(\d+[A-Za-z]?))$/;
 const CAMEL_PART = /[A-Z]+(?![a-z])\d*|[A-Z]?[a-z]+\d*|\d+/g;
 // Scripts written without spaces: every two neighbouring characters are a word.
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー]+/gu;
@@ -20,15 +22,25 @@ export function fold(s) {
 }
 
 /**
- * Calls `fn(word, start, end, whole)` for each word. A joined one (min_bar, readBar, 3.1.1, BP-12) gives its parts,
- * then the whole with `whole` true, dashes and underscores out, so min_bar, min-bar and minBar are one word.
- * @param {string} text @param {(word: string, start: number, end: number, whole: boolean) => void} fn
+ * Calls `fn(word, start, end, whole)` for each word. A joined one (min_bar, readBar, 3.1.1, BP-12, LV450) gives its
+ * parts, then the whole with `whole` true, dashes and underscores out, so min_bar, min-bar and minBar are one word. A
+ * number and its unit, or a maker's letters and a number, are one word too: 18 mm and LV 450. `loose` is for a query,
+ * where letters may be the maker's though they're small.
+ * @param {string} text @param {(word: string, start: number, end: number, whole: boolean) => void} fn @param {boolean} [loose]
  */
-export function eachWord(text, fn) {
+export function eachWord(text, fn, loose = false) {
   const at = new RegExp(JOINED);
+  let raw = "", start = 0;
   for (let m; (m = at.exec(text)); ) {
-    if (PLAIN.test(m[0])) fn(m[0].toLowerCase(), m.index, m.index + m[0].length, false);
-    else joined(m[0], m.index, fn);
+    const now = m[0], from = m.index, to = from + now.length;
+    if (PLAIN.test(now)) fn(now.toLowerCase(), from, to, false);
+    else joined(now, from, fn);
+    if (raw && from === start + raw.length + 1 && now.length < 12 && raw.length < 12 && /[ \u00a0\u202f]/.test(text[from - 1])) {
+      const digits = /^\d/.test(now), before = /^[\d.,]+$/.test(raw);
+      if ((before && /^[A-Za-zµ]{1,3}$/.test(now) && !STOP.has(now.toLowerCase())) || (digits && /^\d+[A-Za-z]?$/.test(now) && (loose ? /^[A-Za-z]{2,5}$/.test(raw) && !STOP.has(raw.toLowerCase()) : /^[A-Z]{2,5}$/.test(raw))))
+        fn(fold(raw + now).replace(/,/g, ""), start, to, true);
+    }
+    raw = now; start = from;
   }
 }
 
@@ -37,7 +49,7 @@ function joined(raw, at, fn) {
   let parts = 0, start = at;
   /** @param {string} s @param {number} from */
   const part = (s, from) => { if (s) { parts++; fn(fold(s), from, from + s.length, false); } };
-  for (const bit of raw.split(/[._:/@-]/)) {
+  for (const bit of raw.split(/[._:/@,-]/)) {
     const [word, skipped] = withoutApostrophe(bit);
     const from = start + skipped;
     start += bit.length + 1;
@@ -45,17 +57,19 @@ function joined(raw, at, fn) {
     for (const m of word.matchAll(UNSPACED)) {
       part(word.slice(last, m.index), from + last);
       const chars = m[0];
-      if (chars.length === 1) part(chars, from + m.index);
       for (let i = 0; i + 1 < chars.length; i++) part(chars.slice(i, i + 2), from + m.index + i);
+      // The last one alone too, so a single character is found wherever it stands.
+      part(chars.slice(-1), from + m.index + chars.length - 1);
       last = m.index + chars.length;
       parts = -Infinity; // no `whole` for these
     }
-    const rest = word.slice(last);
-    if (CAMEL.test(rest)) for (const m of rest.matchAll(CAMEL_PART)) part(m[0], from + last + m.index);
+    const rest = word.slice(last), mixed = MIXED.exec(rest);
+    if (mixed) { const a = mixed[1] ?? mixed[3], b = mixed[2] ?? mixed[4]; part(a, from + last); part(b, from + last + a.length); }
+    else if (CAMEL.test(rest)) for (const m of rest.matchAll(CAMEL_PART)) part(m[0], from + last + m.index);
     else part(rest, from + last);
   }
   if (parts < 2) return;
-  const whole = fold(raw.replace(/[-_'’]/g, ""));
+  const whole = fold(raw.replace(/[-_'’,]/g, ""));
   if (whole.length > 64) return;
   fn(whole, at, at + raw.length, true);
   if (/^v\d/.test(whole)) fn(whole.slice(1), at + 1, at + raw.length, true);
@@ -131,11 +145,14 @@ export function indexed(text) {
 }
 
 const STOP = new Set(("a an and any are as at be been being but by can could did do does doing done for from had has have having he her hers him his how i if in into is it its " +
-  "just me my of on or our ours she should so some such than that the their theirs them then there these they this those to too us was we were what when where which who whom whose why will with would you your yours " +
+  "just me my not of on or our ours she should so some such than that the their theirs them then there these they this those to too us was we were what when where which who whom whose why will with would you your yours " +
   "about also am im ive id ill dont doesnt didnt isnt wasnt cant couldnt wont wouldnt lets please tell show find give know anyone anything something someone thing things got get gets " +
   "much many often ever again really actually need want like say says said mean means").split(" "));
 
-/** @typedef {{w: string, s: string, whole: boolean, prefix: boolean, parts: number[], alts: string[], weight: number, idf: number, known: boolean, start: number}} Term */
+/** @param {string} word lower case */
+export const isStop = (word) => STOP.has(word);
+
+/** @typedef {{w: string, s: string, whole: boolean, prefix: boolean, parts: number[], alts: string[], weight: number, idf: number, known: boolean, start: number, raw: string}} Term */
 /** @typedef {{text: string, terms: Term[], phrases: string[]}} Query */
 
 /**
@@ -148,12 +165,13 @@ export function parse(text, typing = false) {
   /** @type {Term[]} */
   let terms = [];
   eachWord(text, (w, start, end, whole) => {
-    const last = typing && end === text.length;
+    // Half a word while it's typed; and a single character of a script without spaces begins longer ones.
+    const last = (typing && end === text.length) || (w.length === 1 && HAS_UNSPACED.test(w));
     /** @type {number[]} */
     const parts = [];
     if (whole) terms.forEach((t, i) => { if (t.start >= start && !t.whole) parts.push(i); });
-    terms.push({ w, s: stem(w), whole, prefix: last, parts, alts: [], weight: 1, idf: 1, known: true, start });
-  });
+    terms.push({ w, s: stem(w), whole, prefix: last, parts, alts: [], weight: 1, idf: 1, known: true, start, raw: text.slice(start, end) });
+  }, true);
   // A stop word counts only where there is nothing else, but the word being typed may become another one.
   const kept = terms.filter((t) => !STOP.has(t.w));
   const chosen = kept.length ? kept : terms;

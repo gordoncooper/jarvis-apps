@@ -10,7 +10,7 @@ const SHORT = 160;
 
 /** Text as it is kept: one kind of line end, no control characters, and nothing invisible that would split a word. */
 export function clean(text: string): string {
-  return text.toWellFormed().replace(/\r\n?/g, "\n").replace(/[\0-\x08\x0b\x0c\x0e-\x1f\x7f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, (c) => (c === "\u2028" || c === "\u2029" || c === "\f" || c === "\v" ? "\n" : ""));
+  return text.toWellFormed().replace(/\r\n?/g, "\n").replace(/[\0-\x08\x0b\x0c\x0e-\x1f\x7f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb]/g, (c) => (/[\u2028\u2029\f\v]/.test(c) ? " " : ""));
 }
 
 export function typeOf(name: string): Type | null {

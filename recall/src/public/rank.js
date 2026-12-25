@@ -45,7 +45,7 @@ export function read(piece, q, match) {
   eachWord(piece.text, (word, s, e, whole) => {
     if (!whole) words++;
     const m = match(word);
-    if (!m) return;
+    if (!m || !q.terms[m[0]].weight) return;
     hits.push({ t: m[0], level: m[1], s, e, i: words });
     if (m[1] > best[m[0]]) best[m[0]] = m[1];
     count[m[0]] += m[1];
@@ -64,29 +64,31 @@ export function read(piece, q, match) {
   /** @type {string[]} */ const missing = [];
   for (let i = 0; i < n; i++) {
     const t = q.terms[i], worth = t.idf * t.weight;
+    if (!worth) continue;
     all += worth;
     const often = count[i] ? 0.8 + (0.2 * count[i]) / (count[i] + 1 + words / 300) : 0;
     const body = best[i] * often;
     got += worth * Math.min(1.1, Math.max(body, head[i]) + (body && head[i] ? 0.14 : 0));
-    // The parts of a joined word that was found whole are found with it.
     const seen = body > 0 || head[i] > 0;
     if (seen) covered += worth;
-    if (!t.whole) (seen ? found : missing).push(q.text.slice(t.start).match(/^[\p{L}\p{N}\p{M}'’]+/u)?.[0] ?? t.w);
+    // A joined word that is somewhere in the library stands for its parts, which then weigh little.
+    if (t.weight === 1) (seen ? found : missing).push(t.raw);
   }
   if (!all) return { score: 0, cover: 0, hits, found, missing, how: "none", phrase: false };
   const cover = covered / all;
-  const near = window(hits, n);
+  // Where they stand is asked of the terms that count, not of the parts of a word that was found whole.
+  const main = q.terms.reduce((sum, t) => sum + (t.weight === 1 ? 1 : 0), 0), near = window(hits.filter((h) => q.terms[h.t].weight === 1), n);
   const flat = q.phrases.length || n > 1 ? squash(piece.text) : "";
   const phrase = q.phrases.length ? q.phrases.every((p) => flat.includes(p)) : n > 1 && flat.includes(squash(q.text));
-  const inBody = best.reduce((sum, b) => sum + (b > 0 ? 1 : 0), 0);
+  const inBody = best.reduce((sum, b, i) => sum + (b > 0 && q.terms[i].weight === 1 ? 1 : 0), 0);
   let score = (got / all) * (0.55 + 0.45 * cover);
-  if (near.terms > 1) score += 0.16 * cover * (near.terms / Math.max(near.terms, near.width)) * (near.terms / n);
+  if (near.terms > 1) score += 0.16 * cover * (near.terms / Math.max(near.terms, near.width)) * (near.terms / main);
   if (phrase) score += 0.12;
   if (piece.text.length < 60) score *= 0.94;
   /** @type {Read["how"]} */
   let how = "none";
   if (hits.length || cover) {
-    if (inBody < found.length && inBody < n) how = missing.length && inBody ? "passage" : "heading";
+    if (inBody < found.length) how = missing.length && inBody ? "passage" : "heading";
     else if (near.width <= near.terms + 1) how = "together";
     else how = /[.!?。！？]["'’”)]*\s|\n\s*\n/.test(piece.text.slice(near.s, near.e)) ? "passage" : "sentence";
   }

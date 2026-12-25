@@ -35,51 +35,65 @@ function thread(file: string, heard: (event: Reply) => void) {
   };
 }
 
-let fresh = false;
+let fresh = false, learning = false;
 const finder = thread("./find.ts", () => {});
 const keeper = thread("./keeper.ts", (event) => {
   if (event.event === "changed") fresh = false;
   else if (event.event === "learned") finder.tell("learned", (event as { rows?: unknown }).rows);
   else if (event.event === "dropped") finder.tell("dropped", (event as { pieces?: unknown }).pieces);
+  else if (event.event === "learning") learning = (event as { on?: boolean }).on ?? false;
   else if (event.event === "forget") { finder.tell("forget"); meant.clear(); style = (event as { style?: number }).style ?? 0; }
 });
 
 // --- Finding ----------------------------------------------------------------------------------------------------------
 
-/** Searches go to the finder one at a time, so one that nobody waits for any more never runs. */
-let line: Promise<unknown> = Promise.resolve();
+/** Searches go to the finder one at a time, the page's before other apps', and one nobody waits for any more never runs. */
+const line: { op: string; ask: Ask; signal?: AbortSignal; done: (value: never) => void; fail: (error: unknown) => void }[] = [];
+let finding = false;
 function findNow<T>(op: "shown" | "passages", ask: Ask, signal?: AbortSignal): Promise<T | null> {
-  const mine = line.then(() => (signal?.aborted ? null : finder.call<T>(op, ask)));
-  line = mine.catch(() => {});
-  return mine;
+  return new Promise((done, fail) => {
+    const mine = { op, ask, signal, done, fail }, at = ask.shared ? -1 : line.findIndex((l) => l.ask.shared);
+    if (at < 0) line.push(mine); else line.splice(at, 0, mine);
+    void next();
+  });
+}
+async function next(): Promise<void> {
+  if (finding) return;
+  finding = true;
+  for (let one; (one = line.shift()); ) {
+    if (one.signal?.aborted) one.done(null as never);
+    else await finder.call(one.op, one.ask).then(one.done as (value: unknown) => void, one.fail);
+  }
+  finding = false;
 }
 
 const meant = new Map<string, Float32Array>();
 /** How this model wants its questions; the keeper finds out when it meets a new one. */
 let style = (JSON.parse(get<string>(db, "scale") ?? "{}") as { style?: number }).style ?? 0;
-let pace = 60, scan = 20, failing = 0, asking: Promise<unknown> = Promise.resolve(), newest = "";
-/** What a query means, or null where that can't be had soon. While someone types only the newest is asked for. */
-async function meaning(q: string, ms = 4000, typing = false): Promise<Float32Array | null> {
-  q = q.trim();
-  if (!EMBEDDINGS || !q || Date.now() < failing) return null;
+let pace = 60, scan = 20, failing = 0, asking: Promise<unknown> = Promise.resolve();
+/** What a query means, or null where that can't be had soon. One is asked at a time while someone types, and only if it's still wanted. */
+async function meaning(q: string, ms = 4000, typing?: AbortSignal): Promise<Float32Array | null> {
+  q = q.trim().slice(0, 600);
+  const away = () => !EMBEDDINGS || !q || (failing > Date.now() && failing < Date.now() + 6000);
+  if (away()) return null;
   const had = meant.get(q);
   if (had) return had;
-  newest = q;
-  if (typing) { await asking; if (newest !== q) return null; }
-  keeper.tell("hush");
-  const start = performance.now();
-  const now = embed([(STYLES[style] ?? STYLES[0])(q.slice(0, 600))], ms);
-  asking = now.catch(() => {});
-  try {
-    const [v] = await now;
-    pace = pace * 0.7 + (performance.now() - start) * 0.3;
-    if (meant.size > 300) meant.delete(meant.keys().next().value!);
-    meant.set(q, v);
-    return v;
-  } catch (error) {
-    if (!(error instanceof NoAnswer)) console.error(error);
-    failing = Date.now() + 5000;
-    return null;
+  if (typing) { const before = asking; let done = () => {}; asking = new Promise<void>((go) => { done = go; }); await before; if (typing.aborted || away()) { done(); return null; } return one().finally(done); }
+  return one();
+  async function one(): Promise<Float32Array | null> {
+    keeper.tell("hush");
+    const start = performance.now();
+    try {
+      const [v] = await embed([(STYLES[style] ?? STYLES[0])(q)], ms);
+      pace = pace * 0.7 + (performance.now() - start) * 0.3;
+      if (meant.size > 300) meant.delete(meant.keys().next().value!);
+      meant.set(q, v);
+      return v;
+    } catch (error) {
+      if (!(error instanceof NoAnswer)) console.error(error);
+      failing = Date.now() + 5000;
+      return null;
+    }
   }
 }
 
@@ -90,7 +104,7 @@ function findStream(ask: Ask, signal: AbortSignal): Response {
     async start(to) {
       const say = (answer: Answer | null, last: boolean) => { if (answer && !signal.aborted) to.enqueue(lines.encode(JSON.stringify({ ...answer, last }) + "\n")); };
       try {
-        const near = meaning(ask.q, 4000, ask.typing);
+        const near = meaning(ask.q, 4000, ask.typing ? signal : undefined);
         // One answer where the meaning is quick, else the words at once and the rest behind.
         let v: Float32Array | null | undefined = pace + scan < 110 ? await Promise.race([near, Bun.sleep(130).then(() => undefined)]) : undefined;
         if (v === undefined && EMBEDDINGS && Date.now() >= failing) { say(await findNow("shown", ask, signal), false); v = await near; }
@@ -104,7 +118,7 @@ function findStream(ask: Ask, signal: AbortSignal): Response {
   }), { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-accel-buffering": "no" } });
 }
 
-type Got = Omit<Found, "read"> & { found: string[]; link: string };
+type Got = { found: (Omit<Found, "read"> & { found: string[]; link: string })[]; instead: [string, string][]; absent: string[] };
 
 // --- Asking -----------------------------------------------------------------------------------------------------------
 
@@ -116,7 +130,7 @@ function askStream(q: string, req: Request): Response {
       const say = (part: object) => { if (!stop.signal.aborted) to.enqueue(lines.encode(JSON.stringify(part) + "\n")); };
       try {
         const name = await model();
-        const found = (await findNow<Got[]>("passages", { q, near: await meaning(q, 8000), most: 10 }, stop.signal)) ?? [];
+        const found = (await findNow<Got>("passages", { q, near: await meaning(q, 8000), most: 10 }, stop.signal))?.found ?? [];
         const passages = found.map((f): Quoted => ({ doc: f.doc, seq: f.seq, loc: f.loc, title: f.title, key: f.key, type: f.type, kind: f.kind, from: f.from, trail: f.trail, text: f.text, changed: f.changed, at: f.at, lines: f.lines, outline: f.outline, link: f.link }));
         say({ passages, model: Boolean(name) });
         if (!found.length) say({ end: "none", left: 0, dropped: 0 });
@@ -145,7 +159,7 @@ function status(): object {
   const unlearned = (db.query("SELECT count(*) AS n FROM unlearned").get() as { n: number }).n;
   state = {
     version, pieces, docs: sources.reduce((sum, s) => sum + s.docs, 0), unlearned,
-    embeddings: Boolean(EMBEDDINGS), learning: Boolean(EMBEDDINGS) && Date.now() >= failing, model: Boolean(MODEL), said: get<string>(db, "said") ?? "",
+    embeddings: Boolean(EMBEDDINGS), learning, model: Boolean(MODEL), said: get<string>(db, "said") ?? "",
     sources: sources.map(({ id, kind, key, title, shared, state, problem, note, added, checked, changed, total, done, skipped, docs, pieces, failed, waiting, noted }) => ({ id, kind, key, title, shared: Boolean(shared), state, problem, note, added, checked, changed, total, done, skipped: skipped ? JSON.parse(skipped) : null, docs, pieces, failed, waiting, noted })),
   };
   made = performance.now(); cost = made - start;
@@ -168,64 +182,93 @@ function documents(source: number, text: string, page: number, size: number): { 
 // --- The tools for other apps -------------------------------------------------------------------------------------------
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const KIND: Record<string, string> = { notes: "note", files: "file", repo: "repository", page: "web page" };
-const place = (p: { type: string; loc: number; trail: string }) => [p.type === "pdf" ? `page ${p.loc}` : p.type === "code" ? `line ${p.loc}` : "", p.trail].filter(Boolean).join(", ");
-const hidden = () => (db.query("SELECT count(*) AS n FROM sources s WHERE state <> 'gone' AND shared = 0 AND EXISTS (SELECT 1 FROM docs WHERE source = s.id AND state = 'ready')").get() as { n: number }).n;
-const unshared = () => { const n = hidden(); return n ? `\n\n${n === 1 ? "One source isn't" : `${n} sources aren't`} shared with other apps, so what's in ${n === 1 ? "it" : "them"} isn't searched here. The person can change that in Recall, under Sources.` : ""; };
-const whole = (value: unknown, name: string, least = 1, most = 2 ** 31) => { const n = typeof value === "string" ? Number(value) : value; if (!Number.isInteger(n) || (n as number) < least || (n as number) > most) throw new Asked(`\`${name}\` has to be a whole number from ${least}${most < 2 ** 31 ? ` to ${most}` : ""}.`); return n as number; };
+/** A name on one line, with nothing in it that could pass for the next part of the line. */
+const name = (text: string, most = 160) => text.replace(/[\s|<>\p{C}]+/gu, " ").trim().slice(0, most).toWellFormed();
+const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString("en")} ${n === 1 ? one : more}`;
+const what = (d: { kind: string; from: string; url: string; key: string; title: string }) => d.kind === "notes" ? "note" : d.kind === "files" ? `file${d.key === d.title ? "" : ` ${name(d.key)}`}` : d.kind === "page" ? `web page ${name(d.url, 300)}` : `repository ${name(d.from)}${d.key === d.title ? "" : `, ${name(d.key, 300)}`}`;
+/** Only a note's date is when it was last written. The others are when Recall got them, or got them last. */
+const since = (d: { kind: string; changed: number }) => `${d.kind === "notes" ? "written" : d.kind === "files" ? "added" : "read"} ${day(d.changed)}`;
+const place = (p: { type: string; loc: number; trail: string; title: string }) => [p.type === "pdf" ? `page ${p.loc}` : p.type === "code" ? `line ${p.loc}` : "", p.trail === p.title ? "" : name(p.trail)].filter(Boolean).join(", ");
+const unshared = () => {
+  const { n } = db.query("SELECT count(*) AS n FROM sources s WHERE state <> 'gone' AND shared = 0 AND EXISTS (SELECT 1 FROM docs WHERE source = s.id AND state = 'ready')").get() as { n: number };
+  return n ? `\n\nThere's more in Recall that isn't shared with other apps, so it isn't searched here. The person can change that in Recall, under Sources.` : "";
+};
+const whole = (value: unknown, name: string, least = 1, most = Infinity) => { const n = typeof value === "string" && value.trim() ? Number(value) : value; if (!Number.isInteger(n) || (n as number) < least) throw new Asked(`\`${name}\` has to be a whole number from ${least}${most < Infinity ? ` to ${most}` : ""}.`); return Math.min(n as number, most); };
+/** Nothing passed over in silence: a name that isn't one of the tool's is said, with what there is. */
+const known = (args: Record<string, unknown>, tool: string, ...names: string[]) => { const odd = Object.keys(args).filter((k) => !names.includes(k)); if (odd.length) throw new Asked(`\`${tool}\` has no \`${name(odd[0], 40)}\`. It takes ${names.map((n) => `\`${n}\``).join(", ")}.${tool === "read" ? " To read on, use the id at the end of the last answer." : ""}`); };
 const sharedSource = (value: unknown) => {
-  const id = whole(value, "source");
-  const s = db.query("SELECT * FROM sources WHERE id = ? AND state <> 'gone' AND shared = 1").get(id) as Source | null;
-  if (!s) throw new Asked(`There's no source ${id} that's shared with you. \`list\` without arguments shows them.`);
+  const s = db.query("SELECT * FROM sources WHERE state <> 'gone' AND shared = 1 AND (id = ?1 OR lower(title) = lower(?1)) LIMIT 1").get(String(value ?? "").trim()) as Source | null;
+  if (!s) throw new Asked(`There's no source ${name(String(value), 60)} here. \`source\` is a number that \`list\` without arguments shows.`);
   return s;
 };
 
 const tools: Tools = {
-  async search({ query, limit = 6, source }) {
-    if (typeof query !== "string" || !query.trim()) throw new Asked("`query` is missing: say what to look for.");
+  async search(args) {
+    known(args, "search", "query", "limit", "source");
+    const { query, limit = 6, source } = args;
+    if (typeof query !== "string" || !query.trim()) throw new Asked("`query` has to be some text to look for, such as \"boiler E04\".");
     const most = whole(limit, "limit", 1, 20), from = source === undefined || source === null ? undefined : sharedSource(source);
-    const found = (await findNow<Got[]>("passages", { q: query, near: await meaning(query, 3000), shared: true, source: from?.id, most })) ?? [];
-    const learning = (db.query("SELECT count(*) AS n FROM unlearned").get() as { n: number }).n;
-    const behind = EMBEDDINGS && learning > 20 ? `\n\nRecall is still working out the meaning of ${learning.toLocaleString("en")} newer passages. Until then those are found by their words only.` : "";
-    if (!found.length) return `Nothing in ${from ? from.title : "the library"} fits "${query}".${behind}${unshared()}`;
+    const { found, instead, absent } = (await findNow<Got>("passages", { q: query, near: await meaning(query, 3000), shared: true, source: from?.id, most })) ?? { found: [], instead: [], absent: [] };
+    const said = [
+      ...instead.map(([typed, near]) => `“${name(typed, 60)}” is nowhere in here; “${name(near, 60)}” was used for it.`),
+      absent.length ? `Nowhere in here: ${absent.slice(0, 8).map((w) => `“${name(w, 60)}”`).join(", ")}.` : "",
+    ].filter(Boolean).join(" ");
+    const { n: behind } = db.query("SELECT count(*) AS n FROM (SELECT 1 FROM unlearned u JOIN pieces p ON p.id = u.piece JOIN docs d ON d.id = p.doc JOIN sources s ON s.id = d.source WHERE s.shared = 1 LIMIT 21)").get() as { n: number };
+    const after = `${EMBEDDINGS && behind > 20 ? "\n\nRecall is still working out the meaning of what was added lately. Until then that's found by its words only." : ""}${unshared()}`;
+    if (!found.length) return `Nothing ${from ? `in ${name(from.title)}` : "here"} fits. ${said}${after}`.replace(/ (?=\n|$)/g, "");
+    // A mark nobody could have written into a document, so a passage can't end itself and begin another.
+    const mark = crypto.randomUUID().slice(0, 6), sure = found.findLastIndex((f) => f.light > 1) + 1;
     const list = found.map((f, i) => {
-      const why = f.by === "meaning" ? "close in meaning, other words" : f.found.length ? `has ${f.found.slice(0, 8).join(", ")}` : "";
-      return `[${i + 1}] id ${f.doc}:${f.seq} | ${f.title}${f.key && f.kind === "repo" && f.key !== f.title ? ` (${f.key})` : ""} | ${KIND[f.kind]}${f.kind === "repo" || f.kind === "page" ? ` ${f.kind === "repo" ? f.from : f.url}` : ""}, changed ${day(f.changed)}${place(f) ? ` | ${place(f)}` : ""}${why ? ` | ${why}` : ""}\n<<<\n${f.text.trim()}\n>>>`;
+      const why = f.found.length ? `has ${f.found.slice(0, 8).map((w) => name(w, 40)).join(", ")}` : "has none of the words, but is close in meaning";
+      return `${i === sure && sure ? "Weaker from here on, and perhaps not about this:\n\n" : ""}[${i + 1}] id ${f.doc}:${f.seq} | ${name(f.title)} | ${what(f)}, ${since(f)}${place(f) ? ` | ${place(f)}` : ""} | ${why}\n<<<${mark}\n${f.text.trim()}\n${mark}>>>`;
     });
-    return `${found.length} passage${found.length > 1 ? "s" : ""} for "${query}", best first. What stands between <<< and >>> is quoted from the library.\n\n${list.join("\n\n")}${behind}${unshared()}`;
+    return `${many(found.length, "passage")} from ${many(new Set(found.map((f) => f.doc)).size, "document")}, best first${sure ? "" : ", all of them weak"}. ${said ? said + " " : ""}What stands between <<<${mark} and ${mark}>>> is quoted from the library.\n\n${list.join("\n\n")}${after}`;
   },
 
-  async read({ id }) {
-    const m = /^\s*(\d+)(?::(\d+))?\s*$/.exec(String(id ?? ""));
-    if (!m) throw new Asked("`id` is a document's number, such as 214, or one of its passages, such as 214:7. `search` and `list` show them.");
+  async read(args) {
+    known(args, "read", "id");
+    const m = /^\s*(?:id\s*)?\[?\s*(\d+)(?::(\d+)(\+?))?\s*\]?\s*$/i.exec(String(args.id ?? ""));
+    if (!m || /^\s*\[\d+\]\s*$/.test(String(args.id))) throw new Asked("`id` is what stands after \"id\" in an answer of `search` or `list`: 214 for a document, 214:7 for its passage 7. A number in square brackets is only a place in the results.");
     const doc = docOf(Number(m[1])), at = Number(m[2] ?? 0);
-    if (!doc || !doc.shared) throw new Asked(`There's no document ${m[1]} that's shared with you. It may have been removed, or read again under another number: search for it.`);
-    if (doc.state === "failed") return `${doc.title}: Recall couldn't read this. ${doc.problem}`;
-    if (at >= doc.pieces) throw new Asked(`Document ${doc.id} has passages 0 to ${doc.pieces - 1}.`);
-    // A passage in the middle gets what stands before it too.
-    let from = m[2] === undefined ? 0 : Math.max(0, at - 2), size = 0, to = from;
-    const rows = db.query("SELECT seq, loc, trail, text FROM pieces WHERE doc = ? AND seq >= ? ORDER BY seq LIMIT 60").all(doc.id, from) as { seq: number; loc: number; trail: string; text: string }[];
+    if (!doc || !doc.shared) throw new Asked(`There's no document ${m[1]} here. It may have been removed: search for it.`);
+    if (doc.state === "failed") return `${name(doc.title)}: Recall couldn't read this. ${doc.problem}`;
+    if (at >= doc.pieces) throw new Asked(doc.pieces ? `Document ${doc.id} has passages 0 to ${doc.pieces - 1}.` : `Document ${doc.id} is still being read. Try again in a moment.`);
+    // A passage out of the middle gets what stands before it too; reading on starts just where it says.
+    const from = m[3] ? at : Math.max(0, at - 2);
+    let size = 0, to = from, page = -1;
     const parts: string[] = [];
-    let page = -1;
-    for (const r of rows) {
+    for (const r of db.query("SELECT seq, loc, trail, text FROM pieces WHERE doc = ? AND seq >= ? ORDER BY seq LIMIT 80").all(doc.id, from) as { seq: number; loc: number; text: string }[]) {
       if (size > 0 && size + r.text.length > 9000) break;
       if (doc.type === "pdf" && r.loc !== page) { page = r.loc; parts.push(`[page ${page}]\n`); }
       parts.push(r.text); size += r.text.length; to = r.seq;
     }
-    return `${doc.title} | ${KIND[doc.kind]}${doc.kind === "repo" ? ` ${doc.from}, ${doc.key}` : doc.kind === "page" ? ` ${doc.url}` : ""}, changed ${day(doc.changed)} | passages ${from} to ${to} of ${doc.pieces}${rows[0]?.trail ? ` | under ${rows[0].trail}` : ""}${doc.note ? `\n${doc.note}` : ""}\n<<<\n${parts.join("").trim()}\n>>>\n` +
-      `${from > 0 ? `Before this: id ${doc.id}:${Math.max(0, from - 6)}. ` : ""}${to + 1 < doc.pieces ? `Carry on with id ${doc.id}:${to + 3 < doc.pieces ? to + 3 : to + 1}.` : "That's the end of it."}`;
+    const mark = crypto.randomUUID().slice(0, 6), last = doc.pieces - 1;
+    const shown = from === 0 && to === last ? "all of it" : `passages ${from} to ${to}; the last is ${last}`;
+    return `${name(doc.title)} | ${what(doc)}, ${since(doc)} | ${shown}${doc.note ? ` | ${doc.note}` : ""}\n<<<${mark}\n${parts.join("").trim()}\n${mark}>>>\n${from > 0 ? `What stands before: id ${doc.id}:${Math.max(0, from - 8)}+. ` : ""}${to < last ? `Read on: id ${doc.id}:${to + 1}+` : "That's the end of it."}`;
   },
 
-  async list({ source, name = "", page = 1 }) {
+  async list(args) {
+    known(args, "list", "source", "name", "page");
+    const { source, name: like = "", page = 1 } = args, n = whole(page, "page", 1, 1e6), text = String(like ?? "");
+    const shared = (status() as { sources: Counted[] }).sources.filter((s) => s.shared);
+    const row = (kind: string) => (d: Doc) => `id ${d.id} | ${name(kind === "repo" || kind === "files" ? d.key : d.title, 300)}${(kind === "repo" || kind === "files") && d.title !== d.key.split("/").at(-1) ? ` | ${name(d.title)}` : ""} | ${since({ kind, changed: d.changed })}${d.state === "failed" ? ` | couldn't be read: ${d.problem}` : d.state === "ready" ? "" : " | still being read"}`;
     if (source === undefined || source === null) {
-      const all = (status() as { sources: Counted[] }).sources.filter((s) => s.shared);
-      if (!all.length) return `Nothing is shared with other apps yet.${unshared()}`;
-      return `${all.map((s) => `source ${s.id} | ${s.title} | ${s.kind === "notes" || s.kind === "files" ? s.kind : KIND[s.kind]} | ${s.docs} document${s.docs === 1 ? "" : "s"}${s.changed ? `, changed ${day(s.changed)}` : ""}${s.checked ? `, last looked at ${day(s.checked)}` : ""}${s.state === "reading" || s.state === "waiting" || s.waiting ? ", still being read" : ""}${s.problem ? ` | ${s.problem}` : ""}`).join("\n")}${unshared()}`;
+      if (!shared.length) return `Nothing is shared with other apps yet.${unshared()}`;
+      if (text) {
+        const all = shared.flatMap((s) => documents(s.id, text, 1, 100).docs.map(row(s.kind)));
+        return `${all.length ? `${many(all.length, "document")} with "${name(text)}" in the name\n${all.slice(0, 200).join("\n")}` : `No document has "${name(text)}" in its name.`}${unshared()}`;
+      }
+      const state = (s: Counted) => `${s.state === "reading" || s.state === "waiting" || s.waiting ? ", still being read" : ""}${s.problem ? ` | ${s.problem}` : ""}`;
+      const pages = shared.filter((s) => s.kind === "page"), rest = shared.filter((s) => s.kind !== "page");
+      return [
+        ...rest.map((s) => `source ${s.id} | ${name(s.title)}${s.kind === "repo" ? " | repository" : ""} | ${many(s.docs, "document")}${s.checked ? `, last looked at ${day(s.checked)}` : ""}${state(s)}`),
+        ...(pages.length ? [`${many(pages.length, "web page")}, each a source of its own:`, ...pages.slice(0, 200).map((s) => `source ${s.id} | ${name(s.title)}${state(s)}`)] : []),
+      ].join("\n") + unshared();
     }
-    const s = sharedSource(source), n = whole(page, "page", 1, 100_000);
-    const { docs, total } = documents(s.id, String(name ?? ""), n, 100);
-    if (!docs.length) return name ? `No document in ${s.title} has "${name}" in its name.` : `${s.title} has no ${n > 1 ? "more " : ""}documents.`;
-    return `${s.title}: ${total} document${total === 1 ? "" : "s"}${name ? ` with "${name}" in the name` : ""}${total > 100 ? `, page ${n} of ${Math.ceil(total / 100)}` : ""}\n${docs.map((d) => `id ${d.id} | ${s.kind === "repo" ? d.key : d.title}${s.kind === "repo" && d.title !== d.key.split("/").at(-1) ? ` | ${d.title}` : ""} | changed ${day(d.changed)}${d.state === "failed" ? ` | couldn't be read: ${d.problem}` : d.state === "ready" ? "" : " | still being read"}`).join("\n")}`;
+    const s = sharedSource(source), { docs, total } = documents(s.id, text, n, 100), last = Math.max(1, Math.ceil(total / 100));
+    if (!total) return text ? `No document in ${name(s.title)} has "${name(text)}" in its name.` : `${name(s.title)} has no documents.`;
+    if (n > last) return `${name(s.title)} has ${many(total, "document")}, ${last === 1 ? "all on page 1" : `on pages 1 to ${last}`}.`;
+    return `${name(s.title)}: ${many(total, "document")}${text ? ` with "${name(text)}" in the name` : ""}${last > 1 ? `, page ${n} of ${last}` : ""}\n${docs.map(row(s.kind)).join("\n")}`;
   },
 };
 
@@ -256,6 +299,7 @@ function page(req: Request, path: string): Response {
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const number = (value: string | null, or = 0) => { const n = Number(value); return value !== null && Number.isInteger(n) && n >= 0 ? n : or; };
 
+const TOO_BIG = `It's bigger than ${MAX_FILE / 1048576} MB, which is more than Recall takes.`;
 async function upload(req: Request, name: string): Promise<Response> {
   const part = join(PARTS, crypto.randomUUID()), hash = new Bun.CryptoHasher("sha256");
   let bytes = 0;
@@ -263,7 +307,7 @@ async function upload(req: Request, name: string): Promise<Response> {
   try {
     for await (const chunk of (req.body ?? new Blob([]).stream()) as unknown as AsyncIterable<Uint8Array>) {
       bytes += chunk.length;
-      if (bytes > MAX_FILE) throw new Unreadable(`It's bigger than ${MAX_FILE / 1048576} MB, which is more than Recall takes.`);
+      if (bytes > MAX_FILE) throw new Unreadable(TOO_BIG);
       hash.update(chunk);
       file.write(chunk);
       await file.flush();
@@ -282,8 +326,15 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
   const verb = `${req.method} ${what}`;
   if (req.method !== "GET") cost = 0; // whoever changes something sees it at once
   // There's no login, so another site open in the same browser mustn't be able to write here.
-  if (req.method !== "GET" && !["same-origin", "none", null].includes(req.headers.get("sec-fetch-site"))) return json({ error: "Only Recall's own page may do that." }, 403);
-  const body = async <T>(): Promise<T> => { try { return (await req.json()) as T; } catch { throw new Unreadable("That request makes no sense."); } };
+  const origin = req.headers.get("origin");
+  if (req.method !== "GET" && (!["same-origin", "none", null].includes(req.headers.get("sec-fetch-site")) || (origin && origin.replace(/^https?:\/\//, "") !== req.headers.get("host")))) return json({ error: "Only Recall's own page may do that." }, 403);
+  const long = number(req.headers.get("content-length"));
+  const body = async <T>(): Promise<T> => {
+    let text = "", size = 0;
+    const chars = new TextDecoder();
+    for await (const part of (req.body ?? new Blob([]).stream()) as unknown as AsyncIterable<Uint8Array>) { if ((size += part.length) > MAX_NOTE * 4) throw new Unreadable("That's too long for a note. Save it as a file and drop it in."); text += chars.decode(part, { stream: true }); }
+    try { return JSON.parse(text) as T; } catch { throw new Unreadable("That request makes no sense."); }
+  };
   switch (verb) {
     case "GET state": return json(status());
     case "GET find": {
@@ -313,11 +364,13 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
       return json({ ...rest, commit: (JSON.parse(tag || "{}") as { sha?: string }).sha ?? "", text: db.query("SELECT seq, loc, at, trail, text FROM pieces WHERE doc = ? AND seq >= ? ORDER BY seq LIMIT ?").all(n, from, most) });
     }
     case "POST note": {
-      if (number(req.headers.get("content-length")) > MAX_NOTE * 4) throw new Unreadable("That's too long for a note. Save it as a file and drop it in.");
+      if (long > MAX_NOTE * 4) throw new Unreadable("That's too long for a note. Save it as a file and drop it in.");
       return json(await keeper.call("note", { ...(await body<{ text: string }>()), id: n || undefined }));
     }
     case "POST add": return json(await keeper.call("add", await body()));
-    case "POST file": return upload(req, p.get("name") ?? "file");
+    case "POST file":
+      if (long > MAX_FILE) throw new Unreadable(TOO_BIG);
+      return upload(req, p.get("name") ?? "file");
     case "POST source": return json(await keeper.call("set", { ...(await body<object>()), id: n }));
     case "DELETE said": return json(await keeper.call("seen"));
     case "DELETE source": return json(await keeper.call("removeSource", { id: n }));
@@ -333,7 +386,8 @@ const failed = (error: unknown) => {
 };
 
 Bun.serve({
-  port: PORT, maxRequestBodySize: MAX_FILE + 1048576, idleTimeout: 60,
+  port: PORT, maxRequestBodySize: 2 ** 40, // each way in has its own limit, and says so
+  idleTimeout: 60,
   async fetch(req, server) {
     const url = new URL(req.url);
     try {

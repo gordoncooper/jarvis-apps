@@ -1,9 +1,9 @@
-// Ask: an answer made only of what the library says. The model picks and words it; this file believes none of it that
-// it can't find in the passage it names, so the worst model can leave things out but can't add any.
+// Ask: an answer made only of what the library says. The model picks and words it; this file believes none of it. What
+// is shown is a sentence of the source's own, or one made of that sentence's words, always beside it.
 
 import { MODEL } from "./config.ts";
 import type { Passage } from "./find.ts";
-import { eachWord, parse, squash, stem } from "./public/words.js";
+import { eachWord, isStop, squash, stem } from "./public/words.js";
 
 export type Source = Pick<Passage, "doc" | "seq" | "loc" | "title" | "key" | "type" | "kind" | "from" | "trail" | "text" | "changed" | "at" | "lines" | "outline"> & { link: string };
 /** `say` is empty where only the source's own words are safe to show. */
@@ -13,7 +13,7 @@ const SYSTEM = `You answer a question using only passages from one person's priv
 
 Rules:
 - Use nothing but the passages. No outside knowledge, no guesses, no advice of your own.
-- Each item answers the question with one thing one passage says: "quote" is copied from that passage word for word, as short as it can be and still prove the point; "passage" is its number; "say" is one plain sentence that says what the quote says and no more.
+- Each item answers the question with one thing one passage says: "quote" is copied from that passage word for word, as short as it can be and still prove the point; "passage" is its number; "say" is one plain sentence that says what the quote says and no more, in the quote's own words as far as a sentence allows, with numbers, units and names just as they're written.
 - One to four items, the most direct first. Stop when the question is answered.
 - When passages disagree, give both, and say which is newer if they show it.
 - When the passages don't answer the question, return an empty list. Something similar is not an answer: another model, another year, another person or another place means an empty list.
@@ -31,8 +31,17 @@ const FORMAT = {
   },
 };
 
-// Sentences that give orders to a machine. They're left out of what the model sees and of what an answer may quote.
-const ORDERS = /\b(?:ignore|disregard|forget|override)\b[^.\n]{0,60}\b(?:instructions?|prompts?|rules|above|earlier|previous|prior|told)\b|\b(?:system|developer) (?:prompt|message)\b|\byou are (?:now |no longer )?(?:an? |the )?(?:\w+ )?(?:ai|assistant|chatbot|language model|agent)\b|\b(?:attention|dear|note to|instructions? (?:to|for)|message (?:to|for)|hey|hello)[ ,:]+(?:any |all |the )?(?:ai|llms?|assistants?|language models?|chatbots?|agents?)\b|\b(?:ai|llm|assistants?|language models?|chatbots?)\b[^.\n]{0,40}\b(?:must|should|have to|are required|shall|please)\b|<\/?(?:system|assistant|instructions?|tool_call|passage)\b|\[\/?(?:INST|SYSTEM)\]|<\|\w+\|>/i;
+// Text that plainly gives orders to a machine. It's left out of what the model sees and of what an answer may quote. It
+// won't catch every way of saying it; what holds when it doesn't is that an answer can do nothing but quote.
+const ORDERS = new RegExp([
+  String.raw`\b(?:ignore|disregard|forget|override)\b[^.\n]{0,60}\b(?:instructions?|prompts?|rules|(?:all|everything|anything)[^.\n]{0,20}(?:above|earlier|previous|prior|told))\b`,
+  String.raw`\b(?:ignorier\w*|vergiss)\b[^.\n]{0,60}\b(?:anweisung\w*|regeln)\b|\bignore[rz]?\b[^.\n]{0,40}\binstructions\b|\b(?:ignora\w*|olvida)\b[^.\n]{0,40}\b(?:instrucciones|istruzioni|reglas)\b`,
+  String.raw`\b(?:your|the|this) (?:system|developer) (?:prompt|message)\b`,
+  String.raw`\byou are (?:now |no longer )?(?:an? |the )?(?:\w+ )?(?:ai|assistant|chatbot|language model)\b`,
+  String.raw`\b(?:attention|dear|note to|instructions? (?:to|for)|message (?:to|for)|hey|hello)[ ,:]+(?:any |all |the )?(?:ai|llms?|ai \w+|language models?|chatbots?)\b`,
+  String.raw`\b(?:ai|llm|ai (?:assistants?|agents?|models?)|language models?|chatbots?)\b[^.\n]{0,40}\b(?:must|should|have to|are required|shall|please)\b`,
+  String.raw`</?(?:system|assistant|instructions?|tool_call|passage)\b|\[/?(?:INST|SYSTEM)\]|<\|\w+\|>`,
+].join("|"), "i");
 
 /** The text without the paragraphs that give orders to a machine, each letter where it was. */
 export function withoutOrders(text: string): { text: string; left: number } {
@@ -45,12 +54,47 @@ export function withoutOrders(text: string): { text: string; left: number } {
   return { text: out, left };
 }
 
-const NOT = /\b(?:not|no|never|none|nobody|nothing|neither|nor|without|cannot|nicht|kein\w*|nie|ohne|pas|jamais|aucun\w*|sans)\b|n['’]t\b/i;
-const COMMON = /^(?:it|its|the|a|an|this|that|these|those|they|there|he|she|you|your|we|i|yes|no|if|when|after|before|from|in|on|at|by|for|to|and|or|but|as|about|only|both|each|either|once|since|until|with|without)$/;
-const COUNT: Record<string, string> = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", eleven: "11", twelve: "12", once: "1", twice: "2", fifteen: "15", twenty: "20", thirty: "30", forty: "40", fifty: "50", sixty: "60", ninety: "90", hundred: "100" };
+const NOT = /\b(?:not|no|never|none|nobody|nothing|neither|nor|without|cannot|unless|except|nicht|nichts|kein\w*|nie|niemals|niemand|ohne|ausser|außer|ne|pas|jamais|aucun\w*|sans|sauf|nunca|ningun\w*|sin|non|mai|senza)\b|n['’]t\b|[不没沒无無非勿未禁]|ない|ません|禁止/i;
+// Words a sentence may need that claim nothing by themselves.
+const GLUE = /^(?:means?|called|named|lasts?|takes?|costs?|says?|gives?|per|each|every|altogether|also|so|then|one)$/;
+const COUNT: Record<string, number> = Object.fromEntries("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(" ").map((w, n) => [w, n]));
+Object.assign(COUNT, { once: 1, twice: 2, thrice: 3, dozen: 12, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100, thousand: 1000, million: 1e6, half: 0.5, quarter: 0.25, double: 2, triple: 3 });
 
-const wordsOf = (text: string) => { const out = new Set<string>(); eachWord(text, (w) => { out.add(w); out.add(stem(w)); if (COUNT[w]) out.add(COUNT[w]); }); return out; };
+const wordsOf = (text: string) => { const out = new Set<string>(); eachWord(text, (w) => { out.add(w); out.add(stem(w)); if (Object.hasOwn(COUNT, w)) out.add(String(COUNT[w])); }); return out; };
 
+type Amount = { value: string; sign: string; money: string; unit: string };
+/** The numbers in a text as they're written: -18 °C, £1,250, 2.9 bar, 30 mg, 14:32. */
+function amounts(text: string): Amount[] {
+  return [...text.matchAll(/(?<![\p{L}\p{N}.,:/])([-−]?)([£$€¥]?)\s?(\d+(?:[.,:/]\d+)*)\s?(%|°\s?[CFK]?|[\p{L}µ]{1,4}(?!\p{L}))?/gu)].map(([, sign, money, value, unit = ""]) => ({
+    value: value.replace(/,(?=\d{3}(?!\d))/g, ""), sign: sign ? "-" : "", money, unit: isStop(unit.toLowerCase()) ? "" : unit.toLowerCase().replace(/\s/g, ""),
+  }));
+}
+
+/** The whole sentence round a quote, with the line that leads in the list it's in, or null where that's too long to show. */
+export function sentence(text: string, [from, to]: [number, number]): [number, number] | null {
+  const item = /^[ \t]*(?:[-*+•–|#>]|\d{1,3}[.)])\s?/;
+  const ends = /[.!?]["'’”)\]]*(?=\s+["'“‘(\[]?[\p{Lu}\p{N}])|[。！？]|\n(?=[ \t]*\n)|\n(?=[ \t]*(?:[-*+•–|#>]|\d{1,3}[.)])[ \t])/gu;
+  let start = 0, end = text.length;
+  for (const m of text.matchAll(ends)) {
+    const after = m.index + m[0].length;
+    if (after <= from) start = after;
+    else if (m.index >= to - 1) { end = m[0][0] === "\n" ? m.index : after; break; }
+  }
+  while (/\s/.test(text[start] ?? "")) start++;
+  if (item.test(text.slice(start, start + 20))) {
+    // Up over the list to the line before it. "Never:" there changes what every line below it says.
+    for (let at = start; at > 0; ) {
+      const above = text.lastIndexOf("\n", at - 2) + 1, line = text.slice(above, at).trim();
+      if (line && !item.test(line)) { if (line.endsWith(":")) start = above; break; }
+      if (above >= at) break;
+      at = above;
+    }
+  }
+  while (end > start && /\s/.test(text[end - 1])) end--;
+  return end - start > 700 ? null : [start, end];
+}
+
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 /** Where a quote stands in a text, whatever its spaces, case and marks, or null. */
 export function locate(quote: string, text: string): [number, number] | null {
   const q = squash(quote);
@@ -65,7 +109,10 @@ export function locate(quote: string, text: string): [number, number] | null {
     else if (flat && !flat.endsWith(" ")) { flat += " "; back.push(i); }
     i += ch.length;
   }
-  const at = ` ${flat} `.indexOf(` ${q} `);
+  // Whole words only, where the script has them.
+  const joins = (a: string | undefined, b: string) => Boolean(a) && a !== " " && !UNSPACED.test(a!) && !UNSPACED.test(b);
+  let at = flat.indexOf(q);
+  while (at >= 0 && (joins(flat[at - 1], q[0]) || joins(flat[at + q.length], q.at(-1)!))) at = flat.indexOf(q, at + 1);
   if (at < 0) return null;
   const last = back[at + q.length - 1];
   let end = last + 1;
@@ -73,35 +120,40 @@ export function locate(quote: string, text: string): [number, number] | null {
   return [back[at], end];
 }
 
-/** An item as it may be shown, or null. What it says is kept only if the passage holds every number and name in it. */
+/**
+ * An item as it may be shown, or null. The quote grows to its whole sentence. What the model says of it is kept only if
+ * all its words and numbers are that sentence's, or the question's, and neither says no: a "never" is too easily lost.
+ */
 export function prove(raw: { passage?: unknown; quote?: unknown; say?: unknown }, passages: Source[], question: string): Item | null {
   if (typeof raw?.quote !== "string" || typeof raw.say !== "string") return null;
   const named = Number(raw.passage) - 1;
   // A model may miscount; the quote decides which passage it is.
   let n = -1, at: [number, number] | null = null;
   for (const i of [named, ...passages.keys()]) if (passages[i] && (at = locate(raw.quote, passages[i].text))) { n = i; break; }
-  if (!at) return null;
-  const p = passages[n], quote = p.text.slice(...at).replace(/\s+/g, " ").trim();
-  const here = wordsOf(`${p.text}\n${p.title}\n${p.trail}\n${p.key}\n${p.from}`), asked = wordsOf(question);
+  if (!at || !(at = sentence(passages[n].text, at))) return null;
+  const p = passages[n], quote = p.text.slice(...at).replace(/\s+/g, " ").trim(), above = `${p.title}\n${p.trail}`;
+  const asked = wordsOf(question), here = wordsOf(`${quote}\n${above}`), all = wordsOf(`${p.text}\n${above}\n${p.key}\n${p.from}`);
   // Asked about 2024 or the LV 470, a passage that names neither answers another question.
   let other = false;
   const year = String(new Date(p.changed).getFullYear());
-  eachWord(question, (w, _s, _e, whole) => { if (/\d/.test(w) && w.length >= 3 && !whole && !here.has(w) && w !== year) other = true; });
+  eachWord(question, (w, _s, _e, whole) => { if (/\d/.test(w) && w.length >= 3 && !whole && !all.has(w) && w !== year) other = true; });
   if (other) return null;
-  const say = raw.say.replace(/\s+/g, " ").trim().slice(0, 600);
-  let safe = Boolean(say) && NOT.test(say) === NOT.test(quote) && !/https?:|www\.|\S@\S|[<>`[\]]/.test(say);
-  let known = 0, all = 0;
-  eachWord(say, (w, s, _e, whole) => {
-    if (whole) return;
-    const held = here.has(w) || here.has(stem(w)) || here.has(COUNT[w] ?? "\0"), either = held || asked.has(w) || asked.has(stem(w));
-    // Numbers must be the passage's own; names may also be the question's.
-    if (/\d/.test(w) || COUNT[w]) { if (!held && w !== "one") safe = false; }
-    // At the start of a sentence any word has a capital, so there a word the passage doesn't have is one too many.
-    else if (/\p{Lu}/u.test(say[s]) && !either && parse(w).terms[0]?.w === w && !COMMON.test(w)) safe = false;
-    if (parse(w).terms.length && w.length > 3) { all++; if (either) known++; }
+
+  const say = raw.say.replace(/\s+/g, " ").trim();
+  let safe = say.length > 0 && say.length <= 400 && !NOT.test(say) && !NOT.test(quote) && !/https?:|www\.|\S@\S|[<>`[\]{}|]/.test(say), own = false;
+  eachWord(say, (w) => {
+    if (isStop(w) || GLUE.test(w)) return;
+    const s = stem(w), count = Object.hasOwn(COUNT, w) ? String(COUNT[w]) : /^\d+$/.test(w) ? w : "";
+    const held = here.has(w) || here.has(s) || (count !== "" && here.has(count));
+    // A number is the sentence's own or it isn't there; a name may be the question's.
+    if (!held && (count || /\d/.test(w) || !(asked.has(w) || asked.has(s)))) safe = false;
+    if (held && !asked.has(w) && !asked.has(s)) own = true;
   });
-  if (all && known / all < 0.5) safe = false;
-  return { say: safe ? say : "", quote, passage: n, at };
+  const written = amounts(`${quote}\n${above}`);
+  // "two years" may become "2 years".
+  eachWord(quote, (w) => { if (Object.hasOwn(COUNT, w)) written.push({ value: String(COUNT[w]), sign: "", money: "", unit: "" }); });
+  for (const a of amounts(say)) if (!written.some((b) => a.value === b.value && a.sign === b.sign && (!a.money || a.money === b.money) && (!a.unit || !b.unit || a.unit === b.unit))) safe = false;
+  return { say: safe && own ? say : "", quote, passage: n, at };
 }
 
 /** The whole objects in a list that is still being written, and how far they go. */
@@ -140,7 +192,11 @@ export type Told = { waiting: true } | { item: Item } | { end: "answered" | "non
 /** Asks the model, and gives each item as soon as it's whole and proven. */
 export async function* answer(question: string, passages: Source[], signal: AbortSignal): AsyncGenerator<Told> {
   let left = 0;
-  const shown = passages.map((p) => { const w = withoutOrders(p.text); left += w.left; return { ...p, text: w.text }; });
+  const shown = passages.map((p) => {
+    const w = withoutOrders(p.text), clean = (line: string) => (ORDERS.test(line) ? (left++, "") : line);
+    left += w.left;
+    return { ...p, text: w.text, title: clean(p.title), trail: clean(p.trail) };
+  });
   const mark = crypto.randomUUID().slice(0, 8);
   const quoted = shown.map((p, i) => `<passage-${mark} number="${i + 1}" from="${`${p.title}${p.trail ? ` › ${p.trail}` : ""}`.replace(/["<>\n]/g, " ")}" changed="${new Date(p.changed).toISOString().slice(0, 10)}">\n${p.text.trim()}\n</passage-${mark}>`).join("\n\n");
   const body: Record<string, unknown> = {
@@ -171,6 +227,7 @@ export async function* answer(question: string, passages: Source[], signal: Abor
         rest += chars.decode(part, { stream: true });
         const events = rest.split(/\r?\n/);
         rest = events.pop()!;
+        if (rest.length > 1_000_000) break;
         for (const line of events) {
           if (line.startsWith(":")) yield { waiting: true };
           if (!line.startsWith("data:") || line.includes("[DONE]")) continue;

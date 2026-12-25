@@ -74,7 +74,7 @@ function actions(name) {
   return [
     out,
     d.kind === "notes" && h(`a.${name}`, { href: to({ doc: d.id, q, edit: true }) }, "Edit it"),
-    /notes|files/.test(d.kind) && sure("button.t", "Remove it", "Yes, remove it for good", async () => {
+    /notes|files/.test(d.kind) && sure("button.t", "Remove it", "Yes, remove it", async () => {
       try { await api.removeDoc(d.id); d = null; touch(); tell("It's removed."); if (past.came) history.back(); else go({ q }); } catch (error) { wrong(error); }
     }),
   ];

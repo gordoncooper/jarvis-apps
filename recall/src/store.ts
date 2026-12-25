@@ -2,16 +2,17 @@
 // so a restart carries on where it stopped.
 
 import { Database } from "bun:sqlite";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DATA } from "./config.ts";
 
 export type SourceKind = "notes" | "files" | "repo" | "page";
+/** `tries` counts the times Recall stopped while reading it, `fails` the times it couldn't be read since it last could. */
 /** `waiting` is to be read, `ready` was, `failed` couldn't be, `gone` is being removed. */
 export type State = "waiting" | "reading" | "ready" | "failed" | "gone";
 export type Source = {
   id: number; kind: SourceKind; key: string; title: string; shared: number; state: State; problem: string; note: string; tag: string;
-  added: number; checked: number; changed: number; next: number; tries: number; total: number; done: number; skipped: string;
+  added: number; checked: number; changed: number; next: number; tries: number; fails: number; total: number; done: number; skipped: string;
 };
 export type Doc = {
   id: number; source: number; key: string; title: string; type: string; file: string; bytes: number; hash: string; state: State; problem: string; note: string;
@@ -23,7 +24,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sources (
   id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0,
   state TEXT NOT NULL DEFAULT 'ready', problem TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '',
-  added INTEGER NOT NULL, checked INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL DEFAULT 0, next INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0,
+  added INTEGER NOT NULL, checked INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL DEFAULT 0, next INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0,
   total INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, skipped TEXT NOT NULL DEFAULT '', UNIQUE (kind, key));
 CREATE TABLE IF NOT EXISTS docs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, source INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL DEFAULT '', file TEXT NOT NULL DEFAULT '',
@@ -61,26 +62,34 @@ export function open(cache: number, readonly = false): Database {
   return db;
 }
 
-function sound(path: string): boolean {
+/** Damaged, or empty where it shouldn't be. Anything else that goes wrong, such as a full disk, is thrown: it says nothing about the data. */
+function damaged(path: string): boolean {
+  if (!statSync(path).size) return true;
   try {
     const db = new Database(path, { readwrite: true });
-    try { return (db.query("PRAGMA quick_check(1)").get() as { quick_check: string }).quick_check === "ok"; } finally { db.close(); }
-  } catch { return false; }
+    try { return (db.query("PRAGMA quick_check(1)").get() as { quick_check: string }).quick_check !== "ok"; } finally { db.close(); }
+  } catch (error) {
+    if (/CORRUPT|NOTADB/.test(String((error as { code?: string }).code))) return true;
+    throw error;
+  }
 }
 
 /** Makes the folders and the tables. A database that came back damaged is set aside for the newest copy that's whole. */
-export function prepare(): string {
+export function prepare(): void {
   for (const folder of [DATA, FILES, PARTS, COPIED]) mkdirSync(folder, { recursive: true });
   for (const name of readdirSync(PARTS)) rmSync(join(PARTS, name), { force: true, recursive: true });
   let said = "";
-  if (existsSync(LIVE) && !sound(LIVE)) {
-    const aside = `${LIVE}.damaged`;
-    for (const end of ["", "-wal", "-shm"]) { rmSync(aside + end, { force: true }); if (existsSync(LIVE + end)) renameSync(LIVE + end, aside + end); }
-    const copy = copies().find((name) => sound(join(COPIED, name)));
-    if (copy) copyFileSync(join(COPIED, copy), LIVE);
-    said = copy
-      ? `The library was damaged, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. Anything added after that is missing. The damaged one is kept as recall.db.damaged.`
-      : "The library was damaged and there was no copy to go back to, so it starts empty. The damaged one is kept as recall.db.damaged.";
+  if (existsSync(LIVE) && damaged(LIVE)) {
+    const copy = copies().find((name) => !damaged(join(COPIED, name))), aside = `recall.db.damaged-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}`;
+    // The copy is whole on this disk before the damaged one moves, so a stop or a full disk in between loses nothing.
+    if (copy) copyFileSync(join(COPIED, copy), join(PARTS, "back"));
+    if (copy || statSync(LIVE).size) {
+      for (const end of ["", "-wal", "-shm"]) if (existsSync(LIVE + end)) renameSync(LIVE + end, join(DATA, aside + end));
+      said = copy
+        ? `The library was damaged, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. Anything added after that has to be added again. The damaged one is kept as ${aside}.`
+        : `The library was damaged and there was no copy to go back to, so it starts empty. The damaged one is kept as ${aside}.`;
+    }
+    if (copy) renameSync(join(PARTS, "back"), LIVE);
   }
   const db = open(16);
   db.transaction(() => {
@@ -91,7 +100,6 @@ export function prepare(): string {
     if (said) set(db, "said", said);
   })();
   db.close();
-  return said;
 }
 
 /** The hourly copies, newest first. */
