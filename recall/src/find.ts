@@ -29,8 +29,9 @@ const NEAR = 80;
  * How words and meaning add up, measured on test/questions.json with two unlike models; the best is a wide plateau.
  * `power` keeps passages with only some of the words from standing over one that means the same. `alone` is how near
  * a passage with none of the words has to be: 0 is nothing to do with it, 1 as near as a question and its answer.
+ * `code` is what code is worth to a question in plain words.
  */
-export const WEIGHTS = { power: 1.7, meaning: 0.32, alone: 0.9 };
+export const WEIGHTS = { power: 1.7, meaning: 0.32, alone: 0.9, code: 0.9 };
 
 export class Finder {
   meanings = new Meanings();
@@ -151,6 +152,8 @@ export class Finder {
     };
 
     const match = matcher(q);
+    // Asked in plain words, prose that says it comes a little before code that does it.
+    const words = !/[a-z][A-Z]|_|[A-Z]{3}|[(){};=]|\w\.\w/.test(ask.q);
     const found: Found[] = [];
     for (const p of db.query(`
       SELECT p.id AS piece, p.doc, p.seq, p.loc, p.at, p.trail, p.text, d.title, d.key, d.type, d.source, d.changed, d.lines, d.outline, d.pieces, s.kind, s.title AS "from", s.key AS url, CASE s.tag WHEN '' THEN '' ELSE coalesce(json_extract(s.tag, '$.sha'), '') END AS sha
@@ -160,7 +163,7 @@ export class Finder {
       if (q.phrases.length && !r.phrase) continue;
       const meaning = closeness(p.piece);
       if (r.cover < 0.3 && meaning < W.alone) continue;
-      const lit = light(r), score = Math.max(0, r.score) ** W.power + W.meaning * meaning;
+      const lit = light(r), score = (Math.max(0, r.score) ** W.power + W.meaning * meaning) * (words && p.type === "code" ? W.code : 1);
       const by = meaning < W.alone ? "words" : lit < 2 ? "meaning" : "both";
       // By meaning alone the light is how near it is: a question and its answer lie at 1 or more.
       found.push({ ...p, score, read: r, meaning, light: by === "meaning" ? Math.min(4, Math.max(1, Math.floor((meaning - W.alone) / 0.35) + 1)) : lit, by });

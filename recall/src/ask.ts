@@ -73,7 +73,7 @@ function amounts(text: string): Amount[] {
 /** The whole sentence round a quote, with the line that leads in the list it's in, or null where that's too long to show. */
 export function sentence(text: string, [from, to]: [number, number]): [number, number] | null {
   const item = /^[ \t]*(?:[-*+•–|#>]|\d{1,3}[.)])\s?/;
-  const ends = /[.!?]["'’”)\]]*(?=\s+["'“‘(\[]?[\p{Lu}\p{N}])|[。！？]|\n(?=[ \t]*\n)|\n(?=[ \t]*(?:[-*+•–|#>]|\d{1,3}[.)])[ \t])/gu;
+  const ends = /[.!?]["'’”)\]*_]*(?=\s+["'“‘(\[*_]*[\p{Lu}\p{N}])|[。！？]|\n(?=[ \t]*\n)|\n(?=[ \t]*(?:[-*+•–|#>]|\d{1,3}[.)])[ \t])/gu;
   let start = 0, end = text.length;
   for (const m of text.matchAll(ends)) {
     const after = m.index + m[0].length;

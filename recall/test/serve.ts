@@ -1,5 +1,5 @@
 // Recall with stand-ins for everything around it, for a look or for browser.mjs: bun serve.ts [empty]
-// Prints its address as JSON and stays until it's stopped. The model answers a few questions and is wrong about one.
+// Prints its address as JSON and stays until it's stopped. The model answers a few questions, and adds something of its own to one.
 
 import { feed, start, web } from "./stage.ts";
 import { embeddings, model } from "./stand-ins.ts";
@@ -8,7 +8,8 @@ const stand = web(), meaning = embeddings({ dims: 512, groups: [["daughter", "pi
 const passage = (prompt: string, words: string) => { const at = prompt.indexOf(words); return at < 0 ? 0 : Number([...prompt.slice(0, at).matchAll(/number="(\d+)"/g)].at(-1)?.[1] ?? 0); };
 const mind = model((prompt) => {
   const say = (quote: string, words: string) => (passage(prompt, quote) ? [{ passage: passage(prompt, quote), quote, say: words }] : []);
-  if (/Question: .*adult subs.*2026/i.test(prompt)) return [...say("Agreed adult £92, family £150, junior £20", "Adults pay £92, a family £150 and a junior £20."), ...say("Agreed adult £92", "Adults pay £192 this year.")];
+  if (/Question: .*tucks.*nylon/i.test(prompt)) return [...say("Nylon and polyester are slippery and need five.", "Nylon and polyester need five."), ...say("Agreed adult £92", "Nylon needs nine, and a licence.")];
+  if (/Question: .*adult subs.*2026/i.test(prompt)) return say("Agreed adult £92, family £150, junior £20", "Adults pay £192 this year.");
   if (/Question: .*E04.*boathouse/i.test(prompt)) return say("Condensate cannot get away: the trap is full or the pipe is frozen", "E04 means that the condensate can't get away, because the trap is full or the pipe is frozen.");
   return [];
 }, { delay: 15 });

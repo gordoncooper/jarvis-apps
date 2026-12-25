@@ -91,12 +91,15 @@ await step("by meaning, with none of the words", async () => {
 const night = await open(full.url, { ...PHONE, colorScheme: "dark" });
 await step("Ask: a sentence beside its source; one that adds something gives way to the source's words", async () => {
   await night.getByRole("link", { name: "Ask" }).click();
+  await night.locator("#a").fill("How many tucks does nylon need?");
+  await night.getByRole("button", { name: "Ask" }).click();
+  await sees(night, "Nylon and polyester need five.");
+  await sees(night, /comes from/);
+  await shot(night, "ask");
   await night.locator("#a").fill("What are the adult subs for the 2026 season?");
   await night.getByRole("button", { name: "Ask" }).click();
-  await sees(night, "Adults pay £92, a family £150 and a junior £20.");
-  await sees(night, /comes from/);
+  await sees(night, /“Agreed adult £92, family £150, junior £20, no increase/);
   if (await night.getByText("£192").count()) throw new Error("it shows a sum that's in no passage");
-  await shot(night, "ask");
 });
 await step("Ask: it isn't in here", async () => {
   await night.locator("#a").fill("What were the adult subs in 2024?");
