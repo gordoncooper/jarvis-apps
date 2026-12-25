@@ -102,7 +102,7 @@ await scene('going on after it seemed over', { paces: { first: 900 } }, async (v
 await scene('the model is slow', { paces: { first: 7500 } }, async (v, h, m) => {
   const end = await v.say('time'); m.tap = Math.round(await v.out(end + 300, 0.004) - end); assert.ok(m.tap > 1200 && m.tap < 1900);
   assert.equal((await v.now()).state, 'thinking'); await v.talks();
-  assert.equal(await v.page.evaluate(() => jarvis.talk.said.parts[0].text), 'Still thinking. The model\u2019s busy.');
+  assert.equal(await v.page.evaluate(() => jarvis.talk.said.parts[0].text), 'Still thinking. Give me a moment.');
   await sleep(2600); await v.quiet(); assert.match(answers(await v.log())[0][1], /It's \d/);
 });
 await scene('no voice server', { needs: ['MODEL', 'CLUSTER'], wait: true }, async (v, h, m) => {

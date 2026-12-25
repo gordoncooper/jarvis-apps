@@ -12,6 +12,8 @@
 //   stop                      Jarvis's answer is dropped, with how far it got
 //   leak                      this device hears its own speaker, so an open microphone can't work
 //   again                     someone spoke at length and no words came of it
+//   wake                      its name was said, or it was touched
+//   say {id}                  typed words are a turn that's over
 
 export const FRAME_MS = 32;
 
@@ -131,9 +133,10 @@ export function createTurns(tuning = {}) {
     words({ id, kind, wait, quietly = false }) {
       if (turn?.id === id && turn.stage === 'paused') { turn.words = { kind, wait, quietly }; decide(); }
       // A turn that ended before its words came: they may still show that it wasn't one.
-      else if (last?.id === id && floor === 'asked' && kind !== 'words') {
+      else if (last?.id === id && kind !== 'words') {
         const again = missed(last, { kind, quietly });
         floor = 'free'; last = null; act('drop', { id });
+        if (turn?.over) { if (!turn.certain) act('carryOn'); turn.over = false; }
         if (again && !turn) act('again');
       }
       return done();

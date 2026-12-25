@@ -6,7 +6,7 @@ export const LINES = {
   anytime: 'Any time.',
   night: 'Good night.',
   look: 'Let me look.',
-  still: 'Still thinking. The model\u2019s busy.',
+  still: 'Still thinking. Give me a moment.',
   late: 'That\u2019s taking too long, so I\u2019ve stopped. Ask me again in a bit.',
   waking: 'The model\u2019s still waking up. Try me again in a minute.',
   nomodel: 'I can\u2019t think right now. The model isn\u2019t answering.',

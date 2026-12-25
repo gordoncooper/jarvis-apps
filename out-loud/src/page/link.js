@@ -9,7 +9,7 @@ export function createLink(onMessage, onLine) {
     socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/talk`);
     socket.binaryType = 'arraybuffer';
     // The server says something every ten seconds. Silence means it's gone without a goodbye.
-    const mine = socket, watch = setInterval(() => { if (performance.now() - heardAt > SILENCE) mine.close(); }, 2000);
+    const mine = socket, watch = setInterval(() => { if (performance.now() - heardAt > SILENCE) { mine.close(); mine.onclose(); } }, 2000);   // a browser waits a minute for the other side's goodbye
     heardAt = performance.now();
     socket.onopen = () => { tries = 0; link.message({ t: 'hello', ...greeting() }); if (!up) onLine(up = true); };
     socket.onmessage = ({ data }) => {

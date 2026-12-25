@@ -10,7 +10,7 @@ const DOZE = 60_000;                              // this long with nobody speak
 export function createTalk({ audio, link, clips, doze = DOZE }) {
   const turns = createTurns(), ring = [], log = [], timings = [];
   let count = 0, sent = 0, sending = false;       // frames of sound: made, sent, and whether they're wanted
-  let typed = '', pending = '';                   // typed words, and a question with no line to send it on
+  let typed = '', pending = '', missed = false;   // typed words; a question with no line to send it on; one whose words were lost with it
   let leaving = 0, blipped = true;                // the answer after which it sleeps; whether the wait has been filled
   let trying = 0, leaks = 0, echoes = 0;          // while it says hello: is this a device that hears itself?
   let voiceAt = 0, activeAt = performance.now(), level = 0, needs = null, online = false, deaf = true, timing = null;
@@ -39,7 +39,10 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
   const does = {
     open({ id, over, asleep }) {
       active();
-      link.message({ t: 'open', id, over, asleep, asked: Boolean(mouth.said?.parts.some(part => part.done > 0 && /\?$/.test(part.text))) });
+      const held = Boolean(turns.state.turn?.held);
+      // Over Jarvis: had it asked something by then? Held, whatever they say is meant for it.
+      link.message({ t: 'open', id, over, asleep, held, asked: held || Boolean(mouth.said?.parts.some(part => part.done > 0 && /\?$/.test(part.text))) });
+      if (held) sent = Math.max(sent, count - 3);  // what was said before the button isn't
       sending = true; send(); timing = { id };
       if (!over && !asleep) talk.heard = { id: 0, text: '' };
     },
@@ -50,7 +53,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       if (leaving === id) leaving = 0;
     },
     commit({ id }) {
-      active(); link.message({ t: 'commit', id }); sending = false; blipped = false;
+      active(); link.message({ t: 'commit', id }); sending = false; blipped = false; echoes = 0;
       if (timing) timing.over = Math.round(performance.now() - (timing.spoke ??= voiceAt));
       entry(id).asked = talk.heard.id === id ? talk.heard.text : '';
       mouth.release(id);
@@ -108,7 +111,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       if (kind === 'words') { active(); talk.heard = { id, text }; const known = log.find(each => each.id === id); if (known) known.asked = text; }
       perform(turns.words(message));
     },
-    line({ id, name, bye }) { if (bye) leaving = id; mouth.add(id, LINES[name], clips[name] ?? null); },
+    line({ id, name, bye }) { if (bye) leaving = id; mouth.add(id, LINES[name], clips[name] ?? null, ['look', 'still', 'novoice'].includes(name)); },
     piece({ id, text, rate, pcm }) {
       let buffer = null;
       if (pcm?.length) { buffer = audio.createBuffer(1, pcm.length, rate); const to = buffer.getChannelData(0); for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768; }
@@ -131,10 +134,14 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     line(up) {
       if (online === up) return;
       online = up; awaited.clear();
-      if (up) { const text = pending; pending = ''; if (text) this.type(text); return; }
-      // A question that nothing has been heard for yet is asked again when the line is back.
-      const last = log.at(-1), waiting = turns.state.floor !== 'free' && last?.asked && !mouth.said?.parts.some(part => part.done > 0);
-      if (waiting) pending = last.asked;
+      if (up) {
+        const text = pending, lost = missed; pending = ''; missed = false;
+        if (text) this.type(text); else if (lost) this.say('again');
+        return;
+      }
+      // A question that no answer has been heard for yet is asked again when the line is back.
+      const last = log.at(-1), waiting = turns.state.floor !== 'free' && last && !last.answer && !mouth.said?.parts.some(part => part.done > 0 && !part.filler);
+      if (waiting) { pending = last.asked; missed = !pending; }
       perform(turns.hush());
       if (waiting) strike(last.id);
     },
@@ -156,12 +163,12 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     },
     // What the server needs to know when the line comes back: it keeps nothing.
     greeting: () => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, quiet: talk.silent, history: exchanges(log) }),
-    type(text) { if (!online) { pending = text; return; } typed = text; perform(turns.typed()); },
+    type(text) { if (!online) { pending += (pending && ' ') + text; return; } typed = text; perform(turns.typed()); },
     press() { if (!deaf && online) perform(turns.press()); }, release() { perform(turns.release()); },
-    hush() { perform(turns.hush()); },
+    hush() { pending = ''; perform(turns.hush()); },
     mode(how) { perform(turns.listen(how)); },
     deafen(yes) { deaf = yes; if (yes) perform(turns.listen(turns.state.mode)); },
-    sleep() { perform(turns.sleep(true)); }, wake() { active(); perform(turns.sleep(false)); },
+    sleep() { pending = ''; missed = false; perform(turns.sleep(true)); }, wake() { active(); perform(turns.sleep(false)); },
     quieten(yes) { talk.silent = yes; mouth.out.gain.value = yes ? 0 : 1; link.message({ t: 'quiet', on: yes }); },
     // One of the recorded lines, unprompted. Never in the middle of someone's sentence, or of the night.
     say(name) {

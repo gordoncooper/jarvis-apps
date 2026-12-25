@@ -1,5 +1,5 @@
 // Folded paper: one pleated sheet, cream outside and persimmon inside, that folds itself into what it is doing. When it
-// speaks, its words leave it on slips of the same paper, down to where they're written: only talking looks like that.
+// speaks, its words sail out of it on slips of the same paper, over to you: only talking looks like that.
 //
 // The sheet is a tube of pleats standing on a table, cut open down one side. A pose is a few numbers per cross
 // crease (a "ring"): how wide it stands, how far it bends forwards and sideways, how far it is wrung, and how far
@@ -453,21 +453,22 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
 
   // ---------------------------------------------------------------- words, as slips of paper
 
-  // They leave in file, one behind the other. Scattered ones look like something breaking, and ones that fly in while
-  // you speak look, for a moment, like it is the one talking.
-  const slips = Array.from({ length: SLIPS }, () => ({ age: 1, life: 1, seed: 0, at: new Float32Array(3), from: new Float32Array(3), over: new Float32Array(3), v: new Float32Array(3) }));
-  const LAND = [0.2, -0.15, 3.0];                  // the foot of the screen
+  // They leave in file, evenly, and rise. Scattered or falling ones look like something breaking, and ones that fly in
+  // while you speak look, for a moment, like it is the one talking.
+  const slips = Array.from({ length: SLIPS }, () => ({ age: 1, life: 1, seed: 0, at: new Float32Array(3), from: new Float32Array(3), over: new Float32Array(3), to: new Float32Array(3), v: new Float32Array(3) }));
+  const RISE = [0.1, 1.15, 0.9];                   // where they turn to, from the way the mouth points
   let made = 0, brewing = 0;
 
   function speakUp(dt) {
     const loud = state === 'speaking' ? shout() : 0, m = ROWS * 3, slow = reducedMotion ? 2 : 1;
-    brewing = loud > 0.12 ? brewing + dt * (6 + 6 * loud) / slow : 0;
+    brewing = loud > 0.12 ? brewing + dt * 8 / slow : Math.min(brewing, 0.9);
     for (; brewing >= 1; brewing--) {
       const slip = slips[made % SLIPS], n = slip.seed = ++made;
-      slip.age = 0; slip.life = 1.25 * slow;
+      slip.age = 0; slip.life = 1.3 * slow;
       for (let h = 0; h < 3; h++) {
         slip.at[h] = slip.from[h] = spine[m + h] - axis[m + h] * 0.25;
-        slip.over[h] = spine[m + h] + axis[m + h] * 1.35 + (hash(n + h * 0.17) - 0.5) * 0.35;
+        slip.over[h] = spine[m + h] + axis[m + h] * 1.1;
+        slip.to[h] = slip.over[h] + axis[m + h] * 0.5 + RISE[h];
       }
     }
     for (const slip of slips) {
@@ -475,7 +476,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
       slip.age += dt;
       const q = Math.min(1, slip.age / slip.life), r = 1 - q;
       for (let h = 0; h < 3; h++) {
-        const x = r * r * slip.from[h] + 2 * r * q * slip.over[h] + q * q * LAND[h];
+        const x = r * r * slip.from[h] + 2 * r * q * slip.over[h] + q * q * slip.to[h];
         slip.v[h] = (x - slip.at[h]) / Math.max(dt, 1e-3); slip.at[h] = x;
       }
     }

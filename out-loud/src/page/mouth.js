@@ -57,9 +57,10 @@ export function createMouth(audio, { onStart, onDone }) {
 
   return {
     bus, out,
-    add(id, text, buffer) {
+    // `filler`: a recorded line that fills a wait, not the answer itself.
+    add(id, text, buffer, filler = false) {
       if (id <= over) return;
-      answer(id).parts.push({ text, buffer, seconds: buffer ? buffer.duration : silence(text), from: 0, start: 0, source: null });
+      answer(id).parts.push({ text, buffer, filler, seconds: buffer ? buffer.duration : silence(text), from: 0, start: 0, source: null });
       schedule();
     },
     end(id) { if (id > over) answer(id).ended = true; this.tick(); },
@@ -98,7 +99,7 @@ export function createMouth(audio, { onStart, onDone }) {
     get said() {
       if (!now) return null;
       const { k, at } = held ?? place(now, audio.currentTime - (audio.outputLatency || 0));
-      return { id: now.id, parts: now.parts.map((part, n) => ({ text: part.text, done: n < k ? 1 : n > k ? 0 : at / part.seconds })) };
+      return { id: now.id, parts: now.parts.map((part, n) => ({ text: part.text, filler: part.filler, sound: Boolean(part.buffer), done: n < k ? 1 : n > k ? 0 : at / part.seconds })) };
     },
     // How loud it is right now, 0 to 1. With no sound to measure, syllables at a reading pace.
     get level() {

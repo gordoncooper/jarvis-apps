@@ -42,8 +42,8 @@ const FILLER = /^(?:u+m+|u+h+|e+r+m*|a+h+|mm+|hmm*|so|well|like|and|but|oh)$/;
 // What a recogniser makes of it. "Travis" may be somebody's name, so only after a "hey".
 const NAME = "(?:jarvis|jervis|jarvus|jarvas|jarves|garvis|jarvin|charvis)";
 const OPENERS = "(?:hey|hi|hello|okay|ok|oh|um|uh|so|good|morning|evening|afternoon|yo|excuse me|please|right|alright|now|well|actually|sorry|there|and|but|yes|no|yeah|thanks|thank you)";
-const CALLED_FIRST = new RegExp(`^(?:${OPENERS}[ ,]+){0,4}(?:${NAME}|(?<=hey[ ,]+)travis)(?!'s| (?:is|was|said|says|told|can't|doesn't|didn't|won't|has|had|will|heard|knows)\\b)(?=\\W|$)`, "i");
-const CALLED_LAST = new RegExp(`, ${NAME}(?:,? please)?[.!?]*$|^(?!who|what is|what's|is that|was that).* ${NAME}\\?$`, "i");
+const CALLED_FIRST = new RegExp(`^(?:${OPENERS}[ ,]+){0,4}(?:${NAME}|(?<=hey[ ,]+)travis)(?!'s| (?:is|was|said|says|told|can't|doesn't|didn't|won't|has|had|will|heard|knows)\\b(?!.*\\?$))(?=\\W|$)`, "i");
+const CALLED_LAST = new RegExp(`, ${NAME}(?:,? please)?[.!?]*$|^(?!who\\b).*(?<!\\b(?:what's|what is|that|ask|told|tell)) ${NAME}\\?$`, "i");
 const NAMED = new RegExp(`^(?:(?:hey|hi|hello|okay|ok) )?(?:${NAME}|travis)\\b ?|(?:^| )${NAME}(?= please$|$)`, "g");
 
 // The part of it that's said to Jarvis, from the sentence that calls it by name on; empty if none does. Talk about
@@ -74,7 +74,8 @@ export function understand(raw: string, { over = false, asleep = false, asked = 
 
   // "How long do I boil an egg? Never mind." is a stop as well.
   if (madeOf(said, HUSH) || madeOf(bare(text.split(/[.!?…]\s+/).at(-1)!), list("stop|never mind|nevermind|forget it|cancel that"))) return { ...nothing, kind: "hush" };
-  if (!asks && madeOf(said, BYE)) return words({ reply: "anytime", bye: true });
+  // "Yeah, that's it." may be the answer to what it asked.
+  if (!asks && madeOf(said, BYE) && !(asked && !/^no\b/.test(said) && /\b(?:that's it|i'm (?:good|fine)|we're good)\b/.test(said))) return words({ reply: "anytime", bye: true });
   if (madeOf(said, NIGHT)) return words({ reply: "night", bye: true });
   if (!asked && !(asks && /^(?:huh|h+m+|eh)$/.test(said)) && nods(said, over ? NOD_OVER : NOD)) return { ...nothing, kind: "nod" };
   if (madeOf(said, THANKS)) return words({ reply: "anytime" });

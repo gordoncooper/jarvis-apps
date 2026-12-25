@@ -45,9 +45,9 @@ async function start() {
     }
   }
   if (sample) { sample.person.connect(audio.destination); ear.from(sample.person); canHear = true; settle(); } else await listen();
-  // What's missing decides what it says first.
-  for (let i = 0; i < 20 && !needs; i++) await sleep(50);
-  if (!talk.said && canHear) talk.hello();
+  // It says it's listening once that's true, unless they've already begun. What's missing is said by receive().
+  while (!needs) await sleep(50);
+  if (needs.model === 'ok' && !talk.now.deaf && !talk.log.some(({ asked }) => asked)) talk.hello();
   if (sample) void sample.play();
 }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -75,8 +75,8 @@ function receive(message) {
   if (message.t !== 'needs') return;
   const before = needs; needs = message.needs;
   settle();
-  // An answer on its way finds out for itself what's missing.
-  if (talk.now.floor !== 'free') return;
+  // An answer on its way finds out for itself what's missing, and a page nobody sees says nothing.
+  if (document.hidden || talk.now.floor !== 'free') return;
   const worse = key => needs[key] !== 'ok' && before?.[key] !== needs[key];
   if (worse('voice')) talk.say('neither'); else if (worse('model')) talk.say(needs.model === 'waking' ? 'waking' : 'nomodel');
 }
@@ -123,10 +123,10 @@ const letGo = event => {
 for (const end of ['pointerup', 'pointercancel']) $('touch').addEventListener(end, letGo);
 $('touch').addEventListener('contextmenu', event => event.preventDefault());
 // The first tap, and later the ones that are no touch: Enter, or a screen reader's.
-$('touch').addEventListener('click', event => { if (!audio) void start(); else if (talk && !event.detail) tapped(); });
+$('touch').addEventListener('click', event => { if (!audio) { void start(); return; } void audio.resume(); if (talk && !event.detail) tapped(); });
 addEventListener('keydown', event => {
   if (!talk || event.target.matches('input, dialog *') || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.code === 'Space') { if (event.target.matches('button:not(#touch)')) return; event.preventDefault(); if (!event.repeat && holds()) talk.press(); }
+  if (event.code === 'Space') { if (event.target.matches('button:not(#touch)')) return; event.preventDefault(); if (audio.state !== 'running') void audio.resume(); else if (!event.repeat && holds()) talk.press(); }
   else if (event.key === 'Escape') { if ($('type').hidden) talk.hush(); else type(false); }
   else if (event.key.length === 1 && !event.repeat) type(true);
 });
@@ -189,9 +189,9 @@ function words() {
     const spans = $('answer').children;
     for (const part of group) { const count = part.text.split(/\s+/).length, upTo = part.done >= 1 ? count : Math.ceil(part.done * count); for (let i = 0; i < count; i++, index++) spans[index]?.classList.toggle('said', i < upTo); }
     until = t + LINGER;
-    // A screen reader reads each piece as it's added, but only when Jarvis itself is silent.
+    // A screen reader reads each piece as it's added, if it comes without a sound of its own.
     if (aloud.id !== said.id) { aloud = { id: said.id, parts: 0 }; $('aloud').replaceChildren(); }
-    for (; aloud.parts < said.parts.length; aloud.parts++) if (silent) $('aloud').append(Object.assign(document.createElement('p'), { textContent: said.parts[aloud.parts].text }));
+    for (; aloud.parts < said.parts.length; aloud.parts++) if (silent || !said.parts[aloud.parts].sound) $('aloud').append(Object.assign(document.createElement('p'), { textContent: said.parts[aloud.parts].text }));
   } else if (now.state === 'hearing' || now.state === 'thinking') { if (shown) { shown = ''; $('answer').textContent = ''; } until = t + LINGER; }
   if (question !== talk.heard.text) { question = talk.heard.text; $('asked').textContent = question.length > 60 ? `\u2026${question.slice(-60).replace(/^\S*/, '')}` : question; }
   const gone = t > until || !captions;
@@ -206,7 +206,7 @@ function hint(room = true) {
   else if (!now.online) text = talk.waiting ? 'Looking for home, then I\u2019ll ask' : 'Looking for home\u2026';
   else if (room && now.state === 'trouble') text = needs?.model === 'waking' ? LINES.waking : LINES.nomodel;
   else if (room && now.state === 'ready') text = !canHear || now.deaf ? 'Type to me' : now.mode === 'hold' ? 'Hold me while you talk' : talk.log.some(({ asked }) => asked) ? '' : 'Go ahead, I\u2019m listening';
-  else if (now.state === 'asleep') text = 'Say \u201cJarvis\u201d, or tap me';
+  else if (now.state === 'asleep') text = now.mode === 'hold' || now.deaf ? 'Tap me' : 'Say \u201cJarvis\u201d, or tap me';
   if ($('hint').textContent !== text) $('hint').textContent = text;
 }
 let moved = 0;

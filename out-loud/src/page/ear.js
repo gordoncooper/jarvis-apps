@@ -13,19 +13,22 @@ export async function createEar(audio, played, onFrame, onLost, attempt) {
   });
   played.connect(node, 0, 1);
   node.connect(audio.destination);             // silent, but a node that leads nowhere isn't run
-  let source = null, stream = null;
+  let source = null, stream = null, opened = 0;
   return {
     // Opens the microphone. True if the browser promises to keep the speaker's sound out of it.
     async open() {
       this.close();
-      const how = { channelCount: 1, noiseSuppression: true, autoGainControl: true };
+      const mine = opened, how = { channelCount: 1, noiseSuppression: true, autoGainControl: true };
       const ask = echoCancellation => navigator.mediaDevices.getUserMedia({ audio: { ...how, echoCancellation } });
-      let clean = true;
-      try { stream = await ask({ exact: 'all' }); } catch (error) {
+      let clean = true, given;
+      try { given = await ask({ exact: 'all' }); } catch (error) {
         if (!['OverconstrainedError', 'TypeError'].includes(error.name)) throw error;
         // Only the sound of calls can be cancelled here, not a page's: Android without a canceller of its own.
-        clean = !/Android/.test(navigator.userAgent); stream = await ask(true);
+        clean = !/Android/.test(navigator.userAgent); given = await ask(true);
       }
+      // Closed or opened again in the meantime: this one isn't wanted, and a phone shows that it's on.
+      if (mine !== opened) { for (const track of given.getTracks()) track.stop(); return clean; }
+      stream = given;
       source = audio.createMediaStreamSource(stream); source.connect(node, 0, 0);
       for (const track of stream.getTracks()) track.onended = onLost;
       worker.postMessage({ reset: true });
@@ -33,6 +36,6 @@ export async function createEar(audio, played, onFrame, onLost, attempt) {
     },
     // Anything else that makes sound can stand in for the microphone.
     from(other) { source?.disconnect(); source = other; source.connect(node, 0, 0); },
-    close() { source?.disconnect(); source = null; for (const track of stream?.getTracks() ?? []) { track.onended = null; track.stop(); } stream = null; },
+    close() { opened++; source?.disconnect(); source = null; for (const track of stream?.getTracks() ?? []) { track.onended = null; track.stop(); } stream = null; },
   };
 }

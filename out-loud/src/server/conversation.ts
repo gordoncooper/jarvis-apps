@@ -19,7 +19,7 @@ const STILL = 6000, LATE = 45_000;                // silence after which it says
 
 export interface Exchange { id: number; user: string; assistant: string }
 interface Utterance {
-  id: number; over: boolean; asleep: boolean; asked: boolean; committed: boolean;
+  id: number; over: boolean; asleep: boolean; asked: boolean; held: boolean; committed: boolean;
   chunks: Int16Array[]; samples: number; settled: string;     // sound not written down for good, and the words of what was
   heard: Heard | null; round: number;                         // the words at its last pause; pauses and goings-on so far
   listening: AbortController | null; pass: Promise<unknown> | null; slow?: Timer;
@@ -91,23 +91,24 @@ export function createConversation({ voice, model, tools, send, waits = { still:
     // Words that sound finished are answered before the silence is long enough to be sure: that saves half a second,
     // and what was started is dropped if they go on. But someone cutting in first has to be told apart from a nod,
     // and what they heard has to be known: see stop().
-    if (heard.kind === "words" && (u.committed || (heard.finished && !u.over))) reply(u.id, heard, u.committed);
+    if (heard.kind === "words" && (u.committed || (heard.finished && !u.over))) reply(u.id, heard, u.committed, u.held);
   }
 
   // ---- answering
 
-  function reply(id: number, { text, reply: fixed, bye }: Pick<Heard, "text" | "reply" | "bye">, committed: boolean) {
+  // `meant`: typed, or said with the button held, so it can't have been for someone else.
+  function reply(id: number, { text, reply: fixed, bye }: Pick<Heard, "text" | "reply" | "bye">, committed: boolean, meant: boolean) {
     cancel();
     const exchange: Exchange = { id, user: `[${stamp()}] ${text}`, assistant: "" };
     const mine: Answer = (answer = { id, exchange, stop: new AbortController() });
     if (committed) remember(exchange);
-    if (!fixed) return void think(mine);
+    if (!fixed) return void think(mine, meant);
     exchange.assistant = LINES[fixed];
     line(id, fixed, { bye });
     send({ t: "end", id });
   }
 
-  async function think({ id, exchange, stop }: Answer) {
+  async function think({ id, exchange, stop }: Answer, meant: boolean) {
     const { signal } = stop, began = performance.now(), since = () => Math.round(performance.now() - began), timing: Record<string, number> = {};
     let count = 0, speaking = Promise.resolve(), mute = quiet || !voice, lead = "", passed: boolean | null = null, late = false, warned = false;
 
@@ -183,7 +184,7 @@ export function createConversation({ voice, model, tools, send, waits = { still:
         if (signal.aborted) break;
       }
       if (passed === null && lead) { passed = /^[\W_]*pass[\W_]*$/i.test(lead); if (!passed) pieces.push(lead); }
-      if (passed && !signal.aborted) { send({ t: "pass", id }); does.drop({ id }); return; }
+      if (passed && !meant && !signal.aborted) { send({ t: "pass", id }); does.drop({ id }); return; }
     } catch (error) {
       if (!signal.aborted) {
         console.error("model:", (error as Error).message);
@@ -221,10 +222,9 @@ export function createConversation({ voice, model, tools, send, waits = { still:
       if (Array.isArray(before)) history = before.slice(-TURNS_KEPT).map((each, n) => ({ id: -1 - n, user: String(each.user).slice(0, 1000), assistant: String(each.assistant).slice(0, 1000) }));
     },
     quiet({ on }) { quiet = Boolean(on); },
-    // `asked`: over Jarvis, whether it had asked something by then.
-    open({ id, over, asleep, asked }) {
+    open({ id, over = false, asleep = false, asked = false, held = false }) {
       for (const u of utterances.values()) if (!u.committed || u.heard) endOf(u);
-      current = { id, over, asleep, asked: over ? Boolean(asked) : invites(history.at(-1)?.assistant ?? ""), committed: false, chunks: [], samples: 0, settled: "", heard: null, round: 0, listening: null, pass: null };
+      current = { id, over, asleep, asked: asked || (!over && invites(history.at(-1)?.assistant ?? "")), held, committed: false, chunks: [], samples: 0, settled: "", heard: null, round: 0, listening: null, pass: null };
       utterances.set(id, current);
     },
     pause({ id }) { if (current?.id === id) void listen(current); },
@@ -232,7 +232,8 @@ export function createConversation({ voice, model, tools, send, waits = { still:
       cancel(id); forget(id);
       send({ t: "resumed", id });
       const u = utterances.get(id);
-      if (!u) return;
+      // They go on with something that was taken for no turn at all.
+      if (!u) return does.open({ id });
       u.round++; u.committed = false; u.heard = null; clearTimeout(u.slow);
       if (u.samples <= SETTLE) u.listening?.abort();
       current = u;
@@ -242,7 +243,7 @@ export function createConversation({ voice, model, tools, send, waits = { still:
       if (!u) return;
       u.committed = true;
       if (answer?.id === id) remember(answer.exchange);
-      else if (u.heard?.kind === "words") reply(id, u.heard, true);
+      else if (u.heard?.kind === "words") reply(id, u.heard, true, u.held);
       else if (!u.heard) u.slow = setTimeout(() => line(id, "still"), waits.still);
     },
     drop({ id }) { cancel(id); forget(id); endOf(utterances.get(id)); },
@@ -253,11 +254,11 @@ export function createConversation({ voice, model, tools, send, waits = { still:
       cancel(id); endOf(utterances.get(id));
       if (!current?.over) return;
       current.over = false;
-      if (current.heard?.kind === "words" && current.heard.finished) reply(current.id, current.heard, current.committed);
+      if (current.heard?.kind === "words" && current.heard.finished) reply(current.id, current.heard, current.committed, current.held);
     },
     say({ id, text }) {
       const words = String(text).slice(0, 2000).trim();
-      if (words) reply(id, { ...understand(words, { asked: true }), text: words }, true);
+      if (words) reply(id, { ...understand(words, { asked: true }), text: words }, true, true);
     },
   };
 

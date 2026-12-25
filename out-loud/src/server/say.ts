@@ -98,6 +98,8 @@ export function say(text: string): string {
   t = t.replace(/\b(World War|Part|Chapter|Act|Type|Phase|Class|Super Bowl) ([IVX]+)\b/g, (all, what, roman) => (ROMAN.includes(roman) ? `${what} ${number(ROMAN.indexOf(roman))}` : all));
   t = t.replace(/\b([A-Z][a-z]+) (II|III|IV|VI|VII|VIII|IX)\b/g, (_, name, roman) => `${name} the ${ordinal(ROMAN.indexOf(roman))}`);
 
+  t = t.replace(/\b(\d+) ?h(?:rs?)? ?(\d+) ?m(?:ins?)?\b/g, (_, h, m) => `${h} hour${h === "1" ? "" : "s"} ${m} minute${m === "1" ? "" : "s"}`);
+
   // ---- times. Asked what time it is, nobody adds that it's the evening.
   t = t.replace(/\b([apAP])\.[mM]\.(?=\s+[A-Z]|\s*$)/g, "$1m.").replace(/\b([ap])\.m\./gi, "$1m").replace(/\b(it's|it is|time is)( \w+)? (\d{1,2}:\d{2}) ?[ap]m\b/gi, "$1$2 $3");
   t = t.replace(/\b(\d{4}-\d{2}-\d{2})T(?=\d)/g, "$1 at ").replace(/(\d(?: ?[ap]m)?) ?[-–—] ?(?=\d{1,2}(?::\d{2}| ?[ap]m\b))/gi, "$1 to ");
@@ -111,6 +113,8 @@ export function say(text: string): string {
   t = t.replace(re(`\\b${month} (\\d{1,2})(?:st|nd|rd|th)? ?[-–] ?(\\d{1,2})\\b`), (_, m, from, to) => `${full(m)} the ${ordinal(Number(from))} to the ${ordinal(Number(to))}`);
   t = t.replace(re(`\\b${month} (\\d{1,2})(?:st|nd|rd|th)?\\b(?!:)`), (_, m, d) => `${full(m)} the ${ordinal(Number(d))}`);
   t = t.replace(/\b(\d{4}|\d0)'?s\b/g, (_, n: string) => `${(n.length > 2 ? pairs(Number(n)) : number(Number(n))).replace(/y$/, "ie")}s`);
+
+  t = t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, "$1 $2 $3");
 
   // ---- read figure by figure: phone numbers, addresses, versions, countdowns
   t = t.replace(/(?<![\d.,])\+?\d{2,5}(?: \d{3,4}){2,3}\b|\b(?:\d{3}-)?\d{3}-\d{4}\b/g, (phone) => phone.replace(/\D*(\d+)/g, (_, part) => ` ${figures(part)},`).replace(/,$/, ""));

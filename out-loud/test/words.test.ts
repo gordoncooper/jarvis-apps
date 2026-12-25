@@ -36,6 +36,7 @@ test.each([
   ["A 12 oz can, 330 m up, 1°C.", "A twelve ounce can, three hundred and thirty metres up, one degree."],
   ["100 - 37 = 63.", "one hundred minus thirty-seven is sixty-three."],
   ["<1%, #1, C++, 24/7.", "less than one percent, number one, C plus plus, twenty-four seven."],
+  ["1h 10m, by 10/12/2026.", "one hour ten minutes, by ten twelve twenty twenty-six."],
   ["Henry VIII, World War II, Baker St.", "Henry the eighth, World War two, Baker Street"],
   ["Dial 911, or 555-123-4567.", "Dial nine one one, or five five five, one two three, four five six seven."],
   ["Call 020 7946 0123.", "Call oh two oh, seven nine four six, oh one two three."],
@@ -82,7 +83,7 @@ describe("hearing", () => {
   });
   test.each(["What time is it?", "Turn it off.", "Who's it for?", "Tell me more.", "Turn the lights on.", "I think so.", "Not really.", "Yes, I do.", "Do you know what time it is?", "What's that made of?", "Stop the timer."])("%p is", (text) => { expect(understand(text)).toMatchObject({ kind: "words", finished: true }); expect(understand(text).wait).toBeLessThan(600); });
   test("it knows when it's called", () => {
-    for (const text of ["Jarvis?", "Hey Jarvis, what time is it?", "Okay, Jervis, lights", "What time is it, Jarvis?", "What time is it Jarvis?", "Hey, Travis, are you there?", "Right, Jarvis, what's next?", "Sorry, Jarvis, one more.", "Good morning, Jarvis."]) expect([text, called(text)]).toEqual([text, text]);
+    for (const text of ["Jarvis?", "Hey Jarvis, what time is it?", "Okay, Jervis, lights", "What time is it, Jarvis?", "What time is it Jarvis?", "Hey, Travis, are you there?", "Right, Jarvis, what's next?", "Sorry, Jarvis, one more.", "Good morning, Jarvis.", "What's the time Jarvis?", "Jarvis is the washing done?", "Jarvis will it rain today?"]) expect([text, called(text)]).toEqual([text, text]);
     for (const text of ["I told Jarvis about it yesterday.", "Travis, dinner's ready!", "and then he went home", "Ask Jarvis.", "Who's Jarvis?", "Jarvis said it would rain.", "That's Jarvis."]) expect([text, called(text)]).toEqual([text, ""]);
     expect(understand("Hang on, I'll ask. Jarvis, how long do I boil an egg?", { asleep: true })).toMatchObject({ kind: "words", text: "Jarvis, how long do I boil an egg?" });
     expect(understand("Good evening. Here are the headlines.", { asleep: true }).kind).toBe("nothing");
@@ -91,7 +92,7 @@ describe("hearing", () => {
   test("thanks, goodbye and its name need no model", () => {
     expect(understand("Thanks, Jarvis.")).toMatchObject({ reply: "anytime", bye: false });
     for (const text of ["Thanks, that's all.", "That's all, thanks.", "Okay, bye.", "Thanks, Jarvis. That's all.", "No, I'm good, thanks."]) expect(understand(text)).toMatchObject({ reply: "anytime", bye: true });
-    expect(understand("That's all?").reply).toBeNull(); expect(understand("Cool, thank you so much.")).toMatchObject({ reply: "anytime", bye: false });
+    expect(understand("Yeah, that's it.", { asked: true }).reply).toBeNull(); expect(understand("No, that's it.", { asked: true }).bye).toBe(true); expect(understand("That's all?").reply).toBeNull(); expect(understand("Cool, thank you so much.")).toMatchObject({ reply: "anytime", bye: false });
     expect(understand("Good night, Jarvis.")).toMatchObject({ reply: "night", bye: true });
     expect(understand("Thanks, and what about tomorrow?").reply).toBeNull();
   });

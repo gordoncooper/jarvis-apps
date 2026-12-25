@@ -48,6 +48,12 @@ describe("slow or missing", () => {
   test("words that come late are waited for, whatever happens meanwhile", async () => {
     const it = await room({ pace: { hear: 5000 } }); await it.say("What time is it?", 3000, -200, 400); expect(await it.quiet()).toBe(true); expect(it.log).toHaveLength(1); expect(it.log[0][1]).toEndWith("I'll try.");
   });
+  test("words that come later still, and are nothing, leave it waiting for you", async () => {
+    const it = await room({ pace: { hear: 8000 } }); await it.say("Never mind.", 9000); await pass(2000); expect(it.talk.now.floor).toBe("free"); expect(it.asked).toEqual([]);
+  });
+  test("a model that calls it talk between others just as they go on still answers the rest", async () => {
+    for (let after = 500; after < 1500; after += 40) { const it = await room({ reply: (said) => (said.includes("Tokyo") ? "Ten to six." : "[pass]"), pace: { delay: 100 } }); await it.say("What time is it?", after, "over there in Tokyo?"); await it.quiet(); await pass(3000); expect([after, it.talk.now.floor]).toEqual([after, "free"]); }
+  });
   test("what they no longer want isn't answered later", async () => {
     const it = await room({ pace: { hear: 1500 }, reply: (said) => (said.includes("toast") ? "Toast it is." : "Eggs it is.") }); await it.say("How about eggs?", 1200); it.talk.type("Make that toast."); await it.quiet(); await pass(5000);
     expect(it.log.at(-1)).toEqual(["Make that toast.", "Toast it is."]); expect(it.talk.now.floor).toBe("free");
@@ -72,8 +78,28 @@ describe("the line", () => {
   test("goes silent without closing: noticed, and mended", async () => {
     const it = await room(); it.line.freeze(); await it.say("What time is it?"); await pass(30_000); expect(it.talk.now.online).toBe(false); expect(it.talk.now.floor).toBe("free");
   });
+  test("drops after it has said it's still thinking, or before the words came: nothing is lost in silence", async () => {
+    const still = await room({ pace: { first: 9000 }, waits: { still: 1500, late: 45_000 } }); await still.say("What time is it?"); await pass(4500); expect(still.audio.sounds.map(({ name }) => name)).toEqual(["still"]);
+    still.line.drop(); still.pace.first = 100; still.line.back(); await still.speaks(); await still.quiet(); expect(still.log).toEqual([["What time is it?", expect.stringContaining("Right you are.")]]);
+    const early = await room({ pace: { hear: 3000 } }); await early.say("What time is it?", 1200); early.line.drop(); early.line.back(); await early.speaks(); await early.quiet(); expect(early.audio.sounds.map(({ name }) => name)).toEqual(["again"]);
+  });
+  test("is down for two typed questions: both are asked, unless they give up", async () => {
+    const it = await room(); it.line.drop(); it.talk.type("What time is it?"); it.talk.type("And tomorrow?"); it.line.back(); await it.speaks(); await it.quiet(); expect(it.log[0][0]).toBe("What time is it? And tomorrow?");
+    it.line.drop(); it.talk.type("Never mind that."); it.talk.sleep(); it.line.back(); await pass(5000); expect(it.log).toHaveLength(1);
+  });
   test("brings back what was said", async () => {
     const it = await room(); await it.say("My name's Ada."); await it.quiet(); it.line.drop(); it.line.back(); await it.until(() => it.talk.now.online); await it.say("What's my name?"); await it.quiet(); expect(it.asked.at(-1)!.at(-3)).toBe("My name's Ada.");
+  });
+});
+
+describe("held", () => {
+  test("whatever is said is meant for it, and what was said before isn't sent", async () => {
+    const it = await room({ reply: (said) => (said.includes("Yeah") ? "Here it is." : "I can. Do you want the recipe?") }); it.talk.mode("hold");
+    await it.say("nine two four"); it.talk.press(); await it.say("Can you make soup?"); it.talk.release(); await it.speaks(); await pass(900); expect(it.log[0][0]).toBe("Can you make soup?");
+    it.talk.press(); await it.say("Yeah."); it.talk.release(); await it.speaks(); await it.quiet(); expect(it.log.at(-1)).toEqual(["Yeah.", "Here it is."]);
+  });
+  test("isn't taken for talk between others", async () => {
+    const it = await room({ reply: () => "[pass]" }); it.talk.press(); await it.say("Is it done?"); it.talk.release(); await it.speaks(); await it.quiet(); expect(it.audio.sounds.map(({ name }) => name)).toEqual(["again"]); expect(it.talk.now.asleep).toBe(false);
   });
 });
 
@@ -89,17 +115,26 @@ describe("asleep", () => {
   });
 });
 
-// People, at random, for hours: it always comes to rest, and every question has an answer or was cut off.
-test("no conversation hangs or leaves a question hanging", async () => {
+// People, at random, for hours: whatever they do and whenever, it comes to rest, no question is left hanging, no two
+// voices sound at once, nothing works on an answer that nobody waits for, and the next question is answered.
+test("no conversation hangs, wastes the model or leaves a question hanging", async () => {
   let seed = 11; const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
-  for (let round = 0; round < 25; round++) {
-    const it = await room({ reply: () => pick([LONG, "Yes.", "It's ten past nine, and it looks like rain. Shall I go on?"]), pace: { hear: pick([80, 300, 1400, 4000]), first: pick([150, 900, 4000]), speak: pick([0.15, 0.5, 1.2]), delay: pick([3, 60, 200]) } });
-    for (let i = 0; i < 14; i++) {
-      await it.say(pick([60, 300, 800, 2000, 5000]), pick(["What time is it?", "And tomorrow?", "Mm-hmm.", "Stop.", "Tell me about the", "No, the other one.", "Okay, thanks.", "Never mind.", -200, -600]));
-      const event = random();
-      if (event < 0.06) { it.talk.press(); await pass(pick([80, 900])); it.talk.release(); } else if (event < 0.1) it.talk.type("What's for dinner?"); else if (event < 0.13) it.talk.hush(); else if (event < 0.16) { it.line.drop(); await pass(pick([100, 3000])); it.line.back(); }
+  for (let round = 0; round < Number(process.env.ROUNDS ?? 150); round++) {
+    const passes = random() < 0.15, trail: string[] = [];
+    const it = await room({ doze: pick([3000, 60_000]), reply: () => pick([LONG, "Yes.", "It's ten past nine, and it looks like rain. Shall I go on?", "  ", ...(passes ? ["[pass]"] : [])]), pace: { hear: pick([80, 300, 1400, 4000, 8000]), first: pick([150, 900, 4000, 9000]), words: pick([10, 45]), speak: pick([0.15, 0.5, 1.2]), delay: pick([3, 60, 200]) } });
+    let wasted = 0, longest = 0; setInterval(() => { const { floor, state } = it.talk.now; wasted = floor === "free" && state !== "hearing" && (it.busy.model || it.busy.voice) ? wasted + 50 : 0; longest = Math.max(longest, wasted); }, 50);
+    const events: Record<string, () => unknown> = {
+      hold: async () => { it.talk.press(); await it.say(pick([0, 300]), pick(["Yeah.", "What time is it?"])); it.talk.release(); }, touch: async () => { it.talk.press(); await pass(80); it.talk.release(); },
+      type: () => it.talk.type("What's for dinner?"), hush: () => it.talk.hush(), sleep: () => it.talk.sleep(), wake: () => it.talk.wake(),
+      drop: async () => { it.line.drop(); await pass(pick([100, 3000])); it.line.back(); }, mode: async () => { it.talk.mode("hold"); await pass(500); it.talk.mode("open"); }, deaf: async () => { it.talk.deafen(true); await pass(700); it.talk.deafen(false); },
+    };
+    for (let i = 0; i < 16; i++) {
+      if (random() < 0.6) { const words = pick(["What time is it?", "And tomorrow?", "Mm-hmm.", "Stop.", "Tell me about the", "No, the other one.", "Okay, thanks.", "Never mind.", "Yeah.", "That's it.", "Jarvis, are you there?", -200, -600, -1500]); trail.push(String(words)); await it.say(pick([60, 300, 800, 1400, 3000, 9000]), words); }
+      else { const event = pick(Object.keys(events)); trail.push(event); await pass(pick([0, 230, 350, 500, 900, 1600])); await events[event](); }
     }
-    expect([round, await it.quiet(120_000)]).toEqual([round, true]); await pass(6500); await it.quiet(120_000);
-    expect(it.talk.now.floor).toBe("free"); for (const [asked, answer] of it.log) expect([round, asked, answer !== ""]).toEqual([round, asked, true]);
+    const rested = (await it.until(() => it.talk.now.online)) && (await it.quiet(180_000)) && (await pass(9000), await it.quiet(180_000));
+    const sounds = it.audio.sounds.filter(({ at, until }) => until > at + 0.001).sort((a, b) => a.at - b.at), both = sounds.some(({ at }, n) => n > 0 && at < sounds[n - 1].until - 0.016), hanging = it.log.filter(([, answer]) => !answer);
+    expect({ round, trail, rested, both, hanging, wasted: longest > 2 * it.pace.delay + 150 }).toEqual({ round, trail, rested: true, both: false, hanging: [], wasted: false });
+    it.pace.hear = 120; await it.say(400, "Jarvis, what time is it?"); expect([round, trail, passes || (await it.until(() => it.talk.now.floor !== "free"))]).toEqual([round, trail, true]);
   }
 }, 60_000);
