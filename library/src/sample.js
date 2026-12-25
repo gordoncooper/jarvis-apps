@@ -181,7 +181,7 @@ function repositoryFiles() {
 /** GitHub, made up: answers as the real one would, or doesn't (`silent`, `limit`, `missing`). */
 export function github(mood = '') {
   const files = repositoryFiles();
-  const reply = (status, body, headers = {}) => ({ ok: status === 200, status, headers: new Map(Object.entries(headers)), text: async () => body, json: async () => JSON.parse(body) });
+  const reply = (status, body, headers = {}) => ({ ok: status === 200, status, headers: new Map(Object.entries(headers)), text: async () => body });
   return async (url) => {
     if (mood === 'silent') throw new TypeError('Failed to fetch');
     if (mood === 'limit') return reply(403, '{}', { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(Math.round(Date.now() / 1000) + 1500) });

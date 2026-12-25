@@ -24,12 +24,14 @@ export const card = (node, memory, driver = 'gpu.nvidia.com') => ({ kind: 'Resou
 export const claim = (namespace, node, driver = 'gpu.nvidia.com') => ({ kind: 'ResourceClaim', metadata: { namespace, name: 'gpu' }, status: { allocation: { devices: { results: [{ driver, pool: node, device: 'gpu-0' }] } } } });
 export const cluster = (...items) => ({ fetchedAt: '2026-01-01T12:00:00Z', items: items.flat() });
 
-/** GitHub with these files on main and these tags; it counts what it was asked. */
-export function github(files, tags = [], { status = 200, headers = {} } = {}) {
+/** GitHub with these files on main and these tags, losing what `lost` says; it counts what it was asked. */
+export function github(files, tags = [], { status = 200, headers = {}, lost = () => false } = {}) {
   const asked = [];
-  const reply = (code, body) => ({ ok: code === 200, status: code, headers: new Map(Object.entries(headers)), text: async () => body, json: async () => JSON.parse(body) });
+  const reply = (code, body) => ({ ok: code === 200, status: code, headers: new Map(Object.entries(headers)), text: async () => body, });
   const fetcher = async (url) => {
     asked.push(url);
+    // An answer that starts and breaks off.
+    if (lost(url)) return { ...reply(200, ''), text: async () => { throw new TypeError('network error'); } };
     if (status !== 200) return reply(status, '{}');
     if (url.endsWith('/git/trees/HEAD?recursive=1')) return reply(200, JSON.stringify({ tree: Object.keys(files).map((path) => ({ path, type: 'blob' })) }));
     if (url.endsWith('/git/matching-refs/tags')) return reply(200, JSON.stringify(tags.map((tag) => ({ ref: `refs/tags/${tag}` }))));

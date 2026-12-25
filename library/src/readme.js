@@ -19,9 +19,12 @@ export const outright = (text) => text.replace(/\s*\([^()]*\)/g, '');
 /** The first sentence of a text, for a line under a cover. */
 export const firstSentence = (text) => /^.+?[.!?](?=\s+[A-Z“"]|$)/.exec(text)?.[0] ?? text;
 
+// One pattern says both that a line starts a list and what its first item holds, so the list always moves on.
+const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/s;
+
 /** base: where a relative link leads, on the site that holds the file. */
 export function markdown(text, base) {
-  const lines = String(text ?? '').replace(/<!--[\s\S]*?-->/g, '').split('\n');
+  const lines = String(text ?? '').replace(/<!--[\s\S]*?-->/g, '').split(/\r\n?|\n/);
   const out = [];
   let at = 0;
   const take = (matches) => {
@@ -48,12 +51,12 @@ export function markdown(text, base) {
       const [head, , ...body] = take((each) => /^\s*\|/.test(each)).map((row) => row.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim()));
       out.push(h('div', { class: 'wide', tabindex: 0 }, h('table', {}, h('thead', {}, h('tr', {}, head.map((cell) => h('th', {}, inline(cell, base))))),
         h('tbody', {}, body.map((row) => h('tr', {}, row.map((cell) => h('td', {}, inline(cell, base)))))))));
-    } else if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+    } else if (ITEM.test(line)) {
       const indent = /^\s*/.exec(line)[0].length;
       const ordered = /^\s*\d/.test(line);
       const items = [];
       while (at < lines.length) {
-        const item = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/.exec(lines[at]);
+        const item = ITEM.exec(lines[at]);
         if (!item || item[1].length !== indent) break;
         at += 1;
         const deeper = take((each) => !each.trim() || /^\s*/.exec(each)[0].length > indent);
@@ -70,7 +73,8 @@ export function markdown(text, base) {
   return out;
 }
 
-const SPAN = /`([^`]+)`|!\[([^\]]*)\]\([^)]*\)|\[((?:[^[\]]|`[^`]*`)+)\]\(([^)\s]+)[^)]*\)|\*\*(.+?)\*\*|\*([^*\s][^*]*)\*|<(https?:[^>\s]+)>/;
+// A backtick inside a link's words belongs to a code word alone: matched two ways, a long list of them never ends.
+const SPAN = /`([^`]+)`|!\[([^\]]*)\]\([^)]*\)|\[((?:[^[\]`]|`[^`]*`)+)\]\(([^)\s]+)[^)]*\)|\*\*(.+?)\*\*|\*([^*\s][^*]*)\*|<(https?:[^>\s]+)>/;
 
 function inline(text, base) {
   const out = [];
@@ -89,10 +93,17 @@ function inline(text, base) {
   return [...out, rest];
 }
 
-function link(target, words, base) {
-  let address;
+/** Where a README's link leads, when that's somewhere on the web, or ''. */
+export function webAddress(target, base) {
   try {
-    address = new URL(target, base.endsWith('/') ? base : `${base}/`);
-  } catch { /* not an address */ }
-  return ['https:', 'http:'].includes(address?.protocol) ? h('a', { href: address.href, target: '_blank', rel: 'noreferrer' }, words) : h('span', {}, words);
+    const address = new URL(target, base.endsWith('/') ? base : `${base}/`);
+    return ['https:', 'http:'].includes(address.protocol) ? address.href : '';
+  } catch {
+    return '';
+  }
+}
+
+function link(target, words, base) {
+  const href = webAddress(target, base);
+  return href ? h('a', { href, target: '_blank', rel: 'noreferrer' }, words) : h('span', {}, words);
 }

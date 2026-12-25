@@ -1,6 +1,7 @@
 /** What /cluster (core's cluster-read) says about the apps this env runs. The same snapshot always reads the same. */
 
 const GPU_DRIVER = 'gpu.nvidia.com';
+const MINUTE = 60_000;
 // Features whose named ports an env can provide to a need, as `provide <need> <feature>:<port>`, and the Service behind each.
 const FEATURE_PORTS = [{ from: 'cluster-read', port: 'http', protocol: 'TCP', service: 'platform-cluster-read/cluster-read' }];
 const RISKY = { privileged: 'privileged', root: 'root', 'host-network': 'hostNetwork', 'host-path': 'hostPath' };
@@ -145,9 +146,20 @@ function readApp(wiring, { all, within, flux, cards, now }) {
       })),
     },
     cards: cards.filter((card) => card.heldBy === name),
-    backups: Object.fromEntries(within('ReplicationSource', space).map((item) => [item.spec?.sourcePVC ?? nameOf(item), item.status?.lastSyncTime ?? ''])),
+    backups: backupsOf(list(spec?.volumes), within('ReplicationSource', space)),
   };
   return { ...app, health: health(app, { wiring, all, within, flux, now }) };
+}
+
+/** When each volume was last backed up, by its oldest claim: a StatefulSet's are named <volume>-<set>-<number>. */
+function backupsOf(volumes, sources) {
+  const times = new Map();
+  for (const source of sources) {
+    const claim = source.spec?.sourcePVC ?? nameOf(source);
+    const [volume] = volumes.map((each) => each.name).filter((name) => claim === name || (claim.startsWith(`${name}-`) && /-\d+$/.test(claim))).sort((a, b) => b.length - a.length);
+    if (volume) times.set(volume, [...(times.get(volume) ?? []), source.status?.lastSyncTime ?? '']);
+  }
+  return Object.fromEntries([...times].map(([volume, each]) => [volume, each.sort()[0]]));
 }
 
 /** Names the app and named port behind each need the env provides, from the Service its policy was copied from. */
@@ -179,60 +191,65 @@ function lanRanges(policies, nodes, services) {
   return ranges.length ? ranges : null;
 }
 
-const RANK = ['running', 'idle', 'starting', 'waiting', 'paused', 'trouble'];
+const RANK = ['running', 'idle', 'updating', 'starting', 'waiting', 'paused', 'trouble'];
 
 /** The state that needs a person most, first. */
 const worst = (states) => [...states].sort((a, b) => RANK.indexOf(b.state) - RANK.indexOf(a.state))[0];
 
+const timeOf = (...times) => Math.max(...times.map((time) => Date.parse(time) || 0));
+const eventTime = (event) => timeOf(event.lastTimestamp, event.series?.lastObservedTime, event.eventTime, event.metadata?.creationTimestamp);
+
 /** How the app is, as {state, says, detail, look}: words for a person, the cluster's own, and where to look next. */
 function health(app, { wiring, within, flux, now }) {
   const space = `app-${app.name}`;
-  const parts = [
+  const events = within('Event', space).sort((a, b) => eventTime(b) - eventTime(a));
+  const own = within('Pod', space).filter((pod) => pod.status?.phase !== 'Succeeded' && !list(pod.metadata.ownerReferences).some((owner) => owner.kind === 'Job'));
+  // A pod on its way out, or one that was evicted and replaced, says nothing about the app while another stands.
+  const standing = own.filter((pod) => !pod.metadata.deletionTimestamp && pod.status?.phase !== 'Failed');
+  const pods = (standing.length ? standing : own).map((pod) => ({
+    name: nameOf(pod), unwell: podHealth(pod, events.filter((event) => event.involvedObject?.name === nameOf(pod)), now),
+  }));
+  const unwell = pods.filter((pod) => pod.unwell);
+  const serving = pods.length > unwell.length;
+  const still = serving ? ' What ran before still runs.' : '';
+  const found = [];
+  const add = (state, says, detail = '', look = '') => found.push({ state, says, detail, look });
+
+  for (const [object, what, look] of [
     [wiring, 'what the env gives it', `kustomization ${space}-wiring`],
     [flux('Kustomization', `${space}-file`), 'its app file', `kustomization ${space}-file`],
     [flux('Kustomization', space), 'its objects', `kustomization ${space}`],
     [flux('HelmRelease', space), 'its chart', `helmrelease ${space}`],
-  ].filter(([object]) => object);
-  const found = [];
-  const add = (state, says, detail = '', look = '') => found.push({ state, says, detail, look });
-
-  for (const [object, what, look] of parts) {
+  ].filter(([each]) => each)) {
     const ready = condition(object, 'Ready');
     const where = `-n flux-system describe ${look}`;
     if (object.spec?.suspend) add('paused', `Someone paused ${what}: changes in Git don't reach it.`, '', where);
-    else if (ready?.status === 'False' && ready.reason === 'DependencyNotReady') add('starting', `Waiting for another part before ${what}.`, ready.message, where);
-    else if (ready?.status === 'False') add('trouble', `The cluster didn't take ${what}.`, ready.message, where);
-    else if (ready?.status !== 'True') add('starting', `The cluster is taking in ${what}.`, ready?.message, where);
+    else if (ready?.status === 'False' && ready.reason !== 'DependencyNotReady') add('trouble', `The cluster didn't take ${what}.${still}`, ready.message, where);
+    // Flux goes over everything every few minutes, which is no news while the app runs.
+    else if (ready?.status !== 'True' && (!serving || unwell.length)) add('starting', `The cluster is taking in ${what}.`, ready?.message, where);
   }
-  if (app.was) add('starting', `Moving from ${app.was} to ${app.version}.`);
+  if (app.was) add('updating', `Moving from ${app.was} to ${app.version}.`);
 
   for (const route of within('HTTPRoute', space)) {
     const bad = list(route.status?.parents).flatMap((parent) => list(parent.conditions)).find((each) => ['Accepted', 'ResolvedRefs'].includes(each.type) && each.status === 'False');
     if (bad) add('trouble', 'Its web address leads nowhere.', bad.message, `-n ${space} describe httproute ${nameOf(route)}`);
   }
 
-  const events = within('Event', space).filter((event) => event.type === 'Warning');
-  const own = within('Pod', space).filter((pod) => pod.status?.phase !== 'Succeeded'
-    && !list(pod.metadata.ownerReferences).some((owner) => owner.kind === 'Job'));
-  // One on its way out says nothing about the app while another has taken over.
-  const staying = own.filter((pod) => !pod.metadata.deletionTimestamp);
-  const pods = staying.length ? staying : own;
-  for (const pod of pods) {
-    const each = podHealth(pod, events.findLast((event) => event.involvedObject?.name === nameOf(pod))?.message ?? '', now);
-    if (each) add(each.state, each.says, each.detail, `-n ${space} describe pod ${nameOf(pod)}`);
+  // Refused since its newest pod came: one refused before that has been let in since.
+  const newest = Math.max(0, ...own.map((pod) => timeOf(pod.metadata.creationTimestamp)));
+  const refused = events.find((event) => event.type === 'Warning' && event.reason === 'FailedCreate' && event.involvedObject?.kind !== 'Job');
+  if (refused && (!pods.length || eventTime(refused) > newest)) add('trouble', pods.length ? `The cluster refuses its new pods.${still}` : 'The cluster refuses its pods.', refused.message, `-n ${space} get events`);
+  else if (!pods.length && !found.length) add('idle', 'Nothing of it is running right now.', '', `-n ${space} get all`);
+
+  for (const { name, unwell: { state, says, detail } } of unwell) {
+    const alone = serving && unwell.every((pod) => pod.unwell.says === says);
+    add(state, alone ? `${says} The rest of it runs.` : says, detail, `-n ${space} describe pod ${name}`);
   }
-  if (!pods.length) {
-    const refused = events.find((event) => event.reason === 'FailedCreate' && event.involvedObject?.kind !== 'Job');
-    if (refused) add('trouble', 'The cluster refuses its pods.', refused.message, `-n ${space} get events`);
-    else if (!found.length) add('idle', 'Nothing of it is running right now.', '', `-n ${space} get all`);
-  }
-  if (!found.length) return { state: 'running', says: 'Running', detail: '', look: '' };
-  const first = worst(found);
-  const same = found.filter((each) => each.state === first.state).length;
-  return pods.length > 1 && same < pods.length && /describe pod/.test(first.look) ? { ...first, says: `${first.says} The rest of it runs.` } : first;
+  return found.length ? worst(found) : { state: 'running', says: 'Running', detail: '', look: '' };
 }
 
-function podHealth(pod, event, now) {
+/** What's wrong with a pod, as {state, says, detail}, or null. events: its own, newest first. */
+function podHealth(pod, events, now) {
   const status = pod.status ?? {};
   if (pod.metadata.deletionTimestamp) return { state: 'starting', says: 'It is stopping.' };
   const scheduled = condition(pod, 'PodScheduled');
@@ -242,27 +259,36 @@ function podHealth(pod, event, now) {
     if (/Insufficient|Too many pods/i.test(message)) return { state: 'waiting', says: 'Waiting for room: no machine has enough left.', detail: message };
     return { state: 'waiting', says: 'Waiting for a machine that can run it.', detail: message };
   }
-  for (const container of [...list(status.initContainerStatuses), ...list(status.containerStatuses)]) {
+  const ready = condition(pod, 'Ready');
+  const containers = list(status.containerStatuses);
+  for (const container of [...list(status.initContainerStatuses), ...containers]) {
     const waiting = container.state?.waiting;
     const ended = container.lastState?.terminated ?? container.state?.terminated;
     const times = container.restartCount ? ` It has restarted ${container.restartCount === 1 ? 'once' : `${container.restartCount} times`}.` : '';
     if (/ImagePull|InvalidImage/.test(waiting?.reason ?? '')) return { state: 'trouble', says: 'Its image can\'t be downloaded.', detail: waiting.message };
     if (/^CreateContainer/.test(waiting?.reason ?? '')) return { state: 'trouble', says: 'Something it needs to start is missing, such as a Secret.', detail: waiting.message };
-    if (waiting?.reason === 'CrashLoopBackOff') {
+    // Between two crashes it runs for a moment, so a recent one counts too.
+    const again = container.restartCount > 2 && ready?.status !== 'True' && now - timeOf(ended?.finishedAt) < 10 * MINUTE;
+    if (waiting?.reason === 'CrashLoopBackOff' || again) {
       return ended?.reason === 'OOMKilled'
-        ? { state: 'trouble', says: `It runs out of memory and is stopped.${times}`, detail: waiting.message }
-        : { state: 'trouble', says: `It keeps stopping right after it starts.${times}`, detail: ended?.message || waiting.message };
+        ? { state: 'trouble', says: `It runs out of memory and is stopped.${times}`, detail: waiting?.message }
+        : { state: 'trouble', says: `It keeps stopping right after it starts.${times}`, detail: ended?.message || waiting?.message };
     }
   }
-  if (status.phase === 'Failed') return { state: 'trouble', says: 'One of its pods failed.', detail: status.message };
-  if (condition(pod, 'Ready')?.status === 'True') return null;
-  const minutes = Math.round((now - (Date.parse(status.startTime ?? pod.metadata.creationTimestamp) || now)) / 60000);
-  const containers = list(status.containerStatuses);
+  if (status.phase === 'Failed') return { state: 'trouble', says: 'Its pod failed.', detail: status.message || status.reason };
+  if (ready?.status === 'True') return null;
+
+  // Not since the pod was made, which a machine's restart doesn't change, but since it was last well.
+  const minutes = Math.round((now - (timeOf(ready?.lastTransitionTime) || timeOf(status.startTime, pod.metadata.creationTimestamp) || now)) / MINUTE);
   if (minutes < 5) return { state: 'starting', says: 'Starting.' };
-  // Its startup probe hasn't given up on it yet: a first start may download a lot.
-  if (containers.some((container) => container.state?.running && container.started === false)) return { state: 'starting', says: `Still starting, after ${ago(minutes)}.`, detail: event };
-  if (!containers.some((container) => container.state?.running)) return { state: 'trouble', says: `Stuck before its start, for ${ago(minutes)}.`, detail: event };
-  return { state: 'trouble', says: 'It runs, but doesn\'t answer its own health check.', detail: event || condition(pod, 'Ready')?.message };
+  const [latest] = events;
+  const warning = latest?.type === 'Warning' ? latest.message : '';
+  // A first start may download a lot: in an init container, as its image, or before its startup probe is happy.
+  if (list(status.initContainerStatuses).some((container) => container.state?.running)) return { state: 'starting', says: `Still getting ready, after ${ago(minutes)}.`, detail: warning };
+  if (latest?.reason === 'Pulling') return { state: 'starting', says: `Downloading its image, for ${ago(minutes)} now.`, detail: latest.message };
+  if (containers.some((container) => container.state?.running && container.started === false)) return { state: 'starting', says: `Still starting, after ${ago(minutes)}.`, detail: warning };
+  if (containers.some((container) => container.state?.running)) return { state: 'trouble', says: 'It runs, but doesn\'t answer its own health check.', detail: warning || ready?.message };
+  return warning ? { state: 'trouble', says: `Stuck before its start, for ${ago(minutes)}.`, detail: warning } : { state: 'starting', says: `Not started yet, after ${ago(minutes)}.` };
 }
 
 /** Minutes, as people say them. */

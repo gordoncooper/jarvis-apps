@@ -8,7 +8,7 @@ import { fit } from './entry.js';
 import { newer } from './shelf.js';
 
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
-const STATES = { running: 'Running', idle: 'Not running', starting: 'Starting', waiting: 'Waiting', paused: 'Paused', trouble: 'Needs a look' };
+const STATES = { running: 'Running', idle: 'Not running', updating: 'Updating', starting: 'Starting', waiting: 'Waiting', paused: 'Paused', trouble: 'Needs a look' };
 
 export const count = (number, one, many = `${one}s`) => `${NUMBERS[number] ?? number} ${number === 1 ? one : many}`;
 export const stateMark = (state, words = STATES[state]) => h('span', { class: `state state-${state}` }, words);
@@ -59,11 +59,13 @@ export function shelfProblem({ problem, apps, at }, address) {
     silent: ['GitHub isn\'t answering.', 'This browser reads your apps repository there itself, so check that it has the internet.'],
     limit: ['GitHub has asked this address to wait.', `It answers 60 questions an hour without a login${problem.until ? `, and starts again at ${new Date(problem.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}.`],
     missing: ['GitHub shows nobody this repository.', `It has no public one at ${address}. Your cluster reads it without a login, and so does this page.`],
-    elsewhere: ['Your apps repository isn\'t on GitHub.', `It's on ${problem.host || 'an address this page can\'t read'}, and this page only knows how to read GitHub's.`],
+    elsewhere: ['Your apps repository isn\'t on GitHub.', `It's on ${problem.host}, and this page only knows how to read GitHub's.`],
+    unknown: ['Your cluster hasn\'t said where its apps come from.', 'It was last read before its first app arrived. Look again in a few minutes.'],
+    part: ['GitHub didn\'t send everything.', 'Look again for the rest.'],
   }[problem.kind];
   const minutes = Math.round((Date.now() - at) / 60000);
-  return h('div', { class: 'notice', role: 'status' }, h('strong', {}, what), ' ', then, ' ',
-    apps.length ? `What you could add is as it was ${ago(minutes)} ago.` : 'What\'s here still shows; what you could add doesn\'t.');
+  const shown = !apps.length ? 'What\'s here still shows; what you could add doesn\'t.' : minutes > 0 ? `What you could add is as it was ${ago(minutes)} ago.` : '';
+  return h('div', { class: 'notice', role: 'status' }, h('strong', {}, what), ' ', then, ' ', shown);
 }
 
 export function home(page) {
@@ -101,7 +103,7 @@ export function home(page) {
       h('h1', { tabindex: -1 }, `${count(here.length, 'app')} here.`,
         look.length > 0 && [' ', h('a', { href: `#/${look[0].folder}/${look[0].name}` }, `${count(look.length, 'needs', 'need')} a look.`)]),
       h('label', { class: 'search' }, h('span', { class: 'unseen' }, 'Search the apps'),
-        h('input', { type: 'search', placeholder: 'Search', value: page.looked, autocomplete: 'off', spellcheck: 'false', oninput: (event) => { page.looked = event.target.value; draw(); } }))),
+        h('input', { type: 'search', 'data-key': 'search', placeholder: 'Search', value: page.looked, autocomplete: 'off', spellcheck: 'false', oninput: (event) => { page.looked = event.target.value; draw(); } }))),
     chips, rooms,
   ];
 }

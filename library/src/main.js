@@ -5,7 +5,12 @@ import { books, titleOf } from './books.js';
 import { bookPage } from './book.js';
 import { h } from './dom.js';
 import { home } from './home.js';
-import { shelf } from './shelf.js';
+import { kept, shelf } from './shelf.js';
+
+const MINUTE = 60_000;
+// cluster-read reads the cluster every five minutes, and calls itself stale after fifteen.
+const READ_AGAIN = 5 * MINUTE;
+const OLD = 15 * MINUTE;
 
 const query = new URLSearchParams(location.search);
 const made = query.get('source') === 'sample' ? await import('./sample.js') : null;
@@ -16,6 +21,14 @@ const said = document.querySelector('#said');
 
 const page = {
   env: null, shelf: { apps: [], at: 0, problem: null, waiting: true }, books: [], kind: '', looked: '', sample: Boolean(made),
+  // What someone has answered and opened outlives every new drawing of the page, until the tab closes.
+  answers: new Map(), open: new Set(),
+  answersFor: (name) => {
+    const found = page.answers.get(name);
+    if (found && !page.env.apps.some((app) => app.name === found.wrote)) return found;
+    page.answers.set(name, {});
+    return page.answers.get(name);
+  },
   isHere: (host) => host === (made ? 'library.apps.home.lan' : location.hostname),
   // Every app shares this page's door, whatever number that has.
   addressOf: (host) => `https://${host}${location.protocol === 'https:' && location.port ? `:${location.port}` : ''}`,
@@ -27,28 +40,43 @@ const page = {
 
 class ClusterError extends Error {}
 
+/** The cluster as cluster-read has it. What can go wrong: `starting`, `broken` (an answer cut short), or nothing there at all. */
 async function readApi(again) {
   if (made) {
     if (mood === 'dark') throw new ClusterError('');
-    return made.cluster();
+    return readCluster(made.cluster());
   }
   const answer = await fetch(`/api/cluster${again ? '?refresh=1' : ''}`, { signal: AbortSignal.timeout(30_000) }).catch(() => null);
-  if (answer?.ok) return answer.json();
-  throw new ClusterError(answer?.status === 503 ? 'starting' : '');
+  if (!answer?.ok) throw new ClusterError(answer?.status === 503 ? 'starting' : '');
+  try {
+    return readCluster(await answer.json());
+  } catch (problem) {
+    console.warn(problem);
+    throw new ClusterError('broken');
+  }
 }
 
 const scrolled = new Map();
 let drawn = '';
 
+/** What tells one control of the page from another across two drawings of it. */
+const mark = (element) => element.dataset.key ?? element.getAttribute('href') ?? element.textContent;
+const CONTROLS = 'a, button, input, select, summary';
+
 function draw(moved = false) {
   const [, name = '', copy = ''] = /^#\/([^/]*)\/?([^/]*)/.exec(location.hash) ?? [];
   const book = page.books.find((each) => each.name === name);
   if (moved) scrolled.set(drawn, scrollY);
-  // Drawn again while someone types a search, when the apps repository answers.
-  const typing = document.activeElement?.type === 'search';
   drawn = `${name}/${copy}`;
-  main.replaceChildren(...(book ? bookPage(book, copy, page) : name && page.shelf.waiting ? [h('p', { class: 'empty', role: 'status' }, 'Looking for it…')] : home(page)).filter(Boolean));
-  if (typing) main.querySelector('[type=search]')?.focus();
+  const held = !moved && main.contains(document.activeElement) && document.activeElement.matches(CONTROLS) ? document.activeElement : null;
+  const caret = held?.matches('input:not([type=number], [type=checkbox])') ? held.selectionStart : null;
+  main.replaceChildren(...[aged(),
+    ...(book ? bookPage(book, copy, page) : name && page.shelf.waiting ? [h('p', { class: 'empty', role: 'status' }, 'Looking for it…')] : home(page))].filter(Boolean));
+  if (held) {
+    const now = [...main.querySelectorAll(CONTROLS)].find((each) => mark(each) === mark(held));
+    now?.focus({ preventScroll: true });
+    if (caret !== null) now?.setSelectionRange(caret, caret);
+  }
   document.title = book ? `${book.title} · Library` : 'Library';
   foot.replaceChildren(...footer());
   if (moved) {
@@ -57,10 +85,18 @@ function draw(moved = false) {
   }
 }
 
+const minutesSince = (time) => Math.max(0, Math.round((Date.now() - time) / MINUTE));
+
+/** Says that what's shown is old, when it is: a state nobody has read for a while may be wrong by now. */
+function aged() {
+  if (!page.lost && Date.now() - page.env.at < OLD) return null;
+  return h('div', { class: 'notice aged', role: 'status' }, h('strong', {}, page.lost ? 'Your cluster isn\'t answering.' : 'Your cluster hasn\'t been read for a while.'),
+    ` This is how it was ${ago(minutesSince(page.env.at))} ago.`);
+}
+
 function footer() {
   const { env, shelf: { at } } = page;
-  const minutes = (time) => Math.max(0, Math.round((Date.now() - time) / 60000));
-  const when = (time) => (minutes(time) ? `${ago(minutes(time))} ago` : 'just now');
+  const when = (time) => (minutesSince(time) ? `${ago(minutesSince(time))} ago` : 'just now');
   const repository = env.repository.replace(/^https:\/\//, '');
   return [
     h('p', {}, `Your cluster${env.env ? `, ${env.env},` : ''} as it was ${when(env.at)}. `, at > 0 && [`Apps from ${repository}, read ${when(at)}. `], h('button', { class: 'plain', onclick: () => load(true) }, 'Look again')),
@@ -69,41 +105,85 @@ function footer() {
   ].filter(Boolean);
 }
 
-function unread(starting) {
-  main.replaceChildren(h('div', { class: 'lead' }, h('h1', { tabindex: -1 }, starting ? 'Your cluster is still being read.' : 'The Library can\'t see your cluster.')), h('div', { class: 'reading' }, ...(starting
-    ? [h('p', {}, 'cluster-read has just started. This page tries again by itself.')]
-    : [h('p', {}, 'It reads it through cluster-read, which your cluster has to have on and give to it. In your cluster\'s own repository:'),
-      h('ol', { class: 'steps' },
-        h('li', {}, h('p', {}, 'List it under ', h('code', {}, 'features'), ' in ', h('code', {}, 'values/switches.yaml')), h('div', { class: 'command' }, h('code', { tabindex: 0 }, '- cluster-read'))),
-        h('li', {}, h('p', {}, 'Give it to the Library, under its ', h('code', {}, 'grants'), ' in ', h('code', {}, 'values/apps.yaml')), h('div', { class: 'command' }, h('code', { tabindex: 0 }, '- provide cluster cluster-read:http'))),
-        h('li', {}, h('p', {}, 'Render, commit and push'))),
-      h('p', {}, 'If both are there, cluster-read itself may be down.'), h('p', {}, h('button', { onclick: () => load() }, 'Try again'))])));
+const UNREAD = {
+  starting: ['Your cluster is still being read.', () => [h('p', {}, 'cluster-read has just started. This page tries again by itself.')]],
+  broken: ['Your cluster\'s answer broke off.', () => [h('p', {}, 'It started to arrive and didn\'t finish, which may pass by itself.')]],
+  '': ['The Library can\'t see your cluster.', () => [
+    h('p', {}, 'It reads it through cluster-read, which your cluster has to have on and give to it. In your cluster\'s own repository:'),
+    h('ol', { class: 'steps' },
+      h('li', {}, h('p', {}, 'List it under ', h('code', {}, 'features'), ' in ', h('code', {}, 'values/switches.yaml')), h('div', { class: 'command' }, h('code', { tabindex: 0 }, '- cluster-read'))),
+      h('li', {}, h('p', {}, 'Give it to the Library, under its ', h('code', {}, 'grants'), ' in ', h('code', {}, 'values/apps.yaml')), h('div', { class: 'command' }, h('code', { tabindex: 0 }, '- provide cluster cluster-read:http'))),
+      h('li', {}, h('p', {}, 'Render, commit and push'))),
+    h('p', {}, 'If both are there, cluster-read itself may be down.')]],
+};
+
+/** The page when there's nothing to show yet. */
+function unread(why) {
+  const [title, body] = UNREAD[why];
+  main.replaceChildren(h('div', { class: 'lead' }, h('h1', { tabindex: -1 }, title)),
+    h('div', { class: 'reading' }, body(), why !== 'starting' && h('p', {}, h('button', { onclick: () => load() }, 'Try again'))));
   if (made) {
     page.env ??= { repository: '', env: '', at: Date.now() };
     foot.replaceChildren(...footer());
   }
-  if (starting) setTimeout(load, 5000);
+  if (why === 'starting') setTimeout(load, 5000);
 }
 
-async function load(again = false) {
-  if (page.env?.apps) page.say(null, 'Looking again…');
-  let payload;
+let turn = 0;
+
+/** Reads both sides and draws them. again: someone asked, so nothing kept will do. quiet: nobody did, so nothing is said. */
+async function load(again = false, quiet = false) {
+  turn += 1;
+  const mine = turn;
+  const seen = Boolean(page.env?.apps);
+  if (seen && !quiet) page.say(null, 'Looking again…');
+  page.readAt = Date.now();
+  let env;
   try {
-    payload = await readApi(again);
+    env = await readApi(again);
   } catch (problem) {
     if (!(problem instanceof ClusterError)) throw problem;
-    unread(problem.message === 'starting');
+    if (mine !== turn) return;
+    if (!seen) {
+      unread(problem.message);
+      return;
+    }
+    page.lost = true;
+    draw();
+    if (!quiet) page.say(null, 'Your cluster didn\'t answer.');
     return;
   }
-  page.env = readCluster(payload);
+  if (mine !== turn) return;
+  Object.assign(page, { env, lost: false });
   const show = () => { page.books = books(page.env, page.shelf.apps); draw(); };
-  if (!again) show();
-  page.shelf = await shelf(page.env.repository, made
+  if (!seen) {
+    // What the last visit read stands there at once, so nothing moves when GitHub answers.
+    const last = made ? null : kept(env.repository);
+    if (last) page.shelf = { apps: last.apps, at: last.at, problem: null, waiting: true };
+    show();
+  }
+  const found = await shelf(env.repository, made
     ? { fetcher: made.github(mood), store: null, again }
     : { fetcher: (url) => fetch(url, { signal: AbortSignal.timeout(15_000), referrerPolicy: 'no-referrer' }), again });
+  if (mine !== turn) return;
+  page.shelf = found;
   show();
-  if (again) page.say(null, page.shelf.problem ? 'Your cluster is up to date; GitHub isn\'t.' : 'Up to date.');
+  if (seen && !quiet) page.say(null, found.problem ? 'Your cluster is up to date; GitHub isn\'t.' : 'Up to date.');
+}
+
+/** Keeps a page that's left open honest: read again once it's old, and at once when someone comes back to it. */
+function tick() {
+  if (document.hidden || !page.env?.apps) return;
+  if (!page.lost && Date.now() - page.readAt < READ_AGAIN) {
+    foot.replaceChildren(...footer());
+    return;
+  }
+  if (Date.now() - page.env.at >= OLD) draw();
+  load(false, true);
 }
 
 addEventListener('hashchange', () => { if (page.env?.apps) draw(true); });
+document.addEventListener('visibilitychange', tick);
+addEventListener('pageshow', tick);
+setInterval(tick, MINUTE);
 load();

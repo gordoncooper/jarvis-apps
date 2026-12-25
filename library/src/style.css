@@ -48,6 +48,8 @@ input::placeholder { color: var(--paper-soft); opacity: 1; }
 
 button, .button { font: 600 15px/1.2 Franklin, sans-serif; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border: 1.5px solid var(--press); border-radius: 3px; background: var(--press); color: var(--press-ink); text-decoration: none; cursor: pointer; }
 button:hover, .button:hover { background: transparent; color: var(--ink); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button:disabled:hover { background: var(--press); color: var(--press-ink); }
 .quiet { background: transparent; color: var(--ink); }
 .quiet:hover { background: var(--press); color: var(--press-ink); }
 .plain { all: unset; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
@@ -86,8 +88,8 @@ button:hover, .button:hover { background: transparent; color: var(--ink); }
 .state-running::before { background: currentColor; }
 .state-trouble { color: var(--red); }
 .state-trouble::before { background: currentColor; border-radius: 0; transform: rotate(45deg); }
-.state-starting, .state-waiting { color: var(--wait); }
-.state-starting::before, .state-waiting::before { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
+.state-updating, .state-starting, .state-waiting { color: var(--wait); }
+.state-updating::before, .state-starting::before, .state-waiting::before { background: linear-gradient(90deg, currentColor 50%, transparent 50%); }
 .state-paused::before { border-width: 0 3px; border-radius: 0; }
 
 /* Covers */
@@ -199,6 +201,7 @@ summary:hover h2 { text-decoration: underline; text-decoration-thickness: 2px; t
 .notice { max-width: 46em; padding: 14px 18px; background: var(--paper); color: var(--paper-ink); border-left: 6px solid var(--wait); border-radius: 2px; }
 section > .notice { margin-top: 16px; }
 .adding .notice { margin-bottom: 20px; }
+.aged { margin-top: 20px; }
 .empty { padding: 30px 0; color: var(--soft); font-size: 18px; }
 footer { max-width: 1360px; width: 100%; margin: 0 auto; padding: 22px var(--side) 40px; font-size: 14.500px; color: var(--soft); display: grid; gap: 6px; }
 #said { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 90px); background: var(--press); color: var(--press-ink); padding: 13px 20px; border-radius: 3px; font-weight: 600; max-width: calc(100vw - 32px); transition: transform .22s; visibility: hidden; }

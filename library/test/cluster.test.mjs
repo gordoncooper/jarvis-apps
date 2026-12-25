@@ -63,11 +63,15 @@ test('the env\'s LAN ranges show only in what core wrote from them', () => {
   assert.deepEqual(readCluster(cluster(app('a', { more: [policy('env-lan-all', { egress: [{ to: [{ ipBlock: { cidr: '10.1.0.0/16' } }] }] })] }))).lan, ['10.1.0.0/16']);
 });
 
+const event = (reason, message, at, { type = 'Warning', kind = 'Pod', name = 'a-0' } = {}) => ({ kind: 'Event', type, reason, message, lastTimestamp: `2026-01-01T${at}:00Z`, involvedObject: { kind, name }, metadata: { name: reason } });
 const failing = (status) => ({ status: { phase: 'Running', startTime: '2026-01-01T09:00:00Z', conditions: [{ type: 'Ready', status: 'False' }], ...status } });
 const container = (state, more = {}) => ({ containerStatuses: [{ state, ...more }] });
 const unscheduled = (message) => ({ status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False', message }] } });
 const job = { metadata: { ownerReferences: [{ kind: 'Job' }] }, status: { phase: 'Failed' } };
-const good = { status: { phase: 'Running', conditions: READY } };
+const good = { metadata: { creationTimestamp: '2026-01-01T09:00:00Z' }, status: { phase: 'Running', conditions: READY } };
+const refusal = (at) => event('FailedCreate', 'exceeded quota', at, { kind: 'ReplicaSet', name: 'a' });
+const waiting = (reason) => container({ waiting: { reason } });
+const wired = (...conditions) => ({ status: { conditions: conditions.map((each) => ({ type: 'Ready', ...each })) } });
 
 for (const [what, options, state, says] of [
   ['well', {}, 'running', /^Running$/],
@@ -81,7 +85,20 @@ for (const [what, options, state, says] of [
   ['just started', { pods: [failing({ startTime: '2026-01-01T11:58:00Z' })] }, 'starting', /^Starting/],
   ['downloading for hours', { pods: [failing(container({ running: {} }, { started: false }))] }, 'starting', /Still starting, after 3 hours/],
   ['not answering', { pods: [failing(container({ running: {} }, { started: true }))] }, 'trouble', /health check/],
-  ['stuck', { pods: [failing(container({ waiting: { reason: 'ContainerCreating' } }))], more: [{ kind: 'Event', type: 'Warning', message: 'no such volume', involvedObject: { name: 'a-0' }, metadata: { name: 'e' } }] }, 'trouble', /Stuck before its start, for 3 hours/],
+  ['stuck', { pods: [failing(waiting('ContainerCreating'))], more: [event('FailedMount', 'no such volume', '11:50')] }, 'trouble', /Stuck before its start, for 3 hours/],
+  ['pulling a big image', { pods: [failing(waiting('ContainerCreating'))], more: [event('FailedMount', 'not yet', '09:00'), event('Pulling', 'Pulling image', '09:01', { type: 'Normal' })] }, 'starting', /Downloading its image, for 3 hours now/],
+  ['downloading before it starts', { pods: [failing({ initContainerStatuses: [{ state: { running: {} } }], ...waiting('PodInitializing') })] }, 'starting', /Still getting ready, after 3 hours/],
+  ['back from its machine\'s restart', { pods: [failing({ startTime: '2025-12-20T12:00:00Z', conditions: [{ type: 'Ready', status: 'False', lastTransitionTime: '2026-01-01T11:58:00Z' }], ...container({ running: {} }, { started: false }) })] }, 'starting', /^Starting\.$/],
+  ['between two crashes', { pods: [failing(container({ running: {} }, { started: true, restartCount: 9, lastState: { terminated: { finishedAt: '2026-01-01T11:55:00Z' } } }))] }, 'trouble', /keeps stopping.*9 times/],
+  ['beside a pod that was evicted', { pods: [good, { status: { phase: 'Failed', reason: 'Evicted' } }] }, 'running', /^Running$/],
+  ['only an evicted pod', { pods: [{ status: { phase: 'Failed', reason: 'Evicted' } }] }, 'trouble', /Its pod failed/],
+  ['refused its update', { pods: [good], more: [refusal('11:50')] }, 'trouble', /refuses its new pods\. What ran before still runs/],
+  ['let in after a refusal', { pods: [good], more: [refusal('08:50')] }, 'running', /^Running$/],
+  ['ill in two ways', { pods: [good, failing(waiting('CrashLoopBackOff')), unscheduled('3 Insufficient memory')] }, 'trouble', /right after it starts\.$/],
+  ['running while Flux goes over it', { pods: [good], wiring: wired({ status: 'Unknown', reason: 'Progressing' }) }, 'running', /^Running$/],
+  ['running while its wiring waits', { pods: [good], wiring: wired({ status: 'False', reason: 'DependencyNotReady' }) }, 'running', /^Running$/],
+  ['on its way', { pods: [], wiring: wired({ status: 'False', reason: 'DependencyNotReady' }) }, 'starting', /taking in what the env gives it/],
+  ['running what it had when a change is refused', { pods: [good], wiring: wired({ status: 'False', reason: 'BuildFailed' }) }, 'trouble', /didn't take what the env gives it\. What ran before still runs/],
   ['running beside a failed job', { pods: [good, job] }, 'running', /^Running$/],
   ['replaced by a new pod', { pods: [good, { ...failing({}), metadata: { deletionTimestamp: '2026-01-01T11:59:00Z' } }] }, 'running', /^Running$/],
   ['with no pod', { pods: [] }, 'idle', /Nothing of it is running/],
@@ -89,7 +106,7 @@ for (const [what, options, state, says] of [
   ['refused by the cluster', { wiring: { status: { conditions: [{ type: 'Ready', status: 'False', message: 'denied' }] } } }, 'trouble', /didn't take what the env gives it/],
   ['at an address that leads nowhere', { more: [{ kind: 'HTTPRoute', metadata: { name: 'app-web' }, spec: {}, status: { parents: [{ conditions: [{ type: 'Accepted', status: 'True' }, { type: 'ResolvedRefs', status: 'False' }] }] } }] }, 'trouble', /address leads nowhere/],
   ['paused', { wiring: { spec: { suspend: true, path: '', postBuild: { substitute: { app_name: 'a' } } }, status: { conditions: READY } } }, 'paused', /paused/],
-  ['moving to a new release', { applied: 'cd'.repeat(20) }, 'starting', /Moving from v0\.9\.0 to v1\.0\.0/],
+  ['moving to a new release', { applied: 'cd'.repeat(20) }, 'updating', /Moving from v0\.9\.0 to v1\.0\.0/],
 ]) {
   test(`an app is ${what}`, () => {
     const { health } = one(app('a', options));
@@ -97,6 +114,13 @@ for (const [what, options, state, says] of [
     assert.match(health.says, says);
   });
 }
+
+test('a volume was last backed up when its oldest claim was, whatever its StatefulSet calls them', () => {
+  const source = (claim, lastSyncTime) => ({ kind: 'ReplicationSource', metadata: { name: claim }, spec: { sourcePVC: claim }, status: { lastSyncTime } });
+  const volumes = ['data', 'data-big', 'plain', 'other'].map((name) => ({ name, backup: true }));
+  assert.deepEqual(one(app('a', { spec: { volumes }, more: [source('data-web-0', '2026-01-01T06:00:00Z'), source('data-web-1', '2026-01-01T05:00:00Z'), source('data-big-web-0', '2026-01-01T04:00:00Z'), source('plain', '2026-01-01T03:00:00Z')] })).backups,
+    { data: '2026-01-01T05:00:00Z', 'data-big': '2026-01-01T04:00:00Z', plain: '2026-01-01T03:00:00Z' });
+});
 
 test('the cluster\'s own words come with the trouble', () => {
   assert.equal(one(app('a', { pods: [], more: [{ kind: 'Event', type: 'Warning', reason: 'FailedCreate', message: 'exceeded quota', metadata: { name: 'e' } }] })).health.detail, 'exceeded quota');

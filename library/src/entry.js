@@ -11,9 +11,12 @@ const RESERVED = new Set(['53/TCP', '53/UDP', '80/TCP', '443/TCP', '22/TCP', '64
 const RISKS = {
   privileged: ['privileged', 'Take full control of its machine', 'It can do anything the machine can, to every app on it. Give this only to something you trust like the machine itself.'],
   root: ['root', 'Run as root in its container', 'The strongest user there. A flaw in the app gets further from it.'],
-  'host-network': ['hostNetwork', 'Use its machine\'s own network', 'It reaches every app and port on that machine, whatever else you allow.'],
+  'host-network': ['hostNetwork', 'Use its machine\'s own network', 'No limit on what it may reach holds then: every app on that machine, your network and the internet, whatever you answer here.'],
   'host-path': ['hostPath', 'Read and write its machine\'s own files', 'Outside its own space, on the machine\'s disk.'],
 };
+
+// A part of an example its reader fills in, such as <owner>.
+export const GAP = /<[^<>\n]+>/;
 
 const list = (value) => (Array.isArray(value) ? value : []);
 
@@ -63,6 +66,8 @@ const cores = (cpu) => {
 
 /** What stays shut because the app never asks, as a sentence. */
 export function staysShut(asks) {
+  // host-network voids every NetworkPolicy, and privileged is the machine itself (jarvis's core/feature/app-hosting/GRANTS.md).
+  if (asks.risky.some((grant) => ['host-network', 'privileged'].includes(grant))) return 'Nothing is shut to it: from its machine it can reach the internet, your network and your other apps.';
   const shut = [!asks.internet && 'the internet', !asks.lan && 'your network', !asks.needs.length && 'any other app', !asks.risky.length && 'the machine it runs on'].filter(Boolean);
   return shut.length ? `It can't reach ${shut.length > 1 ? `${shut.slice(0, -1).join(', ')} or ${shut.at(-1)}` : shut[0]}.` : '';
 }
@@ -154,31 +159,47 @@ export function numberProblem(app, choices, name, env) {
   return twin ? `“${twin.name}” already has ${number}.` : '';
 }
 
-/** What the page fills in before anyone touches it: everything the app asks for that this env can give. */
-export function choose(app, env, shelf) {
+/** A device on the network as a need's source, `<address>/32 <port>/<protocol>`, or '' until all of it is there. */
+export function deviceSource({ address = '', port = '', protocol = 'TCP' } = {}) {
+  const good = /^(\d{1,3}\.){3}\d{1,3}$/.test(address) && address.split('.').every((part) => Number(part) < 256) && /^\d+$/.test(port) && Number(port) > 0 && Number(port) < 65536;
+  return good ? `${address.split('.').map(Number).join('.')}/32 ${Number(port)}/${protocol}` : '';
+}
+
+/**
+ * What goes in the entry: everything the app asks for that this env can give, but for what a person already answered, as
+ * {key, internet, lan, gpu, values, needs: {need: source}, devices: {need: device}, ports: {name: {on, number}}}. An answer
+ * that names something gone, a card or an app, becomes nothing rather than something they didn't pick.
+ */
+export function choose(app, env, shelf, answers = {}) {
   const asks = asksOf(app.spec);
   const told = example(app.readme, app.name);
   let key = app.name;
   for (let copy = 2; nameProblem(key, app, env) && copy < 99; copy += 1) key = `${app.name}-${copy}`;
-  const { free } = cardsFor(asks, env);
-  // With no page and nothing here or in an example that uses it, a named port is only any use on the network.
-  const wanted = new Set(shelf.flatMap((each) => Object.values(example(each.readme, each.name).providers)));
+  const { fit: big, free } = cardsFor(asks, env);
   const held = new Set(env.held.keys());
+  // A port is on the network only if its maker's README puts it there: many answer anyone who can reach them.
   const ports = Object.fromEntries(asks.ports.map((port) => {
-    const on = told.numbers[port.name] || (!asks.webs.length && !wanted.has(`${app.name}:${port.name}`));
     const number = freeNumber(told.numbers[port.name] ?? port.port, port.protocol, held);
     held.add(`${number}/${port.protocol}`);
-    return [port.name, { on: Boolean(on), number }];
+    return [port.name, { on: Object.hasOwn(told.numbers, port.name), number, ...answers.ports?.[port.name] }];
   }));
+  const source = (need) => {
+    const all = candidates(need, app, env, shelf);
+    const answer = answers.needs?.[need];
+    if (answer === undefined) return all.find((each) => each.suggest)?.from ?? '';
+    if (answer === 'device') return deviceSource(answers.devices?.[need]);
+    return all.some((each) => each.from === answer) ? answer : '';
+  };
+  const card = asks.gpu && free.length && env.cards.length > 1 ? free[0].node : '';
   return {
-    key,
-    internet: asks.internet,
+    key: answers.key ?? key,
+    internet: asks.internet && (answers.internet ?? true),
     // A grant of the whole LAN fails its env's check until lan_cidrs is set, which only another app's grants show from here.
-    lan: asks.lan && Boolean(env.lan),
-    gpu: asks.gpu && free.length && env.cards.length > 1 ? free[0].node : '',
-    needs: Object.fromEntries(asks.needs.map((need) => [need, candidates(need, app, env, shelf).find((each) => each.suggest)?.from ?? ''])),
+    lan: asks.lan && (answers.lan ?? Boolean(env.lan)),
+    gpu: answers.gpu === undefined ? card : big.some((each) => each.node === answers.gpu) ? answers.gpu : '',
+    needs: Object.fromEntries(asks.needs.map((need) => [need, source(need)])),
     ports,
-    values: Boolean(asks.chart && told.values && !/<[^<>\n]+>/.test(JSON.stringify(told.values))),
+    values: answers.values ?? Boolean(asks.chart && told.values && !GAP.test(JSON.stringify(told.values))),
   };
 }
 
@@ -210,6 +231,7 @@ export function entryText(app, choices) {
 
 /** How ready the env is for the app: {ready, says}, worst news first. */
 export function fit(app, env, shelf) {
+  if (app.lost) return { ready: false, says: 'GitHub didn\'t send all of it' };
   if (!app.spec) return { ready: false, says: 'Its app file can\'t be read' };
   if (!app.version) return { ready: false, says: 'Not released yet' };
   const asks = asksOf(app.spec);
@@ -227,22 +249,65 @@ export function fit(app, env, shelf) {
   return { ready: true, says: 'Ready to add' };
 }
 
-/** What a newer release asks for that the running one didn't, as inWords' rows. */
-export function newAsks(before, after) {
-  const had = new Set(inWords(asksOf(before)).map((row) => `${row.id} ${row.means}`));
-  return inWords(asksOf(after)).filter((row) => !had.has(`${row.id} ${row.means}`) && !(row.id === 'size'));
+/**
+ * What moving a running app to the release on the shelf takes in its entry, beside the version, by core's own checks
+ * (jarvis/features/app_hosting/problems.py and values.py). Core refuses the entry until each of these is done:
+ *   add     grants the new release can't do without
+ *   drop    the starts of grants it no longer asks for
+ *   others  grants of other apps to a port it no longer has, as {app, grant}
+ *   size    its resources, at least
+ *   floor   the least its gpu grant may name, if it names one
+ *   secrets whether it's the first release to keep a backed-up volume
+ *   clash   an address of its new pages that another app has, which nothing in the entry mends
+ * may: what it asks for besides, as inWords' rows with the grant that would allow each.
+ */
+export function move(copy, app, env, shelf) {
+  const [before, after] = [asksOf(copy.spec), asksOf(app.spec)];
+  const { granted } = copy;
+  const fresh = entryOf(app, choose(app, env, shelf)).grants ?? [];
+  const grew = Object.keys(DEFAULT_SIZE).some((key) => quantity(after.size[key]) > quantity(before.size[key]));
+  const backedUp = (asks) => asks.volumes.some((volume) => volume.backup);
+  const gone = granted.ports.map((port) => port.name).filter((name) => !after.ports.some((port) => port.name === name));
+  const lost = before.ports.map((port) => `${copy.name}:${port.name}`).filter((from) => !after.ports.some((port) => `${copy.name}:${port.name}` === from));
+  const had = new Set(inWords(before).map((row) => row.id));
+  const wanted = { internet: 'internet', lan: 'lan-all' };
+  return {
+    add: [...after.risky.filter((grant) => !granted.risky.includes(grant)), ...(after.gpu && !granted.gpu ? [fresh.find((grant) => grant.startsWith('gpu'))] : [])],
+    drop: [
+      ...granted.risky.filter((grant) => !after.risky.includes(grant)),
+      ...(granted.gpu && !after.gpu ? ['gpu'] : []),
+      ...(granted.internet && !after.internet ? ['internet'] : []),
+      ...(granted.lan && !after.lan ? ['lan-all'] : []),
+      ...gone.map((name) => `lan-port ${name}`),
+      ...granted.needs.filter(({ need }) => !after.needs.includes(need)).map(({ need }) => `provide ${need}`),
+    ],
+    others: env.apps.flatMap((other) => other.granted.needs.filter((need) => lost.includes(need.from)).map((need) => ({ app: other.name, grant: `provide ${need.need} ${need.from}` }))),
+    size: after.big && (grew || !before.big) ? after.size : null,
+    floor: granted.gpu && after.gpu && floorOf(after.gpu) > floorOf(before.gpu || 'any') ? after.gpu : '',
+    secrets: backedUp(after) && !backedUp(before),
+    clash: labels(copy.name, after).map((label) => `${label}.${env.domain}`).find((host) => env.hosts.has(host) && !copy.webs.some((web) => web.host === host)) ?? '',
+    may: inWords(after).filter(({ id }) => !had.has(id) && /^(internet|lan$|need )/.test(id))
+      .map((row) => ({ ...row, grant: wanted[row.id] ?? fresh.find((grant) => grant.startsWith(`provide ${row.id.slice(5)} `)) ?? '' })),
+  };
 }
 
-/** What to do with the entry, in the order core's guide has it (docs/add-a-hosted-app.md). */
+/** From an edited values/apps.yaml to a changed cluster, in the order core's guide has it (docs/add-a-hosted-app.md). */
+export function arrive({ env }, secrets) {
+  const flag = `--env ${env || '<env>'}`;
+  return [
+    ...(secrets ? [{ says: 'Give its backups a password of their own', run: `jarvis secrets ${flag}` }] : []),
+    { says: 'Write what the cluster reads from it, and check it', run: `jarvis render ${flag}\njarvis validate ${flag}` },
+    { says: 'Commit and push' },
+    { says: 'Wait for it to arrive', run: `jarvis up ${flag}` },
+  ];
+}
+
+/** What to do with a new entry. */
 export function steps(app, env) {
-  const name = env.env || '<env>';
   return [
     // An app file has no word for a Secret the app needs, so its README is all there is to go by.
     ...(/\bSecrets?\b|\bseal(ed)?\b/i.test(app.readme) ? [{ says: 'Read its maker\'s notes, below: they speak of a password or token, which you may have to give it' }] : []),
     { says: 'Paste it as the last lines under', file: true },
-    ...(asksOf(app.spec).volumes.some((volume) => volume.backup) ? [{ says: 'Give its backups a password of their own', run: `jarvis secrets --env ${name}` }] : []),
-    { says: 'Write what the cluster reads from it, and check it', run: `jarvis render --env ${name}\njarvis validate` },
-    { says: 'Commit and push' },
-    { says: 'Wait for it to arrive', run: `jarvis up --env ${name}` },
+    ...arrive(env, asksOf(app.spec).volumes.some((volume) => volume.backup)),
   ];
 }
