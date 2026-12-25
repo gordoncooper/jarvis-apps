@@ -1,0 +1,62 @@
+// The language model: any server that speaks OpenAI's chat API, reached through the env's grant.
+// It may stream, or sit silent for many minutes and then hand over the whole answer at once (a
+// background lane does), so nothing here takes silence for an error until it has lasted very long.
+export type Message = { role: "system" | "user" | "assistant"; content: string };
+export type Heard = { text?: string; thought?: string; reading?: number; place?: number };
+export type Ask = { messages: Message[]; max: number; heat: number; think?: boolean; schema?: object; hear?: (h: Heard) => void; signal?: AbortSignal };
+export type Answer = { text: string; cut: boolean };
+export class Away extends Error {} // nobody there, or still loading: worth asking again later
+
+const SILENCE = 25 * 60_000, NOT_CHAT = /whisper|parakeet|kokoro|piper|tts|embed|rerank|bge-|stable-?diffusion|\bsd[x-]|flux|vae|clip/i;
+
+export function openModel(base: string) {
+  let name: string | null = null, room = 16384, asked = 0;
+  const get = async (path: string, ms = 5000) => { const r = await fetch(base + path, { signal: AbortSignal.timeout(ms) }); if (!r.ok) throw new Away(`${path} answered ${r.status}`); return r.json() as any; };
+
+  /** Who is answering, and how much it can hold. Asked again at most every half minute. */
+  const look = async (): Promise<string | null> => {
+    if (Date.now() - asked < (name ? 30_000 : 4000)) return name;
+    asked = Date.now();
+    try {
+      const all = ((await get("/v1/models")).data ?? []) as any[], one = all.find((m) => !NOT_CHAT.test(m.id)) ?? all[0];
+      name = one?.id ?? null; const meta = one?.meta ?? {}; let n = Number(meta.n_ctx ?? one?.context_length ?? one?.max_model_len);
+      if (!n) try { const p = await get("/props"); n = Number(p.default_generation_settings?.n_ctx ?? p.n_ctx); } catch {}
+      if (n > 2048) room = n;
+    } catch { name = null; }
+    return name;
+  };
+
+  const ask = async (a: Ask): Promise<Answer> => {
+    const model = await look(); if (!model) { asked = 0; throw new Away("no model answers"); }
+    const body = (plain: boolean) => JSON.stringify({
+      model, messages: a.messages, stream: true, temperature: a.heat, top_p: .95, max_tokens: a.max, return_progress: true, chat_template_kwargs: { enable_thinking: !!a.think },
+      ...(a.schema && !plain ? { response_format: { type: "json_schema", json_schema: { name: "plan", strict: true, schema: a.schema } } } : {}),
+    });
+    const stop = new AbortController(); let last = Date.now();
+    const watch = setInterval(() => { if (Date.now() - last > SILENCE) stop.abort(new Away("the model went silent")); }, 5000);
+    const signal = a.signal ? AbortSignal.any([a.signal, stop.signal]) : stop.signal;
+    // Bun drops a quiet request after five minutes unless told not to.
+    const send = (plain: boolean) => fetch(`${base}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: body(plain), signal, timeout: false } as any);
+    try {
+      let r: Response; try { r = await send(false); if (r.status === 400 && a.schema) r = await send(true); } catch (e) { if (a.signal?.aborted) throw e; asked = 0; name = null; throw new Away(String((e as Error).message)); }
+      if (!r.ok) { const why = (await r.text()).slice(0, 300); if (r.status >= 500 || r.status === 429 || r.status === 404) { asked = 0; throw new Away(`the model answered ${r.status}: ${why}`); } throw new Error(`the model refused (${r.status}): ${why}`); }
+      last = Date.now();
+      const choice = (c: any): Answer => ({ text: c?.message?.content ?? "", cut: c?.finish_reason === "length" });
+      if (!r.headers.get("content-type")?.includes("event-stream")) { const one = choice(((await r.json()) as any).choices?.[0]); a.hear?.({ text: one.text }); return one; }
+      let text = "", cut = false, rest = ""; const utf = new TextDecoder();
+      const line = (l: string) => {
+        if (l.startsWith(":")) { const n = /(?:position|place|ahead|waiting|queue)\D{0,12}(\d+)/i.exec(l); if (n) a.hear?.({ place: Number(n[1]) }); return; }
+        if (!l.startsWith("data:")) return; const d = l.slice(5).trim(); if (!d || d === "[DONE]") return;
+        let j: any; try { j = JSON.parse(d); } catch { return; }
+        if (j.error) throw new Away(String(j.error.message ?? j.error)); if (j.prompt_progress?.total) a.hear?.({ reading: j.prompt_progress.processed / j.prompt_progress.total });
+        const c = j.choices?.[0]; if (!c) return; if (c.finish_reason === "length") cut = true;
+        const thought = c.delta?.reasoning_content ?? c.delta?.reasoning; if (thought) a.hear?.({ thought }); const t = c.delta?.content ?? c.message?.content; if (t) { text += t; a.hear?.({ text: t }); }
+      };
+      for await (const chunk of r.body as any) { last = Date.now(); rest += utf.decode(chunk, { stream: true }); const ls = rest.split(/\r?\n/); rest = ls.pop()!; ls.forEach(line); } if (rest) line(rest);
+      return { text, cut };
+    } catch (e) { if (stop.signal.aborted) throw stop.signal.reason; if (a.signal?.aborted || e instanceof Away || /refused/.test(String(e))) throw e; throw new Away(String((e as Error).message)); }
+    finally { clearInterval(watch); }
+  };
+  return { look, ask, get name() { return name; }, get room() { return room; } };
+}
+export type Model = ReturnType<typeof openModel>;

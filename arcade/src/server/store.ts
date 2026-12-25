@@ -1,0 +1,87 @@
+// Everything the arcade remembers: games, scores, builds and the kits old games still run on.
+// One SQLite file, in the rollback journal (a storage class may be a network share, where WAL fails),
+// and an hourly copy of it beside it, since a backup taken while it is being written can come back torn.
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, copyFileSync } from "node:fs";
+import { join } from "node:path";
+import { KIT, KIT_HASH, type Colors } from "./kit.ts";
+
+export type Reel = { w: number; h: number; frames: number; cols: number };
+export type Game = {
+  id: string; title: string; how: string; view: string; controls: string; colors: Colors; maker: string; parent: string | null; request: string;
+  made: number; plays: number; house: boolean; reel: Reel | null; plate: Stroke[] | null; secs: number | null;
+};
+/** What a maker paints on the board at the foot of the cabinet: a colour from 0 to 4 and points in 0..1000. */
+export type Stroke = { c: number; p: number[] };
+export type Score = { name: string; score: number; at: number };
+export type Job = {
+  id: string; kind: "new" | "change" | "mend"; request: string; parent: string | null; maker: string; device: string;
+  state: "queued" | "thinking" | "writing" | "trying" | "mending" | "ready" | "failed" | "stopped";
+  mends: number; made: number; began: number | null; ended: number | null; stage: number; plan: any; code: string | null; trouble: any[]; game: string | null; plate: Stroke[] | null; note: string | null;
+};
+
+const KEEP = 3, HOUR = 3_600_000;
+const sound = (file: string) => { try { const d = new Database(file, { readonly: true }); const ok = (d.query("PRAGMA integrity_check").get() as any)?.integrity_check === "ok"; d.close(); return ok; } catch { return false; } };
+
+export function openStore(dir: string) {
+  mkdirSync(join(dir, "copies"), { recursive: true });
+  const file = join(dir, "arcade.db"), copies = () => readdirSync(join(dir, "copies")).filter((f) => /^arcade-\d+\.db$/.test(f)).sort().reverse();
+  let healed: string | null = null;
+  if (existsSync(file) && !sound(file)) { // torn: put it aside and carry on from the newest good copy
+    const aside = `${file}.torn-${Date.now()}`; renameSync(file, aside); for (const s of ["-journal", "-wal", "-shm"]) rmSync(file + s, { force: true });
+    const good = copies().find((c) => sound(join(dir, "copies", c))); if (good) copyFileSync(join(dir, "copies", good), file); healed = good ?? "nothing";
+    console.error(`arcade.db was damaged: kept as ${aside}, carried on from ${healed}`);
+  }
+  const db = new Database(file, { create: true });
+  db.exec("PRAGMA journal_mode=TRUNCATE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=4000;");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS kits(hash TEXT PRIMARY KEY, source TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS games(id TEXT PRIMARY KEY, title TEXT NOT NULL, how TEXT NOT NULL, view TEXT NOT NULL, controls TEXT NOT NULL, colors TEXT NOT NULL, maker TEXT NOT NULL, device TEXT NOT NULL,
+      parent TEXT, request TEXT NOT NULL, code TEXT NOT NULL, kit TEXT NOT NULL REFERENCES kits(hash), made INTEGER NOT NULL, plays INTEGER NOT NULL DEFAULT 0, house INTEGER NOT NULL DEFAULT 0, reel BLOB, reel_info TEXT, plate TEXT, secs INTEGER);
+    CREATE TABLE IF NOT EXISTS scores(id INTEGER PRIMARY KEY, game TEXT NOT NULL REFERENCES games(id), name TEXT NOT NULL, score REAL NOT NULL, device TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE INDEX IF NOT EXISTS scores_by_game ON scores(game, score DESC);
+    CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, state TEXT NOT NULL, made INTEGER NOT NULL, body TEXT NOT NULL);
+  `);
+  db.query("INSERT OR IGNORE INTO kits VALUES (?, ?)").run(KIT_HASH, KIT);
+
+  const game = (r: any): Game => ({ id: r.id, title: r.title, how: r.how, view: r.view, controls: r.controls, colors: JSON.parse(r.colors), maker: r.maker, parent: r.parent, request: r.request, made: r.made, plays: r.plays, house: !!r.house, reel: r.reel_info ? JSON.parse(r.reel_info) : null, plate: r.plate ? JSON.parse(r.plate) : null, secs: r.secs });
+  const COLS = "id,title,how,view,controls,colors,maker,parent,request,made,plays,house,reel_info,plate,secs";
+  // The best each name has done, highest first; a tie goes to whoever got there first.
+  const BOARD = "SELECT name, MAX(score) AS score, MIN(at) AS at FROM scores s WHERE game = ? AND score = (SELECT MAX(score) FROM scores WHERE game = s.game AND name = s.name) GROUP BY name ORDER BY score DESC, at LIMIT ?";
+
+  const store = {
+    db, healed,
+    games: (): Game[] => db.query(`SELECT ${COLS} FROM games ORDER BY house, made DESC`).all().map(game),
+    game: (id: string): Game | null => { const r = db.query(`SELECT ${COLS} FROM games WHERE id = ?`).get(id); return r ? game(r) : null; },
+    source: (id: string) => db.query("SELECT g.title, g.view, g.code, k.source AS kit FROM games g JOIN kits k ON k.hash = g.kit WHERE g.id = ?").get(id) as { title: string; view: string; code: string; kit: string } | null,
+    reel: (id: string) => (db.query("SELECT reel FROM games WHERE id = ?").get(id) as any)?.reel as Uint8Array | null | undefined,
+    addGame: (g: Omit<Game, "plays"> & { device: string; code: string; picture: Uint8Array | null }) => {
+      db.query(`INSERT INTO games(id,title,how,view,controls,colors,maker,device,parent,request,code,kit,made,house,reel,reel_info,plate,secs) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET title=excluded.title,how=excluded.how,view=excluded.view,controls=excluded.controls,colors=excluded.colors,code=excluded.code,kit=excluded.kit,reel=excluded.reel,reel_info=excluded.reel_info WHERE house = 1`)
+        .run(g.id, g.title, g.how, g.view, g.controls, JSON.stringify(g.colors), g.maker, g.device, g.parent, g.request, g.code, KIT_HASH, g.made, g.house ? 1 : 0, g.picture, g.reel ? JSON.stringify(g.reel) : null, g.plate ? JSON.stringify(g.plate) : null, g.secs);
+    },
+    played: (id: string) => { db.query("UPDATE games SET plays = plays + 1 WHERE id = ?").run(id); },
+    board: (id: string, n = 10): Score[] => db.query(BOARD).all(id, n) as Score[],
+    tops: (): Record<string, Score> => Object.fromEntries((db.query("SELECT id FROM games").all() as any[]).flatMap(({ id }) => { const t = store.board(id, 1)[0]; return t ? [[id, t]] : []; })),
+    addScore: (id: string, name: string, score: number, device: string) => { db.query("INSERT INTO scores(game,name,score,device,at) VALUES (?,?,?,?,?)").run(id, name, score, device, Date.now()); },
+    names: (): string[] => (db.query("SELECT name, MAX(at) AS at FROM (SELECT name, at FROM scores UNION ALL SELECT maker, made FROM games WHERE house = 0) GROUP BY name ORDER BY at DESC LIMIT 12").all() as any[]).map((r) => r.name),
+    jobs: (): Job[] => (db.query("SELECT body FROM jobs ORDER BY made").all() as any[]).map((r) => JSON.parse(r.body)),
+    saveJob: (j: Job) => { db.query("INSERT INTO jobs VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state, body=excluded.body").run(j.id, j.state, j.made, JSON.stringify(j)); },
+    /** Finished builds are only kept a while; what they made is in games. */
+    tidy: () => { db.query("DELETE FROM jobs WHERE state IN ('ready','failed','stopped') AND made < ?").run(Date.now() - 14 * 24 * HOUR); },
+    /** How long the last few games took, in seconds, newest first. */
+    took: (): number[] => (db.query("SELECT secs FROM games WHERE secs IS NOT NULL ORDER BY made DESC LIMIT 5").all() as any[]).map((r) => r.secs),
+    copy: () => {
+      const to = join(dir, "copies", `arcade-${Date.now()}.db`); db.query("VACUUM INTO ?").run(to);
+      for (const old of copies().slice(KEEP)) rmSync(join(dir, "copies", old), { force: true });
+      return to;
+    },
+    copies, close: () => db.close(),
+  };
+  const newest = copies()[0], age = newest ? Date.now() - Number(newest.match(/\d+/)![0]) : Infinity;
+  if (age > HOUR) store.copy();
+  const timer = setInterval(() => { try { store.copy(); store.tidy(); } catch (e) { console.error("hourly copy failed:", e); } }, HOUR);
+  timer.unref();
+  return store;
+}
+export type Store = ReturnType<typeof openStore>;

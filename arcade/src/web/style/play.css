@@ -1,0 +1,35 @@
+/* Playing: the game first, four small enamel knobs after. */
+.play { --wall: #150F2E; }
+.play::before, .play::after { display: none; }
+.inside { position: absolute; inset: 0; display: flex; background: var(--dark, #150F2E); }
+.slot { flex: 1; position: relative; } .slot iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.flank { display: none; flex: 1; height: 100%; width: 0; } .flank.right { transform: scaleX(-1); }
+[data-sides] .flank { display: block; }
+[data-sides] .slot { flex: none; height: 100%; aspect-ratio: var(--shape);
+  box-shadow: 0 0 0 .55rem var(--ply-light), 0 0 0 .8rem var(--ply-dark); z-index: 1; }
+.chrome { position: absolute; left: 0; right: 0; top: 0; padding: calc(.6rem + var(--t)) calc(.6rem + var(--r)) var(--b) calc(.6rem + var(--l));
+  display: flex; gap: .5rem; align-items: center; pointer-events: none; }
+.chrome > * { pointer-events: auto; }
+.knob { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: 50%;
+  background: var(--paper); color: var(--ink); box-shadow: 0 .2rem 0 rgba(12, 8, 30, .55); }
+.knob .ico { width: 1.45rem; height: 1.45rem; }
+.knob:active { transform: translateY(.15rem); }
+.knob:focus-visible { border-radius: 50%; outline-color: var(--yolk); }
+.beat { margin-right: auto; padding: .3rem .65rem .4rem; font: 400 1.18rem/1 var(--sign); background: var(--paper);
+  border-radius: .45rem .55rem .4rem .6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.beat[hidden] + .mute { margin-left: auto; } .beat span { color: var(--red); }
+.sign { position: absolute; inset: 0; z-index: 12; display: grid; place-items: start center; background: rgba(18, 13, 38, .6); overflow: auto; }
+.sign > div { position: relative; width: min(23rem, calc(100% - 2.4rem)); margin-top: min(9rem, 16vh); padding: 1.7rem 1.6rem 1.4rem;
+  display: grid; gap: .8rem; text-align: center; background: var(--ply); border: .55rem solid var(--ply-light);
+  box-shadow: 0 .5rem 0 var(--ply-edge); transform-origin: 50% -9rem; animation: swing 1.1s var(--slow); }
+.sign > div::before, .sign > div::after { content: ""; position: absolute; top: -20rem; height: 19.45rem; width: .3rem; background: var(--paper);
+  left: 2.8rem; } .sign > div::after { left: auto; right: 2.8rem; }
+.sign h2 { font-size: 2.5rem; } .sign p { line-height: 1.3; overflow-wrap: anywhere; } .sign .exact { font-size: .92rem; }
+.sign .link { justify-self: center; } .sign .big { margin-top: .3rem; }
+@keyframes swing { 0% { transform: rotate(-9deg) translateY(-3.8rem); } 40% { transform: rotate(4deg); } 70% { transform: rotate(-2deg); } }
+@media (min-width: 1000px) and (min-aspect-ratio: 5/4) and (min-height: 521px) {
+  .chrome { padding: 2.1rem 2.7rem; gap: 1.1rem; } .knob { width: 4.75rem; height: 4.75rem; box-shadow: 0 .3rem 0 rgba(12, 8, 30, .55); }
+  .knob .ico { width: 2.4rem; height: 2.4rem; }
+  .beat { font-size: 2.7rem; padding: .7rem 1.4rem .9rem; max-width: 24rem; } .sign > div { width: 40rem; padding: 3rem 3.5rem; gap: 1.3rem; }
+  .sign h2 { font-size: 5rem; } .sign .exact { font-size: 1.2rem; }
+}

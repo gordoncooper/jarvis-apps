@@ -1,0 +1,35 @@
+// A stand-in for the model: speaks just enough of OpenAI's API. What it writes follows the words asked for:
+// "broken" writes a game that crashes once, "hopeless" one that never works, "hostile" one that tries to get
+// out, "blank" one that draws nothing, "endless-loop" one that hangs; anything else a good one. With "quiet"
+// in the request, or HOLD=1, it sends keep-alive comments and then everything at once, as a background lane does.
+//   bun test/standin.ts [port]      PACE=<ms between pieces>
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+const dir = join(import.meta.dir, "games"), say = (f: string) => readFileSync(join(dir, `${f}.js`), "utf8"), wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export function standIn(port = 0, o: { pace?: number; hold?: number; loading?: () => boolean; names?: string[] } = {}) {
+  const asked: any[] = []; let running = 0, most = 0; const pace = o.pace ?? 0;
+  const server = Bun.serve({ port, idleTimeout: 0, async fetch(req) {
+    const path = new URL(req.url).pathname;
+    if (path === "/v1/models") return o.loading?.() ? Response.json({ error: { code: 503, message: "Loading model" } }, { status: 503 }) : Response.json({ object: "list", data: (o.names ?? ["stand-in-35b"]).map((id) => ({ id, object: "model" })) });
+    if (path === "/props") return Response.json({ total_slots: 1, default_generation_settings: { n_ctx: 32768 } });
+    if (path !== "/v1/chat/completions") return new Response("no", { status: 404 });
+    const body = (await req.json()) as any; asked.push(body); const last: string = body.messages.at(-1).content, request = last.match(/"""([\s\S]*?)"""/)?.[1] ?? "", mend = /What went wrong:/.test(last), plan = /plan (it|the new game)\./.test(last);
+    const kind = (mend ? last : request).match(/\b(broken|hopeless|hostile|blank|endless-loop|instant)\b/)?.[1] ?? "good", hold = o.hold ?? (/quiet/.test(request) ? 4000 : 0);
+    const text = plan ? JSON.stringify({ title: request.replace(/\W+/g, " ").trim().split(" ").slice(0, 4).join(" ").slice(0, 24) || "A New Game", how: "Tap to jump. Land on the moons.", view: "tall", controls: "tap", button: "", colors: "dusk", backdrop: "stars", music: "bouncy", look: "flat",
+        cast: [{ what: "goat", sprite: "goat", job: "hero" }, { what: "moon", sprite: "moon", job: "thing" }, { what: "star", sprite: "star", job: "prize" }], goal: "Stay up as long as you can.", points: "1 for each moon", danger: "falling", harder: "the moons come faster", twist: "moons sink when you land on them" })
+      : mend ? (kind === "broken" ? "The goat was never given a speed.\n<<<<<<< OLD\n  goat.speed.y += 900 * dt // broken\n=======\n  goat.vy += 900 * dt\n>>>>>>> NEW\n" : "```js\n" + say(kind) + "\n```") : "Here it is.\n\n```js\n" + say(kind) + "\n```\n";
+    running++; most = Math.max(most, running);
+    const stream = new ReadableStream({ async start(c) {
+      const utf = new TextEncoder(), put = (s: string) => c.enqueue(utf.encode(s)), chunk = (delta: object, end: string | null = null) => put(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: end }] })}\n\n`);
+      try {
+        if (hold) { for (let t = 0; t < hold; t += 500) { put(": keep-alive, 1 ahead\n\n"); await wait(500); } chunk({ content: text }); }
+        else for (let i = 0; i < text.length; i += 9) { if (req.signal.aborted) break; chunk({ content: text.slice(i, i + 9) }); if (pace) await wait(plan ? pace * 2 : pace); }
+        chunk({}, "stop"); put("data: [DONE]\n\n"); c.close();
+      } catch {} finally { running--; }
+    }, cancel() { running--; } });
+    return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+  } });
+  return { url: `http://localhost:${server.port}`, asked, most: () => most, stop: () => server.stop(true) };
+}
+if (import.meta.main) { const s = standIn(Number(process.argv[2] ?? 8098), { pace: Number(process.env.PACE ?? 12), hold: process.env.HOLD ? Number(process.env.HOLD) * 1000 : undefined }); console.log(`stand-in model on ${s.url}, games: ${readdirSync(dir).join(" ")}`); }
