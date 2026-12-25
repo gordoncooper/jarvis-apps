@@ -14,6 +14,7 @@
 // by a product's name or image, and no sentence says how a product behaves: that would have to be kept right for every
 // product and version. Add-ons are read by their API group, k3s and Jarvis by their own labels and annotations (and k3s's
 // coredns ConfigMap, by name), each only when present.
+import { workloadOf } from './incidents.js';
 const PRIV=[['10.0.0.0',8],['172.16.0.0',12],['192.168.0.0',16],['100.64.0.0',10],['169.254.0.0',16],['127.0.0.0',8]];
 const ip2n=ip=>(ip||'').split('.').reduce((a,b)=>a*256+(+b||0),0);
 export function isPrivate(cidr){const[ip,l]=String(cidr).split('/'),len=+l||32;if(len===0)return false;const n=ip2n(ip);return PRIV.some(([b,m])=>len>=m&&Math.floor(n/2**(32-m))===Math.floor(ip2n(b)/2**(32-m)))}
@@ -39,6 +40,9 @@ function maker(o){const m=o.metadata||{},l=m.labels||{},a=m.annotations||{};
  return{who:'Other',how:'nothing on the object says'}}
 /** A Go duration ('1h30m', '10m0s') in milliseconds, or 0. */
 const dur=s=>[...String(s||'').matchAll(/([\d.]+)(h|ms|m|s)/g)].reduce((t,[,n,u])=>t+n*{h:36e5,m:6e4,s:1e3,ms:1}[u],0);
+/* When what happened is over. A container that keeps crashing starts again every five minutes at most. A controller that
+   keeps failing tries again within 17 (client-go's longest wait), so an event half an hour old has stopped. */
+const RESTARTS=36e5,EVENT=18e5;
 /** A moment as text, to the minute, in UTC. */
 export const stamp=t=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC';
 export function analyze(items,{at}={}){
@@ -59,10 +63,13 @@ export function analyze(items,{at}={}){
  B.Namespace.forEach(o=>{const n=nsOf(o.metadata.name);n.labels=Object.assign({'kubernetes.io/metadata.name':o.metadata.name},L(o));n.ann=AN(o);n.maker=maker(o);n.layer=n.labels['jarvis.io/layer']||(n.labels['hosting.jarvis.io/app']?'app':'')});
  B.Pod.forEach(o=>{const m=o.metadata,sp=o.spec||{},st=o.status||{},cs=st.containerStatuses||[],l=L(o),ns=nsOf(m.namespace||'default');
   const svclb=l['svccontroller.k3s.cattle.io/svcname']?{name:l['svccontroller.k3s.cattle.io/svcname'],ns:l['svccontroller.k3s.cattle.io/svcnamespace']||m.namespace}:null;
-  const p=put({id:'pod:'+ns.name+'/'+m.name,kind:'Pod',ns:ns.name,name:m.name,node:nodeByName[sp.nodeName]||null,nodeName:sp.nodeName||'',ip:st.podIP||'',hostNet:!!sp.hostNetwork,phase:st.phase||'',
-   ready:cnd(st.conditions,'Ready')==='True',restarts:cs.reduce((s,c)=>s+(c.restartCount||0),0),reason:cs.map(c=>((c.state||{}).waiting||{}).reason||((c.state||{}).terminated||{}).reason||'').find(x=>x&&x!=='Completed'&&x!=='ContainerCreating'&&x!=='PodInitializing')||st.reason||'',labels:l,owner:(m.ownerReferences||[])[0]||null,
-   images:(sp.containers||[]).map(c=>c.image),ports:(sp.containers||[]).flatMap(c=>(c.ports||[]).map(q=>({port:q.containerPort,proto:q.protocol||'TCP',name:q.name,hostPort:q.hostPort}))),svclb,maker:maker(o),mounts:(sp.volumes||[]).map(v=>(v.configMap||{}).name).filter(Boolean),unfit:(st.conditions||[]).some(c=>c.type==='PodScheduled'&&c.status==='False'&&c.reason==='Unschedulable')});
+  const p=put({id:'pod:'+ns.name+'/'+m.name,kind:'Pod',ns:ns.name,name:m.name,born:Date.parse(m.creationTimestamp)||0,node:nodeByName[sp.nodeName]||null,nodeName:sp.nodeName||'',ip:st.podIP||'',hostNet:!!sp.hostNetwork,phase:st.phase||'',
+   ready:cnd(st.conditions,'Ready')==='True',restarts:cs.reduce((s,c)=>s+(c.restartCount||0),0),
+   again:Math.max(0,...cs.filter(c=>c.restartCount).map(c=>Date.parse(((c.lastState||{}).terminated||{}).finishedAt)||Date.parse(((c.state||{}).running||{}).startedAt)||0)),reason:cs.map(c=>((c.state||{}).waiting||{}).reason||((c.state||{}).terminated||{}).reason||'').find(x=>x&&x!=='Completed'&&x!=='ContainerCreating'&&x!=='PodInitializing')||st.reason||'',labels:l,owner:(m.ownerReferences||[])[0]||null,
+   images:[...new Set([...(sp.containers||[]),...(sp.initContainers||[])].map(c=>c.image))],ports:(sp.containers||[]).flatMap(c=>(c.ports||[]).map(q=>({port:q.containerPort,proto:q.protocol||'TCP',name:q.name,hostPort:q.hostPort}))),svclb,maker:maker(o),mounts:(sp.volumes||[]).map(v=>(v.configMap||{}).name).filter(Boolean),unfit:(st.conditions||[]).some(c=>c.type==='PodScheduled'&&c.status==='False'&&c.reason==='Unschedulable')});
   pods.push(p);if(p.node)p.node.pods.push(p);if(svclb)ns.svclb++;else ns.pods.push(p)});
+ /* done: it finished, or it failed and a later one of its workload runs or finished */
+ pods.forEach(p=>{p.done=p.phase==='Succeeded'||p.phase==='Failed'&&pods.some(q=>q!==p&&q.ns===p.ns&&q.born>=p.born&&(q.ready||q.phase==='Succeeded')&&workloadOf(q)===workloadOf(p))});
  B.Service.forEach(o=>{const m=o.metadata,sp=o.spec||{},ns=nsOf(m.namespace||'default');
   const s=put({id:'svc:'+ns.name+'/'+m.name,kind:'Service',ns:ns.name,name:m.name,type:sp.type||'ClusterIP',cip:sp.clusterIP||'',headless:sp.clusterIP==='None',
    ports:(sp.ports||[]).map(q=>({port:q.port,proto:q.protocol||'TCP',name:q.name,target:q.targetPort??q.port,nodePort:q.nodePort})),sel:sp.selector||null,ann:AN(o),
@@ -92,7 +99,7 @@ export function analyze(items,{at}={}){
    accepted:!pst.some(p=>cnd(p.conditions,'Accepted')==='False'),resolved:!pst.some(p=>cnd(p.conditions,'ResolvedRefs')==='False'),maker:maker(o)});
   routes.push(rt);ns.routes.push(rt);rt.parents.forEach(p=>{const g=R['gw:'+p.ns+'/'+p.name];if(g)g.routes.push(rt)})}));
  ['ValidatingWebhookConfiguration','MutatingWebhookConfiguration'].forEach(K=>B[K].forEach(o=>{const t=(o.webhooks||[]).map(w=>((w.clientConfig||{}).service)).filter(Boolean);
-  hooks.push(put({id:'hook:'+K+'/'+o.metadata.name,kind:K,name:o.metadata.name,targets:t.map(s=>({ns:s.namespace,svc:s.name,port:s.port||443})),fail:(o.webhooks||[]).some(w=>w.failurePolicy!=='Ignore'),urls:(o.webhooks||[]).filter(w=>(w.clientConfig||{}).url).length}))}));
+  hooks.push(put({id:'hook:'+K+'/'+o.metadata.name,kind:K,name:o.metadata.name,targets:[...new Map(t.map(s=>[s.namespace+'/'+s.name+':'+(s.port||443),{ns:s.namespace,svc:s.name,port:s.port||443}])).values()],fail:(o.webhooks||[]).some(w=>w.failurePolicy!=='Ignore'),urls:(o.webhooks||[]).filter(w=>(w.clientConfig||{}).url).length}))}));
  B.APIService.forEach(o=>{const s=(o.spec||{}).service;if(s)apis.push(put({id:'api:'+o.metadata.name,kind:'APIService',name:o.metadata.name,ns:s.namespace,svc:s.name,port:s.port||443,ok:cnd((o.status||{}).conditions,'Available')!=='False'}))});
  /* the zones cluster DNS forwards, from its Corefile; z.by: the Services in front of the pods that mount that Corefile */
  const zones=[];B.ConfigMap.forEach(o=>{if(o.metadata.namespace!=='kube-system')return;const d=o.data||{};
@@ -101,7 +108,6 @@ export function analyze(items,{at}={}){
  const svcByCip={};svcs.forEach(s=>{if(s.cip&&s.cip!=='None')svcByCip[s.cip]=s});
  const dnsBy=[...new Set(pods.filter(p=>p.ns==='kube-system'&&p.mounts.includes('coredns')).flatMap(p=>p.svcs||[]))];
  zones.forEach(z=>{z.by=dnsBy;z.targets=z.to.map(t=>t.startsWith('/')?{file:t}:svcByCip[t.replace(/:\d+$/,'')]?{svc:svcByCip[t.replace(/:\d+$/,'')]}:{ip:t})});
- const events=B.Event.filter(e=>e.type==='Warning').map(e=>({reason:e.reason,msg:scrubU(e.message||''),count:e.count||1,obj:e.involvedObject||{}}));
  /* add-ons, read only when their objects are present */
  const has=(o,re)=>o&&o.metadata&&o.metadata.name&&re.test(o.apiVersion||'');
  items.filter(o=>has(o,/traefik/)&&/^IngressRoute(TCP|UDP)?$/.test(o.kind)).forEach(o=>{const ns=nsOf(o.metadata.namespace||'default'),sp=o.spec||{},hosts=[],backs=[];
@@ -161,16 +167,13 @@ export function analyze(items,{at}={}){
  sys.forEach(s=>(s.node.sys=s.node.sys||[]).push(s));
  /* NetworkPolicy reachability, namespace by namespace */
  const nsList=Object.values(nsMap).sort((a,b)=>a.name.localeCompare(b.name));
- const selPods=p=>nsMap[p.ns].pods.filter(x=>!x.hostNet&&selMatch(p.sel,x.labels));
- nsList.forEach(n=>{const run=n.pods.filter(x=>!x.hostNet);n.ingPols=n.pols.filter(p=>p.types.includes('Ingress')&&selPods(p).length);n.egPols=n.pols.filter(p=>p.types.includes('Egress')&&selPods(p).length);
+ /* who can talk: the pods that run. Where none does (a CronJob between runs), the finished ones stand for the next */
+ nsList.forEach(n=>{const own=n.pods.filter(x=>!x.hostNet),run=own.filter(x=>x.phase!=='Succeeded'&&x.phase!=='Failed');n.net=run.length?run:own});
+ const selPods=p=>nsMap[p.ns].net.filter(x=>selMatch(p.sel,x.labels));
+ nsList.forEach(n=>{const run=n.net;n.ingPols=n.pols.filter(p=>p.types.includes('Ingress')&&selPods(p).length);n.egPols=n.pols.filter(p=>p.types.includes('Egress')&&selPods(p).length);
   const cov=ps=>new Set(ps.flatMap(selPods)).size;n.ingCov=run.length?cov(n.ingPols)/run.length:0;n.egCov=run.length?cov(n.egPols)/run.length:0;
   n.empty=!n.pods.length&&!n.svcs.length&&!n.gws.length&&!n.routes.length&&!n.ings.length&&!n.svclb&&!n.fluxN&&!n.certs.length&&!appObjs.some(o=>o.metadata.namespace===n.name)});
- const peerHits=(peer,home,other)=>{if(peer.ip)return false;if(peer.ns!==undefined){if(!selMatch(peer.ns,other.labels))return false;return peer.pod===undefined||other.pods.some(x=>selMatch(peer.pod,x.labels))}
-  return other===home&&(peer.pod===undefined||other.pods.some(x=>selMatch(peer.pod,x.labels)))};
- const allow=(home,other,dir)=>{const ps=dir==='in'?home.ingPols:home.egPols;if(!ps.length)return'open';let ports=null,by=[];
-  ps.forEach(p=>(dir==='in'?p.ing:p.eg).forEach(r=>{if(!r.peers.length||r.peers.some(x=>peerHits(x,home,other))){by.push(p.name);ports=ports==='any'||r.ports==='any'?'any':(ports||[]).concat(r.ports)}}));
-  return ports?{ports,by:[...new Set(by)]}:null};
- const live=nsList.filter(n=>n.pods.some(x=>!x.hostNet));const reach=[];let openPairs=0;
+ const live=nsList.filter(n=>n.net.length);const reach=[];let openPairs=0;
  /* pod by pod: which pods on each side the policies let through, with named ports resolved and port ranges kept */
  const rp=q=>{const p=q.port,named=typeof p==='string'&&!/^\d+$/.test(p);return{name:named?p:null,lo:p==null?1:(+p||0),hi:p==null?65535:(q.endPort||+p||0),pr:q.protocol||'TCP'}};
  const portsFor=(rule,dst)=>rule.ports==='any'?'any':rule.ports.map(rp).map(x=>{if(!x.name)return x;const m=(dst.ports||[]).find(c=>c.name===x.name&&(c.proto||'TCP')===x.pr);return m?{lo:m.port,hi:m.port,pr:x.pr,name:x.name}:null}).filter(Boolean);
@@ -179,7 +182,7 @@ export function analyze(items,{at}={}){
  const hitsPeer=(x,ns,pod)=>!x.ip&&x.ns!==undefined&&selMatch(x.ns,ns.labels)&&(x.pod===undefined||selMatch(x.pod,pod.labels));
  const side=(pols,dir,self,peer,peerNs,dst)=>{const ps=pols.filter(q=>selMatch(q.sel,self.labels));if(!ps.length)return{p:'any',by:[]};let out=null;const by=[];
   ps.forEach(q=>(dir==='Egress'?q.eg:q.ing).forEach(r=>{if(!r.peers.length||r.peers.some(x=>hitsPeer(x,peerNs,peer))){out=uni(out,portsFor(r,dst));by.push(q.name)}}));return{p:out,by}};
- const podGroups=n=>{const g={};n.pods.forEach(q=>{if(q.hostNet||q.svclb)return;const k=JSON.stringify(Object.entries(q.labels||{}).sort())+'|'+q.ports.map(x=>x.name+':'+x.port).join(',');(g[k]=g[k]||{p:q,n:0}).n++});return Object.values(g)};
+ const podGroups=n=>{const g={};n.net.forEach(q=>{const k=JSON.stringify(Object.entries(q.labels||{}).sort())+'|'+q.ports.map(x=>x.name+':'+x.port).join(',');(g[k]=g[k]||{p:q,n:0}).n++});return Object.values(g)};
  const PG={};live.forEach(n=>PG[n.id]=podGroups(n));
  live.forEach(a=>live.forEach(b=>{if(a===b)return;if(!a.egPols.length&&!b.ingPols.length){openPairs++;return}
   const GA=PG[a.id],GB=PG[b.id];let sN=0,any=false;const pp=[],dS=new Set(),by=new Set();
@@ -197,9 +200,10 @@ export function analyze(items,{at}={}){
  /* health */
  const st={};const mark=(id,s)=>{const o={ok:0,info:1,warn:2,bad:3};if(!st[id]||o[s]>o[st[id]])st[id]=s};
  nodes.forEach(n=>{mark(n.id,n.ready&&!n.netUn?'ok':'bad');if(!n.ready)issues.push({sev:'bad',id:n.id,t:'Node '+n.short+' is not Ready'});if(n.netUn)issues.push({sev:'bad',id:n.id,t:'Node '+n.short+' has NetworkUnavailable'})});
- pods.forEach(p=>{if(p.svclb)return;const s=p.phase==='Succeeded'?'ok':!p.ready?'bad':p.restarts>2?'warn':'ok';mark(p.id,s);
-  if(!p.ready&&p.phase!=='Succeeded')issues.push({sev:'bad',id:p.id,t:'Pod '+p.ns+'/'+p.name+' is not ready'+(p.phase&&p.phase!=='Running'?' ('+p.phase+')':'')});
-  else if(p.restarts>2)issues.push({sev:'warn',id:p.id,t:'Pod '+p.ns+'/'+p.name+' restarted '+p.restarts+' times'})});
+ const mins=t=>Math.max(1,Math.round((now-t)/6e4))+' min ago';
+ pods.forEach(p=>{p.loop=p.restarts>2&&now-p.again<RESTARTS?p.restarts+' restarts, the last '+mins(p.again):'';if(p.svclb)return;const s=p.done?'ok':!p.ready?'bad':p.loop?'warn':'ok';mark(p.id,s);
+  if(!p.ready&&!p.done)issues.push({sev:'bad',id:p.id,t:'Pod '+p.ns+'/'+p.name+' is not ready'+(p.phase&&p.phase!=='Running'?' ('+p.phase+')':'')});
+  else if(p.loop)issues.push({sev:'warn',id:p.id,t:'Pod '+p.ns+'/'+p.name+': '+p.loop})});
  svcs.forEach(s=>{if(!s.sel){mark(s.id,'ok');return}const r=s.eps.filter(e=>e.ready).length;
   if(!s.eps.length){mark(s.id,'warn');issues.push({sev:'warn',id:s.id,t:'Service '+s.ns+'/'+s.name+' selects no pods'})}
   else if(!r){mark(s.id,'bad');issues.push({sev:'bad',id:s.id,t:'Service '+s.ns+'/'+s.name+' has no ready endpoints'})}
@@ -211,8 +215,6 @@ export function analyze(items,{at}={}){
  gws.forEach(g=>{mark(g.id,g.addrs.length&&g.ok?'ok':'warn');if(!g.addrs.length)issues.push({sev:'warn',id:g.id,t:'Gateway '+g.ns+'/'+g.name+' has no address'});else if(!g.ok)issues.push({sev:'warn',id:g.id,t:'Gateway '+g.ns+'/'+g.name+' is not Programmed'})});
  hooks.forEach(h=>{let s='ok';h.targets.forEach(t=>{const v=svcBy(t.ns,t.svc);if(!v||!v.eps.some(e=>e.ready)){s=h.fail?'bad':'warn';issues.push({sev:s,id:h.id,t:'Webhook '+h.name+': '+t.ns+'/'+t.svc+' has no ready endpoint'+(h.fail?'. With failurePolicy Fail, the API server refuses what it covers':'')})}});mark(h.id,s)});
  apis.forEach(a=>{mark(a.id,a.ok?'ok':'bad');if(!a.ok)issues.push({sev:'bad',id:a.id,t:'APIService '+a.name+' is not Available'})});
- events.forEach(e=>{const id=e.obj.kind==='Pod'?'pod:'+e.obj.namespace+'/'+e.obj.name:e.obj.kind==='Service'?'svc:'+e.obj.namespace+'/'+e.obj.name:e.obj.kind==='Node'?'node:'+e.obj.name:'ns:'+(e.obj.namespace||'default');
-  issues.push({sev:'warn',id:R[id]?id:'ns:'+(e.obj.namespace||'default'),t:e.reason+' on '+(e.obj.kind||'')+' '+(e.obj.namespace?e.obj.namespace+'/':'')+(e.obj.name||'')+': '+e.msg+(e.count>1?' (×'+e.count+')':'')})});
  /* what's installed, and how we know */
  const anyLab=re=>items.some(o=>o&&o.metadata&&Object.keys(o.metadata.labels||{}).some(k=>re.test(k)));
  const det=[],D=(id,t,ev,adds)=>{ev=ev.filter(Boolean);if(ev.length)det.push({id,t,ev,adds})};
@@ -260,6 +262,20 @@ export function analyze(items,{at}={}){
    else if(RISKY[a.k])find.push({sev:'bad',t:'Asks for '+a.t+', which is not granted'})});
   const r=put({id:'app:'+ns.name+'/'+app,kind:'App',ns:ns.name,name:app,asks,grants,find,read,maker:maker(o),sev:find.some(f=>f.sev==='bad')?'bad':find.some(f=>f.sev==='warn')?'warn':'ok'});japps.push(r);ns.apps.push(r)});
  japps.forEach(a=>{mark(a.id,a.sev);a.find.filter(f=>f.sev!=='info').forEach(f=>issues.push({sev:f.sev,id:a.id,t:'App '+a.name+': '+f.t}))});
+ /* A Warning event is something that happened. It is a problem while its object hasn't shown it over: by being gone, done,
+    paused, or Ready since. */
+ const ref=o=>[o.kind,o.namespace||'',o.name].join('/'),kinds=new Set(items.map(o=>o&&o.kind)),held=new Map(items.filter(o=>o&&o.metadata).map(o=>[ref({kind:o.kind,...o.metadata}),o]));
+ const inR=new Map(Object.values(R).map(r=>[ref({kind:r.kind,namespace:r.ns,name:r.name}),r]));
+ const gone=o=>{const x=held.get(ref(o));return x?o.kind==='Pod'&&!!o.uid&&!!x.metadata.uid&&o.uid!==x.metadata.uid:kinds.has(o.kind)};      // a pod can come back under its name; a kubelet signs its node's events with the name for a uid
+ const over=e=>{if(e.about.some(gone))return true;
+  const x=held.get(ref(e.about[0]))||{},st=x.status||{},c=(st.conditions||[]).find(c=>c.type==='Ready');
+  if((e.on||{}).done||(x.spec||{}).suspend===true)return true;
+  if(!e.at||c&&c.status!=='True')return false;      // not Ready: this may be why
+  return now-e.at>EVENT||!!c&&e.at<=Date.parse(c.lastTransitionTime)};
+ const events=B.Event.filter(e=>e.type==='Warning').map(e=>{const s=e.series||{},n=s.count||e.count||1,at=Date.parse(s.lastObservedTime||e.lastTimestamp||e.eventTime||e.firstTimestamp)||0,about=[e.involvedObject||{},e.related].filter(Boolean),r=about.map(o=>inR.get(ref(o))).find(Boolean);
+  return{reason:e.reason,msg:scrubU(e.message||'')+(n>1?' (×'+n+')':'')+(at?', '+mins(at):''),count:n,at,about,on:r}}).filter(e=>!over(e));
+ events.forEach(e=>{const o=e.about[0],r=e.on;
+  issues.push({sev:'warn',...(!r?{id:'ns:'+(o.namespace||'default')}:r.flux?{id:'flux:'+(r.ns||'flux-system'),of:r.id}:{id:r.id}),t:e.reason+' on '+(o.kind||'')+' '+(o.namespace?o.namespace+'/':'')+(o.name||'')+': '+e.msg})});
  const sevO={bad:0,warn:1,info:2};issues.sort((a,b)=>sevO[a.sev]-sevO[b.sev]);
  const seenI=new Set(),iss=issues.filter(i=>{const k=i.sev+i.t;if(seenI.has(k))return false;seenI.add(k);return true});
  nsList.forEach(n=>{const items=[...n.pods.map(p=>p.id),...n.svcs.map(s=>s.id),...n.routes.map(r=>r.id),...n.gws.map(g=>g.id),...n.ings.map(g=>g.id),...n.certs.map(c=>c.id),...n.apps.map(a=>a.id)];items.forEach(i=>{if(st[i])mark(n.id,st[i])});if(!st[n.id])st[n.id]='ok'});
