@@ -1,3 +1,6 @@
 model:
   provider: model
   default: local
+# The review lane needs this skill, and installing a role doesn't bring the image's own skills.
+skills:
+  external_dirs: [/opt/hermes/skills/devops]
