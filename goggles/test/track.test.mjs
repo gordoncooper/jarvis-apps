@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { test } from 'node:test';
+import { apply, corners, fromCorners, inverse } from '../src/track/homography.js';
+import { agreement, createPattern, refine, search } from '../src/track/lock.js';
+import { oneEuro, poseOf } from '../src/track/pose.js';
+import { drift, pyramid } from '../src/track/drift.js';
+import { readCodes } from '../src/track/reader.js';
+import { prepareZXingModule, ZXING_WASM_SHA256 } from '../src/vendor/zxing-wasm/reader/index.js';
+import { createEye, thumb } from './eye.mjs';
+import { draw, lookAt, luma, project, room, tag } from './scene.mjs';
+
+const W = 480, H = 640, F = 1440, dist2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const wasm = fs.readFileSync(new URL('../src/vendor/zxing-wasm/zxing_reader.wasm', import.meta.url));
+prepareZXingModule({ overrides: { wasmBinary: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.length) } });
+
+const near = (surf) => surf.filter((s) => s.kind === 'tag' || s.ss === 2);
+const see = (surf, cam, o = {}) => luma(draw(surf, [].concat(cam), { W, H, ...o }));
+const where = (t, cam) => t.corners.map((c) => project(cam, W, H, c).slice(0, 2));
+const whole = (data) => ({ data, w: W, x0: 0, y0: 0, x1: W - 1, y1: H - 1 });
+// a picture's first pixel has its middle at 0.5; the lock counts from pixel middles
+const half = (c) => c.map(([x, y]) => [x - 0.5, y - 0.5]);
+
+test('four corners make the map, and the map gives them back', () => {
+  const c = [[10, 20], [110, 35], [100, 140], [5, 120]], Q = fromCorners(c);
+  corners(Q).forEach((p, i) => assert.ok(dist2(p, c[i]) < 1e-9));
+  const [x, y] = apply(inverse(Q), ...apply(Q, 0.3, -0.7));
+  assert.ok(Math.abs(x - 0.3) < 1e-9 && Math.abs(y + 0.7) < 1e-9);
+});
+
+test('the pose comes back from the corners', () => {
+  for (const [dist, yaw, pitch, roll] of [[0.65, 0, 0, 0], [1, 30, 10, 5], [2, -45, 20, -12], [1.5, 60, -15, 90], [2, 20, 40, 180]]) {
+    const cam = lookAt([0, 0, 0], { dist, yaw, pitch, roll, f: F }), t = tag('x', 0.12, [0, 0, 0]), p = poseOf(fromCorners(where(t, cam)), W, H, F);
+    const deg = (r) => (r * 180) / Math.PI, up = project(cam, W, H, [0, -1e-4, 0]);
+    assert.ok(Math.abs(deg(p.yaw) - yaw) < 0.01, `yaw ${deg(p.yaw)} for ${yaw}`);
+    assert.ok(Math.abs(deg(p.pitch) - pitch) < 0.01, `pitch ${deg(p.pitch)} for ${pitch}`);
+    assert.ok(Math.abs(p.dist * 0.12 - dist) < 1e-3);
+    assert.ok(Math.abs(p.size - (F * 0.12) / dist) < 0.05, 'as wide as it would be face-on');
+    assert.ok(dist2([p.x, p.y], [W / 2, H / 2]) < 1e-6);
+    const n = Math.hypot(up[0] - W / 2, up[1] - H / 2);
+    assert.ok(dist2(p.up, [(up[0] - W / 2) / n, (up[1] - H / 2) / n]) < 1e-3);
+  }
+});
+
+test('the lock finds a code to a fraction of a pixel, at every distance and angle it is for', () => {
+  const surf = near(room(['node1'], { size: 0.119 })), t = surf.at(-1), p = createPattern(t.n, t.bits);
+  for (const [dist, yaw, noise, blur] of [[1, 0, 0.014, 0.8], [1, 45, 0.014, 0.8], [2, 0, 0.03, 1.1], [2, 45, 0.03, 1.1], [2, -60, 0.014, 0.8]]) {
+    const cam = lookAt([0, 0.005, 0], { dist, yaw, pitch: 10, roll: 4, f: F }), img = whole(see(surf, cam, { noise, blur })), c = half(where(t, cam));
+    const off = fromCorners(c.map(([x, y], i) => [Math.round(x + 1.4), Math.round(y - 1.2 + (i % 2))])), s = search(p, img, off, 2.5), r = refine(p, img, s.H);
+    assert.ok(r.fit > 0.9, `fits ${r.fit}`);
+    corners(r.H).forEach((q, i) => assert.ok(dist2(q, c[i]) < 0.35, `${dist} m, ${yaw}°: corner ${i} is ${dist2(q, c[i]).toFixed(2)} px off`));
+  }
+});
+
+test('a finger over a quarter of the code does not move it', () => {
+  const surf = near(room(['node1'], { size: 0.119 })), t = surf.at(-1), p = createPattern(t.n, t.bits), cam = lookAt([0, 0.005, 0], { dist: 1, yaw: 20, f: F }), l = see(surf, cam), c = half(where(t, cam));
+  for (let y = Math.round(c[0][1]); y < (c[0][1] + c[2][1]) / 2; y++) l.fill(150, y * W + Math.round(c[0][0]) - 20, y * W + Math.round((c[0][0] + c[1][0]) / 2));
+  const r = refine(p, whole(l), fromCorners(c.map(([x, y]) => [x + 1, y - 1])));
+  corners(r.H).forEach((q, i) => assert.ok(dist2(q, c[i]) < 0.5, `corner ${i} is ${dist2(q, c[i]).toFixed(2)} px off`));
+});
+
+test('the lock says no where there is no code', () => {
+  const [a] = near(room(['node1'], { size: 0.119 })).filter((s) => s.kind === 'tag'), p = createPattern(a.n, a.bits), cam = lookAt([0, 0, 0], { dist: 1, f: F });
+  const wall = whole(see(room(['node1']).filter((s) => s.kind !== 'tag'), cam)), H0 = fromCorners(half(where(a, cam))), r = refine(p, wall, search(p, wall, H0, 4).H);
+  assert.ok(!r || r.fit < 0.4, `fits ${r?.fit}`);
+  assert.equal(agreement(p, whole(new Uint8Array(W * H).fill(90)), H0), 0);
+});
+
+test('the picture says how the hand moved', () => {
+  const surf = room(['node1', 'node2'], { size: 0.119 }), a = lookAt([0, 0, 0], { dist: 1.5, f: 900 }), first = pyramid(thumb(see(surf, a, { blur: 0 }), W, H, 8));
+  for (const o of [{ off: [0.03, 0] }, { off: [-0.02, 0.04], roll: 3 }, { dist: 1.46 }]) {
+    const b = lookAt([0, 0, 0], { dist: 1.5, f: 900, ...o }), d = drift(first, pyramid(thumb(see(surf, b, { blur: 0, light: 0.8 }), W, H, 8)));
+    for (const X of [[-0.13, 0, 0], [0.13, 0, 0]]) {
+      const [x, y] = project(a, W, H, X).map((v) => v / 8 - 0.5), to = project(b, W, H, X), q = apply(d, x, y);
+      assert.ok(dist2(q.map((v) => (v + 0.5) * 8), to) < 3, `${JSON.stringify(o)}: ${dist2(q.map((v) => (v + 0.5) * 8), to).toFixed(1)} px off`);
+    }
+  }
+});
+
+test('a code across the room is read, small as it is there', async () => {
+  const surf = near(room(['node1'], { size: 0.119 })), t = surf.at(-1);
+  for (const [dist, yaw] of [[0.65, 0], [2, 0], [2, 45], [2, -45]]) {
+    const cam = lookAt([0, 0, 0], { dist, yaw, pitch: 8, f: 0.69 * 1920 }), [f] = await readCodes(see(surf, cam, { noise: 0.016, blur: 0.9 }), W, H);
+    assert.equal(f?.text, t.text, `${dist} m, ${yaw}°`);
+    where(t, cam).forEach((c, i) => assert.ok(dist2(f.corners[i], c) < 3));
+    assert.deepEqual(f.dark, t.bits, 'the pattern the lock needs comes with it');
+  }
+});
+
+/** A tracker that has seen `names` from `cam`, and a way to show it more. */
+function follow(names, cam, o = {}) {
+  const surf = room(names, { size: 0.119, ...o }), eye = createEye(), tags = surf.filter((s) => s.kind === 'tag'), look = (c, more) => eye.see(more?.l || see(surf, c, more), W, H, 1 / 30);
+  const read = (list = tags, c = cam) => eye.tracker.found(list.map((t) => ({ text: t.text, n: t.n, dark: t.bits, corners: where(t, c) })), eye.tracker.frame);
+  look(cam); read(); look(cam);
+  return { eye, tags, look, read, tracker: eye.tracker };
+}
+const from = (o) => lookAt([0, 0, 0], { dist: 1.6, f: F * 0.6, ...o });
+
+test('codes are followed as the phone moves, and nothing jumps between them', () => {
+  const { tags, look } = follow(['node1', 'node2'], from({}));
+  for (let i = 1; i <= 8; i++) {
+    const cam = from({ yaw: i * 1.5, off: [0.012 * i, -0.006 * i] }), list = look(cam, { seed: i });
+    for (const t of tags) {
+      const o = list.find((l) => l.key === t.text), [x, y] = project(cam, W, H, t.c);
+      assert.equal(o.state, 'locked');
+      assert.ok(dist2([o.x, o.y], [x, y]) < 0.3, `picture ${i}: ${dist2([o.x, o.y], [x, y]).toFixed(2)} px`);
+    }
+  }
+});
+
+test('a code that drops out stays a moment, goes with the picture, then goes', () => {
+  const { tags, look } = follow(['node1'], from({})), bare = room(['node1']).filter((s) => s.kind !== 'tag'), [t] = tags;
+  let cam;
+  for (let i = 1; i <= 6; i++) {
+    cam = from({ off: [0.01 * i, 0] });
+    const [o] = look(cam, { l: see(bare, cam, { seed: i }) });
+    assert.equal(o.state, 'held');
+    assert.equal(o.alpha, 1);
+    assert.ok(dist2([o.x, o.y], project(cam, W, H, t.c)) < 6, 'carried to where the box is');
+  }
+  assert.equal(look(cam)[0].state, 'locked', 'and caught again without the reader');
+  let list;
+  for (let i = 0; i < 45; i++) list = look(cam, { l: see(bare, cam, { seed: 1 }) });
+  assert.deepEqual(list, []);
+});
+
+test('when another machine hangs where one was, the reader has the last word', () => {
+  const cam = from({}), { look, read, tracker } = follow(['node1'], cam), other = room(['node2'], { size: 0.119 }), t = other.filter((s) => s.kind === 'tag');
+  look(cam, { l: see(other, cam) });
+  assert.equal(tracker.list().length, 1, 'the two codes are so alike that the lock alone may hold');
+  read(t);
+  look(cam, { l: see(other, cam) });
+  assert.deepEqual(tracker.list().map((o) => [o.key, o.state]), [[t[0].text, 'locked']]);
+});
+
+test('an angle is steadied at rest and followed on the move', () => {
+  const f = oneEuro(0.8, 1, true), out = [];
+  for (let i = 0; i < 60; i++) out.push(f((i % 2 ? 0.02 : -0.02) + Math.PI, 1 / 30));
+  const last = out.slice(-10).map((v) => Math.atan2(Math.sin(v - Math.PI), Math.cos(v - Math.PI)));
+  assert.ok(Math.max(...last) - Math.min(...last) < 0.012, 'and across the half turn');
+  for (let i = 0; i < 30; i++) out.push(f(Math.PI + i * 0.05, 1 / 30));
+  assert.ok(Math.abs(out.at(-1) - Math.PI - 29 * 0.05) < 0.15);
+});
+
+test("the libraries are upstream's", async () => {
+  const { createHash } = await import('node:crypto');
+  assert.equal(createHash('sha256').update(wasm).digest('hex'), ZXING_WASM_SHA256);
+});
