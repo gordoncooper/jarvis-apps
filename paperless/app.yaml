@@ -1,0 +1,27 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: paperless
+spec:
+  network:
+    # Paperless, at https://paperless.apps.<dns suffix>.
+    web:
+      - service: paperless
+        port: 80
+    # Both OpenAI-compatible, and both extras: without them only the AI features stop.
+    needs:
+      - model
+      - embeddings
+    # No ask for the internet, and none belongs here. With an AI setting left empty Paperless calls OpenAI, and
+    # what is saved in its settings page wins over deploy/, so the closed network is what keeps it from billing anyone.
+  # The pod's limits together: Paperless 2 CPU and 2Gi, Valkey and the database copies the rest.
+  resources:
+    cpu: 2300m
+    memory: 2304Mi
+  volumes:
+    # The documents, the database and its hourly copies.
+    - name: data
+      backup: true
+    # Uploads waiting to be read, and the queue that names them. Empty once they are.
+    - name: work
+      backup: false
