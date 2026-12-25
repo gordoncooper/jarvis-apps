@@ -11,7 +11,7 @@ async function scene(name, setup, play) {
   let v;
   try {
     if (setup.paces) await h.pace(setup.paces);
-    v = await visit(browser, h.url, { clips: ['machines', 'time', 'paris', 'egg', 'runny', 'mmhm', 'stop', 'news', 'jarvis-time', 'yeah', 'long', 'thanks', 'wait'], ...setup });
+    v = await visit(browser, h.url, { clips: ['machines', 'time', 'paris', 'egg', 'runny', 'mmhm', 'stop', 'news', 'jarvis-time', 'long', 'thanks'], ...setup });
     if (!setup.wait) { await v.start(); await v.quiet(); await sleep(400); await h.log(); }
     await play(v, h, measured);
     assert.deepEqual(v.complaints.filter(text => !(setup.expect ?? /^$/).test(text)), []);
@@ -124,6 +124,19 @@ await scene('no microphone', { mic: false, expect: /no microphone/ }, async (v, 
   m.said = (await v.log())[0][1]; assert.match(m.said, /type to me/);
   await v.page.click('#typing'); await v.page.keyboard.type('What time is it?'); await v.page.keyboard.press('Enter'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /It's/);
 });
+await scene('the microphone goes away and comes back', {}, async (v, h, m) => {
+  await v.page.evaluate(() => { const [track] = room.stream.getTracks(); track.stop(); track.dispatchEvent(new Event('ended')); });
+  await sleep(500); await v.say('time'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /It's/);
+});
+await scene('the first tap while the server restarts', { wait: true, expect: /WebSocket|no ear|Failed to load/ }, async (v, h, m) => {
+  h.stop(); await sleep(200); await v.page.click('#touch'); await sleep(4000); m.said = (await v.log()).map(([, answer]) => answer); assert.ok(!m.said.some(text => /microphone/.test(text)));
+  await h.start(); await v.page.waitForFunction(() => jarvis.talk.log.some(({ answer }) => /listening/.test(answer))); await v.quiet(); await v.say('time'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /It's/);
+});
+await scene('unlocking a phone after a while', { query: '?timings&doze=2' }, async (v, h, m) => {
+  const hide = yes => v.page.evaluate(yes => { Object.defineProperty(document, 'hidden', { value: yes, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, yes);
+  await v.state('asleep', 6000); await hide(true); await sleep(500); m.micOffWhenHidden = await v.page.evaluate(() => room.stream.getTracks().every(track => track.readyState === 'ended')); assert.ok(m.micOffWhenHidden);
+  await hide(false); await sleep(400); assert.equal((await v.now()).asleep, false); await v.say('time'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /It's/);
+});
 await scene('a speaker its microphone hears', { leak: 0.6, wait: true }, async (v, h, m) => {
   await v.start(); await sleep(300); await v.quiet();
   await v.say('long').catch(() => {}); await sleep(6000);
@@ -150,6 +163,11 @@ await scene('typing over it, with the sound off', {}, async (v, h, m) => {
   { const outs = await v.outs(); assert.equal(outs.filter(([t]) => t > outs.at(-1)[0] - 1200).every(([, loud]) => loud < 0.003), true); } assert.equal((await h.log()).some(({ what }) => what === 'speak'), false);
   await v.page.click('#line'); await v.page.keyboard.type('Never mind, what time is it?'); await v.page.keyboard.press('Enter'); await v.quiet();
   const [first, second] = answers(await v.log()); assert.match(first[1], /—$/); assert.match(second[1], /It's/);
+});
+await scene('the sample, with nothing behind it', { needs: [], query: '?source=sample&timings', wait: true }, async (v, h, m) => {
+  const lines = []; v.page.on('websocket', socket => lines.push(socket.url()));
+  await v.page.click('#touch'); await v.state('ready', 10_000); await v.state('asleep', 75_000); const log = answers(await v.log());
+  assert.equal(log.length, 5); assert.match(log[0][1], / —$/); assert.equal(log[2][0], 'How long do I boil an egg if I want it runny?'); assert.match(log[2][1], /small one\.$/); assert.deepEqual(lines, []);
 });
 await browser.close();
 const failed = results.filter(([, how]) => how === 'FAIL').length;

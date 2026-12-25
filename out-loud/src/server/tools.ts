@@ -1,5 +1,6 @@
 // Everything Jarvis can do besides talk. A tool is one entry in this list: the model is told of it, and picks it.
 import type { createCluster } from "./cluster.ts";
+import { clock } from "./say.ts";
 
 export interface Tool {
   name: string;
@@ -17,7 +18,9 @@ export function createTools({ cluster }: { cluster: ReturnType<typeof createClus
       parameters: { type: "object", properties: { zone: { type: "string", description: "IANA time zone, like Asia/Tokyo" } }, required: ["zone"] },
       async run({ zone }, { now }) {
         try {
-          return new Intl.DateTimeFormat("en-GB", { timeZone: String(zone), weekday: "long", hour: "numeric", minute: "2-digit", hour12: true }).format(now);
+          const parts = new Intl.DateTimeFormat("en-GB", { timeZone: String(zone), weekday: "long", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
+          const part = (type: string) => parts.find((each) => each.type === type)!.value, hour = Number(part("hour"));
+          return `${part("weekday")}, ${clock(hour, Number(part("minute")), hour < 12 ? "am" : "pm")}`;
         } catch {
           return `There is no time zone ${zone}.`;
         }

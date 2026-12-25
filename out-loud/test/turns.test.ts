@@ -76,9 +76,15 @@ describe("a turn", () => {
     it.run(160); it.run(-96); it.run(160); it.run(-700);
     expect(it.did()).toBe("open pause commit");
   });
+  test("ends in a room with a hum, where silence never comes", () => {
+    const it = play(undefined, [{}]); it.run(900); it.run(1600, { p: 0.42 });
+    expect(it.did()).toBe("open pause commit");
+  });
   test("with no words after a long while of speech asks again, but not for a short noise", () => {
     const long = play(undefined, [{ kind: "nothing" }]); long.run(1400); long.run(-700);
     expect(long.did()).toBe("open pause drop again");
+    const late = play(undefined, [{ kind: "nothing", after: 900 }]); late.run(1400); late.run(-1500);
+    expect(late.did()).toBe("open pause commit drop again");
     const short = play(undefined, [{ kind: "nothing" }]); short.run(400); short.run(-700);
     expect(short.did()).toBe("open pause drop");
   });
@@ -116,9 +122,14 @@ describe("talking over Jarvis", () => {
     expect(it.did()).toBe("duck hold open pause drop stop");
     expect(it.turns.state).toMatchObject({ floor: "free", turn: null });
   });
-  test("with no words to go by, it takes it for a turn in the end", () => {
-    const it = started([null]); it.run(480); it.run(-1700);
-    expect(it.did()).toBe("duck hold open pause stop commit");
+  test("with no words to go by, it waits for them, and goes on when none come", () => {
+    const it = started([null]); it.run(480); it.run(-5000);
+    expect(it.did()).toBe("duck hold open pause");
+    it.run(-1500); expect(it.did()).toBe("duck hold open pause drop carryOn");
+  });
+  test("a long laugh stops it, and isn't answered", () => {
+    const it = started([{ kind: "nod" }]); it.run(1400); it.run(-700);
+    expect(it.did()).toBe("duck hold open stop pause drop"); expect(it.turns.state.floor).toBe("free");
   });
   test("over an answer that hasn't been heard for seconds, the answer waits for them and isn't lost to a nod", () => {
     const it = play(undefined, [{}, { kind: "nod" }]);
@@ -157,6 +168,12 @@ describe("holding", () => {
   test("held without a word is nothing", () => {
     const it = held(); it.take(it.turns.press()); it.run(-500); it.take(it.turns.release()); it.run(-300);
     expect(it.did()).toBe("open drop");
+  });
+  test("held while others talk, it's a turn of its own; held on after a pause, it's the same one", () => {
+    const it = play(createTurns(), [{ kind: "nothing" }]); it.take(it.turns.sleep(true)); it.run(900); it.take(it.turns.press());
+    expect(it.did()).toBe("open wake drop open"); expect(it.turns.state.turn).toMatchObject({ held: true, asleep: false });
+    const on = play(createTurns(), [{ wait: 1500 }]); on.run(900); on.run(-400); on.take(on.turns.press()); on.run(500); on.take(on.turns.release()); on.run(-300);
+    expect(on.did()).toBe("open pause resume pause commit");
   });
   test("it cuts Jarvis off at once", () => {
     const it = started(); it.take(it.turns.press());

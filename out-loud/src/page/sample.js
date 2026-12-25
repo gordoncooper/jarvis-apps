@@ -12,7 +12,7 @@ export async function createSample({ audio, onMessage }) {
 
   const person = audio.createGain();              // where their voice comes out: the ear, and the room
   const pcm = name => Int16Array.from(sounds[name].getChannelData(0), x => x * 32767);
-  let at = 0, saying = null, answering = 0, playing = 0, talk = null;
+  let saying = null, answering = 0, talk = null;
 
   function speak(turn) {
     saying = turn;
@@ -33,33 +33,30 @@ export async function createSample({ audio, onMessage }) {
 
   const does = {
     async pause({ id }) {
-      const turn = saying;
+      const turn = saying, mine = ++answering;
       await WAIT(140);
-      if (!turn || turn !== saying) return;
+      if (!turn || mine !== answering) return;
       onMessage({ t: 'heard', id, text: turn.heard, kind: turn.kind === 'nod' ? 'nod' : 'words', wait: turn.answer ? 480 : 1500, ms: 140 });
       if (turn.answer) void answer(id, turn);
     },
-    resume() { answering++; }, stop() { answering++; }, drop() {},
+    resume({ id }) { answering++; onMessage({ t: 'resumed', id }); }, stop() { answering++; }, drop() {},
     say({ id }) { void answer(id, script.typed); },
   };
   return {
     person,
     start(it) { talk = it; onMessage({ t: 'needs', needs: { model: 'ok', voice: 'ok', cluster: true } }); },
-    message(message) { does[message.t]?.(message); },
+    message(message) { setTimeout(() => does[message.t]?.(message), 5); },   // never before it has been sent
     sound() {},
     // Their next line, when its moment comes: after an answer, or in the middle of one.
     async play() {
-      const mine = ++playing;
-      for (at = 0; at < script.turns.length; at++) {
+      for (let at = 0; at < script.turns.length; at++) {
         const turn = script.turns[at];
-        while (mine === playing && !(turn.into ? (talk.said?.parts[turn.into]?.done > 0) : !talk.said && (talk.now.floor === 'free' || (at && !script.turns[at - 1].answer)))) await WAIT(40);
+        while (!(turn.into ? (talk.said?.parts[turn.into]?.done > 0) : !talk.said && (talk.now.floor === 'free' || (at && !script.turns[at - 1].answer)))) await WAIT(40);
         await WAIT(turn.after);
-        if (mine !== playing) return;
         speak(turn);
         await WAIT(sounds[turn.clip].duration * 1000);
-        if (turn.answer) while (mine === playing && saying === turn && talk.now.floor === 'free') await WAIT(40);
+        if (turn.answer) while (saying === turn && talk.now.floor === 'free') await WAIT(40);
       }
     },
-    rest() { playing++; },
   };
 }

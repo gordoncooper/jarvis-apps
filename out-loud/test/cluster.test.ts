@@ -17,8 +17,13 @@ test("the whole home in a few lines", () => {
 });
 test("one machine, or one app, by whatever name it's heard", () => {
   const all = shape(cluster.items);
-  expect(tell(all, stats, "Node 3")).toStartWith("node3: processor 61%"); expect(tell(all, stats, "node-two")).toContain("Nothing here is called node-two.");
+  expect(tell(all, stats, "Node 3")).toStartWith("node3: processor 61%"); expect(tell(all, stats, "node-two")).toStartWith("node2: "); expect(tell(all, stats, "toaster")).toContain("Nothing here is called toaster.");
   expect(tell(all, stats, "notes")).toStartWith("notes: running, on node1."); expect(tell(all, stats, "core dns")).toStartWith("coredns: running");
+});
+test("a word for all of it is no name", () => { for (const about of ["all", "machines", "the cluster", "GPUs", "Everything", "node"]) expect(tell(shape(cluster.items), stats, about)).toStartWith("5 machines, all up."); });
+test("a close name is the shortest that fits, and never another app's trouble", () => {
+  const text = tell(shape([...cluster.items, ill("homepage", "CrashLoopBackOff"), { ...ill("home-assistant", ""), status: { phase: "Running", conditions: [{ type: "Ready", status: "True" }] } }]), stats, "home assistant");
+  expect(text).toStartWith("home-assistant: running");
 });
 test("what's wrong comes in words", () => {
   const down = { ...stats, nodes: { ...stats.nodes, node5: { ready: false, cores: 8, memBytes: 32e9 } } };

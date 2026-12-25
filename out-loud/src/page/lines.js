@@ -15,6 +15,7 @@ export const LINES = {
   neither: 'I can\u2019t hear or speak right now. You can type to me, and I\u2019ll write back.',
   nomic: 'I can\u2019t use the microphone here, so type to me instead.',
   echo: 'I can hear myself on this device, so hold me while you talk.',
+  broke: 'Sorry, I\u2019ve lost my thread.',
   again: 'Sorry, I didn\u2019t catch that.',
   lost: 'I\u2019ve lost the connection to home. I\u2019ll keep trying.',
 };

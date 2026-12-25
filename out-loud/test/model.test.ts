@@ -1,0 +1,62 @@
+// What comes down the line from the model and the voice, in every shape it comes in.
+import { afterAll, expect, test } from "bun:test";
+import { createModel, createUnthink } from "../src/server/model.ts";
+import { createVoice, trim, unwav, wav } from "../src/server/voice.ts";
+import { createEcho, SAME } from "../src/page/echo.js";
+
+let answers: (request: Request, path: string) => Response | Promise<Response> = () => new Response();
+const server = Bun.serve({ port: 0, fetch: (request) => { const { pathname } = new URL(request.url); return pathname === "/v1/models" ? Response.json({ data: [{ id: "asleep", status: { value: "unloaded" } }, { id: "awake", status: { value: "loaded" } }] }) : answers(request, pathname); } });
+afterAll(() => { void server.stop(true); });
+const at = `http://127.0.0.1:${server.port}`, never = new AbortController().signal;
+const data = (delta: object) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
+async function think(chunks: string[]) {
+  let asked: any;
+  answers = async (request) => { asked = await request.json(); return new Response(new ReadableStream({ async start(out) { for (const chunk of chunks) { out.enqueue(new TextEncoder().encode(chunk)); await Bun.sleep(1); } out.close(); } })); };
+  const out: any[] = []; for await (const delta of createModel(at).think([{ role: "user", content: "hello" }], [], never)) out.push(delta);
+  return { asked, text: out.map((delta) => delta.text ?? "").join(""), calls: out.filter((delta) => delta.call).map((delta) => delta.call) };
+}
+
+test("words come through however the line cuts them, and nothing else does", async () => {
+  const whole = `: keep-alive\n\n${data({ role: "assistant", content: null })}${data({ reasoning_content: "hmm" })}${data({ content: "Ten past " })}: keep-alive\r\n\r\n${data({ content: "nine, café." })}data: [DONE]\n\n`;
+  for (const size of [1, 7, 50, 10_000]) { const { text } = await think(whole.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"))!); expect(text).toBe("Ten past nine, café."); }
+});
+test("it asks the loaded model, for a short answer without thinking out loud", async () => { expect((await think([data({ content: "Hi." })])).asked).toMatchObject({ model: "awake", stream: true, max_tokens: 260, chat_template_kwargs: { enable_thinking: false } }); });
+test("a tool call in fragments is one call", async () => {
+  const { calls } = await think([data({ tool_calls: [{ index: 0, id: "a", function: { name: "look_at_machines", arguments: "" } }] }), data({ tool_calls: [{ index: 0, function: { arguments: '{"about":' } }] }), data({ tool_calls: [{ index: 0, function: { arguments: '"node3"}' } }, { index: 1, id: "b", function: { name: "time_elsewhere", arguments: "{}" } }] })]);
+  expect(calls).toEqual([{ id: "a", name: "look_at_machines", args: '{"about":"node3"}' }, { id: "b", name: "time_elsewhere", args: "{}" }]);
+});
+test("why it can't answer: loading, broken, or gone", async () => {
+  const why = async (address: string) => { try { for await (const _ of createModel(address).think([], [], never)); } catch (error) { return (error as any).why; } };
+  answers = () => new Response("{}", { status: 503 }); expect(await why(at)).toBe("waking"); answers = () => new Response("no", { status: 500 }); expect(await why(at)).toBe("nomodel");
+  answers = () => new Response('data: {"error":{"message":"out of memory"}}\n\n'); expect(await why(at)).toBe("nomodel"); expect(await why("http://127.0.0.1:1")).toBe("nomodel");
+});
+test("thinking is left out, wherever its marks are cut", () => {
+  const text = "<think>First, the pan.\n</think>Warm the pan <b>first</b>. 3 < 4.";
+  for (let size = 1; size < text.length; size++) { const unthink = createUnthink(); expect(text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"))!.map(unthink).join("")).toBe("Warm the pan <b>first</b>. 3 < 4."); }
+});
+
+const tone = (ms: number, rate = 24000) => Int16Array.from({ length: (ms * rate) / 1000 }, (_, i) => 9000 * Math.sin(i / 9));
+test("speech is asked for by name, and loses the quiet around it", async () => {
+  const quiet = new Int16Array(24000 * 0.3), sound = new Int16Array([...quiet, ...tone(500), ...quiet]); let asked: any;
+  answers = async (request, path) => { asked = [path, await request.json()]; return new Response(wav(sound, 24000) as BodyInit); };
+  const { rate, pcm } = await createVoice(at).speak("Hello.", never); expect(asked).toEqual(["/v1/audio/speech", { model: "speak", input: "Hello.", response_format: "wav" }]);
+  expect(rate).toBe(24000); expect(pcm.length / 24).toBeWithin(500, 580);
+  expect(trim({ rate: 24000, pcm: new Int16Array(100) }).pcm.length).toBeLessThanOrEqual(100);
+});
+test("a turn is sent as a file, for the model named transcribe", async () => {
+  let got: any; answers = async (request) => { const form = await request.formData(); got = [form.get("model"), unwav(new Uint8Array(await (form.get("file") as Blob).arrayBuffer()))]; return Response.json({ text: " Hello. " }); };
+  expect(await createVoice(at).listen(tone(100, 16000), never)).toBe("Hello."); expect(got[0]).toBe("transcribe"); expect(got[1]).toEqual({ rate: 16000, pcm: tone(100, 16000) });
+  answers = () => new Response("no", { status: 500 }); expect(createVoice(at).listen(tone(100), never)).rejects.toThrow("voice said 500");
+});
+test("a WAV that was streamed, with no length in its header, is read to its end", () => {
+  for (const length of [0, 0xffffffff]) { const bytes = wav(tone(100), 24000); new DataView(bytes.buffer).setUint32(40, length, true); expect(unwav(bytes).pcm.length).toBe(2400); }
+  expect(() => unwav(new Uint8Array(100))).toThrow("not a WAV file");
+});
+
+test("a copy of the speaker is an echo, another voice isn't, and neither is anything at first", () => {
+  const syllables = (seed: number) => (slice: number) => 0.005 + Math.max(0, Math.sin(slice / (9 + seed)) + Math.sin(slice / (23 - seed * 2) + seed)) * 0.1;
+  const run = (heard: (slice: number) => number, played: (slice: number) => number) => { const echo = createEcho(), out: number[] = []; for (let n = 0; n < 400; n += 4) out.push(echo.frame(Float32Array.from([0, 1, 2, 3], (i) => heard(n + i)), Float32Array.from([0, 1, 2, 3], (i) => played(n + i)))); return out; };
+  const own = syllables(0), late = (slice: number) => 0.2 * own(slice - 14), echoed = run(late, own);
+  expect(Math.max(...echoed.slice(0, 14))).toBe(0); expect(Math.min(...echoed.slice(50))).toBeGreaterThan(SAME);
+  expect(Math.max(...run(syllables(4), own).slice(50))).toBeLessThan(SAME); expect(Math.max(...run(own, () => 0))).toBe(0);
+});

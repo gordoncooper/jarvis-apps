@@ -1,10 +1,11 @@
-// Folded paper: one pleated sheet, cream outside and persimmon inside, that folds itself into what it is doing.
+// Folded paper: one pleated sheet, cream outside and persimmon inside, that folds itself into what it is doing. When it
+// speaks, its words leave it on slips of the same paper, down to where they're written: only talking looks like that.
 //
 // The sheet is a tube of pleats standing on a table, cut open down one side. A pose is a few numbers per cross
 // crease (a "ring"): how wide it stands, how far it bends forwards and sideways, how far it is wrung, and how far
-// round the sheet is rolled, which can be more than once. Paper doesn't stretch, so the rest follows: a narrow ring has deep pleats, a wide one
-// is nearly flat, and a sheet that flares gets shorter. Every number sits on its own spring, slower towards the
-// rim, so each change starts at the foot and runs up the sheet.
+// round the sheet is rolled, which can be more than once. Paper doesn't stretch, so the rest follows: a narrow ring
+// has deep pleats, a wide one is nearly flat, and a sheet that flares gets shorter. Every number sits on its own
+// spring, slower towards the rim, so each change starts at the foot and runs up the sheet.
 
 const PLEATS = 22, SIDES = PLEATS * 2, POINTS = SIDES + 1;
 // Paper from one ring to the next, foot to rim: short where the sheet has to bend, long where it opens.
@@ -15,10 +16,11 @@ const UP = new Float32Array(RINGS);                // how far up the sheet a rin
 for (let j = 0; j < ROWS; j++) UP[j + 1] = UP[j] + STEPS[j] / LENGTH;
 const EDGE = 0.168;                                // width of one facet, crease to crease
 const SHUT = EDGE * 0.53;                          // the narrowest the pleats can be gathered
+const SLIPS = 24;                                  // words in the air, at most
 const TAU = Math.PI * 2;
 
 const BACKGROUND = [0.080, 0.112, 0.100], TABLE = [0.44, 0.31, 0.19];
-const OUTER = [0.94, 0.85, 0.72], INNER = [0.87, 0.185, 0.125];
+const OUTER = [0.94, 0.85, 0.72], INNER = [0.87, 0.185, 0.125], INK = [0.36, 0.20, 0.16];
 const SUN = [1.04, 0.90, 0.72], SKY = [0.22, 0.19, 0.19], LAMP = [1.45, 0.80, 0.50];
 const SUNWARD = [-0.762, 0.524, 0.381];            // low, from the left and a little in front: raking light
 const EYE = [0, 2.1, 9], AIM = 0.6;                // the camera looks at a point this high above the table
@@ -103,8 +105,8 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     for (let k = 0; k < n; k++) for (let q = 0; q < 6; q++) index[k * 6 + q] = corner(k, [0, 1, 2, 2, 1, 3][q]);
     return store(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
   };
-  const facets = quads(SIDES * ROWS), strips = quads(POINTS * ROWS + SIDES);
-  const ownCorners = quadIndex(POINTS * ROWS + SIDES, (k, q) => k * 4 + q);
+  const facets = quads(SIDES * ROWS + SLIPS * 4), strips = quads(POINTS * ROWS + SIDES);
+  const ownCorners = quadIndex(SIDES * ROWS + SLIPS * 4, (k, q) => k * 4 + q);
 
   // The shadow makes do with a few of the rings.
   const CAST = [0, 2, 5, 8, 11, 15], CASTS = (CAST.length - 1) * SIDES;
@@ -149,15 +151,15 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
       arc(nod, 0.1, 0.42, 1.75); arc(nod, 0.5, 1, 0.40 - 0.06 * breath);
       place(0.55, -0.52, -0.75, 0.09, 0.36 + 0.18 * breath, 0.7);
     },
-    // Up on its foot, wrapped into a half-open hood turned to you: your turn. Every few seconds its attention shifts
-    // a little, and now and then a riffle runs through its pleats.
+    // Up on its foot, wrapped into a slim hood that shows you only a little of its lining, and leaves the opening for
+    // when you speak: your turn. Every few seconds its attention shifts, and now and then a riffle runs through it.
     ready() {
       const k = Math.floor(clock / 2.7 + 0.3 * Math.sin(clock * 0.31)), look = hash(k) - 0.5, tip = (hash(k + 70) - 0.5) * 0.4;
       for (let j = 0; j < RINGS; j++) {
-        wide.to[j] = SHUT + foot(UP[j], 0.24) + 0.04 * ease(0.1, 0.3, UP[j]) + (0.55 + 0.04 * breath) * ease(0.24, 0.95, UP[j]);
-        roll.to[j] = TAU + 1.2 * ease(0.2, 0.7, UP[j]);
+        wide.to[j] = SHUT + foot(UP[j], 0.24) + 0.04 * ease(0.1, 0.3, UP[j]) + (0.36 + 0.04 * breath) * ease(0.3, 1, UP[j]);
+        roll.to[j] = TAU + 0.9 * ease(0.2, 0.7, UP[j]);
       }
-      arc(nod, 0.05, 0.25, -0.30); arc(nod, 0.3, 0.8, 1.15 + 0.08 * breath);
+      arc(nod, 0.05, 0.25, -0.30); arc(nod, 0.4, 0.95, 1.1 + 0.10 * breath);
       arc(lean, 0.1, 0.3, 0.16 - tip * 0.6); arc(lean, 0.35, 0.8, tip - 0.24);
       arc(wring, 0.1, 0.6, -0.9 + look * 0.6);
       place(0.12, 0, -0.1, 1, 0.6, 0.6);
@@ -449,6 +451,71 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     facets.count = n;
   }
 
+  // ---------------------------------------------------------------- words, as slips of paper
+
+  // They leave in file, one behind the other. Scattered ones look like something breaking, and ones that fly in while
+  // you speak look, for a moment, like it is the one talking.
+  const slips = Array.from({ length: SLIPS }, () => ({ age: 1, life: 1, seed: 0, at: new Float32Array(3), from: new Float32Array(3), over: new Float32Array(3), v: new Float32Array(3) }));
+  const LAND = [0.2, -0.15, 3.0];                  // the foot of the screen
+  let made = 0, brewing = 0;
+
+  function speakUp(dt) {
+    const loud = state === 'speaking' ? shout() : 0, m = ROWS * 3, slow = reducedMotion ? 2 : 1;
+    brewing = loud > 0.12 ? brewing + dt * (6 + 6 * loud) / slow : 0;
+    for (; brewing >= 1; brewing--) {
+      const slip = slips[made % SLIPS], n = slip.seed = ++made;
+      slip.age = 0; slip.life = 1.25 * slow;
+      for (let h = 0; h < 3; h++) {
+        slip.at[h] = slip.from[h] = spine[m + h] - axis[m + h] * 0.25;
+        slip.over[h] = spine[m + h] + axis[m + h] * 1.35 + (hash(n + h * 0.17) - 0.5) * 0.35;
+      }
+    }
+    for (const slip of slips) {
+      if (slip.age >= slip.life) continue;
+      slip.age += dt;
+      const q = Math.min(1, slip.age / slip.life), r = 1 - q;
+      for (let h = 0; h < 3; h++) {
+        const x = r * r * slip.from[h] + 2 * r * q * slip.over[h] + q * q * LAND[h];
+        slip.v[h] = (x - slip.at[h]) / Math.max(dt, 1e-3); slip.at[h] = x;
+      }
+    }
+  }
+
+  // Each is creased down the middle, flies along its crease with its flat side to you, and rocks a little.
+  const l = new Float32Array(3), w = new Float32Array(3), k = new Float32Array(3);
+  const cross = (out, a, b, size) => { out[0] = (a[1] * b[2] - a[2] * b[1]) * size; out[1] = (a[2] * b[0] - a[0] * b[2]) * size; out[2] = (a[0] * b[1] - a[1] * b[0]) * size; };
+  const toEye = new Float32Array(3), bend = 0.45;
+  function drawSlips() {
+    const { pos, tint } = facets, day = 0.35 + 0.65 * whole.at[DAY];
+    for (const { age, life, at, v: fly, seed } of slips) {
+      if (age >= life) continue;
+      const size = 0.15 * ease(0, 0.15, age) * (1 - ease(0.85, 1, age / life)) * (0.8 + 0.4 * hash(seed + 0.9));
+      const speed = 1 / (Math.hypot(fly[0], fly[1], fly[2]) + 1e-6), rock = 0.5 * Math.sin(seed * 2.4 + age * 6.3), c = Math.cos(rock), sn = Math.sin(rock);
+      for (let h = 0; h < 3; h++) { l[h] = fly[h] * speed; toEye[h] = EYE[h] - at[h]; }
+      cross(w, l, toEye, 1); cross(k, l, w, 1 / (Math.hypot(w[0], w[1], w[2]) + 1e-6));
+      cross(w, k, l, 1);
+      for (let h = 0; h < 3; h++) w[h] = w[h] * c + k[h] * sn;
+      cross(k, l, w, 1);
+      for (const s of [-1, 1]) {
+        const first = facets.count++ * 16;
+        let facing = 0, sun = 0;
+        for (let h = 0; h < 3; h++) { const n = k[h] - w[h] * s * bend; facing += n * toEye[h]; sun += n * SUNWARD[h]; }
+        const lit = Math.max(0, facing < 0 ? -sun : sun) / 1.1;
+        // A wing of paper, and a line of ink on it, as long as a word.
+        facets.count++;
+        for (let q = 0; q < 8; q++) {
+          const ink = q > 3, end = ink ? 0.45 + 0.35 * hash(seed + s * 0.3) : 1, along = q & 1 ? size * end : -size * (ink ? 0.8 : 1);
+          const across = size * (ink ? (q & 2 ? 0.42 : 0.22) : q & 2 ? 0.62 : 0), corner = first + q * 4, o = corner * 4 + 12;
+          for (let h = 0; h < 3; h++) {
+            pos[corner + h] = at[h] + l[h] * along + (w[h] * s + k[h] * bend) * across + (ink ? toEye[h] * 0.0012 : 0);
+            tint[o + h] = ink ? INK[h] * 255 * day : Math.min(255, Math.sqrt(OUTER[h] * day * (0.42 + 0.72 * lit * SUN[h])) * 255);
+          }
+          tint[o + 3] = 255;
+        }
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- creases
 
   let hairline = 0.005;                            // half the width of a strip, set by resize()
@@ -513,7 +580,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
   };
 
   function draw() {
-    breathe(); fold(); shadeMouth(); lookOut(); light(); drawCreases();
+    shadeMouth(); lookOut(); light(); drawCreases(); drawSlips();
     for (let q = 0, o = 0; q < CAST.length; q++) for (let k = 0, p = CAST[q] * POINTS * 3; k < POINTS * 3; k++) cast[o++] = point[p++];
     // Everything is uploaded before the first draw: an upload in between can split the pass on a tile-based GPU.
     upload(facets.buffer, facets.parts[facets.count]); upload(strips.buffer, strips.parts[strips.count]); upload(castBuffer, cast);
@@ -542,7 +609,6 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
   }
 
   return {
-    background: '#' + BACKGROUND.map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join(''),
     resize,
     frame(time, dt, input) {
       dt = Math.min(dt, 0.1);
@@ -554,7 +620,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
       for (const c of channels) c.to.fill(0);
       poses[state]();
       if (!started) { for (const c of channels) c.at.set(c.to); started = true; }
-      settle(dt);
+      settle(dt); breathe(); fold(); speakUp(dt);
       if (input.draw !== false) draw();
     },
     destroy() {

@@ -9,29 +9,29 @@ interface Asked { messages: Message[]; tools: unknown[]; signal: AbortSignal }
 
 function made({ says = ["Right you are."] as (string | Delta[] | Error)[], hears = ["What time is it?"], tools = [] as Tool[], voice = {}, slow = 0, waits = undefined as Parts["waits"] } = {}) {
   const sent: any[] = [], asked: Asked[] = [], heard: Int16Array[] = [], spoken: string[] = [];
+  const model: Parts["model"] & object = {
+    up: async () => "ok",
+    async *think(messages, given, signal) {
+      asked.push({ messages: structuredClone(messages), tools: given, signal });
+      const next = says.length > 1 ? says.shift()! : says[0];
+      if (next instanceof Error) throw next;
+      for (const delta of typeof next === "string" ? next.match(/\S+\s*/g)!.map((text) => ({ text })) : next) { if (slow) await tick(slow); if (signal.aborted) throw new Error("gone"); yield delta; }
+    },
+  };
   const talk = createConversation({
-    tools, waits,
+    tools, waits, model,
     voice: {
       pace: 0.4, up: async () => true,
       async listen(sound: Int16Array, signal: AbortSignal) { heard.push(sound); await tick(2); if (signal.aborted) throw new Error("gone"); const text = hears.length > 1 ? hears.shift()! : hears[0]; if (text === "!") throw new Error("broken"); return text; },
       async speak(text: string) { spoken.push(text); await tick(1); return { rate: 24000, pcm }; },
       ...voice,
     },
-    model: {
-      up: async () => "ok",
-      async *think(messages, given, signal) {
-        asked.push({ messages: structuredClone(messages), tools: given, signal });
-        const next = says.length > 1 ? says.shift()! : says[0];
-        if (next instanceof Error) throw next;
-        for (const delta of typeof next === "string" ? next.match(/\S+\s*/g)!.map((text) => ({ text })) : next) { if (slow) await tick(slow); if (signal.aborted) throw new Error("gone"); yield delta; }
-      },
-    },
     send: (message, sound) => sent.push(sound ? { ...message, sound: true } : message),
   });
   const say = (message: Record<string, unknown>) => talk.message(message as { t: string });
   const turn = async (id: number, { over = false, asleep = false } = {}) => { say({ t: "open", id, over, asleep }); talk.sound(pcm); say({ t: "pause", id }); await tick(); };
   const does = (t: string) => sent.filter((message) => message.t === t);
-  return { talk, say, turn, sent, asked, heard, spoken, does, answer: () => does("piece").map(({ text }) => text).join(" ") };
+  return { talk, model, say, turn, sent, asked, heard, spoken, does, answer: () => does("piece").map(({ text }) => text).join(" ") };
 }
 
 test("a finished turn is answered before it's committed, and remembered only once it is", async () => {
@@ -98,7 +98,7 @@ describe("tools", () => {
     expect(it.asked).toHaveLength(4); expect(it.asked[3].tools).toEqual([]); expect(it.does("line").at(-1).name).toBe("again"); expect(it.does("end")).toHaveLength(1);
   });
   test("the cluster is offered only where there is one", () => { expect(createTools({ cluster: null }).map(({ name }) => name)).toEqual(["time_elsewhere"]); });
-  test("the time somewhere else", async () => { expect(await tools[0].run({ zone: "Asia/Tokyo" }, { now: new Date("2026-06-01T12:00:00Z"), signal: AbortSignal.timeout(100) })).toMatch(/^Monday.* 9:00 pm$/i); });
+  test("the time somewhere else", async () => { expect(await tools[0].run({ zone: "Asia/Tokyo" }, { now: new Date("2026-06-01T12:00:00Z"), signal: AbortSignal.timeout(100) })).toBe("Monday, nine at night"); });
 });
 
 describe("when something's missing", () => {
@@ -116,15 +116,28 @@ describe("when something's missing", () => {
     const it = made({ slow: 200, waits: { still: 20, late: 60 } }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(250);
     expect(it.does("line").map(({ name }) => name)).toEqual(["still", "late"]); expect(it.asked[0].signal.aborted).toBe(true); expect(it.does("end")).toHaveLength(1);
   });
+  test("the model stalls or breaks halfway: what it said is said, and then that there's no more", async () => {
+    const breaks: any = (async function* () { yield { text: "About six minutes, from when " }; throw new ModelError("nomodel", "gone"); });
+    const it = made(); it.model.think = breaks; await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(20);
+    expect(it.answer()).toBe("About six minutes, from when"); expect(it.does("line")).toMatchObject([{ name: "broke" }]); expect(it.sent.at(-1).t).toBe("end");
+    const stalls = made({ waits: { still: 20, late: 60 } }); stalls.model.think = async function* (_messages: unknown, _tools: unknown, signal: AbortSignal) { yield { text: "About six minutes, and " }; await new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("gone")))); } as any;
+    await stalls.turn(1); stalls.say({ t: "commit", id: 1 }); await tick(120);
+    expect(stalls.does("line").map(({ name }) => name)).toEqual(["still", "late"]); expect(stalls.does("end")).toHaveLength(1);
+  });
+  test("the voice is out: the rest of the answer isn't held up by trying again", async () => {
+    let tries = 0; const it = await spoken({ says: ["One thing. Another thing. A third thing."], voice: { speak: async () => { tries++; throw new Error("no"); } } });
+    expect(tries).toBe(1); expect(it.does("piece")).toHaveLength(3);
+  });
   test("an empty answer isn't silence", async () => { expect((await spoken({ says: [[]] })).does("line")).toMatchObject([{ name: "again" }]); });
   test("the page goes: everything stops", async () => { const it = made({ slow: 20 }); await it.turn(1); it.talk.close(); expect(it.asked[0].signal.aborted).toBe(true); });
 });
 
 test("words meant for someone else get no answer and no place in what's remembered", async () => {
-  for (const says of ["[pass]", "[PASS] They're talking to each other."]) {
+  for (const says of ["[pass]", "[PASS] They're talking to each other.", "**[pass]**", "Pass.", "(pass)"]) {
     const it = made({ says: [says] }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(20);
     expect(it.does("pass")).toHaveLength(1); expect(it.does("piece")).toEqual([]); expect(it.talk.history).toEqual([]);
   }
+  for (const says of ["Pass me the other one.", "Pa. It's short for father."]) { const other = made({ says: [says] }); await other.turn(1); await tick(20); expect([says, other.answer()]).toEqual([says, says]); }
   const it = made({ says: ["[Laughs] Not a chance."] }); await it.turn(1); await tick(20); expect(it.does("pass")).toEqual([]); expect(it.answer()).toContain("Not a chance.");
 });
 test("the prompt stays small however long they talk, and starts the same each time", async () => {
@@ -138,8 +151,24 @@ test("a page that comes back brings what was said, and it's used", async () => {
   const it = made(); it.say({ t: "hello", tz: "Asia/Tokyo", history: [{ user: "What's a good name for a cat?", assistant: "Biscuit." }] }); it.say({ t: "say", id: 1, text: "Another one?" }); await tick();
   expect(it.asked[0].messages.slice(1, 3).map(({ content }) => content)).toEqual(["What's a good name for a cat?", "Biscuit."]);
 });
+test("a question isn't lost to a cough while its words are slow to come, but is to a stop", async () => {
+  for (const stopped of [false, true]) {
+    const it = made({ voice: { listen: async (_: unknown, signal: AbortSignal) => { await tick(20); if (signal.aborted) throw new Error("gone"); return "What time is it?"; } } });
+    it.say({ t: "open", id: 1 }); it.talk.sound(pcm); it.say({ t: "pause", id: 1 }); it.say({ t: "commit", id: 1 });
+    if (stopped) it.say({ t: "stop", id: 1, text: "" });
+    it.say({ t: "open", id: 2, over: true }); it.say({ t: "drop", id: 2 }); await tick(60);
+    expect([stopped, it.asked.length]).toEqual([stopped, stopped ? 0 : 1]);
+  }
+});
+test("talking without a pause for minutes loses nothing", async () => {
+  let heard = 0; const it = made({ voice: { listen: async (sound: Int16Array) => { heard += sound.length; await tick(3); return "and so on"; } } });
+  it.say({ t: "open", id: 1 }); let said = 0;
+  for (let i = 0; i < 4200; i++) { it.talk.sound(pcm); said += 512; if (i % 100 === 99) { it.say({ t: "pause", id: 1 }); if (i % 300 !== 299) it.say({ t: "resume", id: 1 }); await tick(1); } }
+  it.say({ t: "pause", id: 1 }); await tick(60); expect(heard).toBeGreaterThanOrEqual(said); expect(it.does("heard").at(-1).kind).toBe("words");
+});
 test("a long time talking is written down once, not over and over", async () => {
   const it = made({ hears: ["So the first part is this,", "and the second is that."] });
   it.say({ t: "open", id: 1 }); for (let i = 0; i < 700; i++) it.talk.sound(pcm); it.say({ t: "pause", id: 1 }); await tick(); it.say({ t: "resume", id: 1 }); it.talk.sound(pcm); it.say({ t: "pause", id: 1 }); await tick();
   expect(it.heard.at(-1)!.length).toBe(512); expect(it.does("heard").at(-1).text).toBe("So the first part is this, and the second is that.");
+  expect(it.heard.length).toBeLessThan(5);
 });

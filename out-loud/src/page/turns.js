@@ -25,7 +25,8 @@ export const TUNING = {
   certain: 992,               // speech over Jarvis that can only be someone taking the turn: longer than any "mm-hm"
   pause: 192,                 // quiet before the words so far are fetched
   noWords: 896,               // quiet that ends a turn when the words are slow to come
-  noWordsOver: 1504,          // the same over Jarvis, where they decide whether it was a turn at all
+  noise: 480,                 // speech that fades into a hum or a television has stopped after this long
+  forgotten: 6000,            // over Jarvis, or asleep, a turn is nothing without its words; this is how long they get
   goingOn: 2500,              // how long after a turn ends new speech still belongs to it, if no answer was heard
   tail: 160,                  // sound still taken in after the button is let go
 };
@@ -44,7 +45,7 @@ export function createTurns(tuning = {}) {
 
   const calm = () => { run = gap = 0; if (ducked) { ducked = false; act('unduck'); } };
   const open = more => {
-    turn = { id: ++ids, over: floor !== 'free', asleep, voiced: run, quiet: 0, again: 0, stage: 'talking', certain: false, words: null, held: false, tail: 0, ...more };
+    turn = { id: ++ids, over: floor !== 'free', asleep, voiced: run, quiet: 0, low: 0, again: 0, stage: 'talking', certain: false, words: null, held: false, tail: 0, ...more };
     if (turn.over) act('hold');
     act('open', { id: turn.id, over: turn.over, asleep });
     run = gap = 0; ducked = false;
@@ -58,18 +59,20 @@ export function createTurns(tuning = {}) {
     floor = 'asked'; askedAt = now; last = turn; turn = null;
   };
 
+  // Someone spoke for a while, and it came to nothing.
+  const missed = ({ over, asleep: dozing, voiced }, { kind, quietly }) => kind === 'nothing' && !quietly && !over && !dozing && voiced >= 900;
+
   function decide() {
     const { quiet, words, over, certain } = turn;
     if (turn.stage !== 'paused') return;
     if (!words) {
-      if (turn.asleep) { if (quiet > 6000) drop(); return; }
-      if (quiet >= (over && !certain ? T.noWordsOver : T.noWords)) commit();
+      if (turn.asleep || (over && !certain)) { if (quiet > T.forgotten) drop(); } else if (quiet >= T.noWords) commit();
       return;
     }
-    if (words.kind === 'nothing' || (words.kind === 'nod' && !certain)) {
-      const long = words.kind === 'nothing' && !words.quietly && !over && !turn.asleep && turn.voiced >= 900;
+    if (words.kind === 'nothing' || words.kind === 'nod') {
+      const again = missed(turn, words);
       drop();
-      if (long) act('again');
+      if (again) act('again');
     } else if (words.kind === 'hush') {
       act('drop', { id: turn.id }); turn = null; stop();
     } else {
@@ -111,12 +114,12 @@ export function createTurns(tuning = {}) {
       }
       if (turn.over && !turn.certain && echo && p >= T.on) { drop(); return leaked(); }
       if (p >= T.on) {
-        turn.voiced += FRAME_MS; turn.again += FRAME_MS;
+        turn.voiced += FRAME_MS; turn.again += FRAME_MS; turn.low = 0;
         if (turn.stage === 'talking') turn.quiet = 0;
         else if (turn.again >= 2 * FRAME_MS) { turn.stage = 'talking'; turn.quiet = 0; turn.words = null; act('resume', { id: turn.id }); }
       } else {
-        turn.again = 0;
-        if (p < T.off || turn.quiet) turn.quiet += FRAME_MS;
+        turn.again = 0; turn.low += FRAME_MS;
+        if (p < T.off || turn.quiet || turn.low > T.noise) turn.quiet += FRAME_MS;
       }
       if (turn.over && !turn.certain && turn.voiced >= T.certain) { turn.certain = true; stop(); }
       if (turn.stage === 'talking' && turn.quiet >= T.pause) { turn.stage = 'paused'; act('pause', { id: turn.id }); }
@@ -128,7 +131,11 @@ export function createTurns(tuning = {}) {
     words({ id, kind, wait, quietly = false }) {
       if (turn?.id === id && turn.stage === 'paused') { turn.words = { kind, wait, quietly }; decide(); }
       // A turn that ended before its words came: they may still show that it wasn't one.
-      else if (last?.id === id && floor === 'asked' && kind !== 'words') { floor = 'free'; last = null; act('drop', { id }); }
+      else if (last?.id === id && floor === 'asked' && kind !== 'words') {
+        const again = missed(last, { kind, quietly });
+        floor = 'free'; last = null; act('drop', { id });
+        if (again && !turn) act('again');
+      }
       return done();
     },
 
@@ -144,7 +151,10 @@ export function createTurns(tuning = {}) {
       if (turn?.held) { turn.tail = 0; return done(); }
       if (asleep) { asleep = false; act('wake'); }
       stop(); calm();
-      if (turn) { turn.held = true; turn.over = false; turn.asleep = false; turn.tail = 0; turn.stage = 'talking'; turn.words = null; } else open({ held: true });
+      // What was being said goes on as theirs, unless it was somebody else's, or not sure to be a turn.
+      if (turn && (turn.asleep || turn.over)) { act('drop', { id: turn.id }); turn = null; }
+      if (!turn) open({ held: true });
+      else { if (turn.stage === 'paused') act('resume', { id: turn.id }); Object.assign(turn, { held: true, tail: 0, stage: 'talking', words: null }); }
       return done();
     },
     release() { if (turn?.held) turn.tail = T.tail; return done(); },

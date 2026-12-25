@@ -62,14 +62,14 @@ export function createVoice(address: string) {
       form.set("file", new Blob([wav(pcm, 16000) as BlobPart], { type: "audio/wav" }), "said.wav");
       form.set("model", "transcribe");
       form.set("response_format", "json");
-      const answer = await reply(await fetch(`${address}/v1/audio/transcriptions`, { method: "POST", body: form, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]) }));
+      const answer = await reply(await fetch(`${address}/v1/audio/transcriptions`, { method: "POST", body: form, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) }));
       const { text } = (await answer.json()) as { text?: string };
       return (text ?? "").trim();
     },
     async speak(text: string, signal: AbortSignal): Promise<Sound> {
       const began = performance.now();
       const answer = await reply(await fetch(`${address}/v1/audio/speech`, {
-        method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+        method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
         body: JSON.stringify({ model: "speak", input: text, response_format: "wav" }),
       }));
       const sound = trim(unwav(new Uint8Array(await answer.arrayBuffer())));

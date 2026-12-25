@@ -48,4 +48,5 @@ class Ear extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('ear', Ear);
+// A second try at starting (ear.js) finds it there already.
+try { registerProcessor('ear', Ear); } catch { /* the same one */ }

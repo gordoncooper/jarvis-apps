@@ -1,0 +1,100 @@
+// The page's side and the server's side of a conversation, both real, in a room where time is made up: a person speaks
+// in words, the line has a delay, and an hour passes in a second. Nothing here knows how turns are taken.
+const realNow = setImmediate;
+let now = 0, count = 0, timers: { at: number; n: number; run(): void; every?: number }[] = [];
+const later = (run: any, ms = 0, args: unknown[] = [], every?: number) => { const timer = { at: now + Math.max(0, ms || 0), n: ++count, run: () => run(...args), every }; timers.push(timer); return timer; };
+const never = (timer: any) => { timers = timers.filter((each) => each !== timer); };
+const kept = { performance: globalThis.performance, setTimeout, clearTimeout, setInterval, clearInterval, WebSocket: globalThis.WebSocket };
+export function madeUpTime() {
+  Object.assign(globalThis, { setTimeout: (run: any, ms: number, ...args: unknown[]) => later(run, ms, args), clearTimeout: never, setInterval: (run: any, ms: number) => later(run, ms, [], ms), clearInterval: never });
+  Object.defineProperty(globalThis, "performance", { value: { now: () => now }, configurable: true });
+}
+export function realTime() { Object.assign(globalThis, { ...kept, performance: undefined }); Object.defineProperty(globalThis, "performance", { value: kept.performance, configurable: true }); }
+const settle = async () => { for (let i = 0; i < 3; i++) await new Promise<void>((done) => realNow(done)); };
+export async function pass(ms: number) {
+  const end = now + ms;
+  for (;;) {
+    const next = timers.filter((timer) => timer.at <= end).sort((a, b) => a.at - b.at || a.n - b.n)[0];
+    if (!next) break;
+    now = Math.max(now, next.at);
+    if (next.every) { next.at += next.every; next.n = ++count; } else never(next);
+    next.run(); await settle();
+  }
+  now = end; await settle();
+}
+const wait = (ms: number, signal: AbortSignal) => new Promise<void>((done, gone) => { if (signal.aborted) return gone(new Error("gone")); const timer = setTimeout(done, ms); signal.addEventListener("abort", () => { clearTimeout(timer); gone(new Error("gone")); }); });
+
+// ---- what the browser has
+
+const param = () => ({ value: 1, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
+const node = () => ({ gain: param(), frequency: param(), out: null as unknown, connect(to: any) { this.out = to; return to; }, disconnect() { this.out = null; }, start() {}, stop() {}, getFloatTimeDomainData(wave: Float32Array) { wave.fill(0); } });
+function speaker() {
+  const sounds: { at: number; from: number; until: number; name: string }[] = [], taps: number[] = [];
+  return {
+    sounds, taps, destination: node(), outputLatency: 0,
+    get currentTime() { return now / 1000; },
+    createGain: node, createAnalyser: node,
+    createOscillator: () => ({ ...node(), start: () => taps.push(now) }),
+    createBuffer: (_: number, length: number, rate: number) => ({ duration: length / rate, name: "", getChannelData: () => new Float32Array(length) }),
+    createBufferSource() { let sound: (typeof sounds)[number]; const it = { ...node(), buffer: null as any, start: (at: number, from = 0) => { sounds.push((sound = { at, from, until: at + it.buffer.duration - from, name: it.buffer.name })); }, stop: (at: number) => { sound.until = Math.min(sound.until, at); } }; return it; },
+  };
+}
+
+// ---- the room
+
+export interface Pace { delay: number; hear: number; first: number; words: number; speak: number }
+export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, doze = 60_000, waits = undefined as undefined | { still: number; late: number } } = {}) {
+  now += 1000; timers = [];
+  const { createConversation } = await import("../src/server/conversation.ts"), { createTalk } = await import("../src/page/talk.js"), { createLink } = await import("../src/page/link.js"), { LINES } = await import("../src/page/lines.js");
+  const pace: Pace = { delay: 10, hear: 120, first: 250, words: 45, speak: 0.35, ...given }, words = [""], lengths = [0], asked: string[][] = [], voice = { off: false }, line = { up: true, frozen: false };
+  const talks = (send: any) => createConversation({
+    waits, tools: [], send,
+    voice: {
+      get pace() { return pace.speak; }, up: async () => true,
+      // It hears a word when most of it is there: each sample is the number of the word it belongs to.
+      async listen(pcm: Int16Array, signal: AbortSignal) {
+        const heard = new Map<number, number>(); for (let i = 0; i < pcm.length; i += 512) if (pcm[i]) heard.set(pcm[i], (heard.get(pcm[i]) ?? 0) + 32);
+        await wait(pace.hear, signal); if (voice.off) throw new Error("voice said 500");
+        return [...heard].filter(([word, ms]) => ms >= lengths[word] / 2).map(([word]) => words[word]).join(" ");
+      },
+      async speak(text: string, signal: AbortSignal) { const seconds = Math.max(0.4, text.length / 15); await wait(seconds * pace.speak * 1000, signal); return { rate: 16000, pcm: new Int16Array(seconds * 16000) }; },
+    },
+    model: { up: async () => "ok", async *think(messages, _, signal) {
+      asked.push(messages.map(({ content }) => content ?? "")); const answer = reply(asked.at(-1)!.at(-1)!);
+      await wait(pace.first, signal); for (const text of answer.match(/\S+\s*/g) ?? []) { yield { text }; await wait(1000 / pace.words, signal); }
+    } },
+  });
+  const sockets = new Set<any>();
+  (globalThis as any).location = { protocol: "http:", host: "home" };
+  (globalThis as any).WebSocket = class {
+    readyState = 0; onopen: any; onmessage: any; onclose: any; far: any = null;
+    constructor() { sockets.add(this); setTimeout(() => { if (!line.up) return this.close(); this.readyState = 1; this.far = talks((message: any, sound: any) => { this.down(JSON.stringify(sound ? { ...message, rate: sound.rate } : message)); if (sound) this.down(sound.pcm.slice().buffer); }); this.onopen(); this.well(); }, 2 * pace.delay); }
+    // As server.ts does, every ten seconds.
+    well() { if (this.readyState !== 1) return; this.down('{"t":"needs","needs":{"model":"ok","voice":"ok","cluster":true}}'); setTimeout(() => this.well(), 10_000); }
+    down(data: unknown) { setTimeout(() => { if (this.readyState === 1 && !line.frozen) this.onmessage({ data }); }, pace.delay); }
+    send(data: any) { const copy = typeof data === "string" ? JSON.parse(data) : data.slice(); setTimeout(() => { if (this.readyState === 1 && !line.frozen) copy.t ? this.far.message(copy) : this.far.sound(copy); }, pace.delay); }
+    close() { if (this.readyState === 3) return; this.readyState = 3; sockets.delete(this); this.far?.close(); this.onclose(); }
+  };
+  const audio = speaker(), clips = Object.fromEntries(Object.entries(LINES).map(([name, text]) => [name, { duration: Math.max(0.4, text.length / 15), name }]));
+  const link = createLink((message: any) => talk.receive(message), (up: boolean) => talk.line(up));
+  const talk = createTalk({ audio, link, clips, doze } as any);
+  talk.deafen(false); link.start(talk.greeting); setInterval(() => talk.tick(), 100);
+  let script: { until: number; word: number; p: number }[] = [];
+  setInterval(() => { while (script.length && script[0].until <= now) script.shift(); const bit = script[0]; talk.frame({ p: bit?.p ?? 0.02, echo: false, level: 0, pcm: new Int16Array(512).fill(bit?.word ?? 0) }); }, 32);
+  const until = async (what: () => unknown, most = 30_000) => { for (const end = now + most; now < end; ) { if (what()) return true; await pass(16); } return false; };
+  await pass(200);
+  return {
+    talk, audio, asked, pace, voice, until,
+    // Words at about the speed people say them; a number is that many ms of quiet, a negative one of noise.
+    async say(...bits: (string | number)[]) {
+      let at = now; script = [];
+      const add = (ms: number, p: number, word = 0) => { at += ms; script.push({ until: at, word, p }); };
+      for (const bit of bits) if (typeof bit === "number") add(Math.abs(bit), bit < 0 ? 0.95 : 0.02); else for (const word of bit.split(" ")) { words.push(word); lengths.push(Math.max(160, 60 * word.length)); add(lengths.at(-1)!, 0.95, words.length - 1); }
+      await pass(at - now);
+    },
+    line: { drop() { line.up = false; for (const socket of [...sockets]) socket.close(); }, back() { line.up = true; }, freeze() { line.frozen = true; line.up = false; } },
+    speaks: () => until(() => talk.now.state === "speaking"),
+    quiet: (most?: number) => until(() => talk.now.floor === "free" && !talk.said && talk.now.state !== "hearing", most),
+    get log() { return talk.log.filter(({ asked }: any) => asked).map(({ asked, answer }: any) => [asked, answer]); },
+  };
+}

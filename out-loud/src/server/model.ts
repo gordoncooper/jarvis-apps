@@ -64,8 +64,9 @@ export function createModel(address: string) {
         for (let end = left.indexOf("\n"); end >= 0; end = left.indexOf("\n")) {
           const line = left.slice(0, end).trim();
           left = left.slice(end + 1);
-          if (!line.startsWith("data:") || line === "data: [DONE]") continue;
-          const event = JSON.parse(line.slice(5));
+          if (!line.startsWith("data:") || /^data: ?\[DONE\]/.test(line)) continue;
+          let event: any;
+          try { event = JSON.parse(line.slice(5)); } catch { throw new ModelError("nomodel", "the model sent something that isn't JSON"); }   // without quoting it in a log
           if (event.error) throw new ModelError("nomodel", "the model stopped with an error");
           const delta = event.choices?.[0]?.delta;
           if (delta?.content) { const text = unthink(delta.content); if (text) yield { text }; }

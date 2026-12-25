@@ -47,7 +47,7 @@ function room({ leak, mic }) {
   });
   // A cough: two bursts of noise with a little voice in them. Not one the detector takes for speech, so also a worse one, a growl.
   room.noise = (ms, voiced) => { const { audio } = room, n = audio.sampleRate * ms / 1000, buffer = audio.createBuffer(1, n, audio.sampleRate), data = buffer.getChannelData(0); let y = 0; for (let i = 0; i < n; i++) { const t = i / audio.sampleRate; y += 0.3 * (Math.random() * 2 - 1 - y); data[i] = (y + (voiced ? 0.5 * Math.sign(Math.sin(2 * Math.PI * 140 * t)) * (1 + Math.sin(2 * Math.PI * 700 * t)) : 0)) * 0.5 * Math.exp(-t * 6); } const sound = audio.createBufferSource(); sound.buffer = buffer; sound.connect(room.person); sound.start(); };
-  navigator.mediaDevices.getUserMedia = async () => { if (!mic) throw new DOMException('Permission denied', 'NotAllowedError'); return room.sent.stream.clone(); };
+  navigator.mediaDevices.getUserMedia = async () => { if (!mic) throw new DOMException('Permission denied', 'NotAllowedError'); return room.stream = room.sent.stream.clone(); };
 }
 
 export async function visit(browser, url, { leak = 0, mic = true, clips = [], viewport = { width: 800, height: 1280 }, query = '?timings', ...context } = {}) {
@@ -61,7 +61,7 @@ export async function visit(browser, url, { leak = 0, mic = true, clips = [], vi
     start: async () => { await page.click('#touch'); await page.waitForFunction(() => window.jarvis?.talk?.log.length); },
     now: () => page.evaluate(() => { const { state, asleep, mode, floor } = jarvis.talk.now; return { state, asleep, mode, floor }; }),
     log: () => page.evaluate(() => jarvis.talk.log.map(({ asked, answer }) => [asked, answer])),
-    state: (state, timeout) => page.waitForFunction(state => jarvis.talk.now.state === state, state, { timeout, polling: 20 }),
+    state: (state, timeout) => page.waitForFunction(state => jarvis.talk?.now.state === state, state, { timeout, polling: 20 }),
     quiet: async () => { await page.waitForFunction(() => jarvis.talk.now.floor === 'free' && !jarvis.talk.said && ['ready', 'asleep', 'trouble'].includes(jarvis.talk.now.state), null, { polling: 30 }); },
     say: name => page.evaluate(name => room.say(name), name),
     talks: async () => { await page.waitForFunction(() => jarvis.talk.now.state === 'speaking', null, { polling: 10 }); },

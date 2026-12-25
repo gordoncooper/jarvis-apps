@@ -15,11 +15,13 @@ const keep = { get(key) { try { return localStorage.getItem(key); } catch { retu
 let captions = keep.get('captions') !== 'off', silent = keep.get('sound') === 'off', mode = keep.get('mode') ?? 'open';
 $('caption').checked = captions;
 
-let audio = null, talk = null, ear = null, sample = null, waking = null, canHear = false, needs = null, lost = 0;
+let audio = null, talk = null, ear = null, sample = null, needs = null, lost = 0;
+let canHear = false, granted = false;              // whether there's a microphone now, and whether there has been one
 // Before the tap there is only the figure, resting.
 const still = { state: 'asleep', user: 0, voice: 0 };
 const stage = createStage($('figure'), () => talk?.now ?? still);
-const fetched = Object.keys(LINES).map(async name => [name, await (await fetch(`sound/${name}.mp3`)).arrayBuffer()]);
+const recording = async name => (await fetch(`sound/${name}.mp3`)).arrayBuffer();
+const fetched = Object.keys(LINES).map(name => [name, recording(name).catch(() => null)]);
 
 // ---- starting
 
@@ -27,45 +29,61 @@ async function start() {
   body.dataset.started = 'yes';
   audio = new (window.AudioContext ?? window.webkitAudioContext)({ latencyHint: 'interactive' });
   void audio.resume();                            // inside the tap, or a phone stays silent
-  audio.onstatechange = () => { if (audio.state !== 'running' && !document.hidden) hint(); };
   const clips = {};
-  await Promise.all(fetched.map(each => each.then(async ([name, bytes]) => { clips[name] = await audio.decodeAudioData(bytes); }).catch(() => {})));
+  await Promise.all(fetched.map(async ([name, early]) => { try { clips[name] = await audio.decodeAudioData(await early ?? await recording(name)); } catch { /* shown, then, not said */ } }));
   if (sampling) sample = await createSample({ audio, onMessage: receive });
   const link = sample ?? createLink(receive, online);
   talk = createTalk({ audio, link, clips, doze: Number(query.get('doze')) * 1000 || undefined });
-  talk.quieten(silent);
-  try {
-    ear = await createEar(audio, talk.bus, frame => talk.frame(frame));
-    if (sample) { sample.person.connect(audio.destination); ear.from(sample.person); canHear = true; } else canHear = await listen();
-  } catch (error) { console.warn('no microphone:', error.name, error.message); canHear = false; }
-  setMode(canHear || sampling ? mode : 'open', false);
-  link.start(sample ? talk : talk.greeting);
+  talk.quieten(silent); setMode(mode, false); settle();
   setInterval(() => talk.tick(), 100);
   stayAwake();
+  if (sample) { talk.line(true); sample.start(talk); } else link.start(talk.greeting);
+  for (let attempt = 0; !ear; attempt++) {
+    try { ear = await createEar(audio, talk.bus, frame => talk.frame(frame), () => { if (!document.hidden) void listen(); }, attempt); } catch (error) {
+      // Its own files didn't come: that's the line, not the microphone.
+      console.warn('no ear yet:', error.message ?? error.type); await sleep(2000);
+    }
+  }
+  if (sample) { sample.person.connect(audio.destination); ear.from(sample.person); canHear = true; settle(); } else await listen();
   // What's missing decides what it says first.
-  for (let i = 0; i < 20 && !needs; i++) await new Promise(resolve => setTimeout(resolve, 50));
-  settle();
-  if (!talk.said) { if (canHear) talk.hello(); else talk.say('nomic'); }
+  for (let i = 0; i < 20 && !needs; i++) await sleep(50);
+  if (!talk.said && canHear) talk.hello();
   if (sample) void sample.play();
 }
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Opens the microphone, at the start and whenever it was lost.
 async function listen() {
+  const before = canHear;
   if (navigator.audioSession) navigator.audioSession.type = 'play-and-record';
-  const clean = await ear.open();
-  if (!clean && mode === 'open') { setMode('hold', false); talk.say('echo'); }
-  return true;
+  try {
+    const clean = await ear.open();
+    canHear = granted = true;
+    if (document.hidden) ear.close();
+    if (!clean && mode === 'open') { setMode('hold', false); talk.say('echo'); }
+  } catch (error) {
+    console.warn('no microphone:', error.name);
+    canHear = false;
+    if ((before || !granted) && !(needs && needs.voice !== 'ok')) talk.say('nomic');
+    // One that was unplugged, or that another app holds, may come back.
+    if (granted) setTimeout(() => { if (!canHear && !document.hidden) void listen(); }, 5000);
+  }
+  settle();
 }
 function receive(message) {
   talk.receive(message);
   if (message.t !== 'needs') return;
   const before = needs; needs = message.needs;
   settle();
+  // An answer on its way finds out for itself what's missing.
+  if (talk.now.floor !== 'free') return;
   const worse = key => needs[key] !== 'ok' && before?.[key] !== needs[key];
-  if (worse('voice')) talk.say(canHear ? 'neither' : 'novoice'); else if (worse('model')) talk.say('nomodel');
+  if (worse('voice')) talk.say('neither'); else if (worse('model')) talk.say(needs.model === 'waking' ? 'waking' : 'nomodel');
 }
 function online(up) {
   talk.line(up);
   clearTimeout(lost);
-  if (!up) lost = setTimeout(() => talk.say('lost'), 2500);
+  if (!up) lost = setTimeout(() => { if (!document.hidden) talk.say('lost'); }, 2500);
 }
 // It listens only while there's a microphone, somewhere to send what it hears, and someone looking.
 function settle() {
@@ -73,48 +91,47 @@ function settle() {
   $('mic').hidden = !canHear;
 }
 
-async function stayAwake() {
-  try { waking = await navigator.wakeLock?.request('screen'); } catch { waking = null; }
-}
-document.addEventListener('visibilitychange', async () => {
+async function stayAwake() { try { await navigator.wakeLock?.request('screen'); } catch { /* it dims, then */ } }
+document.addEventListener('visibilitychange', () => {
   if (!talk) return;
   settle();
   if (document.hidden) { if (!sample) { talk.hush(); ear?.close(); } return; }
-  void audio.resume(); void stayAwake();
-  if (canHear && !sample) try { await ear.open(); } catch { canHear = false; }
-  settle();
+  void audio.resume(); void stayAwake(); talk.wake();
+  if (granted && !sample) void listen();
 });
 
 // ---- touching, holding, typing
 
-let pressed = 0;
+let pressed = 0, finger = null;
 const holds = () => talk && canHear;
+const tapped = () => { if (talk.now.asleep) talk.wake(); else if (talk.now.floor !== 'free' && !sample) talk.hush(); };
 $('touch').addEventListener('pointerdown', event => {
-  if (!talk) return;
-  void audio.resume();
-  $('touch').setPointerCapture(event.pointerId);
+  if (!talk || pressed) return;
+  // After a call or a lock the first touch only brings the sound back.
+  if (audio.state !== 'running') { void audio.resume(); return; }
+  finger = event.pointerId; $('touch').setPointerCapture(finger);
   pressed = performance.now();
   // Held, it listens for as long as it's held. A tap is something else, unless holding is how one talks here.
   if (holds() && talk.now.mode === 'hold') talk.press(); else setTimeout(() => { if (pressed && holds() && performance.now() - pressed > 240) talk.press(); }, 250);
 });
-const letGo = () => {
-  if (!pressed) return;
+const letGo = event => {
+  if (!pressed || (event.pointerId ?? finger) !== finger) return;
   const tap = performance.now() - pressed < 240; pressed = 0;
   talk.release();
-  if (!tap) return;
-  if (talk.now.asleep) talk.wake(); else if (talk.now.floor !== 'free') talk.hush();
+  if (tap) tapped();
 };
-$('touch').addEventListener('pointerup', letGo);
-$('touch').addEventListener('pointercancel', letGo);
+for (const end of ['pointerup', 'pointercancel']) $('touch').addEventListener(end, letGo);
 $('touch').addEventListener('contextmenu', event => event.preventDefault());
-$('touch').addEventListener('click', () => { if (!audio) void start(); });
+// The first tap, and later the ones that are no touch: Enter, or a screen reader's.
+$('touch').addEventListener('click', event => { if (!audio) void start(); else if (talk && !event.detail) tapped(); });
 addEventListener('keydown', event => {
   if (!talk || event.target.matches('input, dialog *') || event.ctrlKey || event.metaKey || event.altKey) return;
-  if (event.code === 'Space' && !event.target.matches('nav button')) { event.preventDefault(); if (!event.repeat && holds()) talk.press(); }
+  if (event.code === 'Space') { if (event.target.matches('button:not(#touch)')) return; event.preventDefault(); if (!event.repeat && holds()) talk.press(); }
   else if (event.key === 'Escape') { if ($('type').hidden) talk.hush(); else type(false); }
   else if (event.key.length === 1 && !event.repeat) type(true);
 });
 addEventListener('keyup', event => { if (event.code === 'Space') talk?.release(); });
+addEventListener('blur', event => { if (event.target === window) { letGo({}); talk?.release(); } });
 
 function type(open) {
   $('type').hidden = !open; body.classList.toggle('typing', open); $('typing').setAttribute('aria-expanded', open);
@@ -137,7 +154,7 @@ function setSound(off, remember = true) {
   silent = off; talk?.quieten(off); if (remember) keep.set('sound', off ? 'off' : 'on');
   $('sound').setAttribute('aria-pressed', !off);
 }
-$('mic').addEventListener('click', () => setMode(mode === 'open' ? 'hold' : 'open'));
+$('mic').addEventListener('click', () => { setMode(mode === 'open' ? 'hold' : 'open'); $('touch').focus({ preventScroll: true }); });
 $('sound').addEventListener('click', () => setSound(!silent));
 setMode(mode, false); setSound(silent, false);
 
@@ -160,7 +177,7 @@ function stretch(parts) {
   }
   return group;
 }
-let shown = '', question = '', until = 0, aloud = '';
+let shown = '', question = '', until = 0, aloud = { id: 0, parts: 0 };
 function words() {
   const now = talk.now, said = talk.said, t = performance.now();
   if (now.mode !== mode) setMode(now.mode, false);   // it found that it hears itself
@@ -172,8 +189,9 @@ function words() {
     const spans = $('answer').children;
     for (const part of group) { const count = part.text.split(/\s+/).length, upTo = part.done >= 1 ? count : Math.ceil(part.done * count); for (let i = 0; i < count; i++, index++) spans[index]?.classList.toggle('said', i < upTo); }
     until = t + LINGER;
-    const whole = said.parts.map(part => part.text).join(' ');
-    if (whole !== aloud) { aloud = whole; if (silent) $('aloud').textContent = whole; }
+    // A screen reader reads each piece as it's added, but only when Jarvis itself is silent.
+    if (aloud.id !== said.id) { aloud = { id: said.id, parts: 0 }; $('aloud').replaceChildren(); }
+    for (; aloud.parts < said.parts.length; aloud.parts++) if (silent) $('aloud').append(Object.assign(document.createElement('p'), { textContent: said.parts[aloud.parts].text }));
   } else if (now.state === 'hearing' || now.state === 'thinking') { if (shown) { shown = ''; $('answer').textContent = ''; } until = t + LINGER; }
   if (question !== talk.heard.text) { question = talk.heard.text; $('asked').textContent = question.length > 60 ? `\u2026${question.slice(-60).replace(/^\S*/, '')}` : question; }
   const gone = t > until || !captions;
@@ -185,9 +203,8 @@ function hint(room = true) {
   let text = '';
   if (!talk) text = audio ? 'One moment' : 'Tap to start';
   else if (audio.state !== 'running') text = 'Tap to go on';
-  else if (!now.online) text = 'Looking for home\u2026';
-  else if (needs?.model === 'waking' ) text = LINES.waking;
-  else if (room && now.state === 'trouble') text = LINES.nomodel;
+  else if (!now.online) text = talk.waiting ? 'Looking for home, then I\u2019ll ask' : 'Looking for home\u2026';
+  else if (room && now.state === 'trouble') text = needs?.model === 'waking' ? LINES.waking : LINES.nomodel;
   else if (room && now.state === 'ready') text = !canHear || now.deaf ? 'Type to me' : now.mode === 'hold' ? 'Hold me while you talk' : talk.log.some(({ asked }) => asked) ? '' : 'Go ahead, I\u2019m listening';
   else if (now.state === 'asleep') text = 'Say \u201cJarvis\u201d, or tap me';
   if ($('hint').textContent !== text) $('hint').textContent = text;

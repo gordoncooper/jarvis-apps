@@ -11,7 +11,7 @@ const setup = async ({ w, h, scale = 1 }) => {
   const { createFigure } = await import('/figure.js'), canvas = document.createElement('canvas');
   document.body.replaceChildren(canvas); canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%'; canvas.width = w * scale; canvas.height = h * scale;
   const figure = createFigure(canvas); figure.resize(canvas.width, canvas.height);
-  const gl = canvas.getContext('webgl'), pixel = new Uint8Array(4), syllables = t => Math.max(0, Math.sin(t * 27 + 2 * Math.sin(t * 3))) * (0.6 + 0.4 * Math.sin(t * 7));
+  const gl = canvas.getContext('webgl'), pixel = new Uint8Array(4), syllables = t => (0.25 + 0.75 * Math.max(0, Math.sin(t * 27 + 2 * Math.sin(t * 3)))) * (0.7 + 0.3 * Math.sin(t * 7));
   let t = 0;
   const frame = (state, dt, draw) => { t += dt; figure.frame(t, dt, { state, user: state === 'hearing' ? syllables(t) : 0, voice: state === 'speaking' ? syllables(t) : 0, draw }); };
   window.move = (state, seconds) => { for (let i = seconds * 30; i > 0; i--) frame(state, 1 / 30, i <= 1); };

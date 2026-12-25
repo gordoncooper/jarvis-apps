@@ -3,7 +3,7 @@
 
 type Any = any; // Kubernetes objects, as they come
 
-const MINUTE = 60_000;
+const MINUTE = 60_000, COUNT = "zero one two three four five six seven eight nine".split(" ");
 const percent = (part?: number, whole?: number) => (part === undefined || !whole ? null : Math.round((part / whole) * 100));
 const several = (names: string[], most = 6) => (names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.join(", "));
 
@@ -20,7 +20,8 @@ export function shape(items: Any[]): Shape {
   for (const it of items) {
     const meta = it.metadata ?? {}, spec = it.spec ?? {}, status = it.status ?? {};
     if (it.kind === "Pod") {
-      if (status.phase === "Succeeded") continue;
+      // What has finished, well or not, has been tried again if it mattered.
+      if (status.phase === "Succeeded" || status.phase === "Failed") continue;
       const containers: Any[] = status.containerStatuses ?? [], waiting = [...(status.initContainerStatuses ?? []), ...containers].map((c) => c.state?.waiting?.reason).find((r) => r && r !== "PodInitializing");
       const ready = status.conditions?.some((c: Any) => c.type === "Ready" && c.status === "True") ?? false;
       const fresh = Date.now() - Date.parse(status.startTime ?? meta.creationTimestamp ?? 0) < 3 * MINUTE;
@@ -65,17 +66,19 @@ export function describe({ pods, gpus, apps, stuck }: Shape, stats: Any, about =
   const wrong = (pod: Pod) => `${pod.app} ${pod.wrong}${pod.restarts > 2 ? `, ${pod.restarts} restarts` : ""}${pod.node ? ` on ${pod.node}` : ""}`;
   const ill = pods.filter((pod) => !pod.well && pod.wrong !== "starting");
 
-  const want = about.toLowerCase().replace(/[^a-z0-9]/g, "");
-  const same = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "") === want;
-  const node = want && nodes.find((n) => same(n.name));
+  // "node 3" and "gpu node two" are node3 and gpu-node-02; a word for all of them is no name.
+  const flat = (name: string) => name.toLowerCase().replace(/\b(one|two|three|four|five|six|seven|eight|nine)\b/g, (word) => String(COUNT.indexOf(word))).replace(/(?<!\d)0+(?=\d)/g, "").replace(/[^a-z0-9]/g, "");
+  const want = /^(?:the )?(?:all|every ?thing|machines?|nodes?|cluster|home|house|status|apps?|pods?|gpus?|(?:graphics )?cards?)?$/i.test(about.trim()) ? "" : flat(about);
+  const node = want && nodes.find((n) => flat(n.name) === want);
   if (node) {
     const here = pods.filter((pod) => pod.node === node.name), bad = here.filter((pod) => ill.includes(pod));
     return [`${node.name}: ${load(node)}.`, ...gpus.filter((g) => g.node === node.name).map((g) => `Graphics card: ${card(g)}.`), using(here), bad.length ? `Not right: ${several(bad.map(wrong), 3)}.` : ""].filter(Boolean).join("\n");
   }
-  const its = want ? pods.filter((pod) => same(pod.app) || pod.app.toLowerCase().replace(/[^a-z0-9]/g, "").includes(want)) : [];
+  const named = [...new Set(pods.map((pod) => pod.app))].filter((app) => flat(app).startsWith(want)).sort((a, b) => a.length - b.length)[0];
+  const its = want ? pods.filter((pod) => pod.app === named) : [];
   if (its.length) {
     const bad = its.filter((pod) => !pod.well);
-    return [`${its[0].app}: ${bad.length ? several(bad.map(wrong), 3) : `running, on ${several([...new Set(its.map((pod) => pod.node))])}`}.`, using(its)].filter(Boolean).join("\n");
+    return [`${named}: ${bad.length ? several(bad.map(wrong), 3) : `running, on ${several([...new Set(its.map((pod) => pod.node))])}`}.`, using(its)].filter(Boolean).join("\n");
   }
 
   const down = nodes.filter((n) => !n.ready), busy = [...nodes].sort((a, b) => (b.cpu ?? 0) - (a.cpu ?? 0));

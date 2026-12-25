@@ -10,9 +10,12 @@ const DOZE = 60_000;                              // this long with nobody speak
 export function createTalk({ audio, link, clips, doze = DOZE }) {
   const turns = createTurns(), ring = [], log = [], timings = [];
   let count = 0, sent = 0, sending = false;       // frames of sound: made, sent, and whether they're wanted
-  let typed = '', leaving = false, blipped = true;
-  let trying = 0, leaks = 0;                      // while it says hello: is this a device that hears itself?
-  let voiceAt = 0, activeAt = performance.now(), level = 0, needs = null, online = true, deaf = true, timing = null;
+  let typed = '', pending = '';                   // typed words, and a question with no line to send it on
+  let leaving = 0, blipped = true;                // the answer after which it sleeps; whether the wait has been filled
+  let trying = 0, leaks = 0, echoes = 0;          // while it says hello: is this a device that hears itself?
+  let voiceAt = 0, activeAt = performance.now(), level = 0, needs = null, online = false, deaf = true, timing = null;
+  // Turns gone on with, until the server says it knows: what comes for them before that is about the older words.
+  const awaited = new Map();
 
   const mouth = createMouth(audio, {
     onStart(id, t) {
@@ -23,7 +26,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       active(); entry(id).answer ||= text;
       perform(turns.silent());
       if (trying === id) { trying = 0; if (leaks >= 5) does.leak(); }
-      if (leaving) { leaving = false; talk.sleep(); }
+      if (leaving === id) { leaving = 0; talk.sleep(); }
     },
   });
   const active = () => { activeAt = performance.now(); };
@@ -34,23 +37,36 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
   const send = () => { for (const frame of ring) if (frame.n > sent) { link.sound(frame.pcm); sent = frame.n; } };
 
   const does = {
-    open({ id, over, asleep }) { active(); link.message({ t: 'open', id, over, asleep }); sending = true; send(); timing = { id }; if (!over && !asleep) talk.heard = { id: 0, text: '' }; },
+    open({ id, over, asleep }) {
+      active();
+      link.message({ t: 'open', id, over, asleep, asked: Boolean(mouth.said?.parts.some(part => part.done > 0 && /\?$/.test(part.text))) });
+      sending = true; send(); timing = { id };
+      if (!over && !asleep) talk.heard = { id: 0, text: '' };
+    },
     pause({ id }) { link.message({ t: 'pause', id }); if (timing) timing.spoke = voiceAt; },
-    resume({ id }) { link.message({ t: 'resume', id }); sending = true; send(); mouth.forget(id); strike(id); blipped = true; },
+    resume({ id }) {
+      link.message({ t: 'resume', id }); awaited.set(id, (awaited.get(id) ?? 0) + 1);
+      sending = true; send(); mouth.forget(id); strike(id); blipped = true;
+      if (leaving === id) leaving = 0;
+    },
     commit({ id }) {
       active(); link.message({ t: 'commit', id }); sending = false; blipped = false;
       if (timing) timing.over = Math.round(performance.now() - (timing.spoke ??= voiceAt));
       entry(id).asked = talk.heard.id === id ? talk.heard.text : '';
       mouth.release(id);
     },
-    drop({ id }) { link.message({ t: 'drop', id }); sending = false; mouth.forget(id); strike(id); unhear(id); },
+    drop({ id }) {
+      link.message({ t: 'drop', id }); mouth.forget(id); strike(id); unhear(id);
+      if (!turns.state.turn) sending = false;
+      if (leaving === id) leaving = 0;
+    },
     duck() { mouth.duck(true); }, unduck() { mouth.duck(false); },
     hold() { mouth.hold(); }, carryOn() { mouth.carryOn(); },
     stop() {
       const cut = mouth.stop();
-      trying = 0;
-      blipped = true; leaving = false;
+      trying = 0; blipped = true;
       if (!cut) return;
+      if (leaving === cut.id) leaving = 0;
       link.message({ t: 'stop', ...cut });
       entry(cut.id).answer = `${cut.text} —`.trim();
       if (turns.state.turn) unhear(cut.id);
@@ -76,45 +92,57 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     }
   }
 
-  // An answer to a turn they've since gone on with may still be on its way.
-  const stale = id => { const { turn } = turns.state; return turn?.id === id && turn.stage === 'talking'; };
   const hears = {
     needs({ needs: now }) { needs = now; },
+    resumed({ id }) { if (awaited.get(id) > 1) awaited.set(id, awaited.get(id) - 1); else awaited.delete(id); },
     heard(message) {
-      const { id, text, kind, ms, sorry } = message, { turn, asleep } = turns.state;
+      const { id, text, kind, ms, sorry } = message, { turn, asleep } = turns.state, over = turn?.id === id && turn.over;
       if (timing?.id === id) timing.words = ms;
-      // It couldn't be written down. Or it's what Jarvis itself was just saying, come back through the microphone.
-      const own = turn?.id === id && turn.over && isEcho(text, mouth.said);
+      // Its own words, back through the microphone? Someone may repeat them to ask ("Six minutes?"), so once isn't proof.
+      const own = over && !text.endsWith('?') && isEcho(text, mouth.said);
       if (sorry || own) {
         perform(turns.words({ id, kind: 'nothing', wait: 0, quietly: true }));
-        if (own) does.leak(); else if (!asleep) talk.say(sorry);
+        if (own) { if (++echoes > 1) does.leak(); } else if (!asleep && !over) talk.say(sorry);
         return;
       }
-      if (kind === 'words' && !stale(id)) { active(); talk.heard = { id, text }; const known = log.find(each => each.id === id); if (known) known.asked = text; }
+      if (kind === 'words') { active(); talk.heard = { id, text }; const known = log.find(each => each.id === id); if (known) known.asked = text; }
       perform(turns.words(message));
     },
-    line({ id, name, bye }) { if (stale(id)) return; leaving ||= Boolean(bye); mouth.add(id, LINES[name], clips[name] ?? null); },
+    line({ id, name, bye }) { if (bye) leaving = id; mouth.add(id, LINES[name], clips[name] ?? null); },
     piece({ id, text, rate, pcm }) {
-      if (stale(id)) return;
       let buffer = null;
       if (pcm?.length) { buffer = audio.createBuffer(1, pcm.length, rate); const to = buffer.getChannelData(0); for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768; }
       mouth.add(id, text, buffer);
     },
     timing({ id, first, piece, sound }) { if (timing?.id === id) Object.assign(timing, { first, piece, sound }); },
-    end({ id }) { if (!stale(id)) mouth.end(id); },
-    // The model says it wasn't being spoken to: better asleep, until it is.
-    pass({ id }) { if (stale(id)) return; mouth.forget(id); strike(id); unhear(id); perform(turns.silent()); talk.sleep(); },
+    end({ id }) { mouth.end(id); },
+    // The model says it wasn't being spoken to: better asleep, until it is. Unless someone is speaking again already.
+    pass({ id }) {
+      mouth.forget(id); strike(id); unhear(id);
+      const { turn } = turns.state;
+      if (turn && turn.id !== id) { perform(turns.silent()); return; }
+      perform(turns.silent()); talk.sleep();
+    },
   };
 
   const talk = {
     log, timings, heard: { id: 0, text: '' }, silent: false, bus: mouth.bus,
-    receive(message) { hears[message.t]?.(message); },
-    line(up) { if (online !== up) { online = up; if (!up) perform(turns.hush()); } },
+    receive(message) { if (message.t !== 'resumed' && awaited.has(message.id)) return; hears[message.t]?.(message); },
+    line(up) {
+      if (online === up) return;
+      online = up; awaited.clear();
+      if (up) { const text = pending; pending = ''; if (text) this.type(text); return; }
+      // A question that nothing has been heard for yet is asked again when the line is back.
+      const last = log.at(-1), waiting = turns.state.floor !== 'free' && last?.asked && !mouth.said?.parts.some(part => part.done > 0);
+      if (waiting) pending = last.asked;
+      perform(turns.hush());
+      if (waiting) strike(last.id);
+    },
     frame({ p, echo, level: loud, pcm }) {
       if (p > 0.5 && !echo) voiceAt = performance.now();
       level = loud;
       ring.push({ n: ++count, pcm }); if (ring.length > BEFORE) ring.shift();
-      if (trying) { if (p > 0.5 && echo) leaks++; } else if (!deaf && online) perform(turns.frame({ p, echo }));
+      if (trying) { if (p > 0.5 && echo) leaks++; } else if (online && (!deaf || turns.state.turn?.held)) perform(turns.frame({ p, echo }));
       if (sending) send();
       this.tick();
     },
@@ -124,20 +152,20 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       const { floor, turn, asleep, mode } = turns.state, now = performance.now();
       if (!blipped && floor === 'asked' && now - voiceAt > SOON) { blipped = true; blip(); }
       if (floor !== 'free' || (turn && !turn.asleep)) active();
-      else if (!asleep && mode === 'open' && !deaf && now - activeAt > doze) this.sleep();
+      else if (!asleep && mode === 'open' && !deaf && now - Math.max(activeAt, voiceAt) > doze) this.sleep();
     },
     // What the server needs to know when the line comes back: it keeps nothing.
     greeting: () => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, quiet: talk.silent, history: exchanges(log) }),
-    type(text) { typed = text; perform(turns.typed()); },
+    type(text) { if (!online) { pending = text; return; } typed = text; perform(turns.typed()); },
     press() { if (!deaf && online) perform(turns.press()); }, release() { perform(turns.release()); },
     hush() { perform(turns.hush()); },
     mode(how) { perform(turns.listen(how)); },
     deafen(yes) { deaf = yes; if (yes) perform(turns.listen(turns.state.mode)); },
     sleep() { perform(turns.sleep(true)); }, wake() { active(); perform(turns.sleep(false)); },
     quieten(yes) { talk.silent = yes; mouth.out.gain.value = yes ? 0 : 1; link.message({ t: 'quiet', on: yes }); },
-    // One of the recorded lines, unprompted.
+    // One of the recorded lines, unprompted. Never in the middle of someone's sentence, or of the night.
     say(name) {
-      if (turns.state.turn) return;
+      if (turns.state.turn || turns.state.asleep) return 0;
       does.stop();
       const id = turns.announce();
       mouth.add(id, LINES[name], clips[name] ?? null); mouth.end(id); mouth.release(id);
@@ -147,10 +175,11 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     // it can't be talked over.
     hello() { trying = this.say('hello'); },
     get said() { return mouth.said; },
+    get waiting() { return pending; },
     // What the figure shows.
     get now() {
       const { floor, turn, asleep, mode } = turns.state, well = online && (!needs || needs.model === 'ok');
-      const state = turn && !turn.asleep ? 'hearing' : mouth.talking ? 'speaking' : floor !== 'free' ? 'thinking' : !well ? 'trouble' : asleep ? 'asleep' : 'ready';
+      const state = turn && !turn.asleep ? 'hearing' : mouth.talking ? 'speaking' : floor !== 'free' ? 'thinking' : asleep ? 'asleep' : well ? 'ready' : 'trouble';
       return { state, asleep, mode, floor, online, needs, deaf, user: Math.max(0, Math.min(1, (20 * Math.log10(level + 1e-5) + 52) / 34)), voice: mouth.level };
     },
   };

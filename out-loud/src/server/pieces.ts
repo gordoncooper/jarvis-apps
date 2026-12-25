@@ -1,13 +1,14 @@
 // Cuts an answer, as it's being written, into pieces to speak one at a time. The voice sends nothing until a piece is
 // whole, so the first is a clause, cut as soon as one can stand alone; the rest are sentences, which sound better.
 
-const SHORT = /(?:^|\s)(?:Dr|Mr|Mrs|Ms|St|No|vs|approx|e\.g|i\.e|etc|[A-Z])\.$/;
-const JOINT = /^(?:and|but|so|or|because|which|that|when|if|while|with|from|for|to|in|at|on|as|than)$/i;
+// A full stop after these ends no sentence.
+const SHORT = /(?:^|\s)(?:Dr|Mr|Mrs|Ms|St|Mt|No|Prof|Jr|Sr|Inc|vs|approx|etc|Jan|Feb|Mar|Apr|Aug|Sept?|Oct|Nov|Dec|(?:[A-Za-z]\.)*[A-Za-z])\.$/;
 
 function sentenceEnd(text: string): number {
   for (const match of text.matchAll(/[.!?…]+["'”’)]*(?=\s)|\n/g)) {
-    const end = match.index! + match[0].length;
-    if (match[0] === "\n" ? !/^\s*(?:[-*•]|\d{1,2}[.)]|#+)?\s*$/.test(text.slice(0, end)) : !SHORT.test(text.slice(0, end)) && !/^\s*\d{1,2}\.$/.test(text.slice(0, end))) return end;
+    const end = match.index! + match[0].length, before = text.slice(0, end);
+    // The mark of a list isn't a sentence, with its line's end or without.
+    if (match[0] === "\n" ? !/^\s*(?:[-*•]|\d{1,2}[.)]|#+)?\s*$/.test(before) : !SHORT.test(before) && !/^\s*\d{1,2}\.$/.test(before)) return end;
   }
   return 0;
 }
@@ -20,13 +21,23 @@ function clauseEnd(text: string, least: number): number {
   return 0;
 }
 
-// No comma in sight: stop before a word that starts something new, or at the last before it gets too long.
+// No comma in sight: stop before a word that starts something new, or at the last before it gets too long, but never
+// after a number ("twenty | to twenty-five") or a word that leans on the next ("runs out of | fuel").
+const FRESH = /^(?:and|but|so|or|because|which|when|if|while)$/i, JOINT = /^(?:that|with|from|for|to|in|at|on|as|than)$/i;
+const OPENS = /^\s+(?:the|an?|my|your|his|her|our|their|its|this|these|those|it|you|we|they|he|she|there|\d+)\s/i;
+const NUMBER = /(?:\d\S*|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty(?:-\w+)?|hundred|thousand|half))\s+$/i;
+const LEANS = /\b(?:the|an?|my|your|his|her|our|their|its|this|these|of|to|for|with|from|in|at|on|as|by|and|or|very|about)$/i;
 function wordEnd(text: string, words: number, most: number): number {
   let count = 0, end = 0;
   for (const match of text.matchAll(/\S+(?=\s)/g)) {
-    if (count >= words && JOINT.test(match[0])) return match.index!;
-    end = match.index! + match[0].length;
-    if (++count >= most) return end;
+    const at = match.index!, before = text.slice(0, at);
+    if (count >= words && !NUMBER.test(before)) {
+      if (FRESH.test(match[0])) return at;
+      // Whether "for" starts something shows in the word after it.
+      if (JOINT.test(match[0])) { if (!/^\s+\S+\s/.test(text.slice(at + match[0].length))) return 0; if (OPENS.test(text.slice(at + match[0].length))) return at; }
+    }
+    if (!LEANS.test(text.slice(0, at + match[0].length))) end = at + match[0].length;
+    if (++count >= most && end) return end;
   }
   return 0;
 }
