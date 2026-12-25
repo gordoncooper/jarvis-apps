@@ -95,7 +95,7 @@ export function sample(show: string): Api {
   };
   return {
     state,
-    compare: async (a, b) => compare(data(a), data(b), TASKS.map((t) => ({ hash: t.id, kind: t.kind })), { a: count('a'), b: count('b'), neither: count('neither'), left: TASTED.length - picks.size, of: TASTED.length }),
+    compare: async (a, b) => compare(data(a), data(b), TASKS.map((t) => ({ hash: t.id, kind: t.kind })), { a: count('a'), b: count('b'), neither: count('neither'), left: TASTED.length - picks.size, of: show === 'stopped' ? TASTE.length : TASTED.length }),
     lines: async () => lines(),
     detail: async (_a, _b, hash) => {
       const line = lines().find((l) => l.hash === hash)!, t = TASKS.find((x) => x.id === hash)!;

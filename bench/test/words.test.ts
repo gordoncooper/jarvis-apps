@@ -32,7 +32,8 @@ test('values that llama-cpp takes, from the id or from where the cache put the f
   expect(repoOf(model('someone/Heron-9B-GGUF:Q4_K_M'))).toBe('someone/Heron-9B-GGUF:Q4_K_M');
   expect(repoOf(model('heron', { path: '/models/models--someone--Heron-9B-GGUF/snapshots/abc123/Heron-9B-Q4_K_M.gguf' }))).toBe('someone/Heron-9B-GGUF:Q4_K_M');
   expect(repoOf(model('heron.gguf', { path: '/models/heron.gguf' }))).toBeNull();
-  expect(valuesFor(model('a/b:Q4', { context: 8192, slots: 2 }))).toEndWith('LLAMA_ARG_HF_REPO: a/b:Q4\n            LLAMA_ARG_CTX_SIZE: "8192"');
+  expect(repoOf(model('someone/Heron-9B'))).toBeNull(); // as another server names it: not a repository llama.cpp reads
+  expect(valuesFor(model('a/b:Q4', { context: 8192, slots: 2, build: 'v1.2.0' }))).toEndWith('LLAMA_ARG_HF_REPO: a/b:Q4\n            LLAMA_ARG_CTX_SIZE: "8192"');
 });
 
 describe('the verdict', () => {
@@ -73,6 +74,16 @@ describe('the verdict', () => {
     const says = (t: Tally) => compare(run(1, 'Heron', 60, 1), run(2, 'Kestrel', 60, 1), tasks, t).taste.says;
     expect([says({ a: 0, b: 13, neither: 0, left: 3, of: 16 }), says({ a: 3, b: 13, neither: 0, left: 0, of: 16 }), says({ a: 4, b: 12, neither: 0, left: 0, of: 16 })]).toEqual(['close', 'b', 'close']);
   });
+  test('a run is called what the rest of the page calls it', () => {
+    const three = [1, 2, 3].map((id) => run(id, 'Heron', 60 + 10 * id, 1)), c = compare(three[1]!, three[2]!, tasks, none, namesOf(three));
+    expect([c.a.name, c.b.name]).toEqual(['Heron, run 2', 'Heron, run 3']);
+  });
+  test('a server that doesn’t say whether its model sees isn’t said to be blind', () => {
+    const marks = { p: [true] }, all = [...tasks, { hash: 'p', kind: 'image' as const }], quiet = run(2, 'Kestrel', 60, 1);
+    const note = (vision?: boolean) => { const a = run(1, 'Heron', 60, 1); return compare({ ...a, marks: { ...a.marks, ...marks } }, { ...quiet, model: { ...quiet.model, vision } }, all, none).verdict.notes[0]; };
+    expect(note(false)).toStartWith('Kestrel can’t read pictures, and Heron can.');
+    expect(note()).toStartWith('Kestrel’s server doesn’t say it can read pictures, and Heron can.');
+  });
   test('a length only one of them managed favours nobody', () => {
     const base = run(1, 'Heron', 60, 1), slow = { size: 'long' as const, turn: 'new' as const, first: 9, pace: 3, thinking: 0, reread: false, clock: 'felt' as const };
     const c = compare({ ...base, timings: [...base.timings, slow, slow] }, run(2, 'Kestrel', 60, 1, { noRoom: ['long'] }), tasks, none);
@@ -104,6 +115,13 @@ test('your own checks: numbers and times however they are written, other things 
   expect(found('Use 3.5 cups.', '5')).toBe(false);
   expect(found('Use 1,500 g.', '500')).toBe(false);
   expect(found('Room B12', '12')).toBe(false);
+  expect(found('It’s 5 degrees out.', '-5')).toBe(false);
+  expect(found('It’s -5 degrees out.', '-5')).toBe(true);
+  expect(found('It’s minus five out.', '-5')).toBe(true);
+  expect(found('It’s -5 degrees out.', '5')).toBe(false);
+  for (const said of ['50%', '50 %', 'about 50 per cent', 'Fifty percent of it']) expect([said, found(said, '50%'), found(said, '50 per cent')]).toEqual([said, true, true]);
+  expect(found('50 people, 20% of them late', '50%')).toBe(false);
+  expect(found('Take 50% off the price.', '50% of the guests')).toBe(false);
   expect(ownCheck({ holds: ['12'], lacks: ['maybe'] })({ text: '12, maybe', calls: [] })).toEqual({ ok: false, why: 'It said “maybe”.' });
   expect(ownCheck({ holds: [], lacks: ['x'] })({ text: '', calls: [] }).ok).toBe(false);
   expect(readOwn({ prompt: ' a ', holds: [' b ', '', 3], lacks: 'no' })).toEqual({ prompt: 'a', holds: ['b'], lacks: [] });

@@ -87,7 +87,7 @@ export function own(api: Api, changed: (s: State) => void): { el: HTMLElement; u
   };
   return { update, el: h('section.own', { 'aria-labelledby': 'oh' }, h('div.wrap',
     h('div.left', h('h2', { id: 'oh' }, 'Your own tasks'),
-      h('p.b', 'Paste something you’d really ask, and what a right answer has to hold. It counts like any other question, from the next run on.'), mine),
+      h('p.b', 'Paste something you’d really ask, and what a right answer has to hold. It counts like any other question once both have been asked it.'), mine),
     h('div.right.form',
       field('The prompt', '', prompt), field('A right answer holds', 'one thing a line, or two ways to say it as navy | dark blue', holds), field('and doesn’t say', 'one a line, if anything', lacks),
       field('Try your check', 'type an answer to see how it would be marked', tryIt), said, press('Add this task', add)))) };

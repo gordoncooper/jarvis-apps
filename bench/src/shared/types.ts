@@ -66,7 +66,8 @@ export interface ModelFacts {
   slots?: number;
   path?: string;
   build?: string;
-  vision: boolean;
+  /** Whether it can be shown a picture. Left out when the server doesn't say, and then it isn't. */
+  vision?: boolean;
   /** A short mark of its sampling defaults and chat template. */
   settings?: string;
   /** One of several on a server that loads models as they're asked for. */

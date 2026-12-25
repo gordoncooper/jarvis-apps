@@ -51,7 +51,7 @@ export async function time(size: Size, run: number, round: number, same: number,
   let best: { rows: TimingRow[]; delay: number } | null = null;
   const said = async (chat: Msg[]) => {
     const s = await askIt(chat);
-    if (!s.text.trim()) throw new NoAnswer('refused', 'It never got to an answer.');
+    if (!s.text.trim()) throw new NoAnswer('no use', 'It never got to an answer.');
     return s;
   };
   for (let go = 0; go < TRIES; go++) {
@@ -75,6 +75,6 @@ export async function time(size: Size, run: number, round: number, same: number,
     const forgot = size !== 'short' && remembered(then) !== null && remembered(then)! < 0.5;
     if (!heldUp(first) && !heldUp(then) && !forgot) break;
   }
-  if (!best) throw new NoAnswer('refused', 'The server says it had already read a chat it can’t have seen.');
+  if (!best) throw new NoAnswer('no use', 'The server says it had already read a chat it can’t have seen.');
   return best.rows;
 }

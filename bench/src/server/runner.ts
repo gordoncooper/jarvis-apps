@@ -1,5 +1,6 @@
 // The one worker: one question at a time, politely, until the run is done or someone stops it.
 import { join } from 'node:path';
+import { shortName } from '../shared/names';
 import type { ModelFacts } from '../shared/types';
 import { newChat } from '../tasks/speed';
 import { ask, look, NoAnswer, sameModel, working, type Question, type Said } from './models';
@@ -91,18 +92,18 @@ export class Runner {
     const job = this.store.job()!, tried = this.done(job.runs);
     this.warm.clear();
     let unanswered = 0;
-    /** What went unanswered since the last answer. Three in a row is about the server, not the model. */
-    const streak: Step[] = [];
+    /** By run, what its server gave no answer to since its last one. Three in a row is about the server, not the model. */
+    const streaks = new Map(job.runs.map((id): [number, Step[]] => [id, []]));
     // Worked out again whenever a round ends: a router may only say that a model sees once it has loaded it.
     for (let todo; (todo = this.steps(job).filter((s) => !tried.has(keyOf(s)))).length; ) for (const step of todo) {
       tried.add(keyOf(step));
-      const run = this.store.run(step.run)!;
+      const run = this.store.run(step.run)!, streak = streaks.get(run.id)!;
       for (let tries = 1; ; tries++) {
         await this.ready(run, step);
         await this.quiet(run, step);
-        await this.wakeModel(run);
         this.set(step, null);
         try {
+          await this.wakeModel(run);
           await this.take(run, step);
           this.warm.set(run.id, Date.now());
           streak.length = 0;
@@ -111,8 +112,8 @@ export class Runner {
           this.stopper.signal.throwIfAborted();
           if (!(e instanceof NoAnswer)) throw e;
           if (e.why === 'again' && tries < TRIES) { await this.sleep(this.pause); continue; }
-          if (e.why !== 'too long') streak.push(step);
-          if (streak.length >= TRIES) return this.giveUp(job, streak, e.message);
+          if (e.why === 'again' || e.why === 'refused') streak.push(step);
+          if (streak.length >= TRIES) return this.giveUp(job, run, streak, e.message);
           // What the server refused stays refused. What it failed on is left unasked, for the next start.
           if (e.why === 'again') unanswered++;
           else this.refused(run, step, e);
@@ -131,9 +132,9 @@ export class Runner {
       this.store.addTimings((['new', 'then'] as const).map((turn) => ({ ...none, turn, clock: why, at })));
     } else this.store.addAnswer({ run: run.id, hash: step.hash, pass: step.pass, text: '', calls: [], end: e.message, thought: 0, fail: why, ms: 0, tokens: null, at });
   }
-  private giveUp(job: Job, streak: Step[], why: string) {
+  private giveUp(job: Job, run: RunRow, streak: Step[], why: string) {
     for (const s of streak) this.store.forget(s.what === 'speed' ? { run: s.run, size: s.size, round: s.round } : { run: s.run, hash: s.hash, pass: s.pass });
-    this.store.setJob({ ...job, state: 'stopped', note: `The server gave no answer to ${streak.length} questions in a row: “${why}”` });
+    this.store.setJob({ ...job, state: 'stopped', note: `${shortName(run.model.id)}’s server gave no answer to ${streak.length} questions in a row: “${why}”` });
   }
 
   /** Wait until the server answers and holds the model this run is about. */
@@ -171,14 +172,9 @@ export class Runner {
    */
   private async wakeModel(run: RunRow) {
     if (this.turn.get(run.where) === run.id && Date.now() - (this.warm.get(run.id) ?? 0) < COLD) return;
-    try {
-      for (let i = 0; i < 2; i++) {
-        const said = await this.ask(run, { messages: newChat('short', crypto.randomUUID()), most: 8, seed: 1 });
-        if (i) this.opening.set(run.id, said.prompt?.remembered ?? 0);
-      }
-    } catch (e) {
-      this.stopper.signal.throwIfAborted();
-      if (!(e instanceof NoAnswer)) throw e;
+    for (let i = 0; i < 2; i++) {
+      const said = await this.ask(run, { messages: newChat('short', crypto.randomUUID()), most: 8, seed: 1 });
+      if (i) this.opening.set(run.id, said.prompt?.remembered ?? 0);
     }
     this.turn.set(run.where, run.id);
     this.warm.set(run.id, Date.now());

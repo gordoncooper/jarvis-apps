@@ -15,7 +15,7 @@ export interface Seat {
 }
 export interface RunInfo {
   id: number; name: string; model: ModelFacts; started: number;
-  /** Where its model is now, if a server still holds it. */
+  /** Where its model is now, if a server still holds it. A server that holds several doesn't say which one you run. */
   now: SeatName | null;
   /** Questions answered, and passes begun. */
   answered: number; passes: number;

@@ -10,7 +10,7 @@ export function taste(c: Comparison, api: Api, changed: () => void): HTMLElement
   if (!total) return null;
   const place = h('div.right'), say = h('p.asked'), section = h('section.taste', { 'aria-labelledby': 'th' });
   let on: 'first' | 'second' = 'first', busy = false;
-  const done = left === 0;
+  const done = left === 0, whole = total >= c.taste.of;
 
   const show = (q: Blind | null) => {
     if (!q) return changed();
@@ -46,7 +46,10 @@ export function taste(c: Comparison, api: Api, changed: () => void): HTMLElement
       h('div.three', pick('The first', 'first'), pick('Can’t choose', 'neither'), pick('The second', 'second')), note));
   };
 
-  if (done) {
+  if (done && !whole) {
+    put(section, h('div.wrap', h('div.left', h('h2', { id: 'th' }, 'You’ve judged all there are so far'),
+      h('p.b', `That’s ${total} of ${c.taste.of}. The rest come once both models have answered them, and the names stay out of it until then.`))));
+  } else if (done) {
     const says = c.taste.says, of = a + b, rail = h('div', { 'aria-hidden': 'true' }), glass = h('div.v', { 'aria-hidden': 'true' });
     sized(rail, (w) => put(rail, pegs(w, a, neither, b)));
     // The range of b's share of picks, as b's lead over a in 100.

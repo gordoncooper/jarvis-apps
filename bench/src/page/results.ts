@@ -76,7 +76,7 @@ export function kinds(c: Comparison): HTMLElement {
   const better = WHO.filter((w) => of(w).length).map((w) => `${c[w].name} is better at ${list(of(w).map((k) => KIND_NAMES[k.kind].name.toLowerCase()))}`);
   const scale = reach(50, c.kinds.flatMap((k) => (k.gap && !k.blind ? [k.gap] : [])));
   const row = (k: KindRow) => {
-    const { name, about } = KIND_NAMES[k.kind], shut = k.blind ? (k.blind === 'both' ? 'Neither can see pictures' : `${c[k.blind].name} can’t see pictures`) : 'Not measured';
+    const { name, about } = KIND_NAMES[k.kind], shut = k.blind ? (k.blind === 'both' ? 'Neither is said to see pictures' : c[k.blind].model.vision === false ? `${c[k.blind].name} can’t see pictures` : `${c[k.blind].name} may not see pictures`) : 'Not measured';
     const r = k.gap && outward(k.gap), measured = says(k) !== 'none', n = (x: number | null) => (x === null ? '' : String(Math.round(x)));
     const gap = Math.round(k.b ?? 0) - Math.round(k.a ?? 0), glass = h('span.v', { 'aria-hidden': 'true' });
     sized(glass, (w) => put(glass, vial(w, { scale, step: 20, minor: 10, range: measured ? { low: k.gap!.low, high: k.gap!.high } : null, shut, r: wide() ? 14 : 13 })));

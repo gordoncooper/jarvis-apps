@@ -47,7 +47,7 @@ export async function look(base: string, stop?: AbortSignal): Promise<Found> {
         params: count(m.meta?.n_params), bytes: count(m.meta?.size), quant: text(m.meta?.ftype) ?? text(props?.model_ftype),
         context: count(m.meta?.n_ctx) ?? count(props?.default_generation_settings?.n_ctx),
         slots: count(props?.total_slots), path: text(props?.model_path), build: text(props?.build_info),
-        vision: Array.isArray(sees) ? sees.includes('image') : props?.modalities?.vision === true,
+        vision: Array.isArray(sees) ? sees.includes('image') : props?.modalities?.vision,
         settings: settings(props), router: router || undefined,
       });
     }
@@ -95,9 +95,12 @@ export interface Said {
   crowded?: boolean;
 }
 
-/** Why there's no answer. `again` is worth another try: the server is loading, restarting or gone for now. */
+/**
+ * Why there's no answer. `again` is worth another try: the server is loading, restarting or gone for now. `no use` is an
+ * answer that can't be timed, which says nothing against the server.
+ */
 export class NoAnswer extends Error {
-  constructor(readonly why: 'again' | 'too long' | 'refused', message: string) { super(message); }
+  constructor(readonly why: 'again' | 'too long' | 'refused' | 'no use', message: string) { super(message); }
 }
 
 export interface Question { messages: Msg[]; tools?: Tool[]; image?: string; most: number; seed: number }

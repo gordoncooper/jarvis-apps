@@ -58,7 +58,7 @@ export class Bench {
         }),
       };
     };
-    const labels = namesOf(runs), now = (r: RunRow) => SEATS.find((s) => r.where === this.where[s] && held[s].some((m) => sameModel(r.model, m))) ?? null;
+    const labels = namesOf(runs), now = (r: RunRow) => SEATS.find((s) => r.where === this.where[s] && held[s].length === 1 && sameModel(r.model, held[s][0]!)) ?? null;
     return {
       seats: { baseline: seat('baseline'), candidate: seat('candidate') },
       runs: runs.map((r) => ({ id: r.id, name: labels.get(r.id)!, model: r.model, started: r.started, now: now(r), ...this.store.tally(r.id) })),
@@ -205,7 +205,7 @@ export class Bench {
   }
 
   compare(a: number, b: number): Comparison {
-    return compare(this.data(a), this.data(b), askedWith(this.store.own()).map((t) => ({ hash: t.hash, kind: t.task.kind })), this.tally(a, b));
+    return compare(this.data(a), this.data(b), askedWith(this.store.own()).map((t) => ({ hash: t.hash, kind: t.task.kind })), this.tally(a, b), namesOf(this.store.runs()));
   }
 
   lines(a: number, b: number): Line[] {
@@ -226,14 +226,15 @@ export class Bench {
 
   // -------------------------------------------------------------- blind taste
 
+  private said = (run: number) => new Map(this.store.answers(run).map((r) => [r.hash, r.text.trim()]));
   private tastes(a: number, b: number) {
-    const said = (run: number) => new Map(this.store.answers(run).filter((r) => r.text.trim()).map((r) => [r.hash, r.text]));
-    const [x, y] = [said(a), said(b)], picked = new Map(this.store.picks(a, b).map((p) => [p.hash, p.pick === a ? 'a' : p.pick === b ? 'b' : 'neither']));
-    return TASTED.filter((t) => x.has(t.hash) && y.has(t.hash)).map((t) => ({ ...t, a: x.get(t.hash)!, b: y.get(t.hash)!, pick: picked.get(t.hash) }));
+    const [x, y] = [this.said(a), this.said(b)], picked = new Map(this.store.picks(a, b).map((p) => [p.hash, p.pick === a ? 'a' : p.pick === b ? 'b' : 'neither']));
+    return TASTED.filter((t) => x.get(t.hash) && y.get(t.hash)).map((t) => ({ ...t, a: x.get(t.hash)!, b: y.get(t.hash)!, pick: picked.get(t.hash) }));
   }
   private tally(a: number, b: number): Tally {
-    const all = this.tastes(a, b), of = (p?: string) => all.filter((t) => t.pick === p).length;
-    return { a: of('a'), b: of('b'), neither: of('neither'), left: of(undefined), of: TASTED.length };
+    const all = this.tastes(a, b), of = (p?: string) => all.filter((t) => t.pick === p).length, [x, y] = [this.said(a), this.said(b)];
+    // A request that one of them answered with nothing can't be judged, and nobody waits for it.
+    return { a: of('a'), b: of('b'), neither: of('neither'), left: of(undefined), of: TASTED.filter((t) => x.get(t.hash) !== '' && y.get(t.hash) !== '').length };
   }
   /** Which answer is shown first: a coin toss that comes out the same each time, so a reload doesn't swap them. */
   private swapped = (hash: string, a: number, b: number) => (Bun.hash(`${hash}/${Math.min(a, b)}/${Math.max(a, b)}`) % 2n === 1n) !== a > b;

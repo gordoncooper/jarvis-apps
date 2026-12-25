@@ -75,7 +75,7 @@ async function show(s: State) {
     else {
       section('kinds', key, () => kinds(c));
       section('speed', c.speed, () => speed(c));
-      section('taste', [pair, judged], () => taste(c, api, () => { result = null; void refresh(); }));
+      section('taste', [pair, judged, c.taste.of, c.a.name, c.b.name], () => taste(c, api, () => { result = null; void refresh(); }));
       section('values', [pair, c.verdict.run], () => values(c));
     }
     section('every', key, () => lines(c, all, api));

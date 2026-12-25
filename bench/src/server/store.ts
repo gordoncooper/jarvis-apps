@@ -70,7 +70,9 @@ export class Store {
     for (const copy of [null, ...copies]) {
       if (copy) {
         console.error(`bench.db can't be read: going back to ${copy}`);
-        for (const end of ['', '-journal']) if (existsSync(this.file + end)) renameSync(this.file + end, `${this.file}.unreadable-${Date.now()}${end}`);
+        let n = Date.now();
+        while (existsSync(`${this.file}.unreadable-${n}`)) n++;
+        for (const end of ['', '-journal']) if (existsSync(this.file + end)) renameSync(this.file + end, `${this.file}.unreadable-${n}${end}`);
         copyFileSync(join(this.dir, 'copies', copy), this.file);
       }
       const db = this.whole(copies.length > 0);

@@ -143,6 +143,14 @@ try {
       await settled();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${show || 'better'} fits ${width} px`);
       await shot(`sample-${show || 'better'}-${width}`, { fullPage: false });
+      if (show === 'stopped') {
+        for (let left = 3; left > 0; left--) {
+          await taste.getByText(`${left} request${left === 1 ? '' : 's'} to go`).waitFor();
+          await taste.getByRole('button', { name: 'The first' }).click();
+        }
+        await taste.getByRole('heading', { name: 'You’ve judged all there are so far' }).waitFor();
+        assert.doesNotMatch(await taste.innerText(), /Heron|Kestrel/, 'no names before the last of the sixteen');
+      }
     }
   }
   assert.deepEqual(said, [], 'the console is quiet on the sample too');

@@ -5,10 +5,11 @@ import type { Check, Task } from './types';
 export interface OwnTask { id: number; prompt: string; holds: string[]; lacks: string[] }
 
 const NUMBER = /^[£$€]?-?\d[\d,]*(?:\.\d+)?$/;
+const PER_CENT = /^\d[\d,]*(?:\.\d+)?\s*(?:%|per ?cent)$/i;
 const TIME = /^\d{1,2}(?::\d{2}\s*(?:[ap]\.?m\.?)?|(?:\.\d{2})?\s*[ap]\.?m\.?)$/i;
 /**
- * Whether the answer holds one thing. A time, a date or a number is found however it's written; anything, those too, as
- * the same whole words.
+ * Whether the answer holds one thing. A time, a date, a number or a percentage is found however it's written; anything,
+ * those too, as the same whole words.
  */
 export function found(answer: string, thing: string): boolean {
   return thing.split('|').map((w) => w.trim()).filter(Boolean).some((w) => {
@@ -16,14 +17,19 @@ export function found(answer: string, thing: string): boolean {
     if (TIME.test(w)) { const want = times(w)[0] ?? []; return times(answer).some((t) => t.some((m) => want.includes(m))); }
     // numbers() leaves out the ones in dates, but a year may be just what was asked for. The 5 in 3.5 never is.
     if (NUMBER.test(w)) {
-      const alone = new RegExp(`(?<![\\p{L}\\p{N}.,])${w.replace(/[^\w.,]/g, '').replaceAll('.', '\\.')}(?![\\p{L}\\p{N}]|[.,]\\d)`, 'u');
-      return numbers(answer).some((n) => Math.abs(n - numbers(w)[0]!) < 1e-9) || alone.test(plain(answer));
+      const alone = /^\d+$/.test(w) && new RegExp(`(?<![\\p{L}\\p{N}.,-])${w}(?![\\p{L}\\p{N}]|[.,]\\d)`, 'u').test(plain(answer));
+      const said = w.includes('-') ? answer.replace(/\b(?:minus|negative) /gi, '-') : answer;
+      return alone || numbers(said).some((n) => same(n, numbers(w)[0]!));
     }
+    // The last number before each "%" or "per cent".
+    if (PER_CENT.test(w)) return plain(answer).split(/\s*(?:%|\bper ?cent\b)/i).slice(0, -1).some((before) => same(numbers(before).at(-1)!, numbers(w)[0]!));
     const day = dates(w)[0];
     return !!day && !/[^\p{L}\p{N}\s,./-]/u.test(w) && w.split(/\s+/).length <= 5 &&
       dates(answer).some((d) => d[1] === day[1] && d[2] === day[2] && (!d[0] || !day[0] || d[0] === day[0]));
   });
 }
+
+const same = (x: number, y: number) => Math.abs(x - y) < 1e-9;
 
 export const ownCheck = (t: Pick<OwnTask, 'holds' | 'lacks'>): Check => (a) => {
   if (!plain(a.text)) return { ok: false, why: 'It gave no answer.' };

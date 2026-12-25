@@ -1,10 +1,10 @@
 // The worker against stand-ins whose skill, speed and habits are known.
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Bench } from '../src/server/bench';
-import { ROUNDS } from '../src/server/plan';
+import { askedWith, plan, ROUNDS, TASTED } from '../src/server/plan';
 import { Runner } from '../src/server/runner';
 import { Store } from '../src/server/store';
 import { SIZES } from '../src/shared/types';
@@ -89,6 +89,8 @@ describe('a verdict', () => {
     expect((await r.b.state()).runs.length).toBe(1);
     expect((await r.b.state()).seats.baseline.models.map((m) => m.asks.left[1])).toEqual([0, ALL - PICTURES]);
     await measured(r, { ...once, baseline: small, candidate: big } as never);
+    // Nobody has said which of a router's models is the one you run, so neither is called that.
+    expect((await r.b.state()).runs.map((x) => x.now)).toEqual([null, null]);
     expect((await r.b.state()).runs.map((x) => [x.name, x.answered])).toEqual([['One 9B Q8_0', PASS + TASTE.length], ['One 9B Q4_K_M', PASS + TASTE.length]]);
   }, 60_000);
 });
@@ -220,6 +222,25 @@ describe('manners', () => {
       expect(r.store.answered(1).length).toBe(PASS + TASTE.length);
     }, 60_000);
 
+  for (const state of ['failing', 'refusing'] as const)
+    test(`beside a good server, one that is ${state} everything still stops the run, and is named`, async () => {
+      const good = server({ name: 'x/Heron-9B' }), bad = server({ name: 'x/Kestrel-30B', state }), r = bench(folder(), good.where, bad.where);
+      await measured(r);
+      expect(r.store.job()).toMatchObject({ state: 'stopped' });
+      expect(r.store.job()!.note).toStartWith('Kestrel 30B’s server gave no answer to 3 questions in a row');
+      expect([r.store.answers(2), r.store.timings(2)]).toEqual([[], []]);
+      expect(good.seen.length).toBeLessThan(12);
+      bad.is.state = 'ready';
+      await r.b.resume();
+      await finished(r);
+      expect([1, 2].map((id) => r.store.answered(id).length)).toEqual([PASS + TASTE.length, PASS + TASTE.length]);
+    }, 60_000);
+
+  test('pictures are never asked three in a row, so a server that only refuses those isn’t taken for a dead one', () => {
+    const steps = plan([{ id: 1, where: 'x', model: { id: 'x', vision: true } }], 3, askedWith([])), pictures = new Set(askedWith([]).filter((t) => t.task.image).map((t) => t.hash));
+    expect(steps.map((s) => (s.what === 'task' && pictures.has(s.hash) ? 'p' : '-')).join('')).not.toContain('ppp');
+  });
+
   test('a server that never takes a question isn’t marked at all', async () => {
     const s = server({ state: 'refusing' }), r = bench(folder(), s.where);
     await measured(r);
@@ -249,6 +270,18 @@ describe('timing', () => {
     const { rows } = await timed({ preamble: 500, thinks: 60 });
     expect(rows.filter((t) => t.turn === 'new' && t.clock === 'felt').length).toBe(SPEED);
     expect(rows.filter((t) => t.size === 'short').every((t) => t.first > 0)).toBe(true);
+  }, 60_000);
+  test('a server that stumbles as it’s woken is woken again, and nothing is lost', async () => {
+    const s = server({ preamble: 26, stumbles: 1 }), r = bench(folder(), s.where);
+    await r.b.start(once);
+    await until(() => r.store.timings(1).length >= 2 * SPEED);
+    expect(r.store.timings(1).filter((t) => t.clock !== 'felt')).toEqual([]);
+  }, 60_000);
+  test('a model that thinks until it runs out of room isn’t taken for a dead server', async () => {
+    const s = server({ thinks: 5000, writes: 60_000 }), r = bench(folder(), s.where);
+    await r.b.start(once);
+    await until(() => r.store.answered(1).length > 3);
+    expect(r.store.job()!.state).toBe('going');
   }, 60_000);
   test('waiting and pace come out as the stand-in was set', async () => {
     const { rows } = await timed({ reads: 50_000, writes: 1000, wobble: 0 });
@@ -328,6 +361,12 @@ describe('blind taste and your own tasks', () => {
     expect(firsts).toBeLessThan(n - 2);
     expect(r.b.compare(1, 2).taste).toMatchObject({ a: 0, b: n, left: 0, says: 'b' });
     expect(r.b.compare(2, 1).taste).toMatchObject({ a: n, b: 0, left: 0, says: 'a' });
+    // One that got no answer can't be judged, and one not asked yet still has to be.
+    const [x, y] = r.store.answers(1).filter((a) => TASTED.some((t) => t.hash === a.hash));
+    r.store.addAnswer({ ...x!, text: '' });
+    expect(r.b.compare(1, 2).taste).toMatchObject({ left: 0, of: TASTE.length - 1 });
+    r.store.forget(y!);
+    expect(r.b.compare(1, 2).taste).toMatchObject({ b: TASTE.length - 2, left: 0, of: TASTE.length - 1, says: 'close' });
   }, 60_000);
 
   test('a task you add is asked next time, alone; mended, its answer is marked again; removed, it counts for nothing', async () => {
@@ -380,6 +419,21 @@ describe('what is kept', () => {
         expect(readdirSync(dir).filter((f) => /unreadable-\d+$/.test(f)).length).toBe(time);
       }
     });
+  test('with the newest copy bad too, both bad files are kept', () => {
+    for (let i = 0; i < 20; i++) {
+      const dir = folder(), store = stocked(dir);
+      store.copy(new Date(2027, 0, 1));
+      store.addRun('baseline', 'x:1', { id: 'newer', vision: false });
+      store.copy(new Date(2027, 0, 2));
+      store.close();
+      writeFileSync(join(dir, 'bench.db'), 'bad one');
+      writeFileSync(join(dir, 'copies', readdirSync(join(dir, 'copies')).sort().at(-1)!), 'bad two');
+      const back = new Store(dir);
+      expect(ids(back)).toEqual(['kept']);
+      back.close();
+      expect(readdirSync(dir).filter((f) => /unreadable-\d+$/.test(f)).map((f) => readFileSync(join(dir, f), 'utf8')).sort()).toEqual(['bad one', 'bad two']);
+    }
+  });
   test('a database that is only locked is waited for, never replaced', async () => {
     const dir = folder(), store = stocked(dir);
     store.copy(new Date(2027, 0, 1));

@@ -27,7 +27,8 @@ export function namesOf(all: { id: number; model: ModelFacts }[]): Map<number, s
 
 /** owner/repository:quant, as llama-server's -hf takes it: from the model's id, or from where its cache put the file. */
 export function repoOf(m: ModelFacts): string | null {
-  if (/^[\w.-]+\/[\w.-]+(?::[\w.-]+)?$/.test(m.id) && !/^\.|\.gguf$/i.test(m.id)) return m.id;
+  // Other servers name models owner/name too, after repositories that llama.cpp can't read.
+  if (/^[\w.-]+\/[\w.-]+(?::[\w.-]+)?$/.test(m.id) && !/^\.|\.gguf$/i.test(m.id) && (m.build || /gguf/i.test(m.id))) return m.id;
   const cached = m.path?.match(/models--([\w.-]+?)--([\w.-]+)\/snapshots\/[^/]+\/(?:.*\/)?([^/]+)\.gguf$/i);
   if (!cached) return null;
   const quant = cached[3]!.replace(/-\d{5}-of-\d{5}$/, '').match(QUANT)?.[0].slice(1);

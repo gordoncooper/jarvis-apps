@@ -25,6 +25,8 @@ export interface Nature {
   /** Something in between holds each answer until it's whole, as a queue in front of the server may. */
   holds: boolean;
   state: 'ready' | 'loading' | 'failing' | 'refusing';
+  /** How many chats it fails before it finds its feet. */
+  stumbles: number;
   /** Milliseconds before it answers anything but a chat. */
   dawdles: number;
   /** Tokens its template puts before every chat. */
@@ -41,7 +43,7 @@ export interface Nature {
 }
 const USUAL: Nature = {
   name: 'someone/Heron-9B-GGUF:Q4_K_M', skill: 1, reads: 200_000, writes: 20_000, thinks: 0, wobble: 0.04, context: 32768, slots: 1,
-  vision: true, remembers: true, holds: false, state: 'ready', dawdles: 0, preamble: 6, tags: false, temperature: 0.8, bare: false, models: [], adds: '',
+  vision: true, remembers: true, holds: false, state: 'ready', stumbles: 0, dawdles: 0, preamble: 6, tags: false, temperature: 0.8, bare: false, models: [], adds: '',
 };
 
 /** The same number between 0 and 1 for the same words. */
@@ -89,7 +91,7 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
     const q = (await req.json()) as { model: string; messages: Msg[]; seed: number; max_tokens: number; tools?: unknown[] };
     if (is.models.includes(q.model) && q.model !== is.name) { is.name = q.model; memory = ''; }
     if (is.state === 'loading') return error(503, 'unavailable_error', 'Loading model');
-    if (is.state === 'failing') return error(500, 'server_error', 'something broke');
+    if (is.state === 'failing' || is.stumbles-- > 0) return error(500, 'server_error', 'something broke');
     if (is.state === 'refusing') return error(422, 'invalid_request_error', 'stream_options: extra fields not permitted');
     seen.push({ messages: q.messages, at: Date.now() });
     const said = flat(q.messages as never), prompt = '#'.repeat(4 * is.preamble) + said, all = tokens(prompt) + tokens(JSON.stringify(q.tools ?? ''));

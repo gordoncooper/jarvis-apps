@@ -26,7 +26,7 @@ export interface RunData {
   noRoom: Size[];
 }
 export interface TaskInfo { hash: string; kind: Kind }
-/** Picks so far, and how many requests there are to judge in a whole run. */
+/** Picks so far, `left` to judge now, and `of` in a whole run. */
 export interface Tally { a: number; b: number; neither: number; left: number; of: number }
 
 export interface Side { id: number; name: string; model: ModelFacts; right: number | null; passes: { least: number; most: number } }
@@ -89,8 +89,8 @@ const against = (one: number, other: number) => {
   return `about ${say(one)} ${say(one) === '1' ? 'second' : 'seconds'}, not ${say(other)}`;
 };
 
-export function compare(a: RunData, b: RunData, tasks: TaskInfo[], picks: Tally): Comparison {
-  const named = namesOf(a.id === b.id ? [a] : [a, b]);
+/** `named` is what each run is called wherever else the page names it. */
+export function compare(a: RunData, b: RunData, tasks: TaskInfo[], picks: Tally, named = namesOf(a.id === b.id ? [a] : [a, b])): Comparison {
   const both = tasks.filter((t) => a.marks[t.hash]?.length && b.marks[t.hash]?.length);
   const pair = (t: TaskInfo) => ({ a: a.marks[t.hash]!, b: b.marks[t.hash]! });
   const side = (r: RunData): Side => {
@@ -177,7 +177,7 @@ function judge(c: Omit<Comparison, 'verdict'>, a: RunData, b: RunData): Verdict 
   }
   const blind = c.kinds.find((k) => k.kind === 'image')?.blind;
   if (blind === 'a' || blind === 'b')
-    notes.push(`${name[blind]} can’t read pictures, and ${name[other(blind)]} can. Questions with pictures are left out of both scores.`);
+    notes.push(`${(blind === 'a' ? A : B).model.vision === false ? `${name[blind]} can’t read pictures` : `${name[blind]}’s server doesn’t say it can read pictures`}, and ${name[other(blind)]} can. Questions with pictures are left out of both scores.`);
   if (c.taste.says !== 'close' && v.run && c.taste.says !== v.run)
     notes.push(`Your own picks went the other way: ${name[c.taste.says]}, ${c.taste[c.taste.says]} times out of ${c.taste.a + c.taste.b}.`);
   for (const [x, r] of [['a', a], ['b', b]] as const) {

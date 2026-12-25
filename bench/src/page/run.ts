@@ -77,7 +77,12 @@ export function start(s: State, go: (w: StartWish) => Promise<unknown>): HTMLEle
   const draw = () => {
     const all = picked(), n = all.reduce((t, m) => t + (chosen.again ? m.asks.all : m.asks.left)[chosen.passes]!, 0), whole = all.reduce((t, m) => t + m.asks.all[chosen.passes]!, 0);
     const [x, y] = all.map((m) => m.name), label = !n ? 'Nothing left to ask' : !y ? `Measure ${x}` : x === y ? `Compare the two ${x}s` : `Compare ${y} with ${x}`;
-    const el = press(label, () => go({ ...chosen }));
+    // Asked for once: left ticked, it would offer to ask everything a third time.
+    const el = press(label, async () => {
+      const wish = { ...chosen };
+      chosen.again = false;
+      try { await go(wish); } catch (e) { chosen.again = wish.again; throw e; }
+    });
     if (!n) el.querySelector('button')!.disabled = true;
     put(button, el);
     const each = chosen.passes === 1 ? 'ten minutes' : 'half an hour';
@@ -93,7 +98,8 @@ export function start(s: State, go: (w: StartWish) => Promise<unknown>): HTMLEle
   const body = seats.length
     ? !measured || fresh
       ? h('p.b', `Bench asks ${seats.length > 1 ? 'both models' : 'the model'} ${s.tasks} everyday questions, marks the answers and times them, then tells you which to run.` +
-        (seats.length > 1 ? '' : ' Only one model is within reach, so put another on the server afterwards and press this again: every run is kept.'))
+        (seats.length > 1 ? '' : s.seats[seats[0]!].models.length > 1 ? ' One at a time: choose another afterwards and press this again. Every run is kept.'
+          : ' Only one model is within reach, so put another on the server afterwards and press this again: every run is kept.'))
       : h('p.b', 'Everything is kept, so this asks only what’s new: a model that changed, a task you added, or more goes at each question.')
     : h('p.b', waiting ? 'The model server is still loading its model. This page looks again by itself.' : silent
       ? 'The model server doesn’t answer. Look at the app that serves it: this page tries again by itself.'
