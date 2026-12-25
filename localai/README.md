@@ -135,7 +135,7 @@ Transcription and embeddings on the card, speech on the CPU.
 ```yaml
   localai:
     version: v0.1.0
-    resources: {cpu: "4", memory: 8Gi}
+    resources: {cpu: "2", memory: 8Gi}
     grants:
       - gpu
       - internet
@@ -146,46 +146,48 @@ Transcription and embeddings on the card, speech on the CPU.
             localai:
               resources:
                 limits:
-                  cpu: "4"
+                  cpu: "2"
                   memory: 8Gi
       models:
         - name: chat
           backend: llama-cpp
           known_usecases: [chat]
           context_size: 8192
+          reasoning_effort: none
           parameters:
-            model: granite-4.2-3b/granite-4.2-3b-Q4_K_M.gguf
-          options: ["use_jinja:true"]
+            model: qwen3.5-2b/Qwen3.5-2B-Q4_K_M.gguf
+          options:
+            - use_jinja:true
           template:
             use_tokenizer_template: true
           function:
             grammar:
               disable: true
           download_files:
-            - filename: granite-4.2-3b/granite-4.2-3b-Q4_K_M.gguf
-              uri: https://huggingface.co/ibm-granite/granite-4.2-3b-GGUF/resolve/c40945d71cd90f249a56985e8155551a9188dc30/granite-4.2-3b-Q4_K_M.gguf
-              sha256: e0406663965846ae22a403456eb826ccce5f450840491f71952f18a7cb78e7d5
+            - filename: qwen3.5-2b/Qwen3.5-2B-Q4_K_M.gguf
+              uri: https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf
+              sha256: aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223
         - name: embeddings
           backend: llama-cpp
           known_usecases: [embeddings]
           embeddings: true
           context_size: 8192
           parameters:
-            model: embeddinggemma-2/embeddinggemma-2-Q8_0.gguf
+            model: qwen3-embedding-0.6b/Qwen3-Embedding-0.6B-Q8_0.gguf
           download_files:
-            - filename: embeddinggemma-2/embeddinggemma-2-Q8_0.gguf
-              uri: https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/bfcd298762cc34d0357ece5ebdd31791a3a374d8/embeddinggemma-2-Q8_0.gguf
-              sha256: 2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135
+            - filename: qwen3-embedding-0.6b/Qwen3-Embedding-0.6B-Q8_0.gguf
+              uri: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf
+              sha256: 06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439
         - name: transcribe
           backend: parakeet-cpp
           known_usecases: [transcript]
           parameters:
-            model: parakeet/tdt-0.6b-v3-f16.gguf
+            model: parakeet/tdt-0.6b-v3-q8_0.gguf
           options: ["vad_model:parakeet/silero-vad-f16.gguf"]
           download_files:
-            - filename: parakeet/tdt-0.6b-v3-f16.gguf
-              uri: https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/tdt-0.6b-v3-f16.gguf
-              sha256: 8ba47343e1e919895aca90e099150a01ed203ee0942d8ed31e27295efc5abb22
+            - filename: parakeet/tdt-0.6b-v3-q8_0.gguf
+              uri: https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/tdt-0.6b-v3-q8_0.gguf
+              sha256: 4d69a4a6683f4f2d952bad794c1357ca6eb628027695b4699c5a9ad4cd07d757
             - filename: parakeet/silero-vad-f16.gguf
               uri: https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/silero-vad-f16.gguf
               sha256: 8160489282352accc0e95925c2f6bf3d76fb8f7bccdce5c7e46808cb15e8443c
