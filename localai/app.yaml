@@ -150,14 +150,14 @@ spec:
                 LOCALAI_GENERATED_CONTENT_PATH: /tmp/generated
                 LOCALAI_RECLAIM_OUTPUTS_ENABLED: "true"
                 LOCALAI_RECLAIM_OUTPUTS_TTL: 1h
-                # Long prompts stay off the node's disk.
+                # What's said and asked stays off the disk: Kokoro logs each line it speaks, llama.cpp saves long prompts.
+                RUST_LOG: warn
                 LOCALAI_PROMPT_CACHE_DISK: "false"
                 # In MB. The default, 15, is eight minutes of 16 kHz WAV.
                 LOCALAI_UPLOAD_LIMIT: "100"
-                # Only the API is served.
+                # Only the API: no web page and its settings, galleries, add-ons, chats, knowledge base or MCP.
                 LOCALAI_DISABLE_WEBUI: "true"
                 LOCALAI_DISABLE_GALLERY_ENDPOINT: "true"
-                LOCALAI_DISABLE_RUNTIME_SETTINGS: "true"
                 LOCALAI_ADDONS_ENABLED: "false"
                 LOCALAI_DISABLE_CHATS: "true"
                 LOCALAI_DISABLE_COLLECTIONS: "true"

@@ -75,7 +75,7 @@ Transcription and embeddings on the card, speech on the CPU.
           backend: llama-cpp
           known_usecases: [embeddings]
           embeddings: true
-          context_size: 8192
+          context_size: 2048
           parameters:
             model: qwen3-embedding-0.6b/Qwen3-Embedding-0.6B-Q8_0.gguf
           download_files:
@@ -158,6 +158,7 @@ Transcription and embeddings on the card, speech on the CPU.
             model: qwen3.5-2b/Qwen3.5-2B-Q4_K_M.gguf
           options:
             - use_jinja:true
+            - cache_ram:1024
           template:
             use_tokenizer_template: true
           function:
@@ -171,7 +172,7 @@ Transcription and embeddings on the card, speech on the CPU.
           backend: llama-cpp
           known_usecases: [embeddings]
           embeddings: true
-          context_size: 8192
+          context_size: 2048
           parameters:
             model: qwen3-embedding-0.6b/Qwen3-Embedding-0.6B-Q8_0.gguf
           download_files:
