@@ -134,7 +134,7 @@ function work(A, r) {
   const provider = (a) => appOf(a.to[0].ns) || workloadOf(a.to[0]);
   const stopped = (ns) => nsPods(ns).some((p) => p.ready) && !nsPods(ns).some(live);
   const cut = (a) => (isSvc ? (a.svc ? a.svc === `${r.ns}/${r.name}` : a.to.every((p) => r.backs.includes(p))) : a.to.some((p) => p.ready) && !a.to.some(live));
-  const seen = new Map(), fits = (ns) => ns !== r.ns && !stopped(ns) && !seen.has(ns) && nsPods(ns).some((p) => p.phase !== 'Succeeded');
+  const seen = new Map(), fits = (ns) => ns !== r.ns && !stopped(ns) && !seen.has(ns) && nsPods(ns).some((p) => !p.done);
   let next = [];
   for (const ns of uniq(asks.filter(cut).map((a) => a.by))) if (fits(ns)) { seen.set(ns, `needs ${and(uniq(asks.filter((a) => a.by === ns && cut(a)).map(provider)))}`); next.push(ns); }
   for (let deep = 0; deep < 3 && next.length; deep++) {
