@@ -1,42 +1,103 @@
-# hermes-agent
+# hermes
 
-[Hermes Agent](https://github.com/NousResearch/hermes-agent) deployed through the upstream [`jyje/hermes-agent-helm`](https://github.com/jyje/hermes-agent-helm) chart under Pod Security `restricted` (`readOnlyRootFilesystem: true`, non-root uid `10000`, no `risky` grants).
+[Hermes Agent](https://github.com/NousResearch/hermes-agent), an agent with a web app, memory, tools and a task board. It runs from the community chart [`jyje/hermes-agent-helm`](https://github.com/jyje/hermes-agent-helm), non-root and with a read-only root filesystem. It asks for no risky grant.
 
-## Behaviour
+An env can run several copies side by side, each with its own web address, login, volumes and backups: say a chat bot, and a second Hermes that works through a board of coding tasks ([Two copies](#two-copies)).
 
-- **Model:** Declares `needs: [model]` and registers custom OpenAI-compatible provider `model` pointing at `${HERMES_MODEL_BASE_URL}` (populated from `http://${need_model:=model.invalid}/v1` via `extraEnv`, so changing the `model` grant updates the pod without re-seeding `config.yaml`), with `discover_models: true` and `key_env: OPENAI_API_KEY`.
-- **Webapp:** Enables the Hermes Webapp on port `9120` via the chart's native `webapp` block (`publicUrl: ${HERMES_WEBAPP_PUBLIC_URL}`, populated from `https://${app_host}` via `extraEnv`, and `/api/health` readiness probe). Reads an optional sealed Secret named `hermes-agent-webapp-secrets` via `extraEnvFrom` (`optional: true`), so the pod starts without one; seal `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`, `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD`, and `HERMES_DASHBOARD_BASIC_AUTH_SECRET` (plus any provider, Skills Hub `GITHUB_TOKEN`, or messenger tokens) into namespace `app-hermes-agent` to sign in. Without that Secret the gateway stays up under s6-overlay while the pod stays not Ready until the Webapp serves `/api/health` on port `9120`. To trust `X-Forwarded-Proto` / `X-Forwarded-For` from the cluster Gateway, set `webapp.trustedProxies` in your env's `values` (Jarvis's `app-web` NetworkPolicy restricts port `9120` to the Gateway pods).
-- **Browser:** Configures container-safe flags (`--no-sandbox`, `--disable-dev-shm-usage`) so the image's bundled Chromium works under Pod Security `restricted` using the `256Mi` `/tmp` tmpfs.
-- **Storage & graceful shutdown:** Keeps `HERMES_HOME` on the `hermes-agent` PVC (`backup: true`, `subPath: hermes-home`). Sets `S6_KILL_GRACETIME` and `S6_SERVICES_GRACETIME` to `20000` ms inside a `35` s termination grace period so the gateway shuts down cleanly and checkpoints SQLite WAL on restarts, upgrades, and restores.
-- **Safe database snapshots:** A `state-snapshot` sidecar runs `hermes backup --quick` hourly, writing WAL-safe SQLite copies (via SQLite's online backup API) into `state-snapshots/` on the same volume and pruning older snapshots beyond the newest 20.
-- **Configuration model:** The chart seeds `config.yaml` on the first start only (`bootstrap.overwrite: false`) and runs `config_migrate.py` on subsequent boots. Cluster-wired settings passed via `extraEnv` (`HERMES_MODEL_BASE_URL`, `HERMES_WEBAPP_PUBLIC_URL`) and Secrets update on every rollout; changes under `values.config` apply only to a new volume (edit an existing instance inside Hermes or its PVC `config.yaml` directly). Keep `readOnlyRootFilesystem: true` and upgrade via GitOps rather than in-container `hermes update`.
-- **Egress:** Asks for `internet: true`; stays closed unless granted by the env.
+## Who decides what
 
-## Upgrading
+| Where | What belongs there | When it applies |
+| --- | --- | --- |
+| `app.yaml` here | The image, volumes and security settings; the model server's and the web app's address | Every start |
+| The env's `values` | Size, time zone, which model is served, limits that suit the hardware | Every start |
+| Hermes itself | Personality, memory, skills, plugins, chat platforms, schedules, the model you pick | Kept on its volume, which is backed up |
 
-1. Move the upstream chart (`spec.chart.{version,digest}`) and container image (`nousresearch/hermes-agent:vX.Y.Z@sha256:...` in `image.tag`, `extraInitContainers[refresh-deps].image`, and `extraContainers[state-snapshot].image`) together in `app.yaml`, bump `VERSION`, and review both the chart changelog and Hermes's release notes for schema migrations.
-2. Merge to `main` (which tags `hermes-agent/v<VERSION>`), then move the env's version pin in `values/apps.yaml` (automated by Renovate in instance repos) and let Flux upgrade `HelmRelease/app-hermes-agent` (`strategy: Recreate` stops the old pod cleanly, `seed-config` backs up and migrates `config.yaml`, and `refresh-deps` refreshes plugin dependency generations).
-3. After rollout, run `hermes doctor` inside the `hermes-agent` container to confirm a clean upgrade.
+**Settings under `config:` are pinned.** At every start Hermes reads them over the settings on its volume, and it refuses to change them from the web app or the command line. So a value belongs under `config:` only if Git should win.
 
-### Manual database rollback from `state-snapshots/`
+- `config.model` is the exception: it sets a new volume's first model, and after that the choice is yours inside Hermes.
+- Take a key out of `config:` and Hermes falls back to what its volume got on the first start. `hermes config unset <key>` clears that too.
 
-If a forward SQLite schema migration ever requires rolling back to a previous image version:
+## What an env gives it
 
-1. Revert the app version pin in the env repo and scale `Deployment/hermes-agent` to `0`.
-2. Copy the pre-upgrade `.db` files from `/opt/data/state-snapshots/<timestamp>/` back into `/opt/data/`.
-3. **Delete the existing `*-wal` and `*-shm` files first** (for example `state.db-wal` and `state.db-shm`) before starting Hermes; leaving an old `-wal` file alongside a restored `.db` causes SQLite to replay stale WAL frames and corrupt the database.
-4. Scale `Deployment/hermes-agent` back to `1`.
+- **A model:** `provide model <app>:<port>`, any OpenAI-compatible server. Name the model it serves in `config.model.default`. If the model reads images, say so with `supports_vision` (below), or Hermes turns each picture into text first.
+- **The internet:** `internet`, for web search, chat platforms and plugins. Without it Hermes still chats.
+- **A login:** the web app doesn't start without one, so until then the pod runs but isn't Ready. Seal a Secret named `hermes-credentials` into the app's namespace, with `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`, `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` and `HERMES_DASHBOARD_BASIC_AUTH_SECRET` (a long random string that signs the session cookie). It can also hold a chat platform's token.
 
-## Example env entry
+  Keep each credential in one place. A key typed into Hermes is saved in its volume's `.env`, which silently beats the sealed one.
+- **The Gateway as a trusted proxy:** `webapp.trustedProxies` with the pods' range, so sign-in cookies are marked secure. Only the Gateway can reach the web app's port.
+- **A time zone:** `env: {TZ: <Area/City>}`. Without it, "remind me at 9" means 9 UTC.
 
 ```yaml
 apps:
-  hermes-agent:
-    version: v0.2.0
-    resources:
-      cpu: "3"
-      memory: 4Gi
+  hermes:
+    version: v0.1.0
     grants:
       - provide model llama-cpp:api
       - internet
+    values:
+      env: {TZ: Europe/Paris}
+      webapp:
+        trustedProxies: [10.42.0.0/16]
+      config:
+        model:
+          default: <model id>
+        providers:
+          model:
+            models:
+              <model id>: {supports_vision: true}
 ```
+
+A model server that answers one request at a time serves a chat better with `config.delegation.max_concurrent_children: 1`. Otherwise Hermes starts up to ten helpers at once, and the chat waits behind them.
+
+## Two copies
+
+`app: hermes` makes an entry a copy of this folder. Its name starts with `hermes-`, and it gets that name as its web address and namespace.
+
+```yaml
+apps:
+  hermes-chat:
+    app: hermes
+    version: v0.1.0
+    # grants and values as above
+  hermes-factory:
+    app: hermes
+    version: v0.1.0
+    resources: {cpu: "9", memory: 13Gi}
+    grants:
+      - provide model llama-cpp:api
+      - internet
+    values:
+      resources:
+        requests: {cpu: "1", memory: 12Gi}
+        limits: {cpu: "8", memory: 12Gi}
+      config:
+        terminal: {cwd: /work}
+        kanban: {max_in_progress: 1}
+        plugins: {auto_apply: false}
+```
+
+`kanban.max_in_progress` is how many tasks run at once. Set it for a copy that works a board: left out, Hermes sizes it from the node's memory, not the pod's.
+
+An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMounts`, `extraEnv` or `extraResources` drops the entries here, and Hermes won't start without them.
+
+## Storage
+
+- **`hermes`** (`/opt/data`, backed up): conversations, memory, skills, logins and Hermes's own settings.
+- **`work`** (`/work`, not backed up): caches, and clones that Git can bring back. Put work you can't lose under `/opt/data/workspace`, where the agent starts.
+
+A backup copies files while Hermes writes, and a database caught that way can restore corrupt. So a sidecar puts a safe copy of the databases in `/opt/data/state-snapshots/` every hour and keeps three. Snapshots you make yourself (`hermes backup --quick`) stay until you delete them.
+
+## Upgrading
+
+1. Move the chart (`version` and `digest`) and the image together. The image is named three times in `app.yaml`. Read both changelogs, then bump `VERSION`.
+2. Once an env runs the new version, `hermes doctor` in the `hermes-agent` container confirms it, and lists the pinned settings.
+
+Upgrade through Git, not `hermes update`: the image is read-only.
+
+### Going back to an older version
+
+If the newer Hermes changed its databases, the older one may not read them:
+
+1. Put the old version back in the env, and scale `Deployment/hermes` to 0.
+2. In `/opt/data`, **delete each database's `-wal` and `-shm` files first** (`state.db-wal`, `state.db-shm`). SQLite would replay them into the older copy and corrupt it.
+3. Copy the `.db` files from a snapshot taken before the upgrade into `/opt/data`, then scale back to 1.

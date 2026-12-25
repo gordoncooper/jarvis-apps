@@ -73,10 +73,6 @@ spec:
           value: /work/.cache
         - name: npm_config_cache
           value: /work/.cache/npm
-        # Time for the gateway to stop and close its databases.
-        - name: S6_KILL_GRACETIME
-          value: "20000"
-      terminationGracePeriodSeconds: 35
       extraResources:
         - |
           apiVersion: v1
