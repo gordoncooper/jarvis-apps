@@ -339,6 +339,7 @@
 .atlas-graphite .trace-chain li{padding-left:15px;border-left:1px solid #4a4a50}
 .atlas-graphite .trace-chain .hop{position:relative;width:100%;padding:5px 0}
 .atlas-graphite .trace-chain .hop::before{content:"";position:absolute;left:-19px;top:12px;width:7px;height:7px;border-radius:50%;background:#7d7d85;box-shadow:0 0 0 3px var(--bg)}
+.atlas-graphite .trace-chain .with .hop::before{display:none}
 .atlas-graphite .trace-chain [aria-current=true]::before{background:var(--text)}
 .atlas-graphite .trace-chain b{display:block;font-weight:400;overflow-wrap:anywhere}
 .atlas-graphite .trace-chain small{color:var(--faint)}
