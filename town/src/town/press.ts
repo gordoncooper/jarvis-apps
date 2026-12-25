@@ -1,0 +1,334 @@
+// What gets written down: The Morning Tide each night, everyone's diary, a row for each day, and
+// what to tell someone who has been away. The paper prints only what reached its editor or was
+// done in front of the town, and every story carries the facts it stands on.
+
+import { DAY, clockOf, dateOf, dayOf } from "./clock.ts";
+import { HEARD_WORDS, MINE, fill } from "./facts.ts";
+import { line } from "./days.ts";
+import { PLACE, type PlaceId } from "./map.ts";
+import { DIGEST, NOTICES, QUIET, SIGNOFF, STORY, WEATHER } from "./pressroom.ts";
+import type { Fact, Kind, Thought } from "./state.ts";
+import { BUDGET, namesIn, strangers, systemFor, tidy, words, type Ask } from "./think.ts";
+import { feastOn, placeIn } from "./turns.ts";
+import { CAST, IDS, cap } from "./folk.ts";
+import type { Town } from "./town.ts";
+
+/** What a story rests on, kept with it for good: the facts themselves may be forgotten. */
+export interface Proof { id: number; t: number; kind: Kind; said: string; who: string[]; place: PlaceId | null; trail: { who: string; from?: string; t: number; how: string }[] }
+export interface Story { head: string; body: string; proof: Proof[]; by: "code" | "model" }
+export interface Issue { no: number; day: number; date: string; weather: string; stories: Story[]; notices: { from: string; text: string }[]; signoff: string }
+export interface Entry { who: string; day: number; text: string; mood: number; by: "code" | "model" }
+/** One line of history per day, kept for good: enough to say what changed between any two. */
+export interface DayRow { day: number; sky: string; mood: number[]; purse: number[]; warm: number[]; couples: string[]; works: string[]; issue: number }
+
+/** A line from a list, never the one used last time or the few before. */
+function turn(town: Town, key: string, n: number): number {
+  const last = town.s.used[`p.${key}`];
+  const i = last === undefined ? town.rng.int(0, n - 1) : (last + 1 + town.rng.int(0, Math.max(0, Math.floor(n / 3) - 1))) % n;
+  town.s.used[`p.${key}`] = i;
+  return i;
+}
+
+// ---------------------------------------------------------------- the paper
+
+const PRIVATE: ReadonlySet<Kind> = new Set<Kind>(["decided", "visitor", "refused", "kept", "lent", "repaid", "dunned", "letoff", "swam"]);
+
+/** What the editor has for tomorrow, best first. */
+export function copy(town: Town): Fact[] {
+  const { s } = town;
+  const from = s.used.cut ?? 0;
+  const list: { fact: Fact; w: number }[] = [];
+  for (const key in s.facts) {
+    const fact = s.facts[key]!;
+    if (fact.t <= from || fact.t > town.t || fact.secret || PRIVATE.has(fact.kind) || fact.kind === "past") continue;
+    if (fact.kind === "festival" && !fact.thing) continue;
+    const known = IDS.filter((id) => s.knows[id]![key]).length;
+    const hers = s.knows.dervla![key];
+    if (!hers && known < (fact.weight >= 55 ? 3 : 5)) continue;
+    const stale = s.used[`k.${fact.kind}`] ?? -9;
+    const worn = town.day - stale < 4 ? 0.62 : 1;
+    list.push({ fact, w: fact.weight * worn * (fact.kind === "met" ? 0.5 : 1) });
+  }
+  list.sort((x, y) => y.w - x.w || x.fact.id - y.fact.id);
+  const seen = new Map<string, number>();
+  const kinds = new Map<string, number>();
+  return list.filter(({ fact }) => {
+    const pair = `${fact.kind}.${[...fact.who].sort().join()}`;
+    const n = kinds.get(fact.kind) ?? 0;
+    if (seen.has(pair) || n >= (fact.kind === "incident" ? 3 : 2)) return false;
+    seen.set(pair, 1);
+    kinds.set(fact.kind, n + 1);
+    return true;
+  }).map((x) => x.fact);
+}
+
+/** How a fact reached the paper: from whoever did it, mouth to ear, to the editor. */
+export function trailOf(town: Town, fact: Fact, end = "dervla"): Proof["trail"] {
+  const out: Proof["trail"] = [];
+  let id: string | undefined = end;
+  for (let i = 0; i < 8 && id; i++) {
+    const k: { how: string; from?: string; t: number } | undefined = town.s.knows[id]?.[fact.id];
+    if (!k) break;
+    out.unshift({ who: id, how: k.how, t: k.t, ...(k.from ? { from: k.from } : {}) });
+    id = k.from;
+  }
+  return out;
+}
+
+const proofOf = (town: Town, f: Fact): Proof => ({ id: f.id, t: f.t, kind: f.kind, said: f.said, who: f.who, place: f.place, trail: trailOf(town, f) });
+
+export function issue(town: Town): void {
+  if (town.day < 1) { town.s.used.cut = 0; return; }
+  const list = copy(town);
+  if (town.thinks && list.length) {
+    town.s.thoughts.push({ id: town.s.next++, kind: "paper", who: ["dervla"], asked: town.t, due: town.t + 280, about: { facts: list.slice(0, 12).map((f) => f.id), cut: town.t } });
+    return;
+  }
+  print(town, list, undefined, town.t);
+}
+
+export function paperThought(town: Town, th: Thought): Ask {
+  const facts = (th.about.facts as number[]).map((id) => town.fact(id)).filter((f): f is Fact => !!f);
+  const user = [`You are Dervla Quane, 36, editor of The Morning Tide, writing tomorrow's paper: ${dateOf(town.day)}. ${CAST.dervla!.voice}`,
+    "She is exact, fair and dry, and fond of the town without letting on. She never says who told her.", "",
+    "YESTERDAY'S FACTS, all of them true and all there is:",
+    ...facts.map((f) => `[${f.id}] ${clockOf(f.t)}${f.place ? `, ${PLACE[f.place].name}` : ""}: ${f.said}`), "",
+    `WHO'S WHO: ${[...new Set(facts.flatMap((f) => f.who))].map((id) => `${town.short(id)} the ${CAST[id]!.job}`).join("; ")}.`, "",
+    `Write ${Math.min(4, Math.max(1, facts.length))} stories, the best first. Join facts that belong together. Each is {"facts": [numbers it rests on], "head": "…", "body": "…"}:`,
+    "a headline under 60 characters, sentence case; a body of two to four sentences under 420 characters.",
+    "Use only what those facts say. No quotations, no numbers or names that aren't in them, no guessing at reasons or feelings.",
+    'Then "signoff": the editor\'s last line at the foot of the page, about nothing in particular, under 90 characters.'].join("\n");
+  return {
+    system: systemFor(), user, tokens: 900,
+    schema: {
+      type: "object", additionalProperties: false, required: ["stories", "signoff"],
+      properties: {
+        stories: { type: "array", minItems: 1, maxItems: 4, items: { type: "object", additionalProperties: false, required: ["facts", "head", "body"], properties: { facts: { type: "array", minItems: 1, maxItems: 4, items: { enum: facts.map((f) => f.id) } }, head: { type: "string", maxLength: 80 }, body: { type: "string", maxLength: 520 } } } },
+        signoff: { type: "string", maxLength: 120 },
+      },
+    },
+  };
+}
+
+/** A story holds up when every name and number in it is in the facts it cites. */
+export function checkStory(town: Town, raw: unknown, allowed: ReadonlySet<number>): { head: string; body: string; facts: Fact[] } | undefined {
+  const got = raw as { facts?: unknown; head?: unknown; body?: unknown } | null;
+  if (!got || !Array.isArray(got.facts)) return undefined;
+  const facts = [...new Set(got.facts)].filter((id): id is number => typeof id === "number" && allowed.has(id)).map((id) => town.fact(id)).filter((f): f is Fact => !!f).slice(0, 4);
+  const head = tidy(got.head, 80)?.replace(/[.]$/, "");
+  const body = tidy(got.body, 520);
+  if (!facts.length || !head || !body || body.length < 30) return undefined;
+  const ground = facts.map((f) => `${f.said} ${f.about} ${f.thing ?? ""} ${clockOf(f.t)} ${f.place ? PLACE[f.place].name : ""}`).join(" ");
+  const there = new Set([...facts.flatMap((f) => f.who), ...namesIn(ground), "dervla"]);
+  const text = `${head}. ${body}`;
+  if (namesIn(text).some((id) => !there.has(id)) || strangers(text).length) return undefined;
+  for (const n of text.match(/\d+/g) ?? []) if (!ground.includes(n)) return undefined;
+  if (/[“”"]/.test(body)) return undefined;
+  return { head, body, facts };
+}
+
+export function usePaper(town: Town, th: Thought, raw: unknown): void {
+  const facts = (th.about.facts as number[]).map((id) => town.fact(id)).filter((f): f is Fact => !!f);
+  const cut = th.about.cut as number;
+  const got = raw as { stories?: unknown; signoff?: unknown } | null | undefined;
+  const allowed = new Set(facts.map((f) => f.id));
+  const stories: { head: string; body: string; facts: Fact[] }[] = [];
+  const used = new Set<number>();
+  if (got && Array.isArray(got.stories)) for (const one of got.stories.slice(0, 5)) {
+    const story = checkStory(town, one, allowed);
+    if (story && !story.facts.some((f) => used.has(f.id))) { stories.push(story); for (const f of story.facts) used.add(f.id); }
+  }
+  print(town, facts, { stories, signoff: tidy(got?.signoff, 120) }, cut);
+}
+
+/** One fact as the editor would set it with nobody to help. */
+export function storyOf(town: Town, f: Fact): { head: string; body: string } {
+  const kind = STORY[f.kind] ?? STORY.incident!;
+  const slots = {
+    a: town.short(f.who[0] ?? ""), b: town.short(f.who[1] ?? ""), place: f.place ? PLACE[f.place].name : "Little Neap",
+    about: f.about, thing: f.thing ?? f.about, coins: f.coins ?? 0, said: f.said,
+  };
+  // An odd thing that befell someone needn't be pinned to whichever room they were in.
+  const nowhere = f.kind === "incident" && placeIn(f.said) !== f.place;
+  const fit = (list: readonly string[], key: string) => {
+    const n = list.length;
+    const i = turn(town, key, n);
+    // Never a template that needs someone who isn't in it.
+    for (let j = 0; j < n; j++) { const text = list[(i + j) % n]!; if ((f.who[1] || !text.includes("{b}")) && (f.who[0] || !text.includes("{a}")) && !(nowhere && text.includes("{place}"))) return cap(fill(text, slots)); }
+    return cap(fill(list[i]!, slots));
+  };
+  let head = fit(kind.heads, `${f.kind}.h`);
+  const body = fit(kind.bodies, `${f.kind}.b`);
+  if (head.length > 74) head = cap(f.about);
+  return { head, body };
+}
+
+function print(town: Town, list: Fact[], written: { stories: { head: string; body: string; facts: Fact[] }[]; signoff?: string | undefined } | undefined, cut: number): void {
+  const { s } = town;
+  const stories: Story[] = (written?.stories ?? []).map((x) => ({ head: x.head, body: x.body, proof: x.facts.map((f) => proofOf(town, f)), by: "model" as const }));
+  const told = new Set(stories.flatMap((x) => x.proof.map((p) => p.id)));
+  for (const f of list) {
+    if (stories.length >= 5) break;
+    if (told.has(f.id) || (f.weight < 14)) continue;
+    stories.push({ ...storyOf(town, f), proof: [proofOf(town, f)], by: "code" });
+    told.add(f.id);
+  }
+  const top = Math.max(0, ...list.map((f) => f.weight));
+  if (!stories.length || (top < 26 && !stories.some((x) => x.by === "model"))) {
+    const quiet = QUIET[turn(town, "quiet", QUIET.length)]!;
+    stories.unshift({ ...quiet, proof: [], by: "code" });
+    if (stories.length > 5) stories.length = 5;
+  }
+  for (const f of list) if (told.has(f.id)) s.used[`k.${f.kind}`] = town.day;
+  const air = s.aim.name === "gale" ? "wind" : s.aim.name === "shower" ? "rain" : s.aim.name;
+  const weather = WEATHER[(air in WEATHER ? air : "cloud") as keyof typeof WEATHER];
+  const notices: Issue["notices"] = [];
+  const feast = [1, 2].map((d) => [d, feastOn(town.day + d)] as const).find(([, f]) => f);
+  if (feast) notices.push({ from: "joaquim", text: `${cap(feast[1]!.name)}, ${feast[0] === 1 ? "tomorrow" : "the day after tomorrow"} at ${PLACE[feast[1]!.place].name}. All welcome.` });
+  const start = turn(town, "notice", NOTICES.length);
+  const from = new Set<string>(["joaquim"]);
+  for (let i = 0; notices.length < 3 && i < NOTICES.length; i++) {
+    const n = NOTICES[(start + i * 17) % NOTICES.length]!;
+    if (from.has(n.from) && i < 60) continue;
+    from.add(n.from);
+    notices.push(n);
+  }
+  s.issue++;
+  s.used.cut = cut;
+  const it: Issue = { no: s.issue, day: town.day, date: dateOf(town.day), weather: weather[turn(town, `w.${air}`, weather.length)]!, stories, notices, signoff: written?.signoff ?? SIGNOFF[turn(town, "signoff", SIGNOFF.length)]! };
+  town.out.papers.push(it);
+}
+
+// ---------------------------------------------------------------- diaries
+
+/** What a person's day held, the part that counts first. */
+export function dayFor(town: Town, id: string, since = DAY): Fact[] {
+  const mine = town.s.knows[id]!;
+  const list: { f: Fact; w: number }[] = [];
+  for (const key in mine) {
+    const f = town.s.facts[key];
+    const k = mine[key]!;
+    if (!f || k.t < town.t - since || f.kind === "visitor") continue;
+    list.push({ f, w: f.weight * (k.how === "did" ? 2.2 : k.how === "saw" ? 1.1 : 0.7) });
+  }
+  return list.sort((x, y) => y.w - x.w || x.f.id - y.f.id).map((x) => x.f);
+}
+
+export function diaries(town: Town): void {
+  const { s } = town;
+  const scored = IDS.map((id) => ({ id, w: dayFor(town, id).slice(0, 4).reduce((sum, f) => sum + f.weight, 0) + (town.day - (s.used[`d.${id}`] ?? -3)) * 25 })).sort((x, y) => y.w - x.w || (x.id < y.id ? -1 : 1));
+  const asked = town.thinks ? scored.slice(0, BUDGET.diary).map((x) => x.id) : [];
+  for (const id of IDS) {
+    if (asked.includes(id)) { s.used[`d.${id}`] = town.day; s.thoughts.push({ id: s.next++, kind: "diary", who: [id], asked: town.t, due: town.t + 320, about: { day: town.day, facts: dayFor(town, id).slice(0, 7).map((f) => f.id) } }); }
+    else write(town, id, town.day, undefined);
+  }
+}
+
+/** Their own name out of their own mouth sounds odd. */
+const own = (town: Town, id: string, text: string): string => text.replaceAll(`${town.short(id)}'s`, "my");
+
+const burden = (town: Town, id: string): Fact | undefined => Object.keys(town.s.knows[id]!).map((key) => town.s.facts[key]).find((f): f is Fact => !!f?.secret && f.who[0] === id && f.weight > 40);
+
+export function diaryThought(town: Town, th: Thought): Ask {
+  const id = th.who[0]!;
+  const p = CAST[id]!;
+  const l = town.live(id);
+  const facts = (th.about.facts as number[]).map((x) => town.fact(x)).filter((f): f is Fact => !!f);
+  const hid = burden(town, id);
+  const close = IDS.filter((x) => x !== id && (town.tie(id, x).warm > 62 || town.tie(id, x).warm < -30 || facts.some((f) => f.who.includes(x)))).slice(0, 5);
+  const user = [`${p.name}, ${p.age}, ${p.job}, is writing in ${p.they === "she" ? "her" : p.they === "he" ? "his" : "their"} diary at the end of ${dateOf(th.about.day as number)}. Nobody else will read it.`,
+    `${p.portrait} ${cap(words.temper(id))}. Tonight: ${words.mood(l.mood)}.`, `Voice: ${p.voice}`, `For example: "${p.sample[0]}"`, "",
+    ...close.map((x) => { const sore = town.fact(town.tie(id, x).sore); return `${p.short} ${words.warm(town.tie(id, x).warm)} ${town.short(x)}.${sore ? ` Holds this against ${town.short(x)}: ${sore.said}` : ""}`; }), "",
+    "TODAY, all of it true:", ...facts.map((f) => { const k = town.s.knows[id]![f.id]; return `- ${f.said}${k?.how === "heard" && k.from ? ` (${town.short(k.from)} told ${p.short})` : k?.how === "saw" ? ` (${p.short} saw it)` : ""}`; }), facts.length ? "" : "- Nothing out of the way.",
+    hid ? `WHAT ${p.short.toUpperCase()} HASN'T TOLD ANYONE: ${hid.said}` : "",
+    l.want.what ? `${p.short} wants to ${l.want.what}.` : "", "",
+    `Write tonight's entry: {"entry": "…", "mind": "…"}. "entry" is two to five sentences, first person, under 420 characters, only about what's above. "mind" is the one thing left turning over, first person, under 90 characters, and not the secret itself.`].join("\n");
+  return { system: systemFor(), user, tokens: 320, schema: { type: "object", additionalProperties: false, required: ["entry", "mind"], properties: { entry: { type: "string", maxLength: 520 }, mind: { type: "string", maxLength: 120 } } } };
+}
+
+export function useDiary(town: Town, th: Thought, raw: unknown): void {
+  const got = raw as { entry?: unknown; mind?: unknown } | null | undefined;
+  const entry = tidy(got?.entry, 520);
+  const good = entry && entry.length > 30 && !strangers(entry).length ? entry : undefined;
+  write(town, th.who[0]!, th.about.day as number, good);
+  const mindful = tidy(got?.mind, 120);
+  if (good && mindful && !strangers(mindful).length) { town.live(th.who[0]!).mind = mindful; town.live(th.who[0]!).last.mind = town.t; }
+}
+
+function write(town: Town, id: string, day: number, text: string | undefined): void {
+  const mood = Math.round(town.live(id).mood);
+  town.out.diaries.push({ who: id, day, text: text ?? diaryByHeart(town, id), mood, by: text ? "model" : "code" });
+}
+
+function diaryByHeart(town: Town, id: string): string {
+  const { rng } = town;
+  const l = town.live(id);
+  const out = [line(town, id, l.mood > 14 ? "diary_good" : l.mood < -10 ? "diary_bad" : "diary_plain")];
+  let n = 0;
+  for (const f of dayFor(town, id)) {
+    if (n >= 3) break;
+    const k = town.s.knows[id]![f.id]!;
+    const part = f.who.indexOf(id);
+    const slots = { a: town.short(f.who[0] ?? ""), b: town.short(f.who[1] ?? ""), place: f.place ? PLACE[f.place].name : "", about: f.about, thing: f.thing ?? "", coins: f.coins ?? 0 };
+    if (f.kind === "decided") { out.push(`Have made up my mind to ${f.about}.`); n++; continue; }
+    if (part >= 0 && part < 2) {
+      const mine = MINE[f.kind]?.[part];
+      out.push(mine ? fill(mine, slots) : f.kind === "incident" || f.kind === "out" ? `${rng.pick(["That business over", "Can't stop thinking about", "Still on my mind:"])} ${f.about}.` : f.said);
+    } else if (f.weight > 18 && f.said.length < 170) out.push(fill(rng.pick(HEARD_WORDS[k.how === "heard" && k.from ? "heard" : "saw"]), { said: f.said, b: town.short(k.from ?? "") }));
+    else continue;
+    n++;
+  }
+  const hid = burden(town, id);
+  if (hid && rng.chance(0.22)) out.push(rng.pick([`Nobody knows about ${hid.about} but me.`, `I've still not said a word about ${hid.about}.`, `I could tell someone about ${hid.about}. I could.`]));
+  const next = l.plans.find((p) => p.who && (p.do === "meet" || p.do === "help" || p.do === "apologise" || p.do === "confront"));
+  if (next) out.push(next.do === "meet" ? `Tomorrow, ${next.thing} with ${town.short(next.who!)}.` : next.do === "help" ? (next.mine ? `${cap(town.short(next.who!))} is coming to help with ${next.thing}.` : `Promised ${town.short(next.who!)} a hand with ${next.thing}.`) : next.do === "apologise" ? `I shall have to go and find ${town.short(next.who!)}.` : `${town.short(next.who!)} will hear from me.`);
+  else if (rng.chance(0.7)) out.push(line(town, id, "diary_end"));
+  return cap(own(town, id, out.join(" ")));
+}
+
+// ---------------------------------------------------------------- history, and coming back to it
+
+export function dayRow(town: Town, day: number): DayRow {
+  const { s } = town;
+  return {
+    day, sky: s.aim.name, mood: IDS.map((id) => Math.round(town.live(id).mood)), purse: IDS.map((id) => Math.round(town.live(id).purse)),
+    warm: IDS.flatMap((a) => IDS.map((b) => (a === b ? 0 : Math.round(town.tie(a, b).warm)))),
+    couples: s.couples.map((c) => `${c.a}+${c.b}:${c.stage}`), works: s.works.map((w) => `${w.kind}:${Math.round(w.done * 100)}`), issue: s.issue,
+  };
+}
+
+export interface Digest { days: number; lines: { text: string; who: string[]; day?: number }[]; issues: { no: number; date: string; head: string }[] }
+
+/** What someone away since `then` ought to be told first. `facts` are the weightiest since, from the archive. */
+export function digest(town: Town, then: DayRow, facts: readonly Fact[], issues: Digest["issues"]): Digest {
+  const now = dayRow(town, town.day);
+  const days = town.day - then.day;
+  const lines: Digest["lines"] = [];
+  let n = then.day;
+  const say = (key: keyof typeof DIGEST, slots: Parameters<typeof fill>[1], who: string[], day?: number) => {
+    const list = DIGEST[key];
+    lines.push({ text: cap(fill(list[n++ % list.length]!, { days, ...slots })), who, ...(day !== undefined ? { day } : {}) });
+  };
+  const pairs = (list: string[], stage: string) => list.filter((c) => c.endsWith(`:${stage}`)).map((c) => c.split(":")[0]!);
+  for (const stage of ["wed", "courting"] as const) for (const pair of pairs(now.couples, stage)) if (!pairs(then.couples, stage).includes(pair)) { const [a, b] = pair.split("+") as [string, string]; say(stage, { a: town.short(a), b: town.short(b) }, [a, b]); }
+  for (const c of then.couples) { const pair = c.split(":")[0]!; if (!now.couples.some((x) => x.startsWith(`${pair}:`))) { const [a, b] = pair.split("+") as [string, string]; say("parted", { a: town.short(a), b: town.short(b) }, [a, b]); } }
+  for (const f of facts.filter((x) => x.kind === "out").slice(0, 3)) say("out", { said: f.said }, f.who, dayOf(f.t));
+  for (const w of now.works) { const [kind, done] = w.split(":"); if (done === "100" && !then.works.includes(w)) { const f = facts.find((x) => x.kind === "built" && x.t > then.day * DAY); say("built", { thing: f?.thing ?? kind!, a: "", b: "" }, []); } }
+  const swings: { a: string; b: string; by: number }[] = [];
+  IDS.forEach((a, i) => IDS.forEach((b, j) => {
+    if (i >= j) return;
+    const was = Math.min(then.warm[i * 16 + j]!, then.warm[j * 16 + i]!);
+    const is = Math.min(now.warm[i * 16 + j]!, now.warm[j * 16 + i]!);
+    if ((was < 12 && is > 34) || (was > 0 && is < -22)) swings.push({ a, b, by: is - was });
+  }));
+  swings.sort((x, y) => Math.abs(y.by) - Math.abs(x.by));
+  for (const { a, b, by } of swings.slice(0, 3)) say(by > 0 ? "friends" : "foes", { a: town.short(a), b: town.short(b) }, [a, b]);
+  const told = new Set(lines.flatMap((l) => l.text));
+  for (const f of facts) {
+    if (lines.length >= 7) break;
+    if (["out", "built", "courting", "wed", "parted", "gale", "snow"].includes(f.kind) || told.has(f.said) || f.secret) continue;
+    lines.push({ text: f.said, who: f.who, day: dayOf(f.t) });
+    told.add(f.said);
+  }
+  return { days, lines: lines.slice(0, 7), issues };
+}

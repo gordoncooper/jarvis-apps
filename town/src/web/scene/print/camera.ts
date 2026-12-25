@@ -31,6 +31,8 @@ export interface Eye {
   turn(by: number): void;
   /** The building with its roof off: no obstacle, and once you're looking into it, a room to be shown whole. */
   open: string | null;
+  /** Set while following someone who has stopped out of doors: worth walking round a house for. */
+  still: boolean;
   /** 0 to 1: how far to lean back, for something worth seeing over the hill. */
   tip: number;
   update(dt: number): void;
@@ -47,6 +49,8 @@ export function makeEye(canvas: HTMLCanvasElement, onMoved: () => void): Eye {
   const at = { x: -1, z: -3, close: 0, yaw: 0, pitch: 0.7, y: 2 };
   /** Looking into a room: how much so, the turn that gives a clear view, and whether they've zoomed for themselves. */
   const room = { much: 0, turn: 0, now: 0, id: "", base: 0, free: false };
+  /** Walking round what hides the person being followed. */
+  const aside = { turn: 0, x: 1e9, z: 0, base: 0 };
   let tip = 0;
   let drift = { x: 0, z: 0 };
   const dir = new Vector3();
@@ -67,7 +71,7 @@ export function makeEye(canvas: HTMLCanvasElement, onMoved: () => void): Eye {
   };
 
   const eye: Eye = {
-    camera, close: 0, px: 0.001, span: 70, target: new Vector3(), open: null, tip: 0,
+    camera, close: 0, px: 0.001, span: 70, target: new Vector3(), open: null, still: false, tip: 0,
     resize(width, high) {
       w = Math.max(1, width);
       h = Math.max(1, high);
@@ -94,7 +98,8 @@ export function makeEye(canvas: HTMLCanvasElement, onMoved: () => void): Eye {
       if (r) facing(r); else { room.id = ""; room.free = false; }
       const slow = dt ? 1 - Math.exp(-dt * 2.4) : 0;
       room.much += ((r ? 1 : 0) - room.much) * slow;
-      room.now += ((r ? room.turn : 0) - room.now) * slow;
+      if (!r && eye.still && at.close > 0.6) goRound(); else if (!eye.still && at.close < 0.5) aside.turn = 0;
+      room.now += ((r ? room.turn : aside.turn) - room.now) * slow;
       tip += (eye.tip - tip) * slow;
       at.close += (Math.min(want.close, r ? (room.free ? 2 : whole(r)) : roomAt(at.x, at.z)) - at.close) * k;
       at.yaw += (want.yaw + room.now - at.yaw) * k;
@@ -205,26 +210,38 @@ export function makeEye(canvas: HTMLCanvasElement, onMoved: () => void): Eye {
     return 2;
   }
 
+  /** The smallest turn from which whoever is being followed isn't behind a house. */
+  function goRound(): void {
+    if ((aside.x - want.x) ** 2 + (aside.z - want.z) ** 2 < 2 && Math.abs(aside.base - want.yaw) < 0.12) return;
+    aside.x = want.x; aside.z = want.z; aside.base = want.yaw;
+    const level = pitchOf(at.close);
+    let best = 1e9;
+    for (const by of TURNS) {
+      const cost = Math.abs(by) * 0.35 + (clearPitch(level, want.yaw + by, want.x, want.z) - level) * 3;
+      if (cost < best - 0.001) { best = cost; aside.turn = by; }
+    }
+  }
+
   /** Close in, a wall between the eye and what it's looking at tips the view up until it can see. */
-  function clearPitch(level: number): number {
+  function clearPitch(level: number, yaw = at.yaw, tx = at.x, tz = at.z): number {
     // Looking into a room means looking down into it.
-    if (inside(at.x, at.z)) return ROOM_PITCH;
+    if (inside(tx, tz)) return ROOM_PITCH;
     if (at.close < 0.55) return level;
     const pitch = level;
     const dist = spanOf(at.close) / (2 * TAN);
     for (let p = pitch; p < 1.25; p += 0.07) {
-      const cx = Math.sin(at.yaw) * Math.cos(p);
+      const cx = Math.sin(yaw) * Math.cos(p);
       const cy = Math.sin(p);
-      const cz = Math.cos(at.yaw) * Math.cos(p);
+      const cz = Math.cos(yaw) * Math.cos(p);
       let hit = false;
       for (const b of blocks) {
-        if (b.id === eye.open || (b.x - at.x) ** 2 + (b.z - at.z) ** 2 > (dist + 9) ** 2) continue;
+        if (b.id === eye.open || (b.x - tx) ** 2 + (b.z - tz) ** 2 > (dist + 9) ** 2) continue;
         // Looking at a house, not past one.
-        if (Math.abs(at.x - b.x) < b.hx && Math.abs(at.z - b.z) < b.hz) continue;
+        if (Math.abs(tx - b.x) < b.hx && Math.abs(tz - b.z) < b.hz) continue;
         for (let t = 0.6; t < dist; t += 0.5) {
-          const x = at.x + cx * t;
+          const x = tx + cx * t;
           const y = at.y + 1.1 + cy * t;
-          const z = at.z + cz * t;
+          const z = tz + cz * t;
           if (Math.abs(x - b.x) < b.hx && Math.abs(z - b.z) < b.hz && y < b.y + b.h) { hit = true; break; }
         }
         if (hit) break;

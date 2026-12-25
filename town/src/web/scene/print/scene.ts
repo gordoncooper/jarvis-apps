@@ -602,6 +602,7 @@ export function makePrintScene(options: Parameters<MakeScene>[0], pin?: { ratio:
       moving(sky, clockTime, dt);
 
       if (who) eye.chase(who.x, who.z);
+      eye.still = who !== null && !who.inside && who.speed === 0;
       const up = (acts.lights ? 1 : 0) * u.uNight.value * (1 - 0.75 * sky.cloud);
       u.uAurora.value += (up - u.uAurora.value) * (first ? 1 : Math.min(1, dt * 0.5));
       eye.tip = u.uAurora.value;
