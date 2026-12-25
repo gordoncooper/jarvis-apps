@@ -1,0 +1,17 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: arcade
+spec:
+  network:
+    # https://arcade.apps.<dns suffix>: core routes it to Service arcade, port 80.
+    web:
+      - service: arcade
+        port: 80
+    # An OpenAI-compatible model server (provide model llama-cpp:api). Without one nobody can make
+    # a game, and everything on the shelf still plays.
+    needs: [model]
+  # Games, scores and builds, and a safe copy of them each hour.
+  volumes:
+    - name: data
+      backup: true

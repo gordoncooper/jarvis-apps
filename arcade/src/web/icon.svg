@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><title>Arcade</title>
-<rect width="48" height="48" rx="11" fill="#F3B93A"/>
-<path d="M27 6.500L38 3.500V38L27 43Z" fill="#17595F"/><path d="M9 6.500L20 3.500H38L27 6.500Z" fill="#F1D3A0"/>
-<path d="M9 6.500H27L30 29H28V43H10V29H7L9 14Z" fill="#C2331F"/>
-<path d="M7 5.500H28.500V14H7Z" fill="#FFF6E3"/><path d="M11 8H24.500V11.500H11Z" fill="#C2331F"/>
-<path d="M10.8 16H26L27.2 26.500H9.400Z" fill="#26203A"/><path d="M18.3 17.600l1.3 2.6 2.9.4-2.1 2 .5 2.9-2.6-1.4-2.6 1.4.5-2.9-2.1-2 2.9-.4Z" fill="#F8CA5E"/>
-<path d="M6 28H30.500L28.5 33H8Z" fill="#F1D3A0"/><circle cx="18" cy="29.8" r="2.6" fill="#26203A"/><path d="M10 39.500H28V43H10Z" fill="#26203A"/>
-</svg>

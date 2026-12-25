@@ -109,6 +109,7 @@ const server = Bun.serve({
     if (write) return no(405, "Nothing to change here.");
     if (a === "reel" && b) { const r = store.reel(b); return r ? file(req, r, "image/jpeg", { "content-security-policy": "default-src 'none'; sandbox" }) : no(404, "No picture."); }
     if (url.pathname === "/sprites.js") return file(req, sprites, TYPES.js);
+    if (url.pathname === "/icon.svg") return file(req, readFileSync(join(import.meta.dir, "icon.svg")), TYPES.svg); // where the Library looks for it too
     const path = normalize(decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname)), full = join(WEB, path); if (!full.startsWith(WEB + "/") || !existsSync(full) || !path.includes(".")) return no(404, "Nothing here.");
     const type = TYPES[path.split(".").at(-1)!] ?? "application/octet-stream"; return file(req, readFileSync(full), type, type === TYPES.html ? { "content-security-policy": guard(req) } : {});
   },
