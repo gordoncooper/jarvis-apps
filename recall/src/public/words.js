@@ -135,7 +135,7 @@ const STOP = new Set(("a an and any are as at be been being but by can could did
   "about also am im ive id ill dont doesnt didnt isnt wasnt cant couldnt wont wouldnt lets please tell show find give know anyone anything something someone thing things got get gets " +
   "much many ever again really actually need want like say says said mean means").split(" "));
 
-/** @typedef {{w: string, s: string, whole: boolean, prefix: boolean, parts: number[], alts: string[], weight: number, idf: number, start: number}} Term */
+/** @typedef {{w: string, s: string, whole: boolean, prefix: boolean, parts: number[], alts: string[], weight: number, idf: number, known: boolean, start: number}} Term */
 /** @typedef {{text: string, terms: Term[], phrases: string[]}} Query */
 
 /**
@@ -152,7 +152,7 @@ export function parse(text, typing = false) {
     /** @type {number[]} */
     const parts = [];
     if (whole) terms.forEach((t, i) => { if (t.start >= start && !t.whole) parts.push(i); });
-    terms.push({ w, s: stem(w), whole, prefix: last, parts, alts: [], weight: 1, idf: 1, start });
+    terms.push({ w, s: stem(w), whole, prefix: last, parts, alts: [], weight: 1, idf: 1, known: true, start });
   });
   // A stop word counts only where there is nothing else, but the word being typed may become another one.
   const kept = terms.filter((t) => !STOP.has(t.w));

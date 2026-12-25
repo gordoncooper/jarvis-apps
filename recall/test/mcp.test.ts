@@ -1,0 +1,80 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { start, type Recall } from "./stage.ts";
+
+let recall: Recall;
+const NOW = "2026-07-28", META = "io.modelcontextprotocol/";
+beforeAll(async () => {
+  recall = await start();
+  await recall.ask("/api/note", { text: "Spare key\n\nThe spare key hangs under the second cleat." });
+  await recall.ask("/api/file?name=manual.md", new Blob([Array.from({ length: 40 }, (_, i) => `# Part ${i}\n\nThe quokka valve of part ${i} turns left. ${"Mind the seal. ".repeat(20)}\n`).join("\n")]));
+  const { sources } = await recall.settle();
+  await recall.ask(`/api/source/${sources.find((s: any) => s.kind === "files").id}`, { shared: true });
+});
+afterAll(() => recall.stop());
+
+const post = async (body: unknown, headers: Record<string, string> = {}) => {
+  const res = await fetch(recall.mcp, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null };
+};
+const old = (method: string, params?: object, id: unknown = 1) => post({ jsonrpc: "2.0", id, method, params });
+const modern = (method: string, params: any = {}, headers: Record<string, string> = {}, version = NOW) =>
+  post({ jsonrpc: "2.0", id: 7, method, params: { ...params, _meta: { [META + "protocolVersion"]: version, [META + "clientCapabilities"]: {} } } }, { "mcp-protocol-version": version, "mcp-method": method, ...(params.name && { "mcp-name": params.name }), ...headers });
+
+test("a client of before gets its handshake, in the version it asked for", async () => {
+  const { body } = await old("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x", version: "1" } });
+  expect([body.result.protocolVersion, body.result.serverInfo.name, Object.keys(body.result.capabilities)]).toEqual(["2025-06-18", "recall", ["tools"]]);
+  expect(await post({ jsonrpc: "2.0", method: "notifications/initialized" })).toEqual({ status: 202, body: null });
+  const { body: list } = await old("tools/list");
+  expect([list.result.tools.map((t: any) => t.name), list.result.resultType]).toEqual([["search", "read", "list"], undefined]);
+  expect((await old("nonsense")).body.error.code).toBe(-32601);
+});
+
+test("a client of now needs none", async () => {
+  const { body } = await modern("server/discover");
+  expect([body.result.resultType, body.result.supportedVersions, body.result.cacheScope, typeof body.result.ttlMs, body.result._meta[META + "serverInfo"].name]).toEqual(["complete", [NOW], "public", "number", "recall"]);
+  const { body: list } = await modern("tools/list");
+  expect([list.result.resultType, list.result.tools.length, typeof list.result.ttlMs]).toEqual(["complete", 3, "number"]);
+  expect((await modern("tools/call", { name: "search", arguments: { query: "quokka valve" } })).body.result.resultType).toBe("complete");
+  expect((await modern("tools/call", { name: "search", arguments: { query: "quokka" } }, { "mcp-name": `=?base64?${btoa("search")}?=` })).status).toBe(200);
+});
+
+test("headers that don't match, versions and methods nobody knows, in the spec's own codes", async () => {
+  const code = async (p: Promise<{ status: number; body: any }>) => { const { status, body } = await p; return [status, body.error.code]; };
+  expect(await code(modern("tools/list", {}, { "mcp-method": "tools/call" }))).toEqual([400, -32020]);
+  expect(await code(modern("tools/call", { name: "search", arguments: {} }, { "mcp-name": "read" }))).toEqual([400, -32020]);
+  expect(await code(modern("tools/list", {}, { "mcp-protocol-version": "2025-11-25" }))).toEqual([400, -32020]);
+  expect((await modern("tools/list", {}, {}, "2031-01-01")).body.error).toMatchObject({ code: -32022, data: { supported: [NOW], requested: "2031-01-01" } });
+  expect(await code(modern("resources/list"))).toEqual([404, -32601]);
+  expect(await code(post("{nonsense"))).toEqual([400, -32700]);
+  expect((await fetch(recall.mcp)).status).toBe(405);
+  expect((await fetch(recall.mcp, { method: "POST", headers: { origin: "https://example.org" }, body: "{}" })).status).toBe(403);
+});
+
+test("only what's shared is found, opened or listed, and it says that there's more", async () => {
+  const note = (await recall.find("spare key")).results[0].doc;
+  const search = await recall.tool("search", { query: "spare key cleat" });
+  expect(search).toStartWith('Nothing in the library fits "spare key cleat".');
+  expect(search).toContain("One source isn't shared");
+  expect(await recall.tool("read", { id: String(note) })).toContain("There's no document");
+  const list = await recall.tool("list", {});
+  expect([list.includes("Files"), /\| Notes \|/.test(list)]).toEqual([true, false]);
+  expect(await recall.tool("list", { source: 1 })).toContain("There's no source 1 that's shared");
+});
+
+test("from a search into the document, and on to its end", async () => {
+  const id = /\[1\] id (\d+:\d+)/.exec(await recall.tool("search", { query: "quokka valve of part 17", limit: 3 }))![1]!;
+  let text = await recall.tool("read", { id });
+  expect(text).toContain("part 17 turns left");
+  const seen: string[] = [];
+  text = await recall.tool("read", { id: id.split(":")[0]! });
+  for (let i = 0; i < 30; i++) { seen.push(text); const next = /Carry on with id (\d+:\d+)/.exec(text)?.[1]; if (!next) break; text = await recall.tool("read", { id: next }); }
+  expect(seen.at(-1)).toContain("That's the end of it.");
+  for (let i = 0; i < 40; i++) expect(seen.some((t) => t.includes(`part ${i} turns left`))).toBe(true);
+});
+
+test("a mistake is answered with what to do instead", async () => {
+  for (const [name, args, says] of [["search", {}, "`query` is missing"], ["search", { query: "x", limit: 99 }, "from 1 to 20"], ["read", { id: "banana" }, "such as 214"], ["read", { id: "2:9999" }, "has passages 0 to"], ["search", { query: "x", source: 999 }, "There's no source 999"], ["list", { source: 2, page: 0 }, "whole number"]] as const)
+    expect(await recall.tool(name, args)).toContain(says);
+  expect((await old("tools/call", { name: "delete", arguments: {} })).body.error.message).toContain("There are search, read and list");
+});

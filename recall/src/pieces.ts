@@ -74,8 +74,9 @@ export function split(text: string, type: Type, opts: { page?: number; trail?: s
     before = now;
   }
   cut(text.length, line, rows);
-  // A tail with no word of its own goes with the piece before it.
-  for (let i = pieces.length - 1; i > 0; i--) if (!/[\p{L}\p{N}]/u.test(pieces[i].text)) { pieces[i - 1].text += pieces[i].text; pieces.splice(i, 1); }
+  // A short end with no word of its own goes with the piece before it.
+  const end = pieces.at(-1), last = pieces.at(-2);
+  if (end && last && end.text.length < SHORT && !/[\p{L}\p{N}]/u.test(end.text)) { last.text += end.text; pieces.pop(); }
   if (type === "code") for (const piece of pieces) piece.trail = names(piece.text) || piece.trail;
   return pieces;
 }

@@ -5,7 +5,7 @@ import { MODEL } from "./config.ts";
 import type { Passage } from "./find.ts";
 import { eachWord, parse, squash, stem } from "./public/words.js";
 
-export type Source = Pick<Passage, "doc" | "seq" | "loc" | "title" | "key" | "type" | "kind" | "from" | "trail" | "text" | "changed"> & { link: string };
+export type Source = Pick<Passage, "doc" | "seq" | "loc" | "title" | "key" | "type" | "kind" | "from" | "trail" | "text" | "changed" | "at" | "lines" | "outline"> & { link: string };
 /** `say` is empty where only the source's own words are safe to show. */
 export type Item = { say: string; quote: string; passage: number; at: [number, number] };
 
@@ -46,6 +46,7 @@ export function withoutOrders(text: string): { text: string; left: number } {
 }
 
 const NOT = /\b(?:not|no|never|none|nobody|nothing|neither|nor|without|cannot|nicht|kein\w*|nie|ohne|pas|jamais|aucun\w*|sans)\b|n['’]t\b/i;
+const COMMON = /^(?:it|its|the|a|an|this|that|these|those|they|there|he|she|you|your|we|i|yes|no|if|when|after|before|from|in|on|at|by|for|to|and|or|but|as|about|only|both|each|either|once|since|until|with|without)$/;
 const COUNT: Record<string, string> = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10", eleven: "11", twelve: "12", once: "1", twice: "2", fifteen: "15", twenty: "20", thirty: "30", forty: "40", fifty: "50", sixty: "60", ninety: "90", hundred: "100" };
 
 const wordsOf = (text: string) => { const out = new Set<string>(); eachWord(text, (w) => { out.add(w); out.add(stem(w)); if (COUNT[w]) out.add(COUNT[w]); }); return out; };
@@ -95,7 +96,8 @@ export function prove(raw: { passage?: unknown; quote?: unknown; say?: unknown }
     const held = here.has(w) || here.has(stem(w)) || here.has(COUNT[w] ?? "\0"), either = held || asked.has(w) || asked.has(stem(w));
     // Numbers must be the passage's own; names may also be the question's.
     if (/\d/.test(w) || COUNT[w]) { if (!held && w !== "one") safe = false; }
-    else if (/\p{Lu}/u.test(say[s]) && s > 0 && !either) safe = false;
+    // At the start of a sentence any word has a capital, so there a word the passage doesn't have is one too many.
+    else if (/\p{Lu}/u.test(say[s]) && !either && parse(w).terms[0]?.w === w && !COMMON.test(w)) safe = false;
     if (parse(w).terms.length && w.length > 3) { all++; if (either) known++; }
   });
   if (all && known / all < 0.5) safe = false;
@@ -114,7 +116,7 @@ export function whole(text: string, from: number): { items: unknown[]; to: numbe
       // The outer object holds the list; each one inside it is an item.
       if (depth === 0 && /^\{\s*(?:"items"|$)/.test(text.slice(i, i + 40))) { to = i + 1; continue; }
       if (depth++ === 0) start = i;
-    } else if (c === "}" && depth && --depth === 0) { try { items.push(JSON.parse(text.slice(start, i + 1))); } catch { /* not one after all */ } to = i + 1; }
+    } else if (c === "}" && depth && --depth === 0) { try { const one = JSON.parse(text.slice(start, i + 1)) as { quote?: unknown }; if (one.quote !== undefined) items.push(one); } catch { /* not one after all */ } to = i + 1; }
   }
   return { items, to };
 }

@@ -35,7 +35,7 @@ export class Keeper {
 
   constructor(private db: Database, private tell: (event: Event) => void) {
     this.pieces = (db.query("SELECT count(*) AS n FROM pieces").get() as { n: number }).n;
-    // What was being read when it stopped is read again; what stopped it twice is left out.
+    // What was being read when it stopped is read again; what broke it three times is left out.
     db.transaction(() => {
       db.run("UPDATE docs SET state = 'waiting' WHERE state = 'reading' AND file <> ''");
       db.run("UPDATE docs SET hash = '' WHERE state = 'reading'");
@@ -124,6 +124,17 @@ export class Keeper {
     this.changed();
     return null;
   }
+
+  /** Recall is asked to stop, so whatever is being read isn't to blame for it. */
+  leave(): null {
+    this.stopped = true;
+    this.db.run("UPDATE docs SET tries = 0 WHERE state = 'reading'");
+    this.db.run("UPDATE sources SET tries = 0 WHERE state = 'reading'");
+    return null;
+  }
+
+  /** The notice about a restored library was read. */
+  seen(): null { this.db.run("DELETE FROM meta WHERE key = 'said'"); this.changed(); return null; }
 
   /** A question is being asked of the embeddings server, so the background gives way. */
   hush(): null { this.hushed = now() + 1200; return null; }
@@ -216,14 +227,14 @@ export class Keeper {
     const doc = db.query("SELECT * FROM docs WHERE state = 'waiting' ORDER BY tries, bytes > 5000000, id LIMIT 1").get() as Doc | null;
     if (!doc) return null;
     const fail = (problem: string) => { db.query("UPDATE docs SET state = 'failed', problem = ? WHERE id = ? AND state <> 'gone'").run(problem, doc.id); this.changed(); };
-    if (doc.tries >= 2) return Promise.resolve(fail("Recall stopped twice while reading it, so it's left out."));
+    if (doc.tries >= 3) return Promise.resolve(fail("Recall broke down three times while reading it, so it's left out."));
     db.query("UPDATE docs SET state = 'reading', tries = tries + 1 WHERE id = ?").run(doc.id);
     this.dropPieces(doc.id);
     this.tell({ event: "changed" });
     return (async () => {
       const source = this.source("files");
       const { problem } = await this.take(source, ["file", join(FILES, doc.file), doc.key], doc);
-      if (problem) fail(problem);
+      if (problem) fail(problem); else this.changed();
     })();
   }
 
@@ -236,7 +247,7 @@ export class Keeper {
     return (async () => {
       const part = join(PARTS, `source-${source.id}`);
       try {
-        if (source.tries >= 5 && !source.checked) throw new Unreadable("Recall stopped again and again while reading it, so it's left out.");
+        if (source.tries >= 5) throw new Unreadable("Recall broke down again and again while reading it, so it's left out.");
         await this.visit(source, part);
       } catch (error) {
         if (!(error instanceof Unreadable) && !(error instanceof Full)) console.error("keeper:", source.key, error);
@@ -477,7 +488,7 @@ export function whatIs(given: string): { kind: "repo" | "page"; key: string; tit
   let text = String(given ?? "").trim().slice(0, 4000);
   const short = /^([\w-]{1,39})\/([\w.-]{1,100})$/.exec(text);
   if (short && !/\.(?:com|org|net|io|dev|html?)$/i.test(short[1])) text = `https://github.com/${text}`;
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(text) && /^[\w-]+(\.[\w-]+)+(?:[/:?#]|$)/.test(text)) text = `https://${text}`;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(text) && /^[\w-]+(\.[\w-]+)*\.[a-z][a-z-]*(?:[/:?#]|$)/i.test(text)) text = `https://${text}`;
   const url = address(text);
   if (/^(?:www\.)?github\.com$/.test(url.hostname)) {
     const [owner, name, what, ref, ...path] = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
@@ -495,7 +506,7 @@ export function whatIs(given: string): { kind: "repo" | "page"; key: string; tit
 if (!Bun.isMainThread) {
   const keeper = new Keeper(open(24), (event) => self.postMessage(event));
   self.onmessage = ({ data }: MessageEvent) => {
-    const { id, op, args } = data as { id: number; op: "note" | "file" | "add" | "set" | "removeSource" | "removeDoc" | "hush" | "recheck" | "ping"; args: never };
+    const { id, op, args } = data as { id: number; op: "note" | "file" | "add" | "set" | "removeSource" | "removeDoc" | "seen" | "leave" | "hush" | "recheck" | "ping"; args: never };
     try {
       const answer = keeper[op](args);
       if (id) self.postMessage({ id, answer });

@@ -43,7 +43,7 @@ export class Finder {
     const terms = q.terms.filter((t) => t.weight > 0);
     if (!terms.length) return [];
     // A word that is nearly everywhere says little about where to look, if others say more.
-    const rare = terms.filter((t) => t.idf > 1);
+    const rare = terms.filter((t) => t.known && t.idf > 1);
     const looked = rare.length >= 2 || (rare.length && rare[0].w.length > 2) ? rare : terms;
     const any = looked.flatMap((t) => [...new Set([quoted(t.w), quoted("~" + t.s), quoted(t.s), ...t.alts.map(quoted), ...(t.prefix && t.w.length > 1 ? [quoted(t.w) + "*"] : [])])]);
     let match = `{title trail body} : (${any.join(" OR ")})`;
@@ -80,10 +80,14 @@ export class Finder {
         t.alts = this.nearest(t.w);
         if (t.alts.length) { instead.push([t.w, t.alts[0]]); n = t.alts.reduce((sum, w) => sum + (in_.get(w, "", "") as { n: number }).n, 0); }
       }
+      t.known = n > 0;
       t.idf = Math.log(1 + (this.count - Math.min(n, this.count) + 0.5) / (n + 0.5));
       // A joined word that is somewhere says it all; one that is nowhere leaves it to its parts.
       if (t.whole) { if (n) for (const part of t.parts) q.terms[part].weight = 0.3; else t.weight = 0; }
     }
+    // A word that's nowhere can't tell one passage from another, so it counts for no more than one that can.
+    const most = Math.max(0, ...q.terms.filter((t) => t.known).map((t) => t.idf));
+    if (most) for (const t of q.terms) if (!t.known) t.idf = Math.min(t.idf, most);
     return instead;
   }
 
@@ -144,10 +148,11 @@ export class Finder {
       const r = read({ title: p.title, trail: p.trail, text: p.text, path: p.kind === "repo" || p.kind === "files" ? p.key : undefined }, q, match);
       if (q.phrases.length && !r.phrase) continue;
       const meaning = closeness(p.piece);
-      const lit = light(r);
       if (r.cover < 0.3 && meaning < W.alone) continue;
-      const score = Math.max(0, r.score) ** W.power + W.meaning * meaning;
-      found.push({ ...p, score, read: r, meaning, light: lit, by: meaning < W.alone ? "words" : lit < 2 ? "meaning" : "both" });
+      const lit = light(r), score = Math.max(0, r.score) ** W.power + W.meaning * meaning;
+      const by = meaning < W.alone ? "words" : lit < 2 ? "meaning" : "both";
+      // By meaning alone the light is how near it is: a question and its answer lie at 1 or more.
+      found.push({ ...p, score, read: r, meaning, light: by === "meaning" ? Math.min(4, Math.max(1, Math.floor((meaning - W.alone) / 0.35) + 1)) : lit, by });
     }
     found.sort((a, b) => b.score - a.score || b.changed - a.changed || a.piece - b.piece);
     return { found, query: q, instead, meaning: near !== null };
@@ -158,14 +163,12 @@ export class Finder {
     const start = performance.now();
     const { found, query, instead, meaning } = this.find(ask);
     const docs = new Map<number, Found[]>();
+    for (const f of found) { const had = docs.get(f.doc); if (had) had.push(f); else docs.set(f.doc, [f]); }
+    // How many documents of each kind, whichever kind is looked at.
     const kinds: Record<string, number> = {};
-    for (const f of found) {
-      const had = docs.get(f.doc);
-      if (had) had.push(f);
-      else { docs.set(f.doc, [f]); kinds[f.kind] = (kinds[f.kind] ?? 0) + 1; }
-    }
+    for (const [, kind] of new Map((ask.kind ? this.find({ ...ask, kind: undefined }).found : found).map((f) => [f.doc, f.kind]))) kinds[kind] = (kinds[kind] ?? 0) + 1;
     const results = [...docs.values()].slice(0, ask.most ?? 24).map(([best, ...rest]): Shown => {
-      const cut = excerpt(best.text, best.by === "meaning" ? [] : best.read.hits, best.type === "code");
+      const cut = excerpt(best.text, best.read.hits, best.type === "code");
       return {
         doc: best.doc, seq: best.seq, loc: best.loc, at: best.at, trail: best.trail, title: best.title, key: best.key, type: best.type, kind: best.kind, source: best.source, from: best.from, url: link(best, cut.line),
         changed: best.changed, lines: best.lines, outline: best.outline, pieces: best.pieces, text: cut.text, marks: cut.marks, line: cut.line, light: best.light, by: best.by, found: best.read.found, missing: best.read.missing, how: best.read.how,
@@ -242,7 +245,7 @@ if (!Bun.isMainThread) {
     try {
       let answer: unknown = null;
       if (op === "shown") answer = finder.shown(args);
-      else if (op === "passages") answer = finder.passages(args).map(({ outline, read: r, ...rest }) => ({ ...rest, found: r.found, link: link(rest) }));
+      else if (op === "passages") answer = finder.passages(args).map(({ read: r, ...rest }) => ({ ...rest, found: r.found, link: link(rest) }));
       else if (op === "places") answer = finder.places(args);
       else if (op === "learned") for (const [piece, source, v] of args as [number, number, Float16Array][]) finder.meanings.add(piece, source, v);
       else if (op === "dropped") for (const piece of args as number[]) finder.meanings.drop(piece);

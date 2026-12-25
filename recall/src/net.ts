@@ -39,11 +39,16 @@ export type Fetched = { status: number; headers: Headers; url: string; bytes: nu
 /** Fetches to a file, at most `most` bytes, within `ms`. The body is kept packed: the child unpacks it, within its limits. */
 export async function fetchTo(path: string, start: string, opts: { most: number; ms: number; headers?: Record<string, string>; onRedirect?: (to: URL) => boolean }): Promise<Fetched> {
   let url = address(start);
-  const signal = AbortSignal.timeout(opts.ms);
+  // A site has 20 seconds to begin its answer, and `ms` to finish it. Without the env's internet grant none begins.
+  const stop = new AbortController(), all = setTimeout(() => stop.abort(), opts.ms), { signal } = stop;
+  let begun = false;
   try {
     for (let hop = 0; hop <= 6; hop++) {
       await mustBePublic(url);
-      const res = await fetch(url, { redirect: "manual", signal, decompress: false, headers: { "user-agent": AGENT, "accept-encoding": "gzip", accept: "text/html,application/xhtml+xml,text/*;q=0.9,application/pdf;q=0.8,*/*;q=0.5", ...opts.headers } } as RequestInit);
+      begun = false;
+      const quiet = setTimeout(() => stop.abort(), 20_000);
+      const res = await fetch(url, { redirect: "manual", signal, decompress: false, headers: { "user-agent": AGENT, "accept-encoding": "gzip", accept: "text/html,application/xhtml+xml,text/*;q=0.9,application/pdf;q=0.8,*/*;q=0.5", ...opts.headers } } as RequestInit).finally(() => clearTimeout(quiet));
+      begun = true;
       const to = res.headers.get("location");
       if (res.status >= 300 && res.status < 400 && res.status !== 304 && to) {
         await res.body?.cancel();
@@ -67,9 +72,9 @@ export async function fetchTo(path: string, start: string, opts: { most: number;
     }
   } catch (error) {
     if (error instanceof Unreadable) throw error;
-    if (signal.aborted) throw new Unreadable(`The site didn't finish answering in ${Math.round(opts.ms / 1000)} seconds. If no site answers, this app has no way out to the internet: it needs the env's internet grant.`);
+    if (signal.aborted) throw new Unreadable(begun ? `The site didn't finish answering in ${Math.round(opts.ms / 1000)} seconds.` : "The site doesn't answer. If none does, this app has no way out to the internet: its env hasn't granted it.");
     throw new Unreadable("The site couldn't be reached, or broke off half way.");
-  }
+  } finally { clearTimeout(all); }
   throw new Unreadable("The address keeps sending Recall on to another one.");
 }
 

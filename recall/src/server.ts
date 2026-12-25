@@ -57,7 +57,7 @@ function findNow<T>(op: "shown" | "passages", ask: Ask, signal?: AbortSignal): P
 const meant = new Map<string, Float32Array>();
 /** How this model wants its questions; the keeper finds out when it meets a new one. */
 let style = (JSON.parse(get<string>(db, "scale") ?? "{}") as { style?: number }).style ?? 0;
-let pace = 60, failing = 0, asking: Promise<unknown> = Promise.resolve(), newest = "";
+let pace = 60, scan = 20, failing = 0, asking: Promise<unknown> = Promise.resolve(), newest = "";
 /** What a query means, or null where that can't be had soon. While someone types only the newest is asked for. */
 async function meaning(q: string, ms = 4000, typing = false): Promise<Float32Array | null> {
   q = q.trim();
@@ -91,16 +91,20 @@ function findStream(ask: Ask, signal: AbortSignal): Response {
       const say = (answer: Answer | null, last: boolean) => { if (answer && !signal.aborted) to.enqueue(lines.encode(JSON.stringify({ ...answer, last }) + "\n")); };
       try {
         const near = meaning(ask.q, 4000, ask.typing);
-        let v: Float32Array | null | undefined = pace < 160 || meant.has(ask.q.trim()) ? await Promise.race([near, Bun.sleep(180).then(() => undefined)]) : undefined;
+        // One answer where the meaning is quick, else the words at once and the rest behind.
+        let v: Float32Array | null | undefined = pace + scan < 110 ? await Promise.race([near, Bun.sleep(130).then(() => undefined)]) : undefined;
         if (v === undefined && EMBEDDINGS && Date.now() >= failing) { say(await findNow("shown", ask, signal), false); v = await near; }
-        say(await findNow("shown", { ...ask, near: v }, signal), true);
+        if (signal.aborted) return;
+        const last = await findNow<Answer>("shown", { ...ask, near: v }, signal);
+        if (last?.meaning) scan = scan * 0.7 + last.ms * 0.3;
+        say(last, true);
       } catch (error) { console.error("find:", error); }
       try { to.close(); } catch { /* it was closed from the other side */ }
     },
   }), { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-accel-buffering": "no" } });
 }
 
-type Got = Omit<Found, "read" | "outline"> & { found: string[]; link: string };
+type Got = Omit<Found, "read"> & { found: string[]; link: string };
 
 // --- Asking -----------------------------------------------------------------------------------------------------------
 
@@ -113,7 +117,7 @@ function askStream(q: string, req: Request): Response {
       try {
         const name = await model();
         const found = (await findNow<Got[]>("passages", { q, near: await meaning(q, 8000), most: 10 }, stop.signal)) ?? [];
-        const passages = found.map((f): Quoted => ({ doc: f.doc, seq: f.seq, loc: f.loc, title: f.title, key: f.key, type: f.type, kind: f.kind, from: f.from, trail: f.trail, text: f.text, changed: f.changed, link: f.link }));
+        const passages = found.map((f): Quoted => ({ doc: f.doc, seq: f.seq, loc: f.loc, title: f.title, key: f.key, type: f.type, kind: f.kind, from: f.from, trail: f.trail, text: f.text, changed: f.changed, at: f.at, lines: f.lines, outline: f.outline, link: f.link }));
         say({ passages, model: Boolean(name) });
         if (!found.length) say({ end: "none", left: 0, dropped: 0 });
         else if (!name) say({ end: "failed", left: 0, dropped: 0 });
@@ -128,10 +132,12 @@ function askStream(q: string, req: Request): Response {
 // --- What's there -----------------------------------------------------------------------------------------------------
 
 type Counted = Source & { docs: number; pieces: number; failed: number; waiting: number; noted: number };
-let state: object = {}, made = 0, version = 0;
+let state: object = {}, made = 0, cost = 0, version = 0;
+/** Counted again when something changed, but never for more than a tenth of the time. */
 function status(): object {
-  if (fresh || Date.now() - made < 300) return state;
-  fresh = true; made = Date.now(); version++;
+  const start = performance.now();
+  if (fresh || start - made < cost * 10) return state;
+  fresh = true; version++;
   const sources = db.query(`
     SELECT s.*, count(d.id) AS docs, coalesce(sum(d.pieces), 0) AS pieces, coalesce(sum(d.state = 'failed'), 0) AS failed, coalesce(sum(d.state IN ('waiting', 'reading')), 0) AS waiting, coalesce(sum(d.note <> ''), 0) AS noted
     FROM sources s LEFT JOIN docs d ON d.source = s.id AND d.state <> 'gone' WHERE s.state <> 'gone' GROUP BY s.id ORDER BY s.kind, s.title`).all() as Counted[];
@@ -142,6 +148,7 @@ function status(): object {
     embeddings: Boolean(EMBEDDINGS), learning: Boolean(EMBEDDINGS) && Date.now() >= failing, model: Boolean(MODEL), said: get<string>(db, "said") ?? "",
     sources: sources.map(({ id, kind, key, title, shared, state, problem, note, added, checked, changed, total, done, skipped, docs, pieces, failed, waiting, noted }) => ({ id, kind, key, title, shared: Boolean(shared), state, problem, note, added, checked, changed, total, done, skipped: skipped ? JSON.parse(skipped) : null, docs, pieces, failed, waiting, noted })),
   };
+  made = performance.now(); cost = made - start;
   return state;
 }
 
@@ -273,6 +280,7 @@ async function upload(req: Request, name: string): Promise<Response> {
 async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promise<Response> {
   const p = url.searchParams, [, , what, id, more] = url.pathname.split("/"), n = number(id ?? null);
   const verb = `${req.method} ${what}`;
+  if (req.method !== "GET") cost = 0; // whoever changes something sees it at once
   // There's no login, so another site open in the same browser mustn't be able to write here.
   if (req.method !== "GET" && !["same-origin", "none", null].includes(req.headers.get("sec-fetch-site"))) return json({ error: "Only Recall's own page may do that." }, 403);
   const body = async <T>(): Promise<T> => { try { return (await req.json()) as T; } catch { throw new Unreadable("That request makes no sense."); } };
@@ -311,6 +319,7 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
     case "POST add": return json(await keeper.call("add", await body()));
     case "POST file": return upload(req, p.get("name") ?? "file");
     case "POST source": return json(await keeper.call("set", { ...(await body<object>()), id: n }));
+    case "DELETE said": return json(await keeper.call("seen"));
     case "DELETE source": return json(await keeper.call("removeSource", { id: n }));
     case "DELETE doc": return json(await keeper.call("removeDoc", { id: n }));
   }
@@ -350,5 +359,5 @@ setInterval(() => {
   }
 }, 60_000);
 
-process.on("SIGTERM", () => process.exit(0));
+process.on("SIGTERM", () => { void Promise.race([keeper.call("leave"), Bun.sleep(3000)]).finally(() => process.exit(0)); });
 console.log(`Recall ${VERSION} on ${PORT}, for other apps on ${MCP_PORT}; embeddings ${EMBEDDINGS || "not provided"}, model ${MODEL || "not provided"}`);

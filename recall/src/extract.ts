@@ -26,8 +26,8 @@ export function decode(bytes: Uint8Array, says = ""): string {
   const [a, b, c] = bytes;
   let label = a === 0xff && b === 0xfe ? "utf-16le" : a === 0xfe && b === 0xff ? "utf-16be" : a === 0xef && b === 0xbb && c === 0xbf ? "utf-8" : "";
   if (!label && says) try { label = new TextDecoder(says).encoding; } catch { /* a name nobody knows */ }
+  if (!label.startsWith("utf-16") && odd(bytes) > 0.02) throw new Unreadable("This isn't text. Recall reads text, Markdown, web pages, PDF and Word (.docx).");
   if (label && !(label === "utf-8" && !says)) return new TextDecoder(label).decode(bytes);
-  if (odd(bytes) > 0.02) throw new Unreadable("This isn't text. Recall reads text, Markdown, web pages, PDF and Word (.docx).");
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* not all of it is UTF-8 */ }
   const loose = new TextDecoder("utf-8").decode(bytes);
   let broken = 0, good = 0;
@@ -46,8 +46,8 @@ function odd(bytes: Uint8Array): number {
 
 function mustRead(text: string): void {
   if (!/[\p{L}\p{N}]/u.test(text)) throw new Unreadable("There's no text in it.");
-  const some = text.slice(0, 200_000);
-  if (some.length > 20_000 && (some.match(/\s/g)?.length ?? 0) < some.length / 500 && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Thai}]/u.test(some.slice(0, 2000)))
+  const some = text.slice(0, 200_000), runs = some.match(/[\p{L}\p{N}+/=]{400,}/gu) ?? [];
+  if (runs.reduce((sum, run) => sum + run.length, 0) > some.length * 0.8 && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Thai}]/u.test(some.slice(0, 2000)))
     throw new Unreadable("It's one long run of characters with no words in it.");
 }
 
@@ -394,9 +394,10 @@ async function repo(path: string, under: string): Promise<void> {
     if (!name.includes("/") || !rest || rest.startsWith("/") || /(?:^|\/)\.\.(?:\/|$)/.test(name)) return "";
     return !under || rest === under || rest.startsWith(under + "/") ? rest : "";
   };
+  const kindOdd = (name: string) => /(?:^|\/)\.\.(?:\/|$)|^\//.test(name);
   const wanted = (say: boolean) => ({ name, size }: Entry2) => {
     const key = inside(name);
-    if (!key) return false;
+    if (!key) return say && (kindOdd(name) ? skip("a name that leads out of the repository", name) : false);
     const no = (why: string) => (say ? skip(why, key) : false);
     if (NOT_OURS.test(key)) return no("other people's code kept inside it");
     if (LOCK.test(key)) return no("lock files");
