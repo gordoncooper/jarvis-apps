@@ -206,13 +206,14 @@ function keep(town: Town, id: string, plan: Plan): void {
   const place = plan.place!;
   const them = plan.who ? town.short(plan.who) : "";
   const wet = town.s.sky.rain > 0.35;
-  const inside = cosy(place) && (plan.do === "meet" || plan.do === "council" || plan.do === "sit with" || wet);
+  const inside = cosy(place) && (plan.do === "meet" || plan.do === "hand in" || plan.do === "council" || plan.do === "sit with" || wet);
   const label = plan.do === "help" && plan.mine ? `getting a hand with ${plan.thing}`
     : plan.do === "help" ? `giving ${them} a hand with ${plan.thing}`
     : plan.do === "meet" ? `waiting for ${them} at ${PLACE[place].name}`
     : plan.do === "festival" ? `at ${plan.thing}`
     : plan.do === "council" ? "at the council meeting"
     : plan.do === "look" ? `having a look at ${plan.thing}`
+    : plan.do === "hand in" ? "handing in a purse at the hall"
     : plan.do === "sit with" ? `sitting with ${them}, who is ill`
     : `at ${PLACE[place].name}`;
   const pose: Pose = plan.do === "help" ? "work" : plan.do === "sit with" || plan.do === "council" ? "sit" : "stand";

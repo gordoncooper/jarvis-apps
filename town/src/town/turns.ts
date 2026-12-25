@@ -87,7 +87,7 @@ export function hourly(town: Town): void {
   }
   if (s.aim.name === "gale" && s.sky.wind > 0.9 && town.day - (s.used.gale ?? -99) > 2) gale(town);
   if (s.aim.name === "wind" && seasonOf(town.day) >= 2 && rng.chance(0.03)) setAir(town, "gale", rng.int(6, 9) * 60);
-  if (m >= 360 && m <= 1320 && rng.chance(0.21)) befall(town);
+  if (m >= 360 && m <= 1320 && rng.chance(0.26)) befall(town);
   if (m === 480) morning(town);
   s.going = s.going.filter((g) => g.until > town.t);
 }
@@ -109,11 +109,19 @@ const isAt = (town: Town, id: string, place: PlaceId): boolean => { const l = to
 /** False when the plans changed and the caller must stop reading them. */
 function appointment(town: Town, id: string, plan: Plan): boolean {
   const { t } = town;
+  const well = (who: string) => town.awake(who) && town.live(who).ill <= t;
+  if (plan.place && plan.came === undefined && isAt(town, id, plan.place) && t >= plan.at - 15) plan.came = t;
+  if (plan.do === "hand in" && plan.came !== undefined) {
+    town.drop(id, plan);
+    town.happen("returned", [id], { place: "hall", coins: plan.coins ?? 40, about: "the purse", weight: 40 });
+    town.cheer(id, 8);
+    return false;
+  }
   if (plan.do === "meet" && plan.who && plan.place) {
     const other = plan.who;
     const theirs = town.live(other).plans.find((p) => p.do === "meet" && p.who === id && p.at === plan.at);
     const here = isAt(town, id, plan.place);
-    if (here && isAt(town, other, plan.place) && t >= plan.at - 12) {
+    if (here && isAt(town, other, plan.place) && t >= plan.at - 12 && well(id) && well(other)) {
       clear();
       town.happen("met", [id, other], { place: plan.place, thing: plan.thing!, about: plan.thing!, weight: 16 });
       for (const [x, y] of [[id, other], [other, id]] as const) {
@@ -128,7 +136,7 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
       }
       return false;
     }
-    if (here && t > plan.at + 42) {
+    if (here && t > plan.at + 42 && t - (plan.came ?? t) >= 25) {
       clear();
       if (town.live(other).ill > t) return false;
       const fact = town.happen("stoodup", [id, other], { place: plan.place, about: "being left waiting", weight: 30 });
@@ -136,13 +144,13 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
       mind(town, id, other, fact, 14);
       return false;
     }
-    if (!here && t > plan.at + 60) { clear(); return false; }
+    if (t > plan.at + 70) { clear(); return false; }
     return true;
     function clear() { town.drop(id, plan); if (theirs) town.drop(other, theirs); }
   }
   if (plan.do === "sit with" && plan.who && plan.place && isAt(town, id, plan.place)) {
     town.drop(id, plan);
-    if (town.live(plan.who).ill < t) return false;
+    if (town.live(plan.who).ill < t || !isAt(town, plan.who, plan.place)) return false;
     town.happen("visited", [id, plan.who], { place: plan.place, thing: plan.thing ?? "some soup", about: `calling on ${town.short(plan.who)}`, weight: 26 });
     town.feel(plan.who, id, 11);
     town.cheer(plan.who, 10);
@@ -152,7 +160,7 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
     const other = plan.who;
     const theirs = town.live(other).plans.find((p) => p.do === "help" && p.mine && p.who === id && p.at === plan.at);
     const here = isAt(town, id, plan.place);
-    if (here && isAt(town, other, plan.place) && t >= plan.at + 15) {
+    if (here && isAt(town, other, plan.place) && t - (plan.came ?? t) >= 15 && well(id) && well(other)) {
       town.drop(id, plan);
       if (theirs) town.drop(other, theirs);
       town.happen("helped", [id, other], { place: plan.place, thing: plan.thing!, about: plan.thing!, weight: 24 });
@@ -165,7 +173,7 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
     }
     return true;
   }
-  if (plan.do === "help" && plan.mine && plan.who && plan.place && t > plan.at + 45 && isAt(town, id, plan.place)) {
+  if (plan.do === "help" && plan.mine && plan.who && plan.place && t > plan.at + 45 && t - (plan.came ?? t) >= 25 && isAt(town, id, plan.place)) {
     const other = plan.who;
     town.drop(id, plan);
     town.live(other).plans = town.live(other).plans.filter((p) => !(p.do === "help" && p.who === id && p.at === plan.at));
@@ -203,7 +211,8 @@ function befall(town: Town): void {
     const a = rng.pick(as);
     let b: string | undefined;
     if (inc.b) {
-      const bs = (inc.b === "*" ? IDS : [inc.b]).filter((id) => id !== a && town.awake(id) && !(coldPair(town, a, id) && inc.b === "*") && (!inc.seen || near(town, a, id)));
+      // A thing between two people happens where they both are; a thing kept from someone, where they aren't.
+      const bs = (inc.b === "*" ? IDS : [inc.b]).filter((id) => id !== a && town.awake(id) && !(coldPair(town, a, id) && inc.b === "*") && (inc.secret ? !together(town, a, id) : together(town, a, id) && could(id)));
       if (!bs.length) continue;
       b = rng.pick(bs);
     }
@@ -212,10 +221,9 @@ function befall(town: Town): void {
 }
 
 const coldPair = (town: Town, a: string, b: string) => town.hushed(a, b) || town.tie(a, b).warm < -35 || town.tie(b, a).warm < -35;
-function near(town: Town, a: string, b: string): boolean {
-  const p = town.spot(a);
-  const q = town.spot(b);
-  return (p.x - q.x) ** 2 + (p.z - q.z) ** 2 < 26 ** 2;
+function together(town: Town, a: string, b: string): boolean {
+  const [x, y] = [town.live(a), town.live(b)];
+  return !x.go && !y.go && x.at.place === y.at.place && x.at.inside === y.at.inside;
 }
 
 /** "their" is right for anyone, and odd once it's someone. */
@@ -259,14 +267,14 @@ function morning(town: Town): void {
   const gone = Object.keys(s.out).length;
   if (!s.scene && day >= 1 && day - (s.used.reveal ?? -9) >= 2 && !feastOn(day) && rng.chance(gone < 4 ? 0.5 : 0.3)) {
     const ready = REVEALS.map((r, i) => ({ r, i })).filter(({ r }) => s.out[r.secret] === undefined && (r.after ?? []).every((x) => s.out[x] !== undefined)
-      && actors(town, r.said, r.learns).every((id) => town.live(id).ill < t));
+      && r.there.every((id) => town.live(id).ill < t));
     const pick = rng.weigh(ready, ({ r }) => 110 - r.weight);
     if (pick) stage(town, pick.i, 0);
   }
   // Somebody not well.
   for (const id of IDS) {
     if (town.live(id).ill > t || !rng.chance(seasonOf(day) === 3 ? 0.016 : 0.007)) continue;
-    if (s.scene && actors(town, REVEALS[s.scene.reveal]!.said, REVEALS[s.scene.reveal]!.learns).includes(id)) continue;
+    if (s.scene && REVEALS[s.scene.reveal]!.there.includes(id)) continue;
     fallIll(town, id, rng.int(20, 58) * 60);
     break;
   }
@@ -288,12 +296,9 @@ export function fallIll(town: Town, id: string, minutes: number): void {
   if (id !== "yetunde") { town.learn("yetunde", fact, "heard"); town.plan("yetunde", { do: "sit with", who: id, place: town.home(id), at: town.t + 60, until: town.t + 500, thing: "something in a brown bottle" }); }
 }
 
-const actors = (town: Town, said: string, learns: string[]): string[] => IDS.filter((id) => learns.includes(id) || new RegExp(`\\b${town.short(id)}\\b`).test(said));
-
 function stage(town: Town, reveal: number, tries: number): void {
   const r = REVEALS[reveal]!;
-  const cast = actors(town, r.said, r.learns);
-  const place = placeIn(r.said) ?? CAST[cast[0]!]!.work;
+  const { there: cast, place } = r;
   // An hour when everyone in it is up.
   const today = town.t - town.minute;
   const hours = Array.from({ length: 33 }, (_, i) => 540 + i * 30).filter((m) => today + m > town.t + 70 && cast.every((id) => {
@@ -317,8 +322,7 @@ function scene(town: Town): void {
   const sc = town.s.scene!;
   if (town.t < sc.at) return;
   const r = REVEALS[sc.reveal]!;
-  const cast = actors(town, r.said, r.learns);
-  const place = placeIn(r.said) ?? CAST[cast[0]!]!.work;
+  const { there: cast, place } = r;
   const all = cast.every((id) => isAt(town, id, place));
   if (!all && town.t < sc.at + 32) return;
   for (const id of cast) town.live(id).plans = town.live(id).plans.filter((p) => p.do !== "scene");
@@ -327,7 +331,7 @@ function scene(town: Town): void {
   town.s.used.reveal = town.day;
   town.s.out[r.secret] = town.day;
   const old = Object.values(town.s.facts).find((f) => f.past === r.secret);
-  const fact = town.happen("out", cast, { place, said: r.said, about: r.about, weight: r.weight, past: r.secret });
+  const fact = town.happen("out", [...cast], { place, said: r.said, brief: r.brief, about: r.about, weight: r.weight, past: r.secret });
   if (old) {
     delete old.secret;
     for (const id of new Set([...cast, ...town.at(place)])) town.learn(id, old, "saw");
@@ -382,7 +386,8 @@ function gatherings(town: Town): void {
       if (!winner) continue;
       const won = town.happen("won", [winner], { place: f.place, thing: `${prize.thing}${prize.thing.includes("race") ? "" : ` at ${f.name}`}`, about: prize.thing, weight: 52, by: here });
       town.cheer(winner, 22);
-      if (town.live(winner).want.kind === "win") got(town, winner);
+      const want = town.live(winner).want;
+      if (want.kind === "win" && ["loaf", "cider", "race"].some((word) => prize.thing.includes(word) && want.what.includes(word))) got(town, winner);
       for (const id of field) if (id !== winner) { town.cheer(id, -6); if (CAST[id]!.temper.fire > 55 && rng.chance(0.5)) mind(town, id, winner, won, 9); }
     }
   }
@@ -517,6 +522,13 @@ export function got(town: Town, id: string): void {
   const quiet = old.what === WANTS[id]?.what && !["save", "win"].includes(old.kind);
   town.happen("got", [id], { thing: old.what, about: `what ${town.short(id)} was after`, weight: 46, ...(quiet ? { secret: true, hidden: true } : {}) });
   town.cheer(id, 24);
+  another(town, id);
+}
+
+/** Something new to want, once the old thing is had or has gone stale. */
+function another(town: Town, id: string): void {
+  const l = town.live(id);
+  const old = l.want;
   const sore = IDS.find((x) => x !== id && town.tie(id, x).warm < -25);
   const sweet = town.partner(id) || id === "ratna" ? undefined : IDS.find((x) => x !== id && town.tie(id, x).spark > 30 && !town.partner(x));
   const pick = town.rng.pick(NEW_WANTS.filter((w) => w.what !== old.what));
@@ -526,7 +538,7 @@ export function got(town: Town, id: string): void {
 }
 
 function wants(town: Town): void {
-  const { s } = town;
+  const { s, t } = town;
   for (const id of IDS) {
     const l = town.live(id);
     const w = l.want;
@@ -538,6 +550,8 @@ function wants(town: Town): void {
     else if (w.kind === "finish" && (id !== "dervla" || s.out.oil !== undefined) && town.live(id).ill < town.t) { w.far += town.rng.int(1, 4) * (0.6 + CAST[id]!.temper.order / 120); if (w.far >= 100) got(town, id); }
     else if (w.kind === "find" && ((id === "wilmot" && (s.out.dresser !== undefined || s.out.lost !== undefined)) || (id === "zdenka" && s.out.typed !== undefined) || (id === "ratna" && s.out.page !== undefined))) got(town, id);
     else if (w.kind === "leave" && s.out.brewery !== undefined) l.want = { ...town.rng.pick(NEW_WANTS), since: town.t, far: 0 };
+    // What they were born wanting they go on wanting; a later fancy lapses, and sooner when one of them marries.
+    else if (w.what !== WANTS[id]?.what && (t - w.since > DAY * 56 || (w.kind === "court" && (town.partner(id) || town.partner(w.who!))))) another(town, id);
     w.far = round(w.far);
   }
 }
@@ -551,7 +565,9 @@ export function nightly(town: Town): void {
     l.mood = round(l.mood * 0.68 + (p.temper.warmth - 45) * 0.06);
     // A day's work, paid for from outside: the mail boat takes fish, cloth, flour and boats away.
     if (weekday(day - 1) !== p.off && l.ill < t) town.pay(id, 9 + p.temper.order / 60);
-    if (l.purse > 120) town.pay(id, -(l.purse - 120) * 0.3);
+    // Money put by for something is left alone; the rest finds its way out of the town.
+    const keep = l.want.kind === "save" ? Math.max(120, (l.want.coins ?? 0) + 25) : 120;
+    if (l.purse > keep) town.pay(id, -(l.purse - keep) * 0.3);
     if (weekday(day) === 0) { const levy = Math.max(0, l.purse - 20) * 0.09; town.pay(id, -levy); s.fund = round(Math.min(260, s.fund + levy)); }
     // Forgetting: a trifle in days, the talk of the week in months.
     const mine = s.knows[id]!;

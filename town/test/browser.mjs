@@ -104,7 +104,7 @@ try {
 
   page = await open("", { seen: 0 });
   await page.locator(".greeting li").first().waitFor({ timeout: 20_000 });
-  check("coming back after days away says what you missed", (await page.locator(".greeting h2").innerText()).includes("days since you looked in"));
+  check("coming back after days away says what you missed", (await page.locator(".greeting h2").innerText()).includes("days have gone by here"));
   await page.context().close();
 
   // ---------------------------------------------------------------- pictures, from the sample town

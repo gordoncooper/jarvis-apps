@@ -8,12 +8,12 @@ import { Town } from "../src/town/town.ts";
 import { live, mark } from "./live.ts";
 
 const { town } = live(Town.begin(3), 3.4, null);
-const small: Matter = { kind: "small", a: "femke", b: "gunvor", score: 1 };
+const small: Matter = { kind: "small", a: "femke", b: "gunvor", score: 1, about: "a borrowed ladder" };
 const two = [{ who: "Femke", say: "Tuesday, for certain." }, { who: "Gunvor", say: "It was Tuesday last week." }];
 
 test("only what the town can carry out comes of a talk", () => {
-  const got = readTalk(town, small, { lines: two, then: [{ do: "burn", what: "the hall" }, { do: "quarrel", about: "The ironwork." }, { do: "meet", for: "supper", place: "Paris", when: "today", hour: 19 }], feel: { first: 9, second: "lots" } });
-  expect(got?.deeds).toEqual([{ do: "quarrel", about: "the ironwork" }]);
+  const got = readTalk(town, small, { lines: two, then: [{ do: "burn", what: "the hall" }, { do: "quarrel", about: "zorblax the dragon burned the mill" }, { do: "quarrel", about: "A borrowed ladder." }, { do: "meet", for: "supper", place: "Paris", when: "today", hour: 19 }], feel: { first: 9, second: "lots" } });
+  expect(got?.deeds).toEqual([{ do: "quarrel", about: "a borrowed ladder" }]);
   expect(got?.feel).toEqual({ a: 2, b: 0 });
 });
 
@@ -21,6 +21,14 @@ test("nobody can pass on what they don't know, or a secret that isn't the matter
   const secret = Object.values(town.s.facts).find((f) => f.past === "oil")!;
   const got = readTalk(town, small, { lines: two, then: [{ do: "tell", from: "Femke", fact: secret.id }, { do: "tell", from: "Femke", fact: 999_999 }], feel: { first: 0, second: 0 } });
   expect(got?.deeds).toEqual([]);
+});
+
+test("a thing given, a favour or an outing is one the town knows of, and nobody makes up and falls out at once", () => {
+  const then = [{ do: "give", from: "Femke", thing: "the town hall and four hundred coins" }, { do: "meet", for: "a wedding", place: "green", when: "tomorrow", hour: 12 }, { do: "favour", from: "Gunvor", thing: "a murder", when: "today" }];
+  expect(readTalk(town, small, { lines: two, then, feel: {} })?.deeds).toEqual([]);
+  const both = [{ do: "quarrel", about: "a borrowed ladder" }, { do: "makeup", from: "Femke", about: "a borrowed ladder" }];
+  expect(readTalk(town, small, { lines: two, then: both, feel: {} })?.deeds.length).toBe(1);
+  expect(readTalk(town, { ...small, a: "yetunde", b: "dervla" }, { lines: [{ who: "Yetunde", say: "Sorry." }, { who: "Dervla", say: "What for?" }], then: [{ do: "makeup", from: "Yetunde", about: "a borrowed ladder" }], feel: {} })?.deeds).toEqual([]);
 });
 
 test("nobody marries, courts or pays because a model said so in passing", () => {
@@ -42,6 +50,7 @@ test("a story may use only the names and numbers of the facts it cites", () => {
   expect(story("Femke and Gunvor had words, and Selim threw them both out.")).toBeUndefined();
   expect(story("Femke and Gunvor had words over 45 coins and the ironwork.")).toBeUndefined();
   expect(story("Femke and Gunvor had words, and Bartholomew saw it all.")).toBeUndefined();
+  expect(story("Zorblax burned the mill down. Femke and Gunvor had words.")).toBeUndefined();
   expect(story("Femke said “never again” to Gunvor about the ironwork.")).toBeUndefined();
   expect(checkStory(town, { facts: [f.id + 1], head: "x", body: "Something happened to somebody somewhere." }, ok)).toBeUndefined();
 });
@@ -62,7 +71,9 @@ test("the town outlives a model that talks nonsense, turns hostile or says nothi
   for (const temper of ["nonsense", "hostile", "empty"] as const) {
     const life = live(Town.begin(8), 12, temper);
     expect(life.out.papers.length).toBe(11);
-    expect(JSON.stringify([life.out, life.town.s]).match(/.{0,60}(<img|https?:|Pettigrew|Blackpool|\\u202e|\u202e)/)?.[0]).toBeUndefined();
+    // What people say is theirs to say; what's recorded and printed isn't.
+    const record = JSON.stringify([life.out, life.town.s], (key, value: unknown) => (key === "lines" ? undefined : value));
+    expect(record.match(/.{0,60}(<img|https?:|Pettigrew|Blackpool|orblax the dragon|\\u202e|\u202e)/)?.[0]).toBeUndefined();
   }
 }, 60_000);
 

@@ -167,7 +167,7 @@ export const INCIDENTS: Incident[] = [
 
   // Ewart
   { id: "ewart-foot", a: "ewart", b: "*", about: "{a}'s foot", weight: 14, mood: -2, moodB: 2, tie: 3, seen: true,
-    said: "{b} stood on {a}'s foot, and he said he was sorry until they got off it." },
+    said: "{b} stood on {a}'s foot, and he went on saying he was sorry until he had it back." },
   { id: "ewart-tins", a: "ewart", about: "the pyramid of tins", weight: 30, mood: -8, coins: -2, seen: true,
     said: "A pyramid of tins came down in {a}'s window, and he could be heard apologising on the far side of the square." },
   { id: "ewart-coats", a: "ewart", b: "ousmane", about: "the ready-made coats", weight: 38, mood: -7, moodB: -13, tie: -10, seen: true,

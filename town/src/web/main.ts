@@ -9,6 +9,7 @@ import { DAY, SEASON_DAYS, clockOf, dateOf, dayOf, minuteOf, within } from "../t
 import { CAST, IDS } from "../town/folk.ts";
 import { PLACE, WORK_AT, type PlaceId } from "../town/map.ts";
 import type { Card, Link, Live, Pace, Seen } from "../town/view.ts";
+import { STANDS } from "../town/turns.ts";
 import { DROPS } from "../town/visitor.ts";
 import { Bodies, lineAt } from "./bodies.ts";
 import { h, memo, swap } from "./dom.ts";
@@ -54,6 +55,15 @@ const wander = h("button", { class: "tool", "aria-pressed": "false", onclick: ()
 const tools = h("div", { class: "tools" }, h("button", { class: "tool strong", onclick: () => openTray() }, "Drop something in"), wander, h("button", { class: "tool", onclick: () => { letGo(); scene.lookAt(0, -4, 0); } }, "Whole town"), h("button", { class: "tool", onclick: () => openAbout() }, "About"));
 card.hidden = tray.hidden = greeting.hidden = true;
 
+/** On a phone a panel is a sheet from the foot, and the town keeps to the room above it. */
+const lift = (): void => {
+  const sheet = [greeting, tray, card].find((el) => !el.hidden);
+  const wide = matchMedia("(min-width: 900px), (max-height: 500px)").matches;
+  document.body.style.setProperty("--cover", sheet && !wide ? `${sheet.offsetHeight}px` : "0px");
+};
+const lifting = new ResizeObserver(lift);
+for (const el of [greeting, tray, card]) lifting.observe(el);
+
 /** The greeting has the page to itself. */
 new MutationObserver(() => document.body.classList.toggle("greeted", !greeting.hidden)).observe(greeting, { attributes: true, attributeFilter: ["hidden"] });
 
@@ -65,6 +75,7 @@ const paper = new Paper({
   link, face,
   visit: (id) => { paper.close(); choose(id); },
   closed: () => paperButton.focus({ preventScroll: true }),
+  missing: () => { status.textContent = "Can't reach the paper just now"; },
 });
 
 document.body.append(h("header", { class: "mast" }, h("h1", null, "Little Neap"), when, status), slips, tools, paperButton, strip, card, tray, greeting, paper.el);
@@ -111,6 +122,9 @@ function shut(): void {
   if (!card.hidden) { card.hidden = true; document.body.classList.remove("reading"); state.who = null; state.place = null; for (const el of marks.values()) el.classList.remove("on"); letGo(); }
 }
 
+/** The way in, for anyone who can't tap a roof. */
+const inside = (id: string): HTMLElement | null => { const s = state.people[id]; return s?.inside && !s.go ? h("button", { class: "tool follow", onclick: () => openPlace(s.place) }, "Who else is in") : null; };
+
 let tab: "now" | "diary" | "ties" | "talk" = "now";
 
 const followButton = h("button", { class: "tool strong follow", onclick: () => { if (state.who) { state.following = true; scene.follow(state.who); drawFollow(); } } }, "Follow");
@@ -123,7 +137,14 @@ async function drawCard(fresh = false): Promise<void> {
   const id = state.who;
   if (!id) return;
   const got = await link.card(id).catch(() => null);
-  if (!got || state.who !== id) return;
+  if (state.who !== id) return;
+  if (!got) {
+    if (!fresh) return;
+    card.hidden = false;
+    document.body.classList.add("reading");
+    swap(card, h("div", { class: "head" }, face(id), h("div", null, h("h2", null, CAST[id]!.name), h("p", { class: "job" }, CAST[id]!.job)), h("button", { class: "shut", onclick: shut, "aria-label": "Close" }, "×")), h("p", { class: "pane quiet" }, "Can't reach the town just now."));
+    return;
+  }
 
   const p = CAST[id]!;
   const first = card.hidden || fresh;
@@ -132,15 +153,20 @@ async function drawCard(fresh = false): Promise<void> {
   const typed = card.querySelector<HTMLInputElement>("input")?.value ?? "";
   const typing = document.activeElement?.closest(".card input") !== null && document.activeElement !== null;
   const scroll = card.querySelector(".pane")?.scrollTop ?? 0;
+  // Redrawn while someone's on it with the keyboard, it gives them their place back.
+  const stops = () => [...card.querySelectorAll<HTMLElement>("button, input")].filter((el) => !el.hidden);
+  const held = stops().indexOf(document.activeElement as HTMLElement);
+  const name = document.activeElement?.textContent;
   const tabs = (["now", "diary", "ties", "talk"] as const).map((name) => h("button", { role: "tab", "aria-selected": String(tab === name), class: tab === name ? "tab on" : "tab", onclick: () => { tab = name; void drawCard(); } }, { now: "Lately", diary: "Diary", ties: "Others", talk: "Talk" }[name]));
   swap(card,
     h("div", { class: "head" }, face(id), h("div", null, h("h2", null, p.name), h("p", { class: "job" }, `${p.job}, ${p.age}`)), h("button", { class: "shut", onclick: shut, "aria-label": "Close" }, "×")),
     h("p", { class: "portrait" }, p.portrait),
-    h("p", { class: "doing" }, `${p.they === "she" ? "She's" : "He's"} ${got.doing}, ${got.mood}.`, " ", followButton),
+    h("p", { class: "doing" }, `${p.they === "she" ? "She's" : "He's"} ${got.doing}, ${got.mood}.`, " ", inside(id), followButton),
     got.mind ? h("p", { class: "mind" }, got.mind) : null,
     h("div", { class: "tabs", role: "tablist" }, tabs),
     h("div", { class: "pane", role: "tabpanel" }, pane(got)));
   drawFollow();
+  if (held >= 0 && !typing) (stops().find((el) => el.textContent === name && name) ?? stops()[held])?.focus({ preventScroll: true });
   const paneEl = card.querySelector(".pane")!;
   if (tab === "talk") {
     paneEl.scrollTop = paneEl.scrollHeight;
@@ -216,15 +242,17 @@ function drawPlace(): void {
 function openTray(): void {
   greeting.hidden = true;
   const say = h("p", { class: "quiet", "aria-live": "polite" }, "It will really happen, and they'll make of it what they will.");
-  const put = (kind: string, note?: string) => link.drop(kind, note).then((got) => { say.textContent = got.said ?? got.why ?? ""; say.classList.toggle("done", Boolean(got.said)); if (got.said) { setTimeout(() => { tray.hidden = true; }, 2600); const at = SPOT[kind]; if (at) { letGo(); scene.lookAt(PLACE[at].x, PLACE[at].z, 0.5); } } }, () => { say.textContent = "It didn't get there. Try again."; });
+  const put = (kind: string, note?: string) => link.drop(kind, note).then((got) => { say.textContent = got.said ?? got.why ?? ""; say.classList.toggle("done", Boolean(got.said)); if (got.said) { setTimeout(() => { tray.hidden = true; }, 2600); const close = SPOT[kind]; if (close !== undefined) { const at = STANDS[kind as keyof typeof STANDS]; letGo(); card.hidden = true; document.body.classList.remove("reading"); scene.lookAt(at.x, close ? at.z - (kind === "whale" ? 5 : 0) : -4, close); } } }, () => { say.textContent = "It didn't get there. Try again."; });
   const note = h("input", { type: "text", maxlength: "140", placeholder: "What does the note say?", "aria-label": "What the note says", autocomplete: "off" });
   swap(tray, h("div", { class: "head" }, h("h2", null, "Drop something in"), h("button", { class: "shut", onclick: shut, "aria-label": "Close" }, "×")), say,
     h("form", { class: "say", onsubmit: (e: Event) => { e.preventDefault(); void put("note", note.value); } }, note, h("button", { class: "tool strong", type: "submit" }, "Pin it up")),
     h("div", { class: "drops" }, DROPS.filter((d) => d.kind !== "note").map((d) => h("button", { class: "drop", onclick: () => void put(d.kind) }, h("b", null, d.name), h("span", null, d.blurb)))));
   tray.hidden = false;
-  note.focus({ preventScroll: true });
+  // A phone would cover the list with its keyboard.
+  if (matchMedia("(pointer: fine)").matches) note.focus({ preventScroll: true });
 }
-const SPOT: Record<string, PlaceId> = { whale: "quay", balloon: "green", fire: "bakery", goose: "square", marrow: "square", fiddler: "square", crate: "beach", note: "square" };
+/** How close to look at each: some need room round them. */
+const SPOT: Record<string, number> = { whale: 0.42, balloon: 0.4, fire: 0.4, goose: 0.62, marrow: 0.66, fiddler: 0.7, crate: 0.6, note: 0.7, lights: 0 };
 
 let mindLine = "";
 function openAbout(): void {
@@ -245,7 +273,7 @@ async function greet(): Promise<void> {
   if (Number.isFinite(seen) && day - seen >= 2 && !query.has("quiet")) {
     const got = await link.since(seen).catch(() => null);
     if (got && got.lines.length) {
-      swap(greeting, h("h2", null, `${got.days} days since you looked in`),
+      swap(greeting, h("h2", null, `${got.days} days have gone by here`),
         h("ul", null, got.lines.map((l) => h("li", null, h("p", null, l.text), h("span", { class: "row" }, l.who.filter((id) => CAST[id]).slice(0, 3).map((id) => h("button", { class: "face", onclick: () => choose(id), "aria-label": `Find ${CAST[id]!.short}` }, face(id))))))),
         got.issues.length ? h("div", { class: "row back" }, got.issues.slice(0, 4).map((i) => h("button", { class: "issue", onclick: () => { greeting.hidden = true; void paper.show(i.no); } }, h("b", null, `No. ${i.no}`), h("i", null, i.head)))) : null,
         h("div", { class: "row" }, h("button", { class: "tool strong", onclick: () => { greeting.hidden = true; void paper.show(state.issue); } }, "Read today's paper"), h("button", { class: "tool", onclick: () => { greeting.hidden = true; } }, "Look for myself")));
@@ -288,7 +316,7 @@ async function drawFolded(): Promise<void> {
   swap(paperButton, h("span", { class: "tiny" }, "The Morning Tide"), h("b", null, it.stories[0]?.head ?? ""), h("i", null, unread ? "Just in" : `No. ${no}`));
   paperButton.classList.toggle("new", unread);
 }
-paperButton.addEventListener("click", () => { memo.set("read", String(state.issue)); paperButton.classList.remove("new"); });
+paperButton.addEventListener("click", () => { memo.set("read", String(state.issue)); headAt = 0; void drawFolded(); });
 
 function live(u: Live): void {
   const first = !state.heard;
@@ -309,7 +337,9 @@ function live(u: Live): void {
     mindLine = m.state === "none" ? "No model is connected, so everyone's words are ones written for them beforehand." : `The model is ${m.model || "not known yet"}. ${m.state === "away" ? "It isn't answering just now." : m.seconds ? `A thought takes it about ${m.seconds} seconds, and the town keeps to that pace.` : ""}`;
   }
   if (u.news) for (const n of u.news.slice(-4)) slip(n);
-  if (first) { state.heard = true; document.body.classList.add("ready"); void greet(); }
+  if (first) { state.heard = true; document.body.classList.add("ready"); }
+  // The whole picture comes to someone just arrived, or back after the page was out of sight.
+  if (u.hooks) void greet();
   if (u.people && state.place) drawPlace();
 }
 
@@ -438,10 +468,18 @@ canvas.addEventListener("pointerup", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") return shut();
   if (e.target instanceof HTMLInputElement || paper.open) return;
+  if (e.target instanceof HTMLElement && e.target.role === "tab" && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+    e.preventDefault();
+    const tabs = [...card.querySelectorAll<HTMLElement>("[role=tab]")];
+    const next = tabs[(tabs.indexOf(e.target) + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]!;
+    next.focus();
+    next.click();
+    return;
+  }
   if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && state.who) { e.preventDefault(); const i = IDS.indexOf(state.who); choose(IDS[(i + (e.key === "ArrowRight" ? 1 : IDS.length - 1)) % IDS.length]!); }
 });
 setInterval(() => { if (state.who && !card.hidden && !document.hidden && tab !== "talk" && !paper.open) void drawCard(); }, 4000);
-setInterval(() => memo.set("day", String(dayOf(state.t))), 30_000);
+setInterval(() => { if (!document.hidden && state.heard) memo.set("day", String(dayOf(state.t))); }, 30_000);
 
 // ---------------------------------------------------------------- go
 

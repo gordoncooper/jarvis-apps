@@ -4,13 +4,15 @@
 
 import { DAY, clockOf, dateOf, dayOf } from "./clock.ts";
 import { HEARD_WORDS, MINE, fill } from "./facts.ts";
+import { INCIDENTS } from "./incidents.ts";
 import { line } from "./days.ts";
 import { PLACE, type PlaceId } from "./map.ts";
 import { DIGEST, NOTICES, QUIET, SIGNOFF, STORY, WEATHER } from "./pressroom.ts";
 import type { Fact, Kind, Thought } from "./state.ts";
 import { BUDGET, namesIn, strangers, systemFor, tidy, words, type Ask } from "./think.ts";
-import { feastOn, placeIn } from "./turns.ts";
+import { WORKS, feastOn, placeIn } from "./turns.ts";
 import { CAST, IDS, cap } from "./folk.ts";
+import { VOICES } from "./voices/index.ts";
 import type { Town } from "./town.ts";
 
 /** What a story rests on, kept with it for good: the facts themselves may be forgotten. */
@@ -42,9 +44,9 @@ export function copy(town: Town): Fact[] {
     const fact = s.facts[key]!;
     if (fact.t <= from || fact.t > town.t || fact.secret || PRIVATE.has(fact.kind) || fact.kind === "past") continue;
     if (fact.kind === "festival" && !fact.thing) continue;
-    const known = IDS.filter((id) => s.knows[id]![key]).length;
-    const hers = s.knows.dervla![key];
-    if (!hers && known < (fact.weight >= 55 ? 3 : 5)) continue;
+    // She prints what has reached her, and what was done in front of enough people that it was bound to.
+    const saw = IDS.filter((id) => { const k = s.knows[id]![key]; return k && k.how !== "heard"; }).length;
+    if (!s.knows.dervla![key] && saw < 4) continue;
     const stale = s.used[`k.${fact.kind}`] ?? -9;
     const worn = town.day - stale < 4 ? 0.62 : 1;
     list.push({ fact, w: fact.weight * worn * (fact.kind === "met" ? 0.5 : 1) });
@@ -65,6 +67,11 @@ export function copy(town: Town): Fact[] {
 /** How a fact reached the paper: from whoever did it, mouth to ear, to the editor. */
 export function trailOf(town: Town, fact: Fact, end = "dervla"): Proof["trail"] {
   const out: Proof["trail"] = [];
+  if (!town.s.knows[end]![fact.id]) {
+    // Never told: these are the people it was done in front of.
+    for (const id of IDS) { const k = town.s.knows[id]![fact.id]; if (k && k.how !== "heard" && out.length < 6) out.push({ who: id, how: k.how, t: k.t }); }
+    return out;
+  }
   let id: string | undefined = end;
   for (let i = 0; i < 8 && id; i++) {
     const k: { how: string; from?: string; t: number } | undefined = town.s.knows[id]?.[fact.id];
@@ -110,6 +117,16 @@ export function paperThought(town: Town, th: Thought): Ask {
   };
 }
 
+/** Every word the town's own writing uses, for telling a name at the head of a sentence from a word. */
+let vocabulary: Set<string> | undefined;
+const wordsOf = (text: string): string[] => text.toLowerCase().match(/[a-zà-öø-ÿ]+/g) ?? [];
+export function strangeStart(text: string, ground = ""): boolean {
+  vocabulary ??= new Set([...Object.values(STORY).flatMap((s) => [...s.heads, ...s.bodies]), ...QUIET.map((q) => `${q.head} ${q.body}`), ...NOTICES.map((n) => n.text), ...SIGNOFF, ...Object.values(WEATHER).flat(),
+    ...INCIDENTS.map((i) => i.said), ...Object.values(VOICES).flatMap((v) => Object.values(v).flat() as string[])].flatMap(wordsOf));
+  const near = new Set(wordsOf(ground));
+  return [...text.matchAll(/(?:^|[.!?:]\s+)([A-Z][a-zà-öø-ÿ]{2,})/g)].some(([, word]) => !vocabulary!.has(word!.toLowerCase()) && !near.has(word!.toLowerCase()));
+}
+
 /** A story holds up when every name and number in it is in the facts it cites. */
 export function checkStory(town: Town, raw: unknown, allowed: ReadonlySet<number>): { head: string; body: string; facts: Fact[] } | undefined {
   const got = raw as { facts?: unknown; head?: unknown; body?: unknown } | null;
@@ -121,7 +138,7 @@ export function checkStory(town: Town, raw: unknown, allowed: ReadonlySet<number
   const ground = facts.map((f) => `${f.said} ${f.about} ${f.thing ?? ""} ${clockOf(f.t)} ${f.place ? PLACE[f.place].name : ""}`).join(" ");
   const there = new Set([...facts.flatMap((f) => f.who), ...namesIn(ground), "dervla"]);
   const text = `${head}. ${body}`;
-  if (namesIn(text).some((id) => !there.has(id)) || strangers(text).length) return undefined;
+  if (namesIn(text).some((id) => !there.has(id)) || strangers(text).length || strangeStart(text, ground)) return undefined;
   for (const n of text.match(/\d+/g) ?? []) if (!ground.includes(n)) return undefined;
   if (/[“”"]/.test(body)) return undefined;
   return { head, body, facts };
@@ -140,7 +157,7 @@ export function usePaper(town: Town, th: Thought, raw: unknown): void {
   }
   // The last line is about nothing in particular, so it names nobody.
   const last = tidy(got?.signoff, 120);
-  print(town, facts, { stories, signoff: last && !strangers(last).length && !namesIn(last).length ? last : undefined }, cut);
+  print(town, facts, { stories, signoff: last && !strangers(last).length && !strangeStart(last) && !namesIn(last).length ? last : undefined }, cut);
 }
 
 /** One fact as the editor would set it with nobody to help. */
@@ -181,6 +198,8 @@ function print(town: Town, list: Fact[], written: { stories: { head: string; bod
     stories.unshift({ ...quiet, proof: [], by: "code" });
     if (stories.length > 5) stories.length = 5;
   }
+  // A thin page has room for the editor herself.
+  if (stories.length === 1 && stories[0]!.proof.length) stories.push({ ...QUIET[turn(town, "quiet", QUIET.length)]!, proof: [], by: "code" });
   for (const f of list) if (told.has(f.id)) s.used[`k.${f.kind}`] = town.day;
   const air = s.aim.name === "gale" ? "wind" : s.aim.name === "shower" ? "rain" : s.aim.name;
   const weather = WEATHER[(air in WEATHER ? air : "cloud") as keyof typeof WEATHER];
@@ -227,7 +246,10 @@ export function diaries(town: Town): void {
 }
 
 /** Their own name out of their own mouth sounds odd. */
-const own = (town: Town, id: string, text: string): string => text.replaceAll(`${town.short(id)}'s`, "my");
+export const own = (town: Town, id: string, text: string): string => {
+  const me = town.short(id);
+  return text.replaceAll(`${me}'s`, "my").replace(new RegExp(`\\b${me} (?=(?:didn't|told|asked|swore|lost|had|said|wrote)\\b)`, "g"), "I ").replace(new RegExp(`\\b(what|that|which|who|when|because|and|but) ${me}\\b`, "g"), "$1 I").replace(new RegExp(`(^|[.!?] )${me}\\b`, "g"), "$1I").replace(new RegExp(`\\b${me}\\b`, "g"), "me");
+};
 
 const burden = (town: Town, id: string): Fact | undefined => Object.keys(town.s.knows[id]!).map((key) => town.s.facts[key]).find((f): f is Fact => !!f?.secret && f.who[0] === id && f.weight > 40);
 
@@ -251,10 +273,10 @@ export function diaryThought(town: Town, th: Thought): Ask {
 export function useDiary(town: Town, th: Thought, raw: unknown): void {
   const got = raw as { entry?: unknown; mind?: unknown } | null | undefined;
   const entry = tidy(got?.entry, 520);
-  const good = entry && entry.length > 30 && !strangers(entry).length ? entry : undefined;
+  const good = entry && entry.length > 30 && !strangers(entry).length && !strangeStart(entry) ? entry : undefined;
   write(town, th.who[0]!, th.about.day as number, good);
   const mindful = tidy(got?.mind, 120);
-  if (good && mindful && !strangers(mindful).length) { town.live(th.who[0]!).mind = mindful; town.live(th.who[0]!).last.mind = town.t; }
+  if (good && mindful && !strangers(mindful).length && !strangeStart(mindful)) { town.live(th.who[0]!).mind = mindful; town.live(th.who[0]!).last.mind = town.t; }
 }
 
 function write(town: Town, id: string, day: number, text: string | undefined): void {
@@ -267,21 +289,26 @@ function diaryByHeart(town: Town, id: string): string {
   const l = town.live(id);
   const out = [line(town, id, l.mood > 14 ? "diary_good" : l.mood < -10 ? "diary_bad" : "diary_plain")];
   let n = 0;
+  const done = new Set<string>();
   for (const f of dayFor(town, id)) {
     if (n >= 3) break;
     const k = town.s.knows[id]![f.id]!;
+    // Once is enough for a thing that happened twice.
+    const same = `${f.kind}.${f.who.join()}`;
+    if (done.has(same)) continue;
+    done.add(same);
     const part = f.who.indexOf(id);
     const slots = { a: town.short(f.who[0] ?? ""), b: town.short(f.who[1] ?? ""), place: f.place ? PLACE[f.place].name : "", about: f.about, thing: f.thing ?? "", coins: f.coins ?? 0 };
     if (f.kind === "decided") { out.push(`Have made up my mind to ${f.about}.`); n++; continue; }
     if (part >= 0 && part < 2) {
       const mine = MINE[f.kind]?.[part];
       out.push(mine ? fill(mine, slots) : f.kind === "incident" || f.kind === "out" ? `${rng.pick(["That business over", "Can't stop thinking about", "Still on my mind:"])} ${f.about}.` : f.said);
-    } else if (f.weight > 18 && f.said.length < 170) out.push(fill(rng.pick(HEARD_WORDS[k.how === "heard" && k.from ? "heard" : "saw"]), { said: f.said, b: town.short(k.from ?? "") }));
+    } else if (f.weight > 18 && f.said.length < 170) out.push(k.how === "heard" && k.from && f.who.includes(k.from) ? `${town.short(k.from)} told me all about ${f.about.replaceAll(`${town.short(k.from)}'s`, "the")}.` : fill(rng.pick(HEARD_WORDS[k.how === "heard" && k.from ? "heard" : "saw"]), { said: f.said, b: town.short(k.from ?? "") }));
     else continue;
     n++;
   }
   const hid = burden(town, id);
-  if (hid && rng.chance(0.22)) out.push(rng.pick([`Nobody knows about ${hid.about} but me.`, `I've still not said a word about ${hid.about}.`, `I could tell someone about ${hid.about}. I could.`]));
+  if (hid && rng.chance(0.22)) out.push(rng.pick([`Nobody knows about ${hid.about}.`, `I've still not said a word about ${hid.about}.`, `I could tell someone about ${hid.about}. I could.`]));
   const next = l.plans.find((p) => p.who && (p.do === "meet" || p.do === "help" || p.do === "apologise" || p.do === "confront"));
   if (next) out.push(next.do === "meet" ? `Tomorrow, ${next.thing} with ${town.short(next.who!)}.` : next.do === "help" ? (next.mine ? `${cap(town.short(next.who!))} is coming to help with ${next.thing}.` : `Promised ${town.short(next.who!)} a hand with ${next.thing}.`) : next.do === "apologise" ? `I shall have to go and find ${town.short(next.who!)}.` : `${town.short(next.who!)} will hear from me.`);
   else if (rng.chance(0.7)) out.push(line(town, id, "diary_end"));
@@ -314,8 +341,8 @@ export function digest(town: Town, then: DayRow, facts: readonly Fact[], issues:
   const pairs = (list: string[], stage: string) => list.filter((c) => c.endsWith(`:${stage}`)).map((c) => c.split(":")[0]!);
   for (const stage of ["wed", "courting"] as const) for (const pair of pairs(now.couples, stage)) if (!pairs(then.couples, stage).includes(pair)) { const [a, b] = pair.split("+") as [string, string]; say(stage, { a: town.short(a), b: town.short(b) }, [a, b]); }
   for (const c of then.couples) { const pair = c.split(":")[0]!; if (!now.couples.some((x) => x.startsWith(`${pair}:`))) { const [a, b] = pair.split("+") as [string, string]; say("parted", { a: town.short(a), b: town.short(b) }, [a, b]); } }
-  for (const f of facts.filter((x) => x.kind === "out").slice(0, 3)) say("out", { said: f.said }, f.who, dayOf(f.t));
-  for (const w of now.works) { const [kind, done] = w.split(":"); if (done === "100" && !then.works.includes(w)) { const f = facts.find((x) => x.kind === "built" && x.t > then.day * DAY); say("built", { thing: f?.thing ?? kind!, a: "", b: "" }, []); } }
+  for (const f of facts.filter((x) => x.kind === "out").slice(0, 3)) say("out", { said: cap(f.said.replace(/^It came out that /, "")) }, f.who, dayOf(f.t));
+  for (const w of now.works) { const [kind, done] = w.split(":"); if (done === "100" && !then.works.includes(w)) { say("built", { thing: WORKS[kind as keyof typeof WORKS].name }, []); } }
   const swings: { a: string; b: string; by: number }[] = [];
   IDS.forEach((a, i) => IDS.forEach((b, j) => {
     if (i >= j) return;

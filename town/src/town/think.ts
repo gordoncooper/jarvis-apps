@@ -5,9 +5,9 @@
 import { DAY, clockOf, dateOf } from "./clock.ts";
 import { line as lineOf } from "./days.ts";
 import { PLACE, PLACES, type PlaceId } from "./map.ts";
-import { diaryThought, paperThought, useDiary, usePaper } from "./press.ts";
+import { diaryThought, paperThought, strangeStart, useDiary, usePaper } from "./press.ts";
 import type { Fact, Talk, Thought } from "./state.ts";
-import { finishTalk, gist, newsFor, type Deed, type Matter } from "./talks.ts";
+import { FAVOURS, GIFTS, OUTINGS, QUIBBLES, finishTalk, gist, newsFor, type Deed, type Matter } from "./talks.ts";
 import { CAST, IDS, cap } from "./folk.ts";
 import type { Town } from "./town.ts";
 
@@ -86,6 +86,20 @@ const REASON: Record<string, (a: string, b: string, m: Matter, f?: Fact) => stri
 
 const PLACES_TO_MEET: PlaceId[] = ["tavern", "beach", "orchard", "quay", "lookout", "green", "square"];
 
+/** The things a talk may turn on, all of them the town's own words: a model picks, and can't name what isn't so. */
+export interface Lists { topics: string[]; outings: string[]; favours: Record<string, string[]>; gifts: Record<string, string[]> }
+
+export function listsFor(town: Town, m: Matter): Lists {
+  const { a, b } = m;
+  const shared = Object.keys(town.s.knows[a]!).map((key) => town.s.facts[key]).filter((f): f is Fact => !!f && !!town.s.knows[b]![f.id] && !f.secret && f.weight >= 24 && f.kind !== "decided" && f.kind !== "past" && f.about.length < 48)
+    .sort((x, y) => Number(y.who.includes(a) || y.who.includes(b)) - Number(x.who.includes(a) || x.who.includes(b)) || y.t - x.t).slice(0, 5);
+  const turn = (town.t * 7 + town.s.next) % QUIBBLES.length;
+  const topics = [town.fact(m.fact)?.about, m.about, town.fact(town.tie(a, b).sore)?.about, town.fact(town.tie(b, a).sore)?.about, ...shared.map((f) => f.about), ...[0, 3, 6, 8].map((i) => QUIBBLES[(turn + i) % QUIBBLES.length])];
+  const gifts = (id: string) => [...GIFTS[id]!, ...(m.kind === "give" && id === a && m.thing ? [m.thing] : [])];
+  const favours = (id: string) => [...new Set([...FAVOURS[id]!, ...(m.kind === "favour" && id === a && m.thing ? [m.thing] : [])])];
+  return { topics: [...new Set(topics.filter((x): x is string => !!x))].slice(0, 9), outings: [...new Set(OUTINGS.map((o) => o.thing))], favours: { [a]: favours(a), [b]: favours(b) }, gifts: { [a]: gifts(a), [b]: gifts(b) } };
+}
+
 export function wantTalk(town: Town, talk: Talk, m: Matter): boolean {
   const { s } = town;
   if (!town.thinks) return false;
@@ -95,12 +109,13 @@ export function wantTalk(town: Town, talk: Talk, m: Matter): boolean {
   if (m.kind === "small" && !town.rng.chance(0.1)) return false;
   if (m.kind === "news" && (town.fact(m.fact)?.weight ?? 0) < 30 && !town.rng.chance(0.35)) return false;
   s.spent.talk++;
-  s.thoughts.push({ id: s.next++, kind: "talk", who: [m.a, m.b], asked: town.t, due: town.t + 5, about: { talk: talk.id, matter: { ...m } } });
+  s.thoughts.push({ id: s.next++, kind: "talk", who: [m.a, m.b], asked: town.t, due: town.t + 5, about: { talk: talk.id, matter: { ...m }, lists: listsFor(town, m) } });
   return true;
 }
 
 function talkAsk(town: Town, th: Thought): Ask {
   const m = th.about.matter as Matter;
+  const lists = th.about.lists as Lists;
   const talk = town.s.talks.find((x) => x.id === th.about.talk);
   const { a, b } = m;
   const [A, B] = [town.short(a), town.short(b)];
@@ -113,13 +128,14 @@ function talkAsk(town: Town, th: Thought): Ask {
   };
   const from = { enum: [A, B] };
   const text = (max: number) => ({ type: "string", maxLength: max });
+  const of = (list: readonly string[]) => list.map((x) => `"${x}"`).join(", ");
   const tellable = [fact, newsFor(town, b, a), newsFor(town, a, b)].filter((f, i, all): f is Fact => !!f && all.indexOf(f) === i && !(f.secret && f !== fact));
   if (tellable.length) deed(`{"do":"tell","from":name,"fact":number}: one tells the other a fact from the list`, { do: { const: "tell" }, from, fact: { enum: tellable.map((f) => f.id) } });
-  deed(`{"do":"quarrel","about":"the …"}: it ends in a real quarrel, and people will hear of it`, { do: { const: "quarrel" }, about: text(48) });
-  if (town.tie(a, b).sore !== undefined || town.tie(b, a).sore !== undefined || town.tie(a, b).warm < 0) deed(`{"do":"makeup","about":"the …"}: they put an old quarrel right`, { do: { const: "makeup" }, about: text(48) });
-  deed(`{"do":"meet","for":"supper","place":one of ${PLACES_TO_MEET.join("/")},"when":"today" or "tomorrow","hour":8 to 21}: they agree to meet`, { do: { const: "meet" }, for: text(32), place: { enum: PLACES_TO_MEET }, when: { enum: ["today", "tomorrow"] }, hour: { type: "integer", minimum: 8, maximum: 21 } });
-  deed(`{"do":"favour","from":name,"thing":"the …","when":"today" or "tomorrow"}: "from" asks for a hand and the other agrees to come`, { do: { const: "favour" }, from, thing: text(32), when: { enum: ["today", "tomorrow"] } });
-  deed(`{"do":"give","from":name,"thing":"a …"}: something small changes hands`, { do: { const: "give" }, from, thing: text(48) });
+  deed(`{"do":"quarrel","about":topic}: it ends in a real quarrel, and people will hear of it`, { do: { const: "quarrel" }, about: { enum: lists.topics } });
+  if (town.tie(a, b).sore !== undefined || town.tie(b, a).sore !== undefined || town.tie(a, b).warm < 0) deed(`{"do":"makeup","from":name,"about":topic}: "from" says sorry and the other takes it`, { do: { const: "makeup" }, from, about: { enum: lists.topics } });
+  deed(`{"do":"meet","for":one of ${of(lists.outings)},"place":one of ${PLACES_TO_MEET.join("/")},"when":"today" or "tomorrow","hour":8 to 21}: they agree to meet`, { do: { const: "meet" }, for: { enum: lists.outings }, place: { enum: PLACES_TO_MEET }, when: { enum: ["today", "tomorrow"] }, hour: { type: "integer", minimum: 8, maximum: 21 } });
+  deed(`{"do":"favour","from":name,"thing":…,"when":"today" or "tomorrow"}: "from" asks for a hand and the other agrees to come. ${A} with ${of(lists.favours[a]!)}; ${B} with ${of(lists.favours[b]!)}`, { do: { const: "favour" }, from, thing: { enum: [...lists.favours[a]!, ...lists.favours[b]!] }, when: { enum: ["today", "tomorrow"] } });
+  deed(`{"do":"give","from":name,"thing":…}: something small changes hands. ${A} has ${of(lists.gifts[a]!)}; ${B} has ${of(lists.gifts[b]!)}`, { do: { const: "give" }, from, thing: { enum: [...lists.gifts[a]!, ...lists.gifts[b]!] } });
   if (m.kind === "dun" || m.kind === "repay" || town.s.debts.some((d) => (d.from === a && d.to === b) || (d.from === b && d.to === a))) {
     deed(`{"do":"pay","from":name,"coins":number}`, { do: { const: "pay" }, from, coins: { type: "integer", minimum: 1, maximum: 60 } });
     deed(`{"do":"forget","coins":number}: the debt is let go`, { do: { const: "forget" }, coins: { type: "integer", minimum: 1, maximum: 200 } });
@@ -138,7 +154,7 @@ function talkAsk(town: Town, th: Thought): Ask {
     tellable.length ? `\nFACTS ONE COULD TELL THE OTHER:\n${tellable.map((f) => `${factLine(town, f)} (${town.s.knows[a]![f.id] ? A : B} knows)`).join("\n")}` : "",
     shared.length ? `\nBOTH KNOW:\n${shared.map((f) => factLine(town, f)).join("\n")}` : "",
     `\nWrite what they say: 4 to 7 lines, turn about, each under 110 characters, as "lines": [{"who": name, "say": text}].`,
-    `Then "then": what really comes of it, 0 to 2 of these and nothing else:\n${can.join("\n")}`,
+    `Then "then": what really comes of it, 0 to 2 of these and nothing else:\n${can.join("\n")}\nTopics: ${of(lists.topics)}.`,
     `Then "feel": how it leaves each of them towards the other, -2 to 2, as {"first": n, "second": n} for ${A} and ${B}.`,
     `If it isn't in "then", it didn't happen: no line may promise, give, tell or settle a thing that "then" leaves out.`,
   ].filter((x, i, all) => x !== "" || all[i - 1] !== "").join("\n");
@@ -156,7 +172,7 @@ function talkAsk(town: Town, th: Thought): Ask {
 }
 
 /** The answer, if it holds up; undefined sends the town back to its own devices. */
-export function readTalk(town: Town, m: Matter, raw: unknown): { lines: { who: string; say: string }[]; deeds: Deed[]; feel: { a: number; b: number } } | undefined {
+export function readTalk(town: Town, m: Matter, raw: unknown, lists: Lists = listsFor(town, m)): { lines: { who: string; say: string }[]; deeds: Deed[]; feel: { a: number; b: number } } | undefined {
   const { a, b } = m;
   const got = raw as { lines?: unknown; then?: unknown; feel?: { first?: unknown; second?: unknown } } | null;
   if (!got || typeof got !== "object" || !Array.isArray(got.lines)) return undefined;
@@ -175,7 +191,8 @@ export function readTalk(town: Town, m: Matter, raw: unknown): { lines: { who: s
     const from = idOf(d?.from);
     const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : undefined);
     const when = d?.when === "today" ? "today" as const : "tomorrow" as const;
-    const noun = (v: unknown, max: number) => { const t = tidy(v, max)?.replace(/[.!?]+$/, ""); return t && !strangers(t).length ? t.charAt(0).toLowerCase() + t.slice(1) : undefined; };
+    const oneOf = (list: readonly string[] | undefined, v: unknown) => (typeof v === "string" ? list?.find((x) => x.toLowerCase() === v.trim().replace(/[.!?]+$/, "").toLowerCase()) : undefined);
+    const settled = deeds.some((x) => x.do === "quarrel" || x.do === "makeup");
     switch (d?.do) {
       case "tell": {
         const f = town.fact(num(d.fact, 0, 1e9));
@@ -183,16 +200,22 @@ export function readTalk(town: Town, m: Matter, raw: unknown): { lines: { who: s
         if (f && town.s.knows[teller]![f.id] && !town.s.knows[teller === a ? b : a]![f.id] && (!f.secret || f === fact)) deeds.push({ do: "tell", from: teller, fact: f.id });
         break;
       }
-      case "quarrel": { const about = noun(d.about, 60); if (about) deeds.push({ do: "quarrel", about: fixedNoun(town, about) }); break; }
-      case "makeup": { const about = noun(d.about, 60) ?? fact?.about ?? "it"; if (!deeds.some((x) => x.do === "quarrel")) deeds.push({ do: "makeup", about: fixedNoun(town, about) }); break; }
+      case "quarrel": { const about = oneOf(lists.topics, d.about); if (about && !settled) deeds.push({ do: "quarrel", about }); break; }
+      case "makeup": {
+        // Only where there's something to put right.
+        const amiss = [town.tie(a, b), town.tie(b, a)].some((t) => t.sore !== undefined || t.warm < 0);
+        const about = oneOf(lists.topics, d.about) ?? fact?.about;
+        if (about && amiss && !settled) deeds.push({ do: "makeup", from: from ?? a, about });
+        break;
+      }
       case "meet": {
         const hour = num(d.hour, 8, 21);
-        const thing = noun(d.for, 36);
+        const thing = oneOf(lists.outings, d.for);
         if (hour && thing && PLACES_TO_MEET.includes(d.place as PlaceId)) deeds.push({ do: "meet", for: thing, place: d.place as PlaceId, when, hour });
         break;
       }
-      case "favour": { const thing = noun(d.thing, 36); if (thing && from) deeds.push({ do: "favour", from, thing, when }); break; }
-      case "give": { const thing = noun(d.thing, 60); if (thing && from) deeds.push({ do: "give", from, thing }); break; }
+      case "favour": { const thing = from && oneOf(lists.favours[from], d.thing); if (thing && from) deeds.push({ do: "favour", from, thing, when }); break; }
+      case "give": { const thing = from && oneOf(lists.gifts[from], d.thing); if (thing && from) deeds.push({ do: "give", from, thing }); break; }
       case "pay": {
         const coins = num(d.coins, 1, 60);
         const debt = town.s.debts.find((x) => (x.from === a && x.to === b) || (x.from === b && x.to === a));
@@ -214,8 +237,6 @@ export function readTalk(town: Town, m: Matter, raw: unknown): { lines: { who: s
   const feeling = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(2, Math.max(-2, v)) : 0);
   return { lines, deeds: deeds.slice(0, 3), feel: { a: feeling(got.feel?.first), b: feeling(got.feel?.second) } };
 }
-
-const fixedNoun = (town: Town, about: string): string => { for (const id of IDS) about = about.replace(new RegExp(`\\b${town.short(id)}\\b`, "gi"), town.short(id)); return about; };
 
 // ---------------------------------------------------------------- text from outside
 
@@ -320,7 +341,7 @@ function choose(town: Town, id: string, kind: ChoiceKind, about: { fact?: number
   const got = raw as { pick?: unknown; why?: unknown } | null | undefined;
   const picked = typeof got?.pick === "number" ? list[Math.round(got.pick) - 1] : undefined;
   const whys = picked ? tidy(got!.why, 160) : undefined;
-  const why = whys && !strangers(whys).length ? whys : undefined;
+  const why = whys && !strangers(whys).length && !strangeStart(whys) ? whys : undefined;
   const option = picked ?? town.rng.weigh(list, (o) => Math.max(1, o.w) ** 1.5)!;
   const { t, rng } = town;
   const who = about.who;
@@ -336,8 +357,7 @@ function choose(town: Town, id: string, kind: ChoiceKind, about: { fact?: number
     case "avoid": case "wait": case "leave": break;
     case "visit": town.plan(id, { do: "sit with", who: who!, place: town.home(who!), at: soon, until: t + DAY, thing: rng.pick(PEACE), ...(why ? { why } : {}) }); break;
     case "handin": {
-      town.happen("returned", [id], { place: "hall", coins: about.coins!, about: "the purse", weight: 40, by: ["joaquim"] });
-      town.cheer(id, 8);
+      town.plan(id, { do: "hand in", place: "hall", at: t + 6, until: t + DAY, coins: about.coins!, thing: "the purse", ...(why ? { why } : {}) });
       break;
     }
     case "keep": {
@@ -374,7 +394,7 @@ export function answerDue(town: Town): void {
     if (th.kind === "talk") {
       const talk = s.talks.find((x) => x.id === th.about.talk);
       const matter = th.about.matter as Matter;
-      if (talk) finishTalk(town, talk, matter, raw === undefined ? undefined : readTalk(town, matter, raw));
+      if (talk) finishTalk(town, talk, matter, raw === undefined ? undefined : readTalk(town, matter, raw, th.about.lists as Lists));
     } else if (th.kind === "choice") {
       const { choice, ...about } = th.about as { choice: ChoiceKind; fact?: number; who?: string; coins?: number };
       if (about.fact === undefined || town.fact(about.fact)) choose(town, th.who[0]!, choice, about, raw);

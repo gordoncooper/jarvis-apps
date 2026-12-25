@@ -4,6 +4,7 @@
 import { DAY, minuteOf, weekday } from "./clock.ts";
 import { isErrand, line } from "./days.ts";
 import { MINE, fill } from "./facts.ts";
+import { own } from "./press.ts";
 import { PLACE, buildingAt, shore, type PlaceId } from "./map.ts";
 import type { Fact, Line, Plan, Talk } from "./state.ts";
 import { wantChoice, wantTalk } from "./think.ts";
@@ -30,7 +31,8 @@ export interface Matter {
 export type Deed =
   | { do: "tell"; from: string; fact: number }
   | { do: "quarrel"; about: string }
-  | { do: "makeup"; about: string }
+  /** `from` says sorry, and the other takes it. */
+  | { do: "makeup"; from: string; about: string }
   | { do: "favour"; from: string; thing: string; when: "today" | "tomorrow" }
   | { do: "meet"; for: string; place: PlaceId; when: "today" | "tomorrow"; hour: number }
   | { do: "give"; from: string; thing: string }
@@ -92,9 +94,11 @@ const seeking = (town: Town, a: string, b: string): Plan | undefined => town.liv
 
 // ---------------------------------------------------------------- what it's about
 
-const QUIBBLES = ["whose turn it was", "a borrowed ladder", "the price of fish", "a gate left open", "something said last week", "the noise in the mornings", "a bucket", "who was there first", "the bench by the green", "a tone of voice"];
+/** What a quarrel can be about when it isn't about anything. */
+export const QUIBBLES = ["whose turn it was", "a borrowed ladder", "the price of fish", "a gate left open", "something said last week", "the noise in the mornings", "a bucket", "who was there first", "the bench by the green", "a tone of voice"];
 
-const FAVOURS: Record<string, string[]> = {
+/** What each of them can use a hand with. */
+export const FAVOURS: Record<string, string[]> = {
   bastjan: ["the flour sacks", "the oven door", "the big trays"], selim: ["the barrels", "the cellar steps", "the long table"], nekane: ["the hull", "the big net", "the mooring chain"],
   koldo: ["the late boat", "a net", "the lobster pots"], femke: ["the new keel", "steaming a plank", "the slip"], gunvor: ["the bellows", "a load of iron", "the forge chimney"],
   idwal: ["the hoist", "the sacks", "the sails"], thirza: ["the field wall", "the hay", "the apples"], ewart: ["the delivery", "the top shelf", "the shop blind"],
@@ -103,11 +107,19 @@ const FAVOURS: Record<string, string[]> = {
   joaquim: ["the hall clock", "the council papers", "the benches"],
 };
 
-const OUTINGS: { thing: string; place: PlaceId; hour: number }[] = [
+export const OUTINGS: { thing: string; place: PlaceId; hour: number }[] = [
   { thing: "supper", place: "tavern", hour: 19 }, { thing: "a game of cards", place: "tavern", hour: 20 }, { thing: "a walk", place: "beach", hour: 18 },
   { thing: "a walk", place: "orchard", hour: 17 }, { thing: "an hour's fishing", place: "quay", hour: 18 }, { thing: "a look at the sea", place: "lookout", hour: 19 },
   { thing: "tea", place: "green", hour: 16 }, { thing: "a drink", place: "tavern", hour: 21 },
 ];
+
+/** What each of them has to give, that needn't be bought. */
+export const GIFTS: Record<string, string[]> = {
+  bastjan: ["a loaf, still warm", "a seed cake"], selim: ["a bottle with an inch left in it", "a pickled egg"], nekane: ["two good herring", "a tide table"], koldo: ["a crab in a bucket", "a piece of smoked fish"],
+  femke: ["a carved spoon", "a pot of varnish"], gunvor: ["a new hinge", "a boot scraper"], idwal: ["a bag of flour", "a stick of rhubarb"], thirza: ["a bag of russets", "half a dozen eggs"],
+  ewart: ["a ball of string", "a tin of biscuits"], dervla: ["yesterday's paper", "a pencil"], wilmot: ["a pair of dry socks", "a cabbage out of the garden"], yetunde: ["a dozen eggs", "a tin of ointment"],
+  zdenka: ["a book worth reading", "a pot of tea"], ratna: ["a shell", "a lantern glass"], ousmane: ["a good button", "a scarf"], joaquim: ["a clean copy of the notice", "a jar of plums"],
+};
 
 /** Whether telling b this would be telling them about themselves. */
 const personal = (fact: Fact, b: string): boolean => fact.who.includes(b) || (fact.hurts?.includes(b) ?? false);
@@ -263,7 +275,7 @@ function stand(town: Town, x: string, y: string): void {
   town.live(come).at = { ...now, face: face + Math.PI };
 }
 
-function nearestPlace(x: number, z: number): PlaceId {
+export function nearestPlace(x: number, z: number): PlaceId {
   let best: PlaceId = "square";
   let bestGap = 1e9;
   for (const key in PLACE) {
@@ -289,6 +301,9 @@ export function finishTalk(town: Town, talk: Talk, matter: Matter, said: { lines
   const by = matter.kind === "small" || matter.kind === "news" ? 0.8 : 2.4;
   if (result.feel.a) { town.feel(talk.a, talk.b, result.feel.a * by); town.cheer(talk.a, result.feel.a * by * 0.5); }
   if (result.feel.b) { town.feel(talk.b, talk.a, result.feel.b * by); town.cheer(talk.b, result.feel.b * by * 0.5); }
+  // The editor asks, and people answer: she leaves most talks with another thing or two.
+  const source = talk.a === "dervla" ? talk.b : talk.b === "dervla" ? talk.a : undefined;
+  if (source) for (let i = 0; i < 3; i++) { const more = newsFor(town, source, "dervla"); if (more) hear(town, "dervla", more, source); }
   if (result.feel.a > 0 && result.feel.b > 0) kindle(town, talk.a, talk.b);
   town.out.talks.push(talk);
   if ([talk.a, talk.b].sort().join() === "koldo,nekane" && town.s.used.spoke === undefined) {
@@ -378,7 +393,7 @@ export function act(town: Town, talk: Talk, matter: Matter, deed: Deed): void {
         town.cheer(id, 9);
         town.live(id).plans = town.live(id).plans.filter((plan) => !(isErrand(plan) && plan.who === other(id) && (plan.do === "apologise" || plan.do === "confront")));
       }
-      town.happen("madeup", [a, b], { about: deed.about, weight: 34 + Math.min(20, (town.fact(old)?.weight ?? 0) / 4), hidden, lines: lines() });
+      town.happen("madeup", [deed.from, other(deed.from)], { about: deed.about, weight: 34 + Math.min(20, (town.fact(old)?.weight ?? 0) / 4), hidden, lines: lines() });
       return;
     }
     case "favour": {
@@ -478,9 +493,13 @@ export function gist(town: Town, who: string, fact: Fact): string {
   if (part === 0 || part === 1) {
     const mine = MINE[fact.kind]?.[part];
     if (mine) return fill(mine, { a: town.short(fact.who[0]!), b: town.short(fact.who[1] ?? ""), place: fact.place ? PLACE[fact.place].name : "", about: fact.about, thing: fact.thing ?? "", coins: fact.coins ?? 0 });
-    return `I've had a day of it, over ${fact.about.replaceAll(`${town.short(who)}'s`, "my")}.`;
+    return `I've had a day of it, over ${own(town, who, fact.about)}.`;
   }
+  if (fact.brief) return fact.brief;
   if (fact.said.length <= 88) return fact.said;
+  // The first thing that happened is the news; the rest can wait to be asked for.
+  const first = fact.said.split(/, (?:and|but|which|who) |; /)[0]!;
+  if (first.length >= 22 && first.length <= 96) return `${first}.`;
   return fact.kind === "out" ? `It's all come out, about ${fact.about}.` : fact.who[0] ? `It's ${town.short(fact.who[0])}. It's about ${fact.about}.` : `It's about ${fact.about}.`;
 }
 
@@ -545,7 +564,7 @@ export function byHeart(town: Town, talk: Talk, m: Matter): { lines: { who: stri
       const owns = 0.12 + pb.warmth / 260 + ba.warm / 420 + (pb.nerve - pb.fire) / 500;
       if (rng.chance(owns)) {
         say(b, fill(line(town, b, "sorry"), slots));
-        if (rng.chance(0.35 + pa.warmth / 190)) { say(a, line(town, a, "forgive")); say(b, line(town, b, "thanks")); deeds.push({ do: "makeup", about: slots.about }); feel.a = 1.5; feel.b = 1.5; }
+        if (rng.chance(0.35 + pa.warmth / 190)) { say(a, line(town, a, "forgive")); say(b, line(town, b, "thanks")); deeds.push({ do: "makeup", from: b, about: slots.about }); feel.a = 1.5; feel.b = 1.5; }
         else { say(a, line(town, a, "refuse")); feel.b = -1; }
       } else row(slots.about, true);
       break;
@@ -557,7 +576,7 @@ export function byHeart(town: Town, talk: Talk, m: Matter): { lines: { who: stri
         say(b, line(town, b, "forgive"));
         say(a, line(town, a, "thanks"));
         if (rng.chance(0.5)) say(b, line(town, b, "chat"));
-        deeds.push({ do: "makeup", about: slots.about });
+        deeds.push({ do: "makeup", from: a, about: slots.about });
         feel.a = 1.5; feel.b = 1.5;
       } else { say(b, line(town, b, "refuse")); say(a, line(town, a, "bye")); feel.a = -1.5; feel.b = -0.5; }
       break;
@@ -590,7 +609,7 @@ export function byHeart(town: Town, talk: Talk, m: Matter): { lines: { who: stri
       say(a, fill(line(town, a, "give"), slots));
       say(b, line(town, b, "thanks"));
       deeds.push({ do: "give", from: a, thing: slots.thing });
-      if (ba.sore !== undefined && rng.chance(0.2 + pb.warmth / 200)) { say(b, line(town, b, "forgive")); deeds.push({ do: "makeup", about: town.fact(ba.sore)?.about ?? "all that" }); }
+      if (ba.sore !== undefined && rng.chance(0.2 + pb.warmth / 200)) { say(b, line(town, b, "forgive")); deeds.push({ do: "makeup", from: a, about: town.fact(ba.sore)?.about ?? "all that" }); }
       feel.a = 1; feel.b = 1.2;
       break;
     }
@@ -625,7 +644,7 @@ export function byHeart(town: Town, talk: Talk, m: Matter): { lines: { who: stri
     }
     case "repay": {
       greet();
-      say(a, fill(line(town, a, "give"), { thing: `the ${slots.coins} coins I owe you` }));
+      say(a, fill(line(town, a, "give"), { thing: "the money I owe you" }));
       say(b, line(town, b, "thanks"));
       deeds.push({ do: "pay", from: a, coins: slots.coins });
       feel.b = 1.5;

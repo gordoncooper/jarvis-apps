@@ -8,7 +8,7 @@ import type { Issue, Story } from "../town/press.ts";
 import type { Link } from "../town/view.ts";
 import { h, swap } from "./dom.ts";
 
-export interface PaperHooks { link: Link; face(id: string): HTMLElement; visit(id: string): void; closed(): void }
+export interface PaperHooks { link: Link; face(id: string): HTMLElement; visit(id: string): void; closed(): void; missing(): void }
 
 const short = (id: string): string => CAST[id]?.short ?? "someone";
 
@@ -20,7 +20,7 @@ function trail(story: Story): HTMLElement {
     const told = p.trail.filter((s) => s.from).map((s) => `${short(s.from!)} told ${short(s.who)}, ${clockOf(s.t)}.`);
     list.append(h("div", { class: "fact" },
       h("p", null, `${WEEK[weekday(dayOf(p.t))]}, ${clockOf(p.t)}${p.place ? `, ${PLACE[p.place].name}` : ""}: `, h("span", null, p.said)),
-      h("p", { class: "steps" }, [...steps, ...told].join(" ") || "Done in front of half the town.")));
+      h("p", { class: "steps" }, [...steps, ...told].join(" ") || "Everybody knows.")));
   }
   return list;
 }
@@ -52,14 +52,18 @@ export class Paper {
 
   get open(): boolean { return !this.el.hidden; }
 
-  close(): void { if (this.el.hidden) return; this.el.hidden = true; this.hooks.closed(); }
+  close(): void { if (this.el.hidden) return; this.el.hidden = true; this.rest(false); this.hooks.closed(); }
+
+  /** While the paper's up, the keyboard stays in it. */
+  private rest(still: boolean): void { for (const el of document.body.children) if (el !== this.el) (el as HTMLElement).inert = still; }
 
   async show(no: number): Promise<void> {
-    const it = await this.hooks.link.paper(no);
-    if (!it) return;
+    const it = await this.hooks.link.paper(no).catch(() => null);
+    if (!it) { if (!this.open) this.hooks.missing(); return; }
     this.no = no;
     this.draw(it);
     this.el.hidden = false;
+    this.rest(true);
     this.el.scrollTop = 0;
     this.sheet.focus({ preventScroll: true });
   }
@@ -82,7 +86,7 @@ export class Paper {
   private async back(): Promise<void> {
     if (!this.shelf.hidden) { this.shelf.hidden = true; return; }
     const more = async (before: number): Promise<HTMLElement[]> => {
-      const list = await this.hooks.link.papers(before);
+      const list = await this.hooks.link.papers(before).catch(() => []);
       return [...list.map((i) => h("button", { class: "issue", onclick: () => void this.show(i.no) }, h("b", null, `No. ${i.no}`), h("span", null, i.date), h("i", null, i.head))),
         ...(list.length === 40 ? [h("button", { class: "issue more", onclick: async (e: Event) => { const el = e.currentTarget as HTMLElement; const next = await more(list[39]!.no); el.replaceWith(...next); } }, "Older still")] : [])];
     };

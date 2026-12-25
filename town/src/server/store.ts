@@ -17,7 +17,8 @@ const COPIES = 3;
 
 const sound = (path: string): boolean => {
   try {
-    const db = new Database(path, { readonly: true });
+    // Not read-only: a file cut off in the middle of a save mends itself from its journal, if it may write.
+    const db = new Database(path, { readwrite: true });
     try { return (db.query("PRAGMA quick_check(1)").get() as { quick_check: string }).quick_check === "ok"; } finally { db.close(); }
   } catch { return false; }
 };

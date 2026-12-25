@@ -23,6 +23,8 @@ export class ServerLink implements Link {
     const dial = (): void => {
       const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/live`);
       this.ws = ws;
+      // A page that finds the town again while out of sight isn't watching it.
+      ws.onopen = () => { if (document.hidden) ws.send("away"); };
       ws.onmessage = (e) => { this.wait = 700; lost(false); live(JSON.parse(String(e.data)) as Live); };
       ws.onclose = () => {
         if (this.ws !== ws) return;

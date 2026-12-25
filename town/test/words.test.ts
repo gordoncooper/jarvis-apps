@@ -3,8 +3,10 @@ import { PAST, PEOPLE, TIES } from "../src/town/cast.ts";
 import { IDS } from "../src/town/folk.ts";
 import { INCIDENTS } from "../src/town/incidents.ts";
 import { NODES, PLACE, PLACES, SPOTS, WORK_AT, lanes, route, shore, spotAt } from "../src/town/map.ts";
+import { own } from "../src/town/press.ts";
 import { NOTICES, STORY } from "../src/town/pressroom.ts";
 import { REVEALS } from "../src/town/reveals.ts";
+import { Town } from "../src/town/town.ts";
 import { VOICES } from "../src/town/voices/index.ts";
 
 test("sixteen people who can be told apart: by name, hat, coat and shape", () => {
@@ -30,6 +32,13 @@ test("everyone has every line they could need, short enough to be said", () => {
       }
     }
   }
+});
+
+test("nobody speaks of themselves by name", () => {
+  const town = Town.begin(1);
+  expect(own(town, "dervla", "the story Dervla didn't print")).toBe("the story I didn't print");
+  expect(own(town, "gunvor", "what Gunvor asked Ousmane")).toBe("what I asked Ousmane");
+  expect(own(town, "bastjan", "Nobody knows what Yetunde told Bastjan. It's Bastjan's fever.")).toBe("Nobody knows what Yetunde told me. It's my fever.");
 });
 
 test("every secret can come out, in an order that exists", () => {

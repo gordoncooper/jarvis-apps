@@ -163,7 +163,7 @@ export class Runner {
     const { town } = this;
     const hour = Math.floor(town.t / 60);
     if (this.savedHour === -1) this.savedHour = hour;
-    if (hour === this.savedHour && !town.out.papers.length && !town.out.diaries.length) return;
+    if (hour === this.savedHour && (this.unsaved || (!town.out.papers.length && !town.out.diaries.length))) return;
     this.save();
     this.savedHour = hour;
   }
@@ -172,11 +172,15 @@ export class Runner {
 
   save(): void {
     const { out } = this.town;
+    // A full disk is a pity, not the end: it all waits here for the next try.
+    try { this.store.save(out, this.town.s); this.unsaved = 0; } catch (error) { if (++this.unsaved === 1) this.fault(error); return; }
     this.pending.push(...out.facts.slice(this.told));
     this.told = 0;
-    this.store.save(out, this.town.s);
     this.town.out = { facts: [], talks: [], papers: [], diaries: [], days: [] };
   }
+
+  /** Saves in a row that failed. */
+  unsaved = 0;
 
   private told = 0;
 

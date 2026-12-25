@@ -4,6 +4,7 @@
 import { DAY } from "./clock.ts";
 import type { PlaceId } from "./map.ts";
 import { fallIll, put, setAir, STANDS } from "./turns.ts";
+import { nearestPlace } from "./talks.ts";
 import { tidy } from "./think.ts";
 import { CAST, IDS } from "./folk.ts";
 import type { Town } from "./town.ts";
@@ -54,27 +55,31 @@ export function drop(town: Town, kind: string, note?: string): Dropped {
   };
   let said = "";
   switch (kind as DropKind) {
-    case "whale": said = scene("whale", 150, { about: "the whale", weight: 60 }); break;
-    case "balloon": said = scene("balloon", DAY, { about: "the balloon", weight: 58 }); break;
-    case "marrow": said = scene("marrow", DAY * 2, { about: "the marrow", weight: 40 }); break;
-    case "lights": said = scene("lights", 240, { about: "the lights in the sky", weight: 52 }); break;
+    case "whale": scene("whale", 150, { about: "the whale", weight: 60 }); said = "There's a whale in the bay, off the quay."; break;
+    case "balloon": scene("balloon", DAY, { about: "the balloon", weight: 58 }); said = "A balloon has come down behind the green. There's nobody in it."; break;
+    case "marrow": scene("marrow", DAY * 2, { about: "the marrow", weight: 40 }); said = "It's by the hall steps, and it is enormous."; break;
+    case "lights": scene("lights", 240, { about: "the lights in the sky", weight: 52 }); said = town.minute > 1230 || town.minute < 300 ? "Look north." : "They're there. It will have to get dark first."; break;
     case "fiddler": {
-      said = scene("fiddler", 200, { about: "the fiddler", weight: 42 });
+      said = "A fiddler has come up from the mail boat, and is tuning.";
+      scene("fiddler", 200, { about: "the fiddler", weight: 42 });
       for (const id of town.about("square")) town.cheer(id, 8);
       break;
     }
-    case "crate": said = scene("crate", DAY, { about: "the crate", weight: 44, thing: rng.pick(CRATES) }); break;
+    case "crate": scene("crate", DAY, { about: "the crate", weight: 44, thing: rng.pick(CRATES) }); said = "There's a crate on the tideline, and nobody has seen it yet."; break;
     case "goose": {
-      const near = town.about("square", 22).filter((id) => id !== "thirza");
-      const victim = near.length ? rng.pick(near) : "joaquim";
-      said = scene("goose", 70, { about: "the goose", weight: 38, who: [victim] });
+      const near = town.about("square", 26).filter((id) => id !== "thirza" && town.live(id).ill <= t);
+      if (!near.length) return { ok: false, why: "There's nobody about the square for it to go for. Try when there is." };
+      const victim = rng.pick(near);
+      said = `It's out, and it has seen ${town.short(victim)}.`;
+      scene("goose", 70, { about: "the goose", weight: 38, who: [victim] });
       town.cheer(victim, -10);
       if (CAST[victim]!.temper.fire > 40) town.feel(victim, "thirza", -8);
       town.plan("thirza", { do: "look", place: "square", at: t + 15, until: t + 70, thing: "the goose" });
       break;
     }
     case "fire": {
-      said = scene("fire", 55, { about: "the chimney fire", weight: 56 });
+      said = "There's smoke pouring out of the bakery chimney.";
+      scene("fire", 55, { about: "the chimney fire", weight: 56 });
       for (const id of town.about("bakery", 45)) if (rng.chance(CAST[id]!.temper.nerve / 90)) town.plan(id, { do: "look", place: "bakery", at: t + 2, until: t + 50, thing: "the buckets" });
       town.cheer("bastjan", -14);
       break;
@@ -92,7 +97,8 @@ export function drop(town: Town, kind: string, note?: string): Dropped {
     case "note": {
       const text = tidy(note, 140);
       if (!text) return { ok: false, why: "The note needs a few plain words." };
-      said = scene("note", DAY * 2, { about: "the note on the board", weight: 46, text, said: `An unsigned note was pinned to the board in the square. It said: “${text}”` });
+      said = "It's on the board. Nobody saw who put it there.";
+      scene("note", DAY * 2, { about: "the note on the board", weight: 46, text, said: `An unsigned note was pinned to the board in the square. It said: “${text}”` });
       break;
     }
   }
@@ -107,8 +113,9 @@ export function approach(town: Town, id: string): string | undefined {
   if (l.doing.kind === "talk") return `${town.short(id)} is in the middle of a conversation.`;
   if (l.doing.kind === "sleep") return `${town.short(id)} is asleep.`;
   if (l.go) {
+    // Stopped on the way is not arrived.
     const at = town.spot(id);
-    l.at = { ...l.go.to, x: at.x, z: at.z, spot: 98, inside: false };
+    l.at = { ...l.go.to, x: at.x, z: at.z, place: nearestPlace(at.x, at.z), spot: 98, inside: false };
     l.go = null;
   }
   l.doing = { kind: "visitor", label: "talking to a visitor", pose: l.doing.pose === "sit" ? "sit" : "stand", since: town.t, until: town.t + 14 };

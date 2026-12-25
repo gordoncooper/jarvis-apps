@@ -70,10 +70,9 @@ const runner = new Runner(town, records, thinker, (live: Live) => {
 });
 const paceKept = records.note("pace");
 if (paceKept === "slow" || paceKept === "even" || paceKept === "brisk") runner.pace = paceKept;
-runner.save();
-
 let last = performance.now();
-runner.fault = (error) => log(`a minute went wrong (${runner.faults} in a row): ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+runner.fault = (error) => log(`${runner.unsaved ? "the records could not be saved, and will be tried again" : `a minute went wrong (${runner.faults} in a row)`}: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+runner.save();
 const beat = setInterval(() => {
   const now = performance.now();
   runner.step((now - last) / 1000);

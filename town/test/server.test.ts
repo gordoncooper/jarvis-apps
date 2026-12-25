@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Model } from "../src/server/model.ts";
+import { Model, firstJson } from "../src/server/model.ts";
 import { Records } from "../src/server/store.ts";
 import { DAY } from "../src/town/clock.ts";
 import { Runner, type Thinker } from "../src/town/runner.ts";
@@ -33,6 +33,34 @@ test("a model that thinks its allowance away is given more room", async () => {
   const d = desk(0, "loud");
   expect(await new Model(d.url).ask(ask, new AbortController().signal)).toEqual({ say: "I'd have to think about that." });
   d.stop();
+});
+
+test("one stray refusal doesn't cost a good server its schema", async () => {
+  const d = desk(0, "good");
+  const model = new Model(d.url);
+  const real = globalThis.fetch;
+  let once = true;
+  globalThis.fetch = ((url: string, init?: RequestInit) => (once && url.endsWith("/completions") ? (once = false, Promise.resolve(new Response("no such thing", { status: 404 }))) : real(url, init))) as typeof fetch;
+  try {
+    await expect(model.ask(ask, new AbortController().signal)).rejects.toThrow("404");
+    await model.ask(ask, new AbortController().signal);
+  } finally { globalThis.fetch = real; }
+  expect((d.bodies.at(-1) as { response_format?: unknown }).response_format).toBeDefined();
+  d.stop();
+});
+
+test("a reply that never ends is hung up on, and a pathological one is read quickly", async () => {
+  let stopped = false;
+  const server = Bun.serve({ port: 0, fetch: (request) => (request.url.endsWith("/models") ? Response.json({ data: [{ id: "x" }] }) : new Response(new ReadableStream({
+    async pull(c) { c.enqueue(new Uint8Array(8192).fill(123)); await Bun.sleep(1); }, cancel() { stopped = true; },
+  }))) });
+  await expect(new Model(`http://127.0.0.1:${server.port}`).ask(ask, new AbortController().signal)).rejects.toThrow("too long");
+  await Bun.sleep(50);
+  expect(stopped).toBe(true);
+  server.stop(true);
+  const began = performance.now();
+  expect(firstJson("{".repeat(65_000))).toBeNull();
+  expect(performance.now() - began).toBeLessThan(250);
 });
 
 // ---------------------------------------------------------------- pace
@@ -137,6 +165,45 @@ test("a torn database gives way to the newest sound copy, and only three copies 
   expect(lines[0]).toContain("town-00000000000004.db");
   expect(existsSync(join(d, "town.db.torn"))).toBe(true);
   again.close();
+});
+
+test("a town cut off in the middle of a save is still there", async () => {
+  for (let i = 0; i < 14; i++) {
+    const d = dir();
+    const proc = Bun.spawn([process.execPath, join(import.meta.dir, "save-forever.ts"), d], { stdout: "pipe" });
+    const reader = proc.stdout.getReader();
+    await reader.read();
+    await Bun.sleep(3 + i * 1.7);
+    proc.kill("SIGKILL");
+    await proc.exited;
+    const lines: string[] = [];
+    const store = new Records(d, (l) => lines.push(l));
+    expect(lines).toEqual([]);
+    expect(store.load()?.t).toBe(240 + 2 * DAY);
+    store.close();
+  }
+}, 60_000);
+
+test("a save that fails is tried again, and nothing in between is lost", () => {
+  const { town } = live(Town.begin(31), 1.3, null);
+  const store = new Records(dir());
+  const real = store.save.bind(store);
+  let full = true;
+  store.save = (out, state) => { if (full) throw new Error("database or disk is full"); real(out, state); };
+  const runner = new Runner(town, store, null, () => undefined);
+  const faults: string[] = [];
+  runner.fault = (e) => faults.push(String(e));
+  runner.watchers = 1;
+  const t = town.t;
+  for (let i = 0; i < 2 * 60 * 60; i++) runner.step(0.5);
+  expect(town.t - t).toBeGreaterThan(500);
+  expect(faults.length).toBe(1);
+  const waiting = town.out.facts.length;
+  expect(waiting).toBeGreaterThan(5);
+  full = false;
+  runner.save();
+  expect(town.out.facts.length).toBe(0);
+  expect(store.weighty(0, 500).length).toBeGreaterThan(3);
 });
 
 // ---------------------------------------------------------------- the whole of it

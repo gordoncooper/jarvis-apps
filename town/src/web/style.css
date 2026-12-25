@@ -18,7 +18,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; text-align: l
 :focus-visible { outline: 3px solid var(--red); outline-offset: 2px; }
 
 /* Nothing opaque lies across the canvas: Chrome can then trim the wrong end of it. */
-.stage { position: fixed; inset: 0 0 var(--foot); }
+.stage { position: fixed; inset: 0 0 max(var(--foot), var(--cover, 0px)); }
 canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: 0; }
 .over { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 
@@ -70,7 +70,7 @@ body.lost .status { color: var(--red); }
 .card { right: calc(var(--gap) + env(safe-area-inset-right)); top: calc(64px + env(safe-area-inset-top)); bottom: calc(104px + env(safe-area-inset-bottom)); width: 372px; padding: 14px 0 0; }
 .card > * { padding-left: 16px; padding-right: 16px; }
 .head { display: flex; gap: 12px; align-items: flex-start; }
-.head > div { flex: 1; min-width: 0; }
+.head > :is(div, h2) { flex: 1; min-width: 0; }
 .head img { width: 68px; height: 68px; border: var(--rule); flex: none; }
 h2 { font: 400 24px/1.1 var(--head); text-wrap: balance; }
 h3 { font: 400 20px/1.1 var(--label); letter-spacing: .03em; margin: 16px 0 6px; }
@@ -195,11 +195,10 @@ body.greeted :is(.slips, .folded) { display: none; }
   .who { width: 56px; }
   .card { left: 0; right: 0; bottom: 0; top: auto; width: auto; height: 56dvh; border-width: 1.5px 0 0; padding-bottom: env(safe-area-inset-bottom); }
   .head img { width: 56px; height: 56px; }
-  body.reading .stage { bottom: 56dvh; }
   body.reading .mast { left: 0; top: 0; right: 0; padding: 4px var(--gap) 2px; background: var(--paper); border-bottom: var(--rule); }
   body.reading .mast :is(h1, .status) { display: none; }
   body.reading :is(.tools, .folded, .strip, .slips) { display: none; }
-  .tray, .greeting { left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 82dvh; transform: none; border-width: 1.5px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  .tray, .greeting { left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 66dvh; transform: none; border-width: 1.5px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
   .greeting { z-index: 4; }
   .greeting ul { columns: 1; }
   .starts { grid-template-columns: 1fr; }
@@ -219,5 +218,22 @@ body.greeted :is(.slips, .folded) { display: none; }
   .lead .body { font-size: 19px; }
   .columns { columns: 1; }
   .columns .body { text-align: left; }
+}
+/* A phone on its side: panels stand at the edge, the full height of it. */
+@media (max-height: 500px) {
+  :root { --foot: 0px; }
+  .strip { display: none; }
+  .mast h1 { font-size: 22px; }
+  .slips { display: none; }
+  .folded { bottom: 10px; }
+  .tools { top: 10px; bottom: auto; left: auto; right: var(--gap); }
+  body.reading .tools, body.reading .folded { display: none; }
+  .card, .tray, .greeting { left: auto; right: 0; top: 0; bottom: 0; width: min(420px, 56vw); height: auto; max-height: none; transform: none; border-width: 0 0 0 1.5px; padding-bottom: 10px; }
+  .card { overflow-y: auto; display: block; }
+  .card .pane { overflow: visible; }
+  .greeting h2 { font-size: 24px; }
+  .greeting ul { columns: 1; }
+  .starts { grid-template-columns: 1fr; }
+  body:is(.reading, .greeted) .stage { right: min(420px, 56vw); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

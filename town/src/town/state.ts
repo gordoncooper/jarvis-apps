@@ -19,6 +19,8 @@ export interface Fact {
   place: PlaceId | null;
   /** One plain past-tense sentence. */
   said: string;
+  /** The same in one breath, for passing on, when that's long. */
+  brief?: string;
   /** Completes "words about …". */
   about: string;
   thing?: string;
@@ -49,7 +51,7 @@ export interface Tie {
 }
 
 export type Errand = "apologise" | "confront" | "confess" | "dun" | "repay" | "give" | "tell" | "ask" | "propose";
-export type Date_ = "meet" | "help" | "scene" | "festival" | "council" | "look" | "sit with";
+export type Date_ = "meet" | "help" | "scene" | "festival" | "council" | "look" | "sit with" | "hand in";
 
 /** Something a person means to do. An errand is about finding someone; a date has a place and an hour. */
 export interface Plan {
@@ -63,6 +65,8 @@ export interface Plan {
   coins?: number;
   /** For a hand given: this is the one being helped. */
   mine?: boolean;
+  /** When they got there, once they have. */
+  came?: number;
   /** Their own words for why, when they had any. */
   why?: string;
 }

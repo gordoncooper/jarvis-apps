@@ -1,6 +1,8 @@
 // The shape of everything written by hand: what people say, what happens to them, and how the paper
 // tells it when there's no model to write it. Slots in braces are filled by the simulation.
 
+import type { PlaceId } from "./map.ts";
+
 /** What one person says. Every line fits a speech bubble: 110 characters at most, better 70. */
 export interface Voice {
   /** To someone they like. */ hello: string[];
@@ -72,7 +74,12 @@ export interface Reveal {
   /** One plain past-tense sentence saying how it came out, true and complete in itself. */
   said: string;
   about: string;
-  /** Who is there and learns it all. The rest of the town hears as gossip travels. */
+  /** Where it happens, and who must be there: someone only spoken of isn't. */
+  place: PlaceId;
+  there: string[];
+  /** The same in one breath, as it's passed on: 88 characters at most. */
+  brief: string;
+  /** Who learns it all. The rest of the town hears as gossip travels. */
   learns: string[];
   weight: number;
   /** What it does to how one person feels about another, -60 to 60. */

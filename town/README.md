@@ -4,6 +4,11 @@ Little Neap: a small harbour town in 3D, drawn as a living print, whose sixteen 
 
 ![Little Neap by day](shots/day.webp)
 
+| | |
+| --- | --- |
+| ![Two people talking](shots/talking.webp) | ![The Morning Tide](shots/paper.webp) |
+| ![The Slack Rope with its roof off](shots/roof-off.webp) | ![A winter night](shots/winter.webp) |
+
 ## What you can do
 
 - **Look** down on it, or come as close as two people talking. Tap a roof to lift it.
@@ -29,12 +34,12 @@ It works without the grant: everyone then speaks in lines written for them, and 
 
 ## The town is code; the model only thinks
 
-Clock, weather, hunger, work, money, walking and gossip are a simulation. The model is asked at moments that matter: what two people say, what someone does about a hurt, a diary, the paper. It's given facts and a short list of things that can come of it, as a JSON schema, and its answer is checked against what the town knows. An answer that's late, broken or makes something up is dropped, and the town uses its own.
+Clock, weather, hunger, work, money, walking and gossip are a simulation. The model is asked at moments that matter: what two people say, what someone does about a hurt, a diary, the paper. It's given facts and a short list of things that can come of it, as a JSON schema, and its answer is checked against what the town knows. An answer that's late or broken, or a story with a name or number its facts don't have, is dropped, and the town uses its own. What people say to each other is theirs: only what the simulation carried out is recorded, and only that is printed.
 
 | | |
 | --- | --- |
 | Requests | One at a time, about 36 a town day |
-| Prompts | About 1,100 tokens at most, and answers up to 900 |
+| Prompts | About 1,300 tokens at most, and answers up to 900 |
 | Pace, watched | A town day takes about two hours; About has a slower and a faster one |
 | Pace, unwatched | About eight hours, so three papers a day and little use of the model |
 | When the model is slow | The clock slows to match. After 75 seconds the town decides for itself |
@@ -42,7 +47,7 @@ Clock, weather, hunger, work, money, walking and gossip are a simulation. The mo
 
 ## What it keeps
 
-One SQLite file on the volume `data`, with a safe copy beside it each hour, keeping three. If a restored file turns out damaged, the town starts from the newest sound copy. Papers, a line of history a day and the facts that mattered are kept for good; talk goes after 10 days, trifles after 40, diaries after 60. A simulated year comes to about 5 MB.
+One SQLite file on the volume `data`, with a safe copy beside it each hour, keeping three. If a restored file turns out damaged, the town starts from the newest sound copy. Papers, a line of history a day and the facts that mattered are kept for good; talk goes after 10 days, trifles after 40, diaries after 60. A simulated year of 360 days comes to about 5 MB.
 
 ## Developing
 
