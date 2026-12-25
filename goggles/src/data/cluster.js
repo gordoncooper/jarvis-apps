@@ -10,7 +10,8 @@
 const VIRTUAL = /^(lo$|flannel|cni|veth|docker|tailscale|kube-ipvs|cilium|wg|virbr|br|bond|cali|tun|tap|dummy)|[.@]/;
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-export function readCluster(items) {
+/** `at`: when cluster-read read them, in seconds. */
+export function readCluster(items, at = null) {
   const nodes = {}, pods = {}, ns = {}, gpus = [];
   for (const o of items || []) {
     const m = o?.metadata;
@@ -18,7 +19,8 @@ export function readCluster(items) {
     if (o.kind === 'Node') nodes[m.name] = { cordoned: o.spec?.unschedulable === true };
     else if (o.kind === 'Namespace') ns[m.name] = m.labels?.['hosting.jarvis.io/app'] || null;
     else if (o.kind === 'ResourceSlice') for (const d of o.spec?.devices || []) {
-      if (o.spec.nodeName && (d.attributes?.type?.string === 'gpu' || d.attributes?.productName)) gpus.push({ node: o.spec.nodeName, pool: o.spec.pool?.name || o.spec.nodeName, device: d.name, name: d.attributes.productName?.string || 'GPU', memory: d.capacity?.memory?.value || '', taken: false, by: null });
+      // a slice of a card, or a card handed through whole, is listed again as a device of another type
+      if (o.spec.nodeName && (d.attributes?.type ? d.attributes.type.string === 'gpu' : d.attributes?.productName)) gpus.push({ node: o.spec.nodeName, pool: o.spec.pool?.name || o.spec.nodeName, device: d.name, name: d.attributes.productName?.string || 'GPU', memory: d.capacity?.memory?.value || '', taken: false, by: null });
     }
   }
   for (const o of items || []) {
@@ -30,34 +32,45 @@ export function readCluster(items) {
         ns: m.namespace, name: m.name, node: o.spec.nodeName,
         app: ns[m.namespace] || l['app.kubernetes.io/name'] || l['app.kubernetes.io/instance'] || l['k8s-app'] || l.app || m.ownerReferences?.[0]?.name || m.name,
         restarts: all.length ? all.reduce((s, c) => s + (c.restartCount || 0), 0) : null,
+        shared: o.spec.hostNetwork === true,                 // it has no traffic of its own: the kubelet gives the machine's
         ready: (o.status?.conditions || []).some((c) => c.type === 'Ready' && c.status === 'True'),
         trouble: wait || (o.status?.phase === 'Pending' ? 'Pending' : ''),
       };
     }
-    if (o?.kind === 'ResourceClaim') for (const r of o.status?.allocation?.devices?.results || []) {
+    if (o?.kind === 'ResourceClaim') for (const r of (o.status?.allocation?.devices?.results || []).filter((d) => !d.adminAccess)) {
       const g = gpus.find((x) => x.pool === r.pool && x.device === r.device), pod = (o.status.reservedFor || []).find((u) => u.resource === 'pods' || !u.resource);
       if (g) { g.taken = true; if (pod) g.by = `${m.namespace}/${pod.name}`; }
     }
   }
-  return { nodes, pods, gpus };
+  return { nodes, pods, gpus, at };
 }
 
 /** What a counter did between two readings, per second. A counter that went back (a restart) says nothing. */
 const rate = (now, was, dt) => (now != null && was != null && now >= was && dt > 0 ? (now - was) / dt : null);
+const secondsOf = (r, at) => Date.parse(r.cpuTime || '') / 1000 || at;
+const MINUTE = 4;                         // polls a pod's traffic is evened out over
 
 export function createRates() {
   let t = null, every = 15;
   const nodes = new Map(), pods = new Map();
 
-  function one(prev, r, at) {
-    const took = Date.parse(r.cpuTime || '') / 1000 || at, ns = num(r.cpuNanoSeconds), rx = num(r.rxBytes), tx = num(r.txBytes);
-    // the CPU counter carries its own time; the network's is the reading's
-    const cpu = rate(ns, prev?.ns, took - prev?.took), again = ns != null && prev?.took === took;
-    return {
-      took, ns, at, rx, tx,
-      cores: again ? prev.cores : cpu != null ? cpu / 1e9 : num(r.cpuUsageNanoCores) != null ? r.cpuUsageNanoCores / 1e9 : null,
-      mem: num(r.memWorkingSetBytes), rxRate: rate(rx, prev?.rx, at - prev?.at), txRate: rate(tx, prev?.tx, at - prev?.at),
-    };
+  /** CPU and memory. The kubelet measures every 10 to 20 seconds and says when; an answer may hold the last one again. */
+  function usage(prev, r, at) {
+    const took = secondsOf(r, at), ns = num(r.cpuNanoSeconds), again = prev?.took === took, cpu = rate(ns, prev?.ns, took - prev?.took);
+    return { took, ns, again, cores: again ? prev.cores : cpu != null ? cpu / 1e9 : num(r.cpuUsageNanoCores) != null ? r.cpuUsageNanoCores / 1e9 : null, mem: num(r.memWorkingSetBytes) };
+  }
+
+  /** A machine's traffic is measured with its CPU. Each port by itself: a new one's counter is no burst. */
+  function machine(prev, r, at) {
+    const now = usage(prev, r, at), ports = Object.fromEntries((r.interfaces || []).filter((i) => i?.name && !VIRTUAL.test(i.name)).map((i) => [i.name, i]));
+    const both = Object.keys(ports).filter((k) => prev?.ports[k]), sum = (k) => { const v = both.map((p) => rate(num(ports[p][k]), num(prev.ports[p][k]), now.took - prev.took)); return v.length && v.every((x) => x != null) ? v.reduce((a, b) => a + b) : null; };
+    return { ...now, ports, rxRate: now.again ? prev.rxRate : sum('rxBytes'), txRate: now.again ? prev.txRate : sum('txBytes') };
+  }
+
+  /** A pod's traffic comes with no time of its own, so it is evened out over a minute of answers. */
+  function pod(prev, r, at) {
+    const me = { at, rx: num(r.rxBytes), tx: num(r.txBytes) }, back = prev && (me.rx < prev.past.at(-1).rx || me.tx < prev.past.at(-1).tx), past = [...(prev && !back ? prev.past : []), me].slice(-1 - MINUTE), first = past[0];
+    return { ...usage(prev, r, at), past, rxRate: rate(me.rx, first.rx, at - first.at), txRate: rate(me.tx, first.tx, at - first.at) };
   }
 
   return {
@@ -70,16 +83,14 @@ export function createRates() {
       t = at; every = num(raw.intervalSeconds) || 15;
       const here = new Set(Object.keys(raw.nodes || {}));
       for (const [name, r] of Object.entries(raw.nodes || {})) {
-        const was = nodes.get(name), own = (r.interfaces || []).filter((i) => i?.name && !VIRTUAL.test(i.name)), sum = (k) => (own.length ? own.reduce((s, i) => s + (num(i[k]) || 0), 0) : null);
-        const answered = num(r.cpuNanoSeconds) != null || num(r.memWorkingSetBytes) != null || Array.isArray(r.interfaces);
+        const was = nodes.get(name), answered = num(r.cpuNanoSeconds) != null || num(r.memWorkingSetBytes) != null || Array.isArray(r.interfaces);
         nodes.set(name, {
           ready: r.ready !== false, cores: num(r.cores), memBytes: num(r.memBytes), gpus: r.gpus || [], answered,
-          heard: answered ? at : was?.heard ?? null, first: was?.first ?? at,
-          read: answered ? one(was?.read, { ...r, rxBytes: sum('rxBytes'), txBytes: sum('txBytes') }, at) : was?.read ?? null,
+          heard: answered ? at : was?.heard ?? null, first: was?.first ?? at, read: answered ? machine(was?.read, r, at) : was?.read ?? null,
         });
       }
       for (const n of [...nodes.keys()]) if (!here.has(n)) nodes.delete(n);
-      for (const [key, r] of Object.entries(raw.pods || {})) pods.set(key, { node: r.node, seen: at, read: one(pods.get(key)?.read, r, at) });
+      for (const [key, r] of Object.entries(raw.pods || {})) pods.set(key, { node: r.node, seen: at, read: pod(pods.get(key)?.read, r, at) });
       // a pod that isn't in the answer is gone, unless its whole machine is silent: then it is what was last known
       for (const [key, p] of pods) if (p.seen !== at && nodes.get(p.node)?.answered !== false) pods.delete(key);
       return true;
@@ -94,7 +105,8 @@ export function createRates() {
  *   cpu, mem   of the whole machine, 0 to 1; rx, tx in bytes a second; null when not read
  *   late       set by the page's reader: seconds since cluster-read last had news of any of them, or 0
  *   own        memory the machine uses outside its pods, 0 to 1
- *   pods       [{ key, ns, name, app, cores, mem, rx, tx, restarts, ready, trouble, gpu }], largest first
+ *   pods       [{ key, ns, name, app, cores, mem, rx, tx, shared, restarts, ready, trouble, told, gpu }], largest first;
+ *              told is how many seconds old the news of its trouble is
  */
 export function join(rates, cluster) {
   const by = {}, known = cluster?.pods || {};
@@ -104,7 +116,11 @@ export function join(rates, cluster) {
     const r = n.read, silent = !n.answered;
     const pods = Object.entries(by[name] || {}).map(([key, p]) => {
       const k = known[key], [ns, ...rest] = key.split('/');
-      return { key, ns, name: rest.join('/'), app: k?.app || ns.replace(/^app-/, ''), cores: p?.cores ?? null, mem: p?.mem ?? null, rx: p?.rxRate ?? null, tx: p?.txRate ?? null, restarts: k?.restarts ?? null, ready: k ? k.ready : null, trouble: k?.trouble || '', gpu: false };
+      return {
+        key, ns, name: rest.join('/'), app: k?.app || ns.replace(/^app-/, ''), cores: p?.cores ?? null, mem: p?.mem ?? null, rx: k?.shared ? null : p?.rxRate ?? null, tx: k?.shared ? null : p?.txRate ?? null, shared: !!k?.shared,
+        // one that uses memory has started since
+        restarts: k?.restarts ?? null, ready: k ? k.ready : null, trouble: k?.trouble === 'Pending' && p?.mem ? '' : k?.trouble || '', told: cluster?.at ? Math.max(0, rates.t - cluster.at) : 0, gpu: false,
+      };
     }).sort((a, b) => (b.mem || 0) - (a.mem || 0) || (a.key < b.key ? -1 : 1));
     // claims say which card is taken; without /cluster only that there is one
     const cards = cluster ? cluster.gpus.filter((g) => g.node === name) : [];

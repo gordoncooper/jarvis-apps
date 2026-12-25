@@ -1,6 +1,6 @@
 // track/watcher.js: one picture in, every machine in it out. Ties the eye, the tracker and the reader together.
 import { mul } from './homography.js';
-import { drift, pyramid } from './drift.js';
+import { drift, pyramid, STILL } from './drift.js';
 import { createTracker } from './tracker.js';
 
 const REST = 600, MOVED = 200;            // ms between readings while codes are locked: at rest, and once the picture has moved on
@@ -24,7 +24,7 @@ export function createWatcher(eye, { onError } = {}) {
       // two looks: how the picture moved says where the patches are
       const thumb = eye.look([]).thumb, p = pyramid(thumb), same = last && last[0].w === thumb.w && last[0].h === thumb.h, d = same ? drift(last, p) : [1, 0, 0, 0, 1, 0, 0, 0, 1], sx = W / thumb.w, sy = H / thumb.h;
       last = p;
-      const by = mul([sx, 0, sx / 2, 0, sy, sy / 2, 0, 0, 1], mul(d, [1 / sx, 0, -0.5, 0, 1 / sy, -0.5, 0, 0, 1])), patches = tracker.plan(W, H, by);
+      const by = mul([sx, 0, sx / 2, 0, sy, sy / 2, 0, 0, 1], mul(d, [1 / sx, 0, -0.5, 0, 1 / sy, -0.5, 0, 0, 1])), patches = tracker.plan(W, H, by, d !== STILL);
       if (patches.length) { const seen = eye.look(patches); tracker.track(seen.cell, dt); }
       const list = tracker.list(), any = list.some((t) => t.state === 'held'), lost = any && !held, got = eye.done();
       held = any;

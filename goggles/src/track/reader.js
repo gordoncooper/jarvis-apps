@@ -8,7 +8,7 @@ import { readBarcodes } from '../vendor/zxing-wasm/reader/index.js';
 import { codeOf } from '../ui/codes.js';
 
 const OPTIONS = { formats: ['QRCode'], tryRotate: false, tryInvert: false, tryDownscale: false, tryHarder: true, maxNumberOfSymbols: 16 };
-const TILE = 16;
+const TILE = 16, AT_ONCE = 4;
 
 /** zxing takes RGBA. Grey levels in, the same grey three times out. */
 function rgba(grey) {
@@ -19,7 +19,7 @@ function rgba(grey) {
 
 async function read(grey, w, h, toPicture) {
   const got = await readBarcodes({ data: rgba(grey), width: w, height: h }, OPTIONS);
-  return got.filter((r) => r.isValid && r.symbol?.width === r.symbol?.height && r.symbol.width >= 21).map((r) => {
+  return got.filter((r) => r.isValid && !r.isMirrored && r.symbol?.width === r.symbol?.height && r.symbol.width >= 21).map((r) => {
     const p = r.position, n = r.symbol.width;
     return { text: r.text, n, dark: exact(r.text, n, Uint8Array.from(r.symbol.data, (v) => +(v < 128))), corners: [p.topLeft, p.topRight, p.bottomRight, p.bottomLeft].map((c) => toPicture(c.x, c.y)) };
   });
@@ -76,10 +76,13 @@ export function enlarge(grey, w, h, { x, y, side }, kx, ky) {
 }
 
 /** Every code in the picture: [{ text, n, dark, corners }]. `known` are middles of codes already followed: { x, y, r }. */
-export async function readCodes(grey, w, h, known = []) {
+export async function readCodes(grey, w, h, known = [], turn = 0) {
   const out = await read(grey, w, h, (x, y) => [x, y]);
   const have = [...known, ...out.map((f) => ({ x: (f.corners[0][0] + f.corners[2][0]) / 2, y: (f.corners[0][1] + f.corners[2][1]) / 2, r: Math.hypot(f.corners[0][0] - f.corners[2][0], f.corners[0][1] - f.corners[2][1]) / 2 }))];
-  for (const p of busyPlaces(grey, w, h).filter((q) => !have.some((o) => Math.hypot(q.x + q.side / 2 - o.x, q.y + q.side / 2 - o.y) < Math.max(o.r, q.side / 3)))) {
+  const places = busyPlaces(grey, w, h, Infinity).filter((q) => !have.some((o) => Math.hypot(q.x + q.side / 2 - o.x, q.y + q.side / 2 - o.y) < Math.max(o.r, q.side / 3)));
+  // books and vents are busier than a small code: each reading takes the next four
+  const first = places.length > AT_ONCE ? (turn * AT_ONCE) % places.length : 0;
+  for (const p of [...places, ...places].slice(first, first + Math.min(AT_ONCE, places.length))) {
     for (const [kx, ky] of [[3, 3], [2, 3], [3, 2]]) {
       const b = enlarge(grey, w, h, p, kx, ky), got = await read(b.grey, b.w, b.h, (x, y) => [b.x + x / kx, b.y + y / ky]);
       for (const f of got) if (!out.some((o) => o.text === f.text)) out.push(f);

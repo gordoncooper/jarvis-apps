@@ -2,6 +2,7 @@
 import { sampleStats } from '../data/sample.js';
 import { ANGLE, codeOf, codeText, REACH, squareFor } from './codes.js';
 import { h } from './dom.js';
+import { why } from './say.js';
 
 const WIDE = 188;                         // mm: what Letter and A4 both leave between 11 mm margins
 
@@ -10,11 +11,18 @@ export async function printPage(root, { sample }) {
   document.title = 'Goggles: the codes';
   const say = h('p', { role: 'status' }, 'Reading the machines’ names…'), sheets = h('main');
   root.append(h('header.ask', null, h('h1', null, 'The codes'), say, h('div.acts', null, !sample && h('button.go', { onclick: () => print() }, 'Print'), h('a.plain', { href: sample ? '/?source=sample' : '/' }, 'Back to Goggles'))), sheets);
-  let names;
-  try {
-    const stats = sample ? sampleStats(0, 0) : await fetch('/api/stats').then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
-    names = Object.keys(stats.nodes || {}).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  } catch { say.textContent = 'Goggles can’t read the machines’ names. Its entry in the env needs the grant “provide cluster cluster-read:http”.'; return; }
+  let names = null;
+  while (!names) {
+    let error = 'none';
+    try {
+      const r = sample ? null : await fetch('/api/stats');
+      if (r && !r.ok) error = String(r.status);
+      else names = Object.keys((r ? await r.json() : sampleStats(0, 0)).nodes || {}).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    } catch { /* nobody answered, or not with what was asked for */ }
+    if (names) break;
+    say.textContent = why(error);
+    await new Promise((ok) => setTimeout(ok, 5000));
+  }
   say.textContent = `${names.length} ${names.length === 1 ? 'machine, one page' : 'machines, a page each'}, on Letter or A4. ${sample ? 'These machines are made up, so there is nothing to print.' : 'Print at 100%, not “fit to page”.'}`;
   sheets.append(...names.map((n) => sheet(n, sample ? 'sample.goggles' : location.host)));
 }
@@ -32,7 +40,7 @@ function sheet(name, host) {
   path.setAttribute('d', d);
   svg.append(path);
   return h('section.tag', null,
-    h('div.cut', null, svg, h('p.who', null, name)),
+    h('div.cut', null, svg, h('p.who', { style: name.length > 24 ? 'font-size: 7mm' : null }, name)),
     h('div.about', null,
       h('p', null, `Cut along the dashes and tape it flat on ${name}, this way up: on the front, a side or the top.`),
       h('p', null, `The code is ${Math.round(n * mm)} mm wide, ${mm.toFixed(1)} mm a square. A phone reads it from an arm’s length to ${reach} m, up to ${ANGLE}° from the side, in a lit room.`),

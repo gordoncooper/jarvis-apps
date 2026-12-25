@@ -46,7 +46,8 @@ export function drift(a, b) {
   const ok = Math.abs(p[2]) < 0.2 && Math.abs(p[3]) < 0.12 && misfit(a[1], b[1], p) < 1.1 * misfit(a[1], b[1], [0, 0, 0, 0]);
   return ok ? matrix(p, a[0].w, a[0].h, 1) : STILL;
 }
-const STILL = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+/** What drift() gives when nothing holds: this very array. */
+export const STILL = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 function matrix(p, w, h, s) {
   const cx = (w - 1) / 2, cy = (h - 1) / 2, c = 1 + p[3], sn = p[2];

@@ -13,11 +13,11 @@ if (/^\/tags\/?$/.test(location.pathname)) printPage($('page'), { sample });
 else goggles();
 
 function goggles() {
-  let machines = null, view = null, camera = null, room = null, waiting = false, dead = '';
+  let machines = null, view = null, camera = null, room = null, waiting = false, dead = '', lock = null, turn = 0;
   const ui = createUi($('page'), {
     sample,
-    look: () => look(true),
-    leave: () => { view?.pause(); camera?.close(); camera = null; if (view) view.source = null; },
+    look: () => look(),
+    leave: () => { turn++; waiting = false; view?.pause(); camera?.close(); camera = null; lock?.then((l) => l?.release()); lock = null; if (view) view.source = null; },
     pick: (p) => { if (view) view.pick = p; },
   });
 
@@ -36,7 +36,8 @@ function goggles() {
       ui.view = view;
       if (machines) view.setMachines(machines);
       document.fonts?.ready.then(() => view.repaint());
-      $('view').addEventListener('webglcontextlost', () => location.reload());
+      // a phone may take the graphics back while it sleeps: a new page gets them again. Lost at once, they won't come
+      $('view').addEventListener('webglcontextlost', () => { if (performance.now() > 10_000) return location.reload(); dead = 'context lost'; ui.cannot('gpu'); view = ui.view = null; });
     }
     return view;
   }
@@ -49,22 +50,23 @@ function goggles() {
     ui.on();
   }
 
-  /** `asked`: from a tap, so a browser may show its question again. */
   async function look() {
     if (!open()) return ui.cannot('gpu');
     ui.waiting();
     if (sample) { waiting = true; if (machines) startSample(); return; }
+    const mine = ++turn;
     try {
-      camera = await openCamera($('cam'));
-      view.source = camera;
+      const cam = await openCamera($('cam'), (e) => ui.cannot(e.why || 'busy'));
+      if (mine !== turn) return cam.close();                // the person went to the list meanwhile
+      view.source = camera = cam;
       view.start();
       ui.on();
       wake();
-    } catch (e) { ui.cannot(e.why || 'busy'); }
+    } catch (e) { if (mine === turn) ui.cannot(e.why || 'busy'); }
   }
 
   // the screen stays on while the camera does
-  const wake = () => { if (camera && !document.hidden) navigator.wakeLock?.request('screen').catch(() => {}); };
+  const wake = () => { if (camera && !document.hidden) { lock?.then((l) => l?.release()); lock = navigator.wakeLock?.request('screen').catch(() => null); } };
   document.addEventListener('visibilitychange', wake);
   $('view').addEventListener('click', (e) => { if (!$('view').dataset.dragged) view?.tap(e.clientX, e.clientY); });
 

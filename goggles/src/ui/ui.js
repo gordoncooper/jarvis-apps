@@ -1,40 +1,40 @@
 // ui/ui.js: everything that isn't in the picture: the welcome, the hints, a pod's card, and the machines as a list.
 import { createLampOf, hit } from '../view.js';
 import { heatOf } from '../gfx/wax.js';
-import { BASE, CAP, GLASS } from '../gfx/shape.js';
-import { bytes, cores, percent, quiet, speed, state } from './say.js';
-import { h } from './dom.js';
+import { BASE, BLOBS, CAP, GLASS } from '../gfx/shape.js';
+import { ago, bytes, cores, label, percent, quiet, speed, state, why } from './say.js';
+import { h, renew } from './dom.js';
 
+const IPHONE = /iP(hone|ad|od)/.test(navigator.userAgent), ANDROID = /Android/.test(navigator.userAgent);
+const how = (iphone, android) => [!ANDROID && h('p', null, h('b', null, 'iPhone: '), iphone), !IPHONE && h('p', null, h('b', null, 'Android: '), android)];
 const HELP = {
-  untrusted: ['This page isn’t trusted, so the browser keeps the camera from it', () => trust()],
-  refused: ['The camera is off for this page', () => h('div.how', null,
-    h('p', null, h('b', null, 'iPhone: '), 'tap the button beside the address, then Website Settings, and set Camera to Allow.'),
-    h('p', null, h('b', null, 'Android: '), 'tap the icon before the address, then Permissions, and allow the camera. If it isn’t there: Settings, Apps, Chrome, Permissions, Camera.'))],
-  none: ['No camera here', () => h('p', null, 'Open this page on a phone to see the machines through it.')],
-  busy: ['The camera didn’t start', () => h('p', null, 'Another app may be using it. Close that one and try again.')],
-  gpu: ['This browser can’t draw the lamps', () => h('p', null, 'It has no WebGL 2, or it is turned off. The readings are below.')],
+  untrusted: ['This phone doesn’t trust this page yet, so there’s no camera', () => [
+    h('p', null, 'Your cluster signs its own pages, and each phone has to accept that once. Send it ', h('code', null, 'ca.crt'), ' from your env’s folder, then:'),
+    ...how('open it in Safari or Mail and allow the profile. In Settings, tap Profile Downloaded and install it. Then General, About, Certificate Trust Settings: turn it on there too.', 'Settings, Security, Encryption & credentials, Install a certificate, CA certificate, and pick the file. The names differ a little between makers.'),
+    h('p', null, `Then open https://${location.host} again.`)]],
+  refused: ['The camera is off for this page', () => how('tap the button beside the address, then Website Settings, and set Camera to Allow.', 'tap the icon before the address, then Permissions, and allow the camera. If it isn’t there: Settings, Apps, Chrome, Permissions, Camera.')],
+  none: ['No camera here', () => [h('p', null, 'Open this page on a phone to see the machines through it.')]],
+  busy: ['The camera didn’t start', () => [h('p', null, 'Another app may be using it. Close that one and try again.')]],
+  gpu: ['This browser can’t draw the lamps', () => [h('p', null, 'It has no WebGL 2, or it is turned off. The readings are below.')]],
 };
-const trust = () => h('div.how', null,
-  h('p', null, 'Your cluster signs its pages with a certificate authority of its own. Each phone has to be told once to trust it. The file is ', h('code', null, 'ca.crt'), ', in your env’s folder of your own repository. Send it to the phone, then:'),
-  h('p', null, h('b', null, 'iPhone: '), 'open it in Safari or Mail and allow the profile. In Settings, tap Profile Downloaded and install it. Then General, About, Certificate Trust Settings: turn it on there too.'),
-  h('p', null, h('b', null, 'Android: '), 'Settings, Security, Encryption & credentials, Install a certificate, CA certificate, and pick the file. The names differ a little between makers.'),
-  h('p', null, `Then open https://${location.host} again.`));
+const LEGEND = 'Each blob is a pod. Bigger holds more memory, hotter and higher uses more CPU.';
 
 const swatch = (v) => { const stops = [[0, [92, 33, 219]], [0.38, [237, 33, 128]], [0.7, [255, 102, 26]], [1, [255, 219, 97]]], i = Math.max(1, stops.findIndex(([s]) => s >= v)), [[a, p], [b, q]] = [stops[i - 1], stops[i]], k = (v - a) / (b - a); return `rgb(${p.map((c, j) => Math.round(c + (q[j] - c) * k)).join()})`; };
 
 export function createUi(root, { sample, look, leave, pick }) {
-  let machines = null, mode = 'welcome', chosen = null, view = null, seen = false, empty = 0, raf = 0, told = false, first = null;
-  const cards = new Map();
+  let machines = null, mode = 'welcome', chosen = null, view = null, seen = false, empty = 0, raf = 0, told = false, first = null, from = null;
+  const cards = new Map(), paper = sample ? '/tags?source=sample' : '/tags';
 
-  const title = h('p.mark', null, 'Goggles');
-  const welcome = h('section.welcome', null, h('h1', null, 'Goggles'), h('p', null, sample ? 'Setting up the shelf…' : 'Allow the camera, then point it at a machine.'), h('p.small', null, sample ? '' : 'The picture stays on this phone.'));
-  const tip = h('p.tip', { role: 'status' }), bar = h('header.bar', null, title, h('button.plain', { onclick: () => list() }, 'List'));
-  const news = h('p.news', { role: 'status', hidden: true }), sheet = h('section.sheet', { hidden: true, 'aria-live': 'polite' });
+  const greeting = h('canvas', { 'aria-hidden': 'true' });
+  const welcome = h('section.welcome', null, h('h1', null, 'Goggles'), h('p', null, sample ? 'Setting up the shelf…' : 'Allow the camera, then point at the code on a machine.'), !sample && h('p.small', null, 'The picture stays on this phone.'), greeting);
+  const tip = h('p.tip', { role: 'status' }), bar = h('header.bar', null, h('p.mark', null, sample ? 'Goggles, made-up data' : 'Goggles'), h('button.plain', { onclick: () => list() }, 'List'));
+  const news = h('p.news', { role: 'status', hidden: true }), sheet = h('section.sheet', { hidden: true, role: 'dialog', 'aria-label': 'Details', tabindex: -1 });
   const cover = h('main.list', { hidden: true }), notice = h('section.notice', { hidden: true }), rows = h('div.cards');
-  const start = h('button.go', { onclick: () => { cover.hidden = true; look(); } }, sample ? 'Look at the shelf' : 'Look through Goggles');
-  cover.append(h('header.top', null, h('h1', null, 'Goggles'), h('p', null, 'Each lamp is a machine and each blob of wax a pod: bigger holds more memory, hotter and higher uses more CPU.'), h('div.acts', null, start, h('a.plain', { href: sample ? '/tags?source=sample' : '/tags' }, 'Print the codes'))), notice, rows);
+  const start = h('button.go', { onclick: () => { cover.hidden = true; look(); } }, sample ? 'Look at the shelf' : 'Open the camera');
+  cover.append(h('header.top', null, h('h1', null, 'Goggles')), notice, h('div.top', null, h('p', null, `${sample ? 'A made-up cluster. ' : ''}Each lamp is a machine. ${LEGEND}`), h('div.acts', null, start, h('a.plain', { href: paper }, 'Print the codes'))), rows);
   root.append(bar, tip, news, welcome, sheet, cover);
   bar.hidden = tip.hidden = true;
+  sheet.addEventListener('keydown', (e) => e.key === 'Escape' && choose(null));
 
   const show = (m) => { mode = m; welcome.hidden = m !== 'welcome'; bar.hidden = tip.hidden = m !== 'on'; cover.hidden = m !== 'list'; document.body.dataset.mode = m; if (m !== 'on') choose(null); };
 
@@ -42,27 +42,31 @@ export function createUi(root, { sample, look, leave, pick }) {
   const fact = (name, value) => h('div', null, h('dt', null, name), h('dd', null, value));
   function pod(n, p) {
     const part = p.mem != null && n.memBytes ? `, ${percent(p.mem / n.memBytes)} of ${n.name}` : '', bad = p.trouble || (p.ready === false ? 'Not ready' : '');
-    return [h('h2', null, p.app), h('p.sub', null, `${p.name} in ${p.ns}`), bad && h('p.bad', null, bad), p.gpu && h('p.good', null, 'Holds the GPU'),
-      h('dl', null, fact('Memory', bytes(p.mem) + part), fact('CPU', cores(p.cores)), fact('Restarts', p.restarts == null ? 'not read yet' : String(p.restarts)), fact('Network', `↓ ${speed(p.rx)}\n↑ ${speed(p.tx)}`)),
+    return [h('h2', null, p.app), h('p.sub', null, `${p.name} in ${p.ns}`), bad && h('p.bad', null, p.told > 45 ? `${bad}, ${ago(p.told)} ago` : bad), p.gpu && h('p.good', null, 'Holds the GPU'),
+      h('dl', null, fact('Memory', bytes(p.mem) + part), fact('CPU', p.cores != null && n.cores ? `${cores(p.cores).replace(/ cores$/, '')} of ${n.cores} cores` : cores(p.cores)),
+        fact('Restarts', p.restarts == null ? 'not read yet' : String(p.restarts)), fact('Network', p.shared ? 'the machine’s own' : `↓ ${speed(p.rx)}\n↑ ${speed(p.tx)}`)),
       quiet(n) && h('p.sub', null, 'This is what was last read.')];
   }
-  // one app's pods go by their own names
-  const label = (n, p) => (n.pods.some((q) => q !== p && q.app === p.app) ? p.name : p.app);
   const line = (n, p) => h('button.pod', { onclick: () => choose({ node: n.name, key: p.key }) }, h('i', { style: `background:${quiet(n) ? '#5d6270' : swatch(heatOf(p.cores, n.cores))}` }), h('span', null, label(n, p)), h('small', null, p.trouble || bytes(p.mem)), h('small', null, p.cores == null ? '' : cores(p.cores)));
 
+  /** `c` is { node, key }: a pod, '…' for those drawn as one, or null for the machine. */
   function choose(c) {
+    const was = !sheet.hidden;
+    if (c && !was) from = document.activeElement;
     chosen = c;
     pick(c?.key ? c : null);
     tell();
+    if (!sheet.hidden) { sheet.scrollTop = 0; sheet.focus({ preventScroll: true }); } else if (was) from?.focus?.({ preventScroll: true });
   }
   function tell() {
-    const n = chosen && machines?.find((m) => m.name === chosen.node), p = n?.pods.find((q) => q.key === chosen.key);
+    const n = chosen && machines?.find((m) => m.name === chosen.node), p = n?.pods.find((q) => q.key === chosen.key), rest = chosen?.key === '…';
+    if (chosen && !n) chosen = null;
     sheet.hidden = !n;
     if (!n) return;
-    const more = chosen.key === '…', body = p ? pod(n, p) : [h('h2', null, n.name), h('p.sub', null, `${state(n)}. ${more ? 'The smallest pods, drawn as one' : `${n.pods.length} pods`}`), h('div.pods', null, (more ? n.pods.slice(39) : n.pods).map((q) => line(n, q)))];
-    const at = sheet.querySelector('.pods')?.scrollTop;
-    sheet.replaceChildren(h('button.shut', { onclick: () => choose(null), 'aria-label': 'Close' }, '×'), ...body.filter(Boolean));
-    if (at) sheet.querySelector('.pods')?.scrollTo(0, at);
+    const pods = rest ? n.pods.slice(BLOBS - 1) : n.pods;
+    const body = p ? pod(n, p) : chosen.key && !rest ? [h('h2', null, chosen.key.split('/')[1]), h('p.sub', null, `It is gone from ${n.name}.`)]
+      : [h('h2', null, n.name), h('p.sub', null, `${state(n)}. ${rest ? `${pods.length} small pods, drawn as one` : `${pods.length} ${pods.length === 1 ? 'pod' : 'pods'}`}`), h('div.pods', null, pods.map((q) => line(n, q)))];
+    renew(sheet, h('button.shut', { onclick: () => choose(null), 'aria-label': 'Close' }, '×'), body);
   }
 
   // ---- the list ----
@@ -77,45 +81,58 @@ export function createUi(root, { sample, look, leave, pick }) {
       };
     }
     c.lamp.set(n);
-    c.side.replaceChildren(h('h2', null, n.name), h('p.sub', null, state(n)), h(quiet(n) ? 'dl.few.old' : 'dl.few', null,
+    const many = n.pods.length > 5;
+    renew(c.side, h('h2', null, n.name), h('p.sub', null, state(n)), h(quiet(n) ? 'dl.few.old' : 'dl.few', null,
       quiet(n) && fact(n.everHeard ? 'What was last read' : 'Nothing was read', ''),
       fact('CPU', percent(n.cpu)), fact('Memory', `${percent(n.mem)} of ${bytes(n.memBytes)}`), fact('Network in', speed(n.rx)), fact('Network out', speed(n.tx)),
-      ...n.gpus.map((g) => fact('GPU', g.taken ? n.pods.find((p) => p.key === g.by)?.app || 'taken' : g.taken === false ? 'free' : 'yes'))), h('div.pods', null, n.pods.map((p) => line(n, p))));
+      ...n.gpus.map((g) => fact('GPU', g.taken ? n.pods.find((p) => p.key === g.by)?.app || 'taken' : g.taken === false ? 'free' : 'yes'))),
+    h('div.pods', null, n.pods.slice(0, many ? 4 : 5).map((p) => line(n, p)), many && h('button.pod.all', { onclick: () => choose({ node: n.name, key: null }) }, `All ${n.pods.length} pods`)));
     return c.el;
   }
   function fill() {
     if (cover.hidden || !machines) return;
-    const at = [...rows.querySelectorAll('.pods')].map((p) => p.scrollTop), els = [...machines].sort((a, b) => (b.name === first) - (a.name === first)).map(card);
+    const els = machines.length ? [...machines].sort((a, b) => (b.name === first) - (a.name === first)).map(card) : [h('p', null, 'cluster-read lists no machines yet.')];
     if (els.length !== rows.children.length || els.some((e, i) => rows.children[i] !== e)) rows.replaceChildren(...els);
-    rows.querySelectorAll('.pods').forEach((p, i) => { p.scrollTop = at[i] || 0; });
     for (const k of [...cards.keys()]) if (!machines.some((m) => m.name === k)) cards.delete(k);
   }
-  let prev = 0;
-  function draw(now) {
-    raf = cover.hidden ? 0 : requestAnimationFrame(draw);
-    const dt = Math.min(0.1, (now - prev) / 1000);
-    if (dt < 0.03 || !view) return;                          // 30 a second is plenty for wax
-    prev = now;
-    for (const [name, c] of cards) {
-      const r = c.pic.getBoundingClientRect(), k = Math.min(2, devicePixelRatio || 1), w = Math.round(r.width * k), hh = Math.round(r.height * k);
-      if (r.bottom < 0 || r.top > innerHeight || !w) continue;
-      if (c.pic.width !== w || c.pic.height !== hh) { c.pic.width = w; c.pic.height = hh; }
-      c.look = view.portrait(c.ctx, c.lamp, now / 1000, dt, chosen?.node === name ? chosen.key : null);
-    }
+  /** Draws `lamp` onto a canvas on the page, as large as that is. */
+  function portrait(c, now, dt, key) {
+    const k = Math.min(2, devicePixelRatio || 1), w = Math.round(c.pic.clientWidth * k), hh = Math.round(c.pic.clientHeight * k);
+    if (!w || !hh) return;
+    if (c.pic.width !== w || c.pic.height !== hh) { c.pic.width = w; c.pic.height = hh; }
+    c.look = view.portrait(c.ctx, c.lamp, now / 1000, dt, key);
   }
-  function list(why) {
+  let prev = 0, hello = null;
+  function draw(now) {
+    raf = mode === 'on' ? 0 : requestAnimationFrame(draw);
+    const dt = Math.min(0.1, (now - prev) / 1000);
+    if (dt < 0.03 || !view || !machines) return;              // 30 a second is plenty for wax
+    prev = now;
+    if (mode === 'list') {
+      for (const [name, c] of cards) { const r = c.pic.getBoundingClientRect(); if (r.bottom > 0 && r.top < innerHeight) portrait(c, now, dt, chosen?.node === name ? chosen.key : null); }
+      return;
+    }
+    // while the browser asks about the camera: the busiest machine's own lamp, coming on
+    const n = machines.filter((m) => !quiet(m)).sort((a, b) => (b.cpu || 0) - (a.cpu || 0))[0];
+    if (!n || sample) return;
+    if (!hello) { hello = { pic: greeting, ctx: greeting.getContext('2d'), lamp: createLampOf() }; hello.lamp.set(n); hello.lamp.cool(); }
+    hello.lamp.set(n);
+    portrait(hello, now, dt, null);
+  }
+  const animate = () => { if (!raf) raf = requestAnimationFrame(draw); };
+
+  function list(reason) {
     leave();
     show('list');
-    const [head, how] = HELP[why] || [];
+    const [head, help] = HELP[reason] || [];
     notice.hidden = !head;
-    if (head) notice.replaceChildren(h('h2', null, head), how());
-    start.textContent = why && why !== 'none' ? 'Try again' : sample ? 'Look at the shelf' : 'Look through Goggles';
-    start.hidden = why === 'untrusted' || why === 'gpu';
+    if (head) notice.replaceChildren(h('h2', null, head), ...help().filter(Boolean));
+    start.textContent = reason && reason !== 'none' ? 'Try again' : sample ? 'Look at the shelf' : 'Open the camera';
+    start.hidden = reason === 'untrusted' || reason === 'gpu';
     fill();
-    if (!raf) raf = requestAnimationFrame(draw);
+    animate();
   }
-
-  /** The machine a code asked for comes first, right under the finger's page. */
+  /** The machine a code asked for comes first. */
   function go() {
     if (!first || !machines || cover.hidden) return;
     cover.classList.add('one');
@@ -124,13 +141,13 @@ export function createUi(root, { sample, look, leave, pick }) {
 
   return {
     set view(v) { view = v; },
-    waiting() { if (mode !== 'on') show('welcome'); },
-    on() { show('on'); seen = false; empty = performance.now(); tip.replaceChildren(); },
-    cannot: (why) => list(why),
+    waiting() { if (mode !== 'on') { show('welcome'); animate(); } },
+    on() { show('on'); seen = false; empty = performance.now(); say(); },
+    cannot: (reason) => list(reason),
     /** One machine, asked for by its code. */
     node(name) { first = name; list(); go(); },
     data(m, error) {
-      const once = !machines && m, text = error && !m ? `Goggles can’t read the cluster: ${error}. Its entry in the env needs the grant “provide cluster cluster-read:http”.` : error && m.some((n) => n.late) ? `Goggles can’t read the cluster now: ${error}.` : '';
+      const once = !machines && m, text = error && !m ? why(error) : error && m.some((n) => n.late) ? `No news from the cluster. ${why(error)}` : '';
       machines = m;
       news.hidden = !text;
       if (news.textContent !== text) news.textContent = text;
@@ -141,13 +158,16 @@ export function createUi(root, { sample, look, leave, pick }) {
     /** Every drawn picture: which lamps are up. */
     seen(up) {
       if (mode !== 'on') return;
-      const now = performance.now();
-      if (up.length) empty = now;
-      if (up.length && !seen) { seen = true; if (!told) { told = true; say('Tap a blob to see which pod it is'); setTimeout(() => say(), 5000); } }
-      if (!up.length && now - empty > 4000 && !tip.childElementCount) say('Point it at the code on a machine', h('a', { href: '/tags' }, 'Print the codes'));
-      else if (up.length && tip.childElementCount) say();
+      const now = performance.now(), quietFor = now - empty;
+      if (up.length) {
+        empty = now;
+        if (!seen && !told) { told = true; say(`${LEGEND} Tap one.`); setTimeout(() => { if (tip.textContent.startsWith(LEGEND)) say(); }, 9000); } else if (tip.textContent.startsWith(POINT)) say();
+        seen = true;
+      } else if (quietFor > 7000 && !tip.childElementCount) say(POINT, h('a', { href: paper }, 'Print the codes'));
+      else if (quietFor > 1200 && !tip.childNodes.length) say(POINT);
     },
     trouble(e) { console.error(e); },
   };
   function say(...what) { tip.replaceChildren(...what); }
 }
+const POINT = 'Point at the code on a machine';

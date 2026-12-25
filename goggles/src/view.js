@@ -8,28 +8,29 @@ import { createWords } from './gfx/words.js';
 import { createWatcher } from './track/watcher.js';
 import { inverse } from './track/homography.js';
 import { nodeOf } from './data/cluster.js';
+import { codeOf, codeText } from './ui/codes.js';
 import { quiet } from './ui/say.js';
 
 const mix = (a, b, k) => a + (b - a) * k, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-/** What a lamp needs, for one machine. Its wax goes on moving while nobody looks. */
+/** What a lamp needs, for one machine. */
 export function createLampOf() {
   const wax = createWax();
   let on = 0, load = 0, node = null, last = null;
   return {
-    wax,
+    /** Cold and dark, to come on again. */
+    cool() { on = 0; wax.melt(); },
     set(n) { if (n === last) return; last = n; node = n; if (n?.state) wax.set(n); },
     /** `lit` from 0 to 1 while it comes on. */
     look(t, dt, { lit = 1, yaw = 0, alpha = 1, pick = null, words }) {
       if (!node) return null;
       wax.step(t, dt);
-      const alive = node.state && !quiet(node), ease = 1 - Math.exp(-dt / 0.35);
-      on += ((alive ? 1 : 0) * lit - on) * ease;
+      // off when the machine is silent; low when cluster-read is, for then nothing is known of any of them
+      const alive = node.state && !quiet(node), full = alive ? 1 : node.state !== 'silent' && node.late > 0 ? 0.45 : 0, ease = 1 - Math.exp(-dt / 0.35);
+      on += (full * lit - on) * ease;
       load += (Math.sqrt(node.cpu ?? 0) - load) * ease;
-      // a bulb stutters as it comes on
-      const start = lit < 1 && alive ? on * (Math.sin(t * 61) * Math.sin(t * 23) > -0.2 ? 1 : 0.55) : on;
       const net = (v) => (v ? clamp(Math.log10((v * 8) / 1e4) / 5, 0.04, 1) : 0);
-      return { blobs: node.state ? wax.list(yaw) : [], pool: node.state ? wax.pool : 0, on: start, load, yaw, alpha, pick, words, time: t, gpu: !node.gpus?.length ? 0 : node.gpus.some((g) => g.taken) ? 2 : 1, net: alive ? [net(node.rx), net(node.tx)] : [0, 0] };
+      return { blobs: node.state ? wax.list(yaw) : [], pool: node.state ? wax.pool : 0, on, load, yaw, alpha, pick, words, time: t, gpu: !node.gpus?.length ? 0 : node.gpus.some((g) => g.taken) ? 2 : 1, net: alive ? [net(node.rx), net(node.tx)] : [0, 0] };
     },
     get node() { return node; },
   };
@@ -50,6 +51,17 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
     if (!others.has(key)) others.set(key, { name, lines });
     return others.get(key);
   };
+
+  /** A lamp and the names on its larger blobs. `r` is device pixels to a CSS pixel. */
+  function lay(view, at, up, px, r, look) {
+    lamps.draw(view, { at, up, size: px }, look);
+    for (const b of look.on > 0.4 ? look.blobs : []) {
+      if (!b.name || b.w * px < 17 * r) continue;
+      // as wide as the blob lets it be, up to 15 px; it fades below 11 and is gone at 10
+      const n = words.name(b.name, b.heat < 0.34 || b.kind === 1), high = Math.min(19 * r, (1.84 * b.w * px) / n.ratio, 1.1 * b.h * px), seen = clamp(high / r / 1.27 - 10, 0, 1);
+      if (seen) lamps.name(view, [at[0] + (-up[1] * b.x + up[0] * b.y) * px, at[1] + (up[0] * b.x + up[1] * b.y) * px], up, high, n, seen * look.alpha * Math.min(1, look.on * 1.6 - 0.6));
+    }
+  }
 
   function size() {
     const r = Math.max(1, Math.min(window.devicePixelRatio || 1, 2) * ratio), w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r);
@@ -74,24 +86,28 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
     const scale = Math.max(view[0] / eye.w, view[1] / eye.h), fit = { scale, x: (view[0] - eye.w * scale) / 2, y: (view[1] - eye.h * scale) / 2 };
     const list = watcher.tracker.list().map((c) => ({ c, node: who(c.key) })).filter((l) => l.node);
     // the machine the phone points at gets the most room
-    const mid = ({ c }) => Math.hypot(fit.x + c.x * scale - view[0] / 2, (fit.y + c.y * scale - view[1] * 0.56) * 0.6), most = view[1] * 0.47 / CAP.hi;
+    const mid = ({ c }) => Math.hypot(fit.x + c.x * scale - view[0] / 2, (fit.y + c.y * scale - view[1] * 0.56) * 0.6), most = view[1] * (view[0] > view[1] ? 0.52 : 0.47) / CAP.hi;
     const front = list.reduce((a, b) => (!a || mid(b) < mid(a) * (kept.get(b.node.name)?.front ? 1.25 : 1) ? b : a), null);
     down += ((list.length ? 1 : 0) - down) * (1 - Math.exp(-dt / 0.35));
+    const order = [...list].sort((a, b) => mid(a) - mid(b)).map((l) => l.c);
     shown = list.map(({ c, node }) => {
       let k = kept.get(node.name);
       if (!k) kept.set(node.name, (k = { lamp: createLampOf(), born: now, near: 0, seen: 0, least: 54 }));
-      if (now - k.seen > 1500) { k.born = now; k.near = 0; }
+      // new here, or back after a while: they come on one after another, from the middle out
+      if (now - k.seen > 1500) { k.born = now + 170 * order.indexOf(c); k.near = 0; k.melt = true; }
       k.seen = now; k.front = front?.node === node;
       k.near += ((k.front ? 1 : 0) - k.near) * (1 - Math.exp(-dt / 0.18));
       k.lamp.set(node);
+      if (k.melt && now >= k.born) { k.lamp.cool(); k.melt = false; }
       const lit = clamp((now - k.born) / 700, 0, 1), grow = 1 - (1 - clamp((now - k.born) / 320, 0, 1)) ** 3;
       // as large as the box is, but never too small to read, unless it would hide its neighbours, nor too tall for the screen
       const apart = Math.min(...list.map((o) => (o.c === c ? Infinity : Math.hypot(o.c.x - c.x, o.c.y - c.y)))) * scale / r, least = mix(clamp(0.9 * apart, 42, 54), clamp(1.25 * apart, 62, 84), k.near);
       k.least += (least - k.least) * (1 - Math.exp(-dt / 0.25));
       const px = Math.min(Math.max(c.size * scale, k.least * r), Math.max(most, 54 * r)) * mix(0.6, 1, grow);
-      return { c, node, k, px, at: [fit.x + c.x * scale, fit.y + c.y * scale], look: k.lamp.look(t, dt, { lit, yaw: c.yaw, alpha: c.alpha * grow, pick: pick?.node === node.name ? pick.key : null, words: words.of(node) }) };
+      k.small = px < (k.small ? 81 : 76) * r;
+      return { c, node, k, px, at: [fit.x + c.x * scale, fit.y + c.y * scale], look: k.lamp.look(t, dt, { lit, yaw: c.yaw, alpha: c.alpha * grow, pick: pick?.node === node.name ? pick.key : null, words: words.of(node, k.small) }) };
     }).sort((a, b) => a.k.near - b.k.near);
-    const lit = shown.filter((s) => s.look.on > 0.02).map((s) => {
+    const lit = shown.map((s) => {
       const m = inverse(s.c.H), l = s.look.load;
       return m && { plane: m, color: [mix(0.62, 1.5, l), mix(0.30, 0.68, l), mix(1.25, 0.34, l)], power: s.look.on * s.look.alpha * mix(0.5, 0.85, l) };
     }).filter(Boolean);
@@ -99,7 +115,7 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, ...view);
       lamps.picture(eye.pic, [eye.w, eye.h], view, fit, down, lit);
-      for (const s of up) lamps.draw(view, { at: s.at, up: s.c.up, size: s.px }, s.look);
+      for (const s of up) lay(view, s.at, s.c.up, s.px, r, s.look);
     };
     paint();
     onSeen?.(shown, list);
@@ -123,7 +139,11 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
     set source(s) { source = s; seenAt = 0; }, get source() { return source; },
     start() { if (!raf) { prev = performance.now(); raf = requestAnimationFrame(frame); } },
     pause() { cancelAnimationFrame(raf); raf = 0; },
-    setMachines(list) { read = true; machines = new Map(list.map((n) => [n.name, n])); },
+    setMachines(list) {
+      // the tracker tells neighbours apart by all of their codes, also those it hasn't seen yet
+      watcher.tracker.know(list.filter((n) => !machines.has(n.name)).map((n) => { const text = codeText(n.name, host); return { text, ...codeOf(text) }; }));
+      read = true; machines = new Map(list.map((n) => [n.name, n]));
+    },
     set pick(p) { pick = p; },
     repaint: () => words.stale(),
     /** One lamp by itself, for the list: onto a 2D canvas. */
@@ -135,7 +155,7 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
       gl.clearColor(0.051, 0.027, 0.086, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       const node = lamp.node, look = lamp.look(t, dt, { yaw: 0.25 * Math.sin(t * 0.3), pick, words: words.of(node) });
-      lamps.draw([w, h], { at: [w * 0.46, h + (BASE.lo - 0.12) * px], up: [0, -1], size: px }, look);
+      lay([w, h], [w * 0.46, h + (BASE.lo - 0.12) * px], [0, -1], px, w / (ctx.canvas.clientWidth || w), look);
       ctx.drawImage(canvas, 0, 0);
       return look;
     },

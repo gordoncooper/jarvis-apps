@@ -108,7 +108,7 @@ export function search(p, img, H, reach) {
  */
 export function refine(p, img, H0, { soft = 1, smear = [0, 0], near = false } = {}) {
   let H = H0, noise = 0.2, sol = null, last = null, most = 0;
-  for (let round = near ? 2 : 0; round < 10; round++) {
+  for (let round = near ? 1 : 0; round < 10; round++) {
     // a softer pattern first: it leads from half a module away, where the sharp one overshoots
     const [a, b, c, d] = jacobian(H).map((v) => v / p.half), least = round === 0 ? 0.6 : round === 1 ? 0.35 : 0.12;
     const det = a * d - b * c, along = Math.abs((d * smear[0] - b * smear[1]) / det), down = Math.abs((a * smear[1] - c * smear[0]) / det);

@@ -1,9 +1,9 @@
 // test/scene.mjs: draws a shelf of machines with codes on them as a camera would see it, and says exactly where
-// every code is. The ground truth the tracking is measured against, so it shares no code with src/.
+// every code is: the ground truth the tracking is measured against. It takes only the codes themselves from src/.
 //
 // A right-handed world in metres: x right, y down, z away from the camera's start. A camera is {R, t, f}: a world
 // point X is at R·X + t in front of the lens, f is the focal length in pixels.
-import qrcode from '../src/vendor/qrcode-generator/qrcode.mjs';
+import { codeOf } from '../src/ui/codes.js';
 
 export const rot = (yaw = 0, pitch = 0, roll = 0) => {
   const [a, b, c] = [yaw, pitch, roll].map((d) => (d * Math.PI) / 180);
@@ -14,15 +14,6 @@ export const rot = (yaw = 0, pitch = 0, roll = 0) => {
 };
 export const mul = (A, B) => [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => A[r * 3] * B[c] + A[r * 3 + 1] * B[c + 3] + A[r * 3 + 2] * B[c + 6]));
 export const app = (R, v, t = [0, 0, 0]) => [0, 1, 2].map((r) => R[r * 3] * v[0] + R[r * 3 + 1] * v[1] + R[r * 3 + 2] * v[2] + t[r]);
-
-/** The modules of a code, black = 1. */
-export function modules(text) {
-  const q = qrcode(0, 'L');
-  q.addData(text);
-  q.make();
-  const n = q.getModuleCount();
-  return { n, bits: Uint8Array.from({ length: n * n }, (_, i) => +q.isDark(Math.floor(i / n), i % n)) };
-}
 
 /** A camera that looks at `at` from `dist` metres, `yaw` degrees round it and `pitch` degrees above it. */
 export function lookAt(at, { dist, yaw = 0, pitch = 0, roll = 0, f, off = [0, 0] }) {
@@ -41,11 +32,11 @@ const smooth = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = x - i
 // ---- surfaces: rectangles in the world, each with an RGB albedo for a point on it (0 to 1) ----
 /** A code on paper, `size` metres across its modules, with four modules of white round it. */
 export function tag(text, size, c, R = rot()) {
-  const m = modules(text), q = m.n / 2 + 4, s = size / m.n;
+  const m = codeOf(text), q = m.n / 2 + 4, s = size / m.n;
   return {
-    kind: 'tag', text, size, n: m.n, bits: m.bits, c, R, w: q * s, h: q * s, ss: 5,
+    kind: 'tag', text, size, n: m.n, bits: m.dark, c, R, w: q * s, h: q * s, ss: 5,
     corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => app(R, [(x * size) / 2, (y * size) / 2, 0], c)),
-    at(x, y) { const u = Math.floor(x / s + m.n / 2), v = Math.floor(y / s + m.n / 2); return u >= 0 && v >= 0 && u < m.n && v < m.n && m.bits[v * m.n + u] ? [0.045, 0.045, 0.05] : [0.86, 0.86, 0.84]; },
+    at(x, y) { const u = Math.floor(x / s + m.n / 2), v = Math.floor(y / s + m.n / 2); return u >= 0 && v >= 0 && u < m.n && v < m.n && m.dark[v * m.n + u] ? [0.045, 0.045, 0.05] : [0.86, 0.86, 0.84]; },
   };
 }
 export const plate = (c, w, h, at, R = rot(), ss = 1) => ({ kind: 'plate', c, R, w: w / 2, h: h / 2, ss, at });

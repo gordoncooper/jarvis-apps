@@ -18,15 +18,20 @@ uniform mat3 plane[${MOST}]; uniform vec4 light[${MOST}];
 void main() {
   vec2 p = (vec2(uv.x, 1.0 - uv.y) * view - off) / scale;
   vec3 c = texture(pic, p / size).rgb;
-  // the lights go down, a little blue, and each lamp lights the box and the wall it stands at
-  vec3 lit = mix(vec3(1.0), vec3(0.25, 0.25, 0.34), down);
+  // the lights go down, a little blue, and most of the room's colour with them: colour is the lamps'. Each one lights the
+  // box and the wall it stands at
+  c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), 0.62 * down);
+  vec3 lit = mix(vec3(1.0), vec3(0.25, 0.25, 0.34), down); float shade = 0.0;
   for (int i = 0; i < n; i++) {
     vec3 q = plane[i] * vec3(p, 1.0);
     if (q.z <= 0.0) continue;
     vec2 v = q.xy / q.z;                                     // half code widths from the code's middle, y down
     float d = length(vec2(v.x, v.y - clamp(v.y, -6.0, 1.0)));
     lit += light[i].rgb * light[i].a / (1.0 + d * d * 0.30 + d * d * d * 0.03);
+    float b = length(max(abs(v - vec2(0.0, 0.2)) - vec2(1.25), 0.0)); // the foot's shadow, over the paper it covers
+    shade = max(shade, 1.0 - smoothstep(0.0, 0.8, b));
   }
+  lit = lit / (1.0 + 0.22 * down * max(lit.r, max(lit.g, lit.b))) * (1.0 - 0.86 * down * shade);
   vec2 e = uv - 0.5;
   o = vec4(c * lit * (1.0 - 0.5 * down * dot(e, e)), 1.0);
 }`;
@@ -54,10 +59,10 @@ vec3 grey(vec3 c, float k) { return mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, k)
 vec4 bottle(vec2 q) {
   float w = glass(q.y), x = q.x / w, t = (q.y - ${f(GLASS.lo)}) / ${f(GLASS.hi - GLASS.lo)};
   // the liquid, lit by the bulb below it: brighter and warmer the busier the machine
-  vec3 deep = vec3(0.045, 0.015, 0.11), bulb = mix(vec3(0.30, 0.07, 0.62), vec3(1.0, 0.36, 0.10), load);
-  float shine = exp(-t * (3.4 - 1.6 * load)) * (0.75 + 0.45 * load) * (1.0 - 0.35 * x * x);
+  vec3 deep = mix(vec3(0.03, 0.02, 0.05), vec3(0.10, 0.035, 0.25), on), bulb = mix(vec3(0.30, 0.07, 0.62), vec3(1.0, 0.36, 0.10), load);
+  float shine = exp(-t * (2.6 - 0.8 * load)) * (0.75 + 0.45 * load) * (1.0 - 0.35 * x * x);
   vec3 c = deep + bulb * shine;
-  float field = 0.0, warm = 0.0, own = 1e-7, best = 0.0, next = 0.0, spark = 0.0, ring = 0.0; vec2 g = vec2(0.0);
+  float field = 0.0, warm = 0.0, own = 1e-7, best = 0.0, next = 0.0, spark = 0.0, jewel = 0.0, ring = 0.0; vec2 g = vec2(0.0);
   for (int i = 0; i < n; i++) {
     vec4 b = blob[i];
     vec2 d = (q - b.xy) / b.zw;
@@ -70,7 +75,7 @@ vec4 bottle(vec2 q) {
       field += k; g -= k * d;
       if (k > best) { next = best; best = k; } else next = max(next, k);
       k *= k; k *= k; warm += k * wax[i].x; own += k;            // each keeps its own colour up to where they touch
-      if (wax[i].y == 2.0) spark = max(spark, exp(-s * 5.0) * (0.75 + 0.25 * sin(time * 3.0)));
+      if (wax[i].y == 2.0) { vec2 e = q - b.xy - vec2(0.0, b.w * 0.52); spark = max(spark, edge(length(e) - 0.085)); jewel = max(jewel, edge(length(e) - 0.112)); }
     }
     if (wax[i].z == pick) ring = max(ring, edge(abs((sqrt(s) - 1.12) * min(b.z, b.w)) - 0.018));
   }
@@ -84,11 +89,11 @@ vec4 bottle(vec2 q) {
   m *= 0.80 + 0.34 * h + 0.42 * nrm.y * -1.0 * (0.6 + shine) + 0.18 * round_;
   m += pow(max(0.0, dot(normalize(vec3(nrm, 0.55)), normalize(vec3(-0.45, 0.62, 0.62)))), 18.0) * 0.5;
   m *= 1.0 - 0.5 * smoothstep(0.6, 1.0, next / max(best, 0.001));   // a seam where two pods touch
-  m += vec3(0.75, 0.95, 1.0) * spark;
+  m = mix(mix(m, vec3(0.03, 0.12, 0.10), jewel), vec3(0.50, 1.0, 0.84), spark);
   c = mix(c, m, wx);
   c = mix(c, vec3(1.0, 0.95, 0.88), ring);
   // switched off: cold wax, no colour, no light
-  c = mix(grey(c, 0.12) * vec3(0.62, 0.68, 0.78) * 0.62 + 0.035, c, on);
+  c = mix(grey(c, 0.12) * vec3(0.62, 0.68, 0.78) * mix(0.7, 1.35, wx) + mix(0.02, 0.10, wx), c, on);
   // the glass: dark at its sides, a window's light down one of them, which slides as you walk round
   c *= 1.0 - 0.55 * pow(abs(x), 5.0);
   float s1 = x + 0.62 - 0.25 * sin(yaw), s2 = x - 0.74 - 0.12 * sin(yaw);
@@ -131,19 +136,14 @@ void main() {
     if (gpu > 1.5) c.rgb += vec3(0.20, 0.95, 0.70) * on * 0.55 * exp(-d * 6.0) * (1.0 - edge(d - 0.135));
   }
   // the cord, which is its network cable: light runs in along it and out
-  float cx = clamp((q.x - fw) / 0.86, 0.0, 1.0), cy = -0.60 - 0.30 * cx * cx * (3.0 - 2.0 * cx), end = on > 0.5 ? 1.62 : 1.16;
+  float cx = clamp((q.x - fw) / 0.86, 0.0, 1.0), cy = -0.60 - 0.30 * cx * cx * (3.0 - 2.0 * cx), end = 1.62;
   if (q.x > fw - 0.02 && q.x < end) {
-    float d = abs(q.y - cy) / sqrt(1.0 + pow(0.9 * cx * (1.0 - cx) * 2.3, 2.0)), fade = on > 0.5 ? smoothstep(1.62, 1.25, q.x) : 1.0;
+    float d = abs(q.y - cy) / sqrt(1.0 + pow(0.9 * cx * (1.0 - cx) * 2.3, 2.0)), fade = smoothstep(1.62, 1.25, q.x);
     vec3 k = vec3(0.10, 0.07, 0.13) + 0.10 * exp(-pow((q.y - cy - 0.012) * 60.0, 2.0));
     c = over(vec4(k, 1.0) * edge(d - 0.034) * fade * (1.0 - c.a), c);
     vec2 s = vec2(fract(q.x * 2.6 + time * (0.35 + 1.3 * net.x)), fract(q.x * 2.6 - time * (0.35 + 1.3 * net.y) + 0.5)) - 0.5;
     vec2 a = exp(-s * s * 90.0) * step(0.001, net) * (0.45 + 0.75 * net);
     c.rgb += on * fade * (a.x * vec3(0.35, 0.95, 1.0) + a.y * vec3(1.0, 0.72, 0.30)) * exp(-d * d * 900.0);
-  }
-  if (on < 0.5) {                                            // pulled out: the plug lies there
-    vec2 r = abs(q - vec2(1.24, -0.90)) - vec2(0.085, 0.06), pr = abs(vec2(q.x - 1.40, abs(q.y + 0.90) - 0.032)) - vec2(0.075, 0.011);
-    c = over(vec4(0.86, 0.84, 0.82, 1.0) * edge(max(pr.x, pr.y)), c);
-    c = over(vec4(0.20, 0.17, 0.24, 1.0) * edge(length(max(r, 0.0)) - 0.02), c);
   }
   // its glow in the room
   float dy = clamp(q.y, ${f(GLASS.lo)}, ${f(GLASS.hi)}), out_ = length(vec2(max(0.0, abs(q.x) - glass(dy)), q.y - dy));
@@ -151,8 +151,10 @@ void main() {
   o = c * alpha;
 }`;
 
+const NAME = 'in vec2 p; out vec4 o; uniform sampler2D words; uniform float alpha; void main() { o = texture(words, vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5)) * alpha; }';
+
 export function createLamps(gl) {
-  const room = program(gl, COVER, ROOM), lamp = program(gl, VS, FS), blob = new Float32Array(BLOBS * 4), wax = new Float32Array(BLOBS * 4), none = texture(gl);
+  const room = program(gl, COVER, ROOM), lamp = program(gl, VS, FS), name = program(gl, VS, NAME), blob = new Float32Array(BLOBS * 4), wax = new Float32Array(BLOBS * 4), none = texture(gl);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
   const planes = new Float32Array(9 * MOST), lights = new Float32Array(4 * MOST);
 
@@ -200,6 +202,21 @@ export function createLamps(gl) {
       gl.uniform2f(u.net, ...look.net);
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, look.words || none);
+      gl.uniform1i(u.words, 0);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    },
+    /** A name, as { tex, ratio } from words.js, `high` pixels high, on a lamp already drawn. */
+    name(view, at, up, high, { tex, ratio }, alpha) {
+      const u = name.at, h = high / 2, w = h * ratio;
+      gl.enable(gl.BLEND);
+      gl.useProgram(name.p);
+      gl.uniform2f(u.view, ...view);
+      gl.uniform2f(u.at, ...at);
+      gl.uniform4f(u.axes, -up[1] * w, up[0] * w, up[0] * h, up[1] * h);
+      gl.uniform4f(u.box, -1, -1, 1, 1);
+      gl.uniform1f(u.alpha, alpha);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, tex);
       gl.uniform1i(u.words, 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     },

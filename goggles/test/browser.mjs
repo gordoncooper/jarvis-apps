@@ -40,10 +40,10 @@ await way('the sample: codes are read, lamps light, a tap names a pod', { url: '
   await shot('sample');
   await page.touchscreen.tap(...(await blob(page, 'model')));
   await see('Holds the GPU');
-  assert.match(await page.locator('.sheet').innerText(), /model[\s\S]*app-model[\s\S]*Memory[\s\S]*GiB, \d+% of node4[\s\S]*Restarts\s+0/);
+  assert.match(await page.locator('.sheet').innerText(), /model[\s\S]*app-model[\s\S]*Memory[\s\S]*GiB, \d+% of node4[\s\S]*of 8 cores[\s\S]*Restarts\s+0/);
   await page.waitForTimeout(500);
   await shot('pod');
-  await page.getByLabel('Close').click();
+  await page.keyboard.press('Escape');
   assert.equal(await page.locator('.sheet').isVisible(), false);
   await page.getByRole('button', { name: 'List' }).click();
   await see('Not answering for');
@@ -63,6 +63,30 @@ await way("a phone's own camera app opens the machine's card, and no question ab
   await page.waitForTimeout(1500);
   await shot('card');
 });
+await way('the list changes under a finger and keeps what it holds', { url: '/?source=sample#node=node1' }, async ({ page, see }) => {
+  await see('All 8 pods');
+  const pod = page.locator('.pod').nth(1), held = await pod.elementHandle();
+  await pod.focus();
+  await page.waitForTimeout(7000);                          // two new readings
+  assert.ok(await held.evaluate((e) => e.isConnected && document.activeElement === e), 'the same element, still in focus');
+  await page.keyboard.press('Enter');
+  assert.ok(await page.locator('.sheet').evaluate((e) => !e.hidden && document.activeElement === e));
+  await page.keyboard.press('Escape');
+  assert.ok(await held.evaluate((e) => document.activeElement === e), 'and back again');
+});
+await way('leaving for the list turns the camera and the wake lock off, also while it is being asked for', { init: () => {
+  const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), tracks = (window.tracks = []), locks = (window.locks = []);
+  setInterval(() => c.getContext('2d').fillRect(0, 0, 64, 64), 50);
+  navigator.mediaDevices.getUserMedia = async () => { await new Promise((ok) => setTimeout(ok, 300)); const s = c.captureStream(20); tracks.push(...s.getTracks()); return s; };
+  Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => { const l = { on: true, async release() { this.on = false; } }; locks.push(l); return l; } } });
+} }, async ({ page }) => {
+  await page.waitForFunction(() => document.body.dataset.mode === 'on' && window.locks.length);
+  await page.getByRole('button', { name: 'List' }).click();
+  await page.getByRole('button', { name: 'Open the camera' }).click();
+  await page.evaluate(() => { location.hash = '#node=node2'; });
+  await page.waitForTimeout(1200);
+  assert.deepEqual(await page.evaluate(() => [document.body.dataset.mode, window.tracks.map((t) => t.readyState), window.locks.map((l) => l.on)]), ['list', ['ended', 'ended'], [false]]);
+});
 await way('an old code says its machine is gone', { url: '/#node=node9' }, async ({ see }) => { await see('There is no node9 in this cluster'); });
 await way('no camera allowed: how to turn it on, and the list', { init: () => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; } }, async ({ page, see }) => {
   await see('The camera is off for this page');
@@ -70,14 +94,15 @@ await way('no camera allowed: how to turn it on, and the list', { init: () => { 
   assert.ok(await page.getByRole('button', { name: 'Try again' }).isVisible());
 });
 await way("a page the browser doesn't trust: how to install the env's CA, and the list", { init: () => Object.defineProperty(navigator, 'mediaDevices', { value: undefined }) }, async ({ page, see, shot }) => {
-  await see('This page isn’t trusted');
+  await see('This phone doesn’t trust this page yet');
   await see('Certificate Trust Settings');
   await see('node2');
   await page.waitForTimeout(800);
   await shot('untrusted');
 });
-await way('no cluster-read: says which grant is missing', { url: '/?', api: () => 502 }, async ({ see }) => { await see('provide cluster cluster-read:http'); });
-await way("cluster-read goes quiet: the lamps go out, and say since when", { api: (() => { const t = Date.now() / 1000; return (name) => (name === 'cluster' ? { items: sampleItems() } : name === 'stats' ? sampleStats(0, t) : 404); })() }, async ({ see }) => { await see('Ready'); await see('No reading for', 80_000); });
+await way('no cluster-read: says which grant is missing', { url: '/?', api: () => 502 }, async ({ see }) => { await see('Check that it’s on, and that Goggles has the grant “provide cluster cluster-read:http”'); });
+await way('cluster-read is starting: says to wait', { api: () => 503 }, async ({ see }) => { await see('still taking its first look'); });
+await way("cluster-read goes quiet: the lamps burn low, and say since when", { api: (() => { const t = Date.now() / 1000; return (name) => (name === 'cluster' ? { items: sampleItems() } : name === 'stats' ? sampleStats(0, t) : 404); })() }, async ({ see }) => { await see('Ready'); await see('No reading for', 80_000); });
 await way('the codes, a page for each machine', { url: '/tags', size: [900, 1100] }, async ({ page, see, shot }) => {
   await see('5 machines, a page each');
   assert.equal(await page.locator('.tag').count(), 5);

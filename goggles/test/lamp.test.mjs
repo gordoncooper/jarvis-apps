@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import { createWax, heatOf } from '../src/gfx/wax.js';
 import { AREA, BLOBS, GLASS, glassAt } from '../src/gfx/shape.js';
 import { ANGLE, codeOf, codeText, NEED, REACH, SEEN, squareFor } from '../src/ui/codes.js';
-import { ago, bytes, cores, gpu, percent, quiet, speed, state } from '../src/ui/say.js';
+import { ago, bytes, cores, gpu, label, percent, quiet, speed, state } from '../src/ui/say.js';
 import { nodeOf } from '../src/data/cluster.js';
 
-const pod = (key, mem, used, o = {}) => ({ key, mem, cores: used, ready: true, trouble: '', gpu: false, ...o });
+const pod = (key, mem, used, o = {}) => ({ key, name: key, app: key, mem, cores: used, ready: true, trouble: '', gpu: false, ...o });
 const node = (pods, o = {}) => ({ name: 'a', state: 'ready', cores: 8, memBytes: 32e9, own: 0.05, pods, ...o });
 const run = (n, seconds = 40) => { const w = createWax(); w.set(n); for (let i = 0; i < seconds * 30; i++) w.step(i / 30, 1 / 30); return w; };
 const at = (w, key) => w.list().find((b) => b.key === key);
@@ -71,9 +71,24 @@ test('numbers and states in words', () => {
   assert.deepEqual([45, 252, 7200, 200000].map(ago), ['45 s', '4 min', '2 h', '2 days']);
   assert.equal(state({ state: 'ready', cordoned: true }), 'Ready, cordoned');
   assert.equal(state({ state: 'silent', everHeard: true, silentFor: 252 }), 'Not answering for 4 min');
-  assert.equal(state({ state: 'silent', everHeard: false }), 'Not answering');
+  assert.equal(state({ state: 'silent', everHeard: false, silentFor: 285 }), 'Not answering for over 5 min', 'it was so before this page looked');
+  assert.equal(state({ state: 'silent', everHeard: false, silentFor: 0 }), 'Not answering');
   assert.equal(state({ state: 'ready', late: 130 }), 'No reading for 2 min');
   assert.deepEqual([{ state: 'ready', late: 0 }, { state: 'notready' }, { state: 'ready', late: 61 }, { state: 'silent' }].map(quiet), [false, false, true, true]);
   const pods = [{ key: 'app-m/m-0', app: 'model' }];
   assert.deepEqual([[], [{ taken: null }], [{ taken: false }], [{ taken: true, by: 'app-m/m-0' }], [{ taken: true, by: null }], [{ taken: true, by: 'app-m/m-0' }, { taken: false }]].map((gpus) => gpu({ gpus, pods })), ['', 'GPU', 'GPU free', 'GPU: model', 'GPU: taken', 'GPU 1 of 2: model']);
+});
+
+test('a pod goes by its app, and several of one app by their own names', () => {
+  const pods = [['forge', 'runner-6d8f9b7c5-m4k8q'], ['forge', 'cache-0'], ['mover', 'mover-28x4k'], ['forge', 'agent-x4z7c']].map(([app, name]) => ({ app, name }));
+  assert.deepEqual(pods.map((p) => label({ pods }, p)), ['runner', 'cache-0', 'mover', 'agent']);
+});
+
+test('wax that was cold rises to where it belongs', () => {
+  const w = run(node([pod('a', 4e9, 5), pod('b', 4e9, 0.01)]), 20), before = at(w, 'a').y;
+  w.melt();
+  w.step(20, 1 / 30);
+  assert.ok(at(w, 'a').y < before - 0.5 && at(w, 'a').heat < 0.1);
+  for (let i = 0; i < 180; i++) w.step(20 + i / 30, 1 / 30);
+  assert.ok(Math.abs(at(w, 'a').y - before) < 0.3, 'within six seconds');
 });

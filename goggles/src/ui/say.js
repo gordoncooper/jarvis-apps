@@ -8,14 +8,22 @@ export const speed = (v) => { if (v == null) return '–'; const b = v * 8, u = 
 export const cores = (v) => (v == null ? 'not read' : v < 0.001 ? 'under 0.001 cores' : v < 0.1 ? `${v.toFixed(3)} cores` : `${v.toFixed(2)} cores`);
 export const ago = (s) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 129600 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`);
 
+/** Since when a machine is silent: the page may have come after it, and then knows only that it was longer. */
+export const since = (n) => (n.silentFor ? `for ${n.everHeard ? '' : 'over '}${ago(n.silentFor)}` : '');
+
 /** A machine's state, as short as `kubectl get nodes` puts it. */
 export function state(n) {
-  if (n.state === 'silent') return n.everHeard ? `Not answering for ${ago(n.silentFor)}` : 'Not answering';
+  if (n.state === 'silent') return `Not answering ${since(n)}`.trim();
   if (n.late) return `No reading for ${ago(n.late)}`;
   return (n.state === 'notready' ? 'Not ready' : 'Ready') + (n.cordoned ? ', cordoned' : '');
 }
 /** Do we hear from it? If not, its lamp is off and what there is to say about it is old. */
 export const quiet = (n) => n.state === 'silent' || n.late > 0;
+/** What to call a pod: its app, or where one app has several here, their own names without the part a controller made up. */
+export const label = (n, p) => (n.pods.some((q) => q !== p && q.app === p.app) ? p.name.replace(/(-[bcdf-hj-np-tv-z2456789]{6,10})?-[bcdf-hj-np-tv-z2456789]{5}$/, '') : p.app);
+
+/** Why there is nothing to show. A 503 is cluster-read's first minute; a gateway's own words mean nobody is there to ask. */
+export const why = (error) => (error === '503' ? 'cluster-read is still taking its first look at the cluster.' : error === 'none' ? 'This phone can’t reach the cluster.' : `No answer from cluster-read (${error}). Check that it’s on, and that Goggles has the grant “provide cluster cluster-read:http”.`);
 const owner = (n, g) => n.pods.find((p) => p.key === g.by)?.app || g.by?.split('/')[1];
 export function gpu(n) {
   if (!n.gpus.length) return '';

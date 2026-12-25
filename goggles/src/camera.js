@@ -1,16 +1,17 @@
 // camera.js: the phone's back camera, and what to say when there is none.
 
 /**
- * Opens the camera into `video`. Resolves to a camera, or throws an Error whose `why` is one of:
+ * Opens the camera into `video`. Resolves to a camera, or throws an Error whose `why` is one of these; onLost gets the same
+ * when the camera goes later and can't be had back:
  *   'untrusted'   the page isn't on https (or the browser hides cameras from it)
  *   'refused'     the person or the phone's settings said no
  *   'none'        there is no camera
  *   'busy'        something else has it, or it failed
  */
-export async function openCamera(video) {
+export async function openCamera(video, onLost) {
   // on a page a browser doesn't trust, mediaDevices isn't there at all
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no secure context'), { why: 'untrusted' });
-  let stream = null;
+  let stream = null, closed = false;
   const ask = async () => {
     try {
       stream?.getTracks().forEach((t) => t.stop());
@@ -19,7 +20,9 @@ export async function openCamera(video) {
     } catch (e) {
       throw Object.assign(e, { why: { NotAllowedError: 'refused', SecurityError: 'untrusted', NotFoundError: 'none', OverconstrainedError: 'none' }[e.name] || 'busy' });
     }
+    if (closed) { stream.getTracks().forEach((t) => t.stop()); stream = null; return; }
     video.srcObject = stream;
+    stream.getVideoTracks()[0].onended = () => { if (!document.hidden) ask().catch(onLost); };
     await video.play().catch(() => {});
   };
   await ask();
@@ -30,7 +33,7 @@ export async function openCamera(video) {
     clearTimeout(timer);
     if (document.hidden || !stream) return;
     video.play().catch(() => {});
-    timer = setTimeout(() => { const t = stream?.getVideoTracks()[0]; if (t && (t.readyState === 'ended' || t.muted)) ask().catch(() => {}); }, 1500);
+    timer = setTimeout(() => { const t = stream?.getVideoTracks()[0]; if (t && (t.readyState === 'ended' || t.muted)) ask().catch(onLost); }, 1500);
   };
   document.addEventListener('visibilitychange', back);
 
@@ -49,6 +52,6 @@ export async function openCamera(video) {
       return true;
     },
     size: () => [video.videoWidth, video.videoHeight],
-    close() { clearTimeout(timer); document.removeEventListener('visibilitychange', back); stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; },
+    close() { closed = true; clearTimeout(timer); document.removeEventListener('visibilitychange', back); stream?.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; },
   };
 }

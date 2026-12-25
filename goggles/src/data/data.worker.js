@@ -1,9 +1,10 @@
-// data/data.worker.js: fetches from cluster-read, or makes the sample up, and posts the machines.
+// data/data.worker.js: fetches from cluster-read, or makes the sample up, and posts { machines, error }. error is the
+// status it answered with, 'none' when nothing answered, or ''.
 import { createRates, join, readCluster } from './cluster.js';
 import { sampleItems, sampleStats } from './sample.js';
 
-const LIST = 150_000;                     // cluster-read renews its list of pods every five minutes
-let rates = createRates(), cluster = null, etag = null, listed = -Infinity, hidden = false, heard = performance.now(), error = '', timer = 0, sample = false;
+const LIST = 30_000;                      // cluster-read renews its list of pods every five minutes; an unchanged one costs nothing
+let rates = createRates(), cluster = null, etag = null, listed = 0, hidden = false, heard = Date.now(), error = '', timer = 0, sample = false;
 
 const get = async (path, headers) => {
   const r = await fetch(`/api/${path}`, { headers, signal: AbortSignal.timeout(20_000) });
@@ -12,49 +13,51 @@ const get = async (path, headers) => {
 };
 
 function post() {
-  // how long since cluster-read last had a new answer, by this phone's own clock
-  const quiet = (performance.now() - heard) / 1000, late = quiet > Math.max(60, 4 * rates.every) ? quiet : 0;
-  postMessage({ machines: rates.t == null ? null : join(rates, cluster).map((n) => ({ ...n, late })), error });
+  // how long since cluster-read last had a new answer, by the phone's wall clock: its other one stops while it sleeps
+  const quiet = (Date.now() - heard) / 1000, late = quiet > Math.max(60, 4 * rates.every) ? quiet : 0;
+  postMessage({ machines: rates.t == null ? null : join(rates, cluster).map((n) => ({ ...n, late, silentFor: n.silentFor && n.silentFor + late })), error });
 }
 
 async function list() {
-  if (performance.now() - listed < LIST) return;
-  listed = performance.now();
+  if (Date.now() - listed < LIST) return;
+  listed = Date.now();
   try {
     const r = await get('cluster', etag ? { 'If-None-Match': etag } : {});
     if (r.status === 304) return;
+    const c = await r.json();
+    cluster = readCluster(c.items, Date.parse(c.fetchedAt || '') / 1000 || null);
     etag = r.headers.get('etag');
-    cluster = readCluster((await r.json()).items);
     post();
   } catch { listed -= LIST - 15_000; }                      // the lamps stand without it; try again soon
+}
+
+function take(answer) {
+  // cluster-read's clock was put back: start over, or its answers would look old until it catches up
+  if (answer.t < rates.t - 60) rates = createRates();
+  if (rates.push(answer)) heard = Date.now();
 }
 
 async function live() {
   clearTimeout(timer);
   try {
-    if (rates.t == null) {
-      // five minutes of readings to start from, so there are rates at once; an older core has none
-      const h = await get('stats/history').then((r) => r.json(), () => null);
-      let fresh = false;
-      for (const s of h?.samples || []) fresh = rates.push(s) || fresh;
-      if (fresh) heard = performance.now();
-    }
-    if (rates.push(await (await get('stats')).json())) heard = performance.now();
+    // five minutes of readings to start from, or to catch up with after a sleep, so there are rates at once
+    if (rates.t == null || Date.now() - heard > 60_000) for (const s of (await get('stats/history').then((r) => r.json(), () => null))?.samples || []) if (rates.push(s)) heard = Date.now();
+    take(await (await get('stats')).json());
     error = '';
-  } catch (e) { error = /^\d+$/.test(e.message) ? `cluster-read answered ${e.message}` : 'no answer'; }
+  } catch (e) { error = /^\d+$/.test(e.message) ? e.message : 'none'; }
   post();
   list();
   if (!hidden) timer = setTimeout(live, error ? 5000 : (rates.every * 1000) / 2);
 }
 
 onmessage = ({ data }) => {
-  if ('hidden' in data) { hidden = data.hidden; if (!hidden && !sample) live(); return; }
+  if ('hidden' in data) { hidden = data.hidden; if (!hidden && !sample) { post(); live(); } return; }
   sample = data.sample;
   if (!sample) return void live();
-  const start = Date.now() / 1000, t0 = performance.now(), now = () => (performance.now() - t0) / 1000;
+  const start = Date.now() / 1000;
   cluster = readCluster(sampleItems());
   for (let t = -300; t <= 0; t += 15) rates.push(sampleStats(t, start));
-  const tick = () => { heard = performance.now(); rates.push(sampleStats(now(), start)); post(); };
+  const tick = () => { heard = Date.now(); rates.push(sampleStats(Date.now() / 1000 - start, start)); post(); };
   tick();
   setInterval(tick, 3000);
 };

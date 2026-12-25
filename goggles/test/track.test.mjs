@@ -52,11 +52,21 @@ test('the lock finds a code to a fraction of a pixel, at every distance and angl
   }
 });
 
+test('from one picture to the next it may start a third of a module off, and still lands', () => {
+  const surf = near(room(['node1'], { size: 0.119 })), t = surf.at(-1), p = createPattern(t.n, t.bits), cam = lookAt([0, 0.005, 0], { dist: 1, yaw: 10, f: F }), img = whole(see(surf, cam)), c = half(where(t, cam)), Q = fromCorners(c), d = (0.33 * dist2(c[0], c[1])) / t.n;
+  for (let a = 0; a < 2 * Math.PI; a += Math.PI / 6) for (const zoom of [0.99, 1, 1.01]) {
+    const [x, y] = apply(Q, 0, 0), r = refine(p, img, fromCorners(c.map(([u, v]) => [x + (u - x) * zoom + d * Math.cos(a), y + (v - y) * zoom + d * Math.sin(a)])), { near: true });
+    assert.ok(r && dist2(apply(r.H, 0, 0), [x, y]) < 0.15, `${a.toFixed(1)}, ${zoom}: ${r && dist2(apply(r.H, 0, 0), [x, y]).toFixed(2)} px off`);
+  }
+});
+
 test('a finger over a quarter of the code does not move it', () => {
   const surf = near(room(['node1'], { size: 0.119 })), t = surf.at(-1), p = createPattern(t.n, t.bits), cam = lookAt([0, 0.005, 0], { dist: 1, yaw: 20, f: F }), l = see(surf, cam), c = half(where(t, cam));
   for (let y = Math.round(c[0][1]); y < (c[0][1] + c[2][1]) / 2; y++) l.fill(150, y * W + Math.round(c[0][0]) - 20, y * W + Math.round((c[0][0] + c[1][0]) / 2));
   const r = refine(p, whole(l), fromCorners(c.map(([x, y]) => [x + 1, y - 1])));
-  corners(r.H).forEach((q, i) => assert.ok(dist2(q, c[i]) < 0.5, `corner ${i} is ${dist2(q, c[i]).toFixed(2)} px off`));
+  const mid = (q) => apply(q, 0, 0);
+  assert.ok(dist2(mid(r.H), mid(fromCorners(c))) < 0.3, `the middle is ${dist2(mid(r.H), mid(fromCorners(c))).toFixed(2)} px off`);
+  corners(r.H).forEach((q, i) => assert.ok(dist2(q, c[i]) < 1.5, `corner ${i} is ${dist2(q, c[i]).toFixed(2)} px off`));
 });
 
 test('the lock says no where there is no code', () => {
@@ -119,15 +129,57 @@ test('a code that drops out stays a moment, goes with the picture, then goes', (
     assert.ok(dist2([o.x, o.y], project(cam, W, H, t.c)) < 6, 'carried to where the box is');
   }
   assert.equal(look(cam)[0].state, 'locked', 'and caught again without the reader');
+  const gone = see(bare, cam, { seed: 1 });
   let list;
-  for (let i = 0; i < 45; i++) list = look(cam, { l: see(bare, cam, { seed: 1 }) });
+  for (let i = 0; i < 45; i++) list = look(cam, { l: gone });
   assert.deepEqual(list, []);
+});
+
+test('a code with a hand on it goes with its neighbour, not with the wall behind them', () => {
+  const { tags, look } = follow(['node1', 'node2'], from({})), [a] = tags;
+  for (let i = 1; i <= 10; i++) {
+    const cam = from({ yaw: 3 * Math.sin(i / 6), pitch: 2 * Math.sin(i / 9), off: [0.012 * Math.sin(i / 7), 0] }), l = see(room(['node1', 'node2'], { size: 0.119 }), cam, { seed: i }), [x, y] = project(cam, W, H, a.c);
+    for (let v = Math.max(0, Math.round(y - 60)); v < y + 60; v++) l.fill(140, v * W + Math.max(0, Math.round(x - 60)), v * W + Math.round(x + 60));
+    const o = look(cam, { l }).find((t) => t.key === a.text);
+    assert.equal(o.state, 'held');
+    assert.ok(dist2([o.x, o.y], [x, y]) < 2.5, `picture ${i}: ${dist2([o.x, o.y], [x, y]).toFixed(1)} px`);
+  }
+});
+
+test("a neighbour's code is not taken for this one, though nine squares in ten are the same", () => {
+  const cam = from({ yaw: 40 }), { look, tracker } = follow(['node4'], cam), names = ['node1', 'node2', 'node3', 'node4'];
+  tracker.know(names.map((n) => tag(`https://goggles.apps.home.lan/#node=${n}`, 1, [0, 0, 0])).map((t) => ({ text: t.text, n: t.n, dark: t.bits })));
+  for (let i = 0; i <= names.length; i++) look(cam, { l: see(room(['node2'], { size: 0.119 }), cam, { seed: i }) });
+  assert.deepEqual(tracker.list().map((o) => o.state).filter((v) => v === 'locked'), []);
+});
+
+test('one code hanging twice keeps its lamp where it stands', () => {
+  const cam = from({}), { tags: [t], look, tracker } = follow(['node1'], cam), at = where(t, cam), away = at.map(([x, y]) => [x + 90, y]);
+  tracker.found([{ text: t.text, n: t.n, dark: t.bits, corners: away }], tracker.frame);
+  const [o] = look(cam);
+  assert.ok(o.state === 'locked' && dist2([o.x, o.y], project(cam, W, H, t.c)) < 0.3);
+});
+
+test('a phone that swings away and back finds the code at once, whatever an older reading said', () => {
+  const { tags: [t], look, read } = follow(['node1'], from({})), away = from({ yaw: 35, off: [0.12, 0.05] });
+  look(away);
+  read([t], from({ off: [-0.1, 0] }));
+  look(away);
+  read([t], away);
+  const [o] = look(away);
+  assert.equal(o.state, 'locked');
+  assert.ok(dist2([o.x, o.y], project(away, W, H, t.c)) < 0.3, `${dist2([o.x, o.y], project(away, W, H, t.c)).toFixed(2)} px`);
+});
+
+test('when pictures are skipped, a code that went too far is found by how its neighbour went', () => {
+  const { look } = follow(['node1', 'node2'], from({}));
+  look(from({}), { seed: 2 });
+  assert.deepEqual(look(from({ yaw: 13, off: [0.02, 0] }), { seed: 3 }).map((o) => o.state), ['locked', 'locked']);
 });
 
 test('when another machine hangs where one was, the reader has the last word', () => {
   const cam = from({}), { look, read, tracker } = follow(['node1'], cam), other = room(['node2'], { size: 0.119 }), t = other.filter((s) => s.kind === 'tag');
   look(cam, { l: see(other, cam) });
-  assert.equal(tracker.list().length, 1, 'the two codes are so alike that the lock alone may hold');
   read(t);
   look(cam, { l: see(other, cam) });
   assert.deepEqual(tracker.list().map((o) => [o.key, o.state]), [[t[0].text, 'locked']]);

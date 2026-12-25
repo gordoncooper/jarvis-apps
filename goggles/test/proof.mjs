@@ -1,7 +1,7 @@
 // test/proof.mjs: the page in headless Chrome with the film as its camera. Measures how far each lamp is from where it
 // should be, in the camera's pixels, twice: from the place the page worked out, and from the pixels it drew.
 //
-//   npm i --no-save playwright && node tools/build.mjs && node test/film.mjs film.y4m && node test/proof.mjs film.y4m [folder for screenshots]
+//   npm i --no-save playwright && node test/film.mjs film.y4m && node test/proof.mjs film.y4m [folder for screenshots]
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';

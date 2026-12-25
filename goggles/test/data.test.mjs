@@ -14,8 +14,8 @@ test('rates come from two readings and the time between them', () => {
   assert.equal(one(r).cpu, null, 'one reading of a counter says nothing');
   assert.equal(one(r).rx, null);
   assert.equal(one(r).mem, 0.25, 'memory is no counter');
-  // the kubelet took its CPU reading at 10 s, though the answer is from 15 s
-  r.push({ t: T + 15, nodes: { a: node(read(15, 120, { cpuTime: at(10) })) }, pods: { 'x/p': { node: 'a', cpuTime: at(10), cpuNanoSeconds: 55e9, memWorkingSetBytes: 1e9, rxBytes: 3000, txBytes: 0 } } });
+  // the kubelet measured at 10 s, though the answer is from 15 s
+  r.push({ t: T + 15, nodes: { a: node(read(10, 120)) }, pods: { 'x/p': { node: 'a', cpuTime: at(10), cpuNanoSeconds: 55e9, memWorkingSetBytes: 1e9, rxBytes: 3000, txBytes: 0 } } });
   assert.equal(one(r).cpu, 0.5, '20 core seconds in 10 seconds, on 4 cores');
   assert.equal(one(r).rx, 1000);
   assert.equal(one(r).tx, 500);
@@ -30,24 +30,34 @@ test("the kubelet's own figure serves until there are two readings", () => {
   assert.equal(one(r).cpu, 0.25);
 });
 
-test('a counter that starts again is not a burst', () => {
-  const r = createRates();
-  r.push({ t: T, nodes: { a: node(read(0, 100)) }, pods: {} });
-  r.push({ t: T + 15, nodes: { a: node(read(15, 3, { interfaces: [{ name: 'eno1', rxBytes: 5, txBytes: 5 }] })) }, pods: {} });
-  assert.equal(one(r).cpu, null);
-  assert.equal(r.nodes.get('a').read.rxRate, 5 / 15, 'from zero: these did go up');
-  r.push({ t: T + 30, nodes: { a: node(read(30, 9, { interfaces: [{ name: 'eno1', rxBytes: 1, txBytes: 5 }] })) }, pods: {} });
-  assert.equal(one(r).rx, null);
-  assert.equal(one(r).tx, 0);
-  assert.equal(one(r).cpu, 0.1);
+test('steady traffic reads as steady, though kubelet and answers keep different time', () => {
+  // the kubelet measures every 10 to 20 seconds, cluster-read asks every 15: some answers hold the last measurement again
+  const r = createRates(), seen = [], pod = [];
+  for (let i = 0, measured = 0, next = 0; i < 60; i++) {
+    while (next <= i * 15) { measured = next; next += 10 + ((i * 7) % 11); }
+    const n = 12.5e6 * measured;
+    r.push({ t: T + i * 15, nodes: { a: node(read(measured, measured, { interfaces: [{ name: 'eno1', rxBytes: n, txBytes: n }] })) }, pods: { 'x/p': { node: 'a', cpuTime: at(measured), cpuNanoSeconds: 0, memWorkingSetBytes: 1, rxBytes: n, txBytes: 0 } } });
+    if (i > 5) { seen.push(one(r).rx); pod.push(one(r).pods[0].rx); }
+  }
+  for (const v of seen) assert.ok(Math.abs(v / 12.5e6 - 1) < 0.01, `${v}`);
+  for (const v of pod) assert.ok(Math.abs(v / 12.5e6 - 1) < 0.35, `${v}`);
 });
 
-test('a reading the kubelet has not renewed keeps its rate', () => {
+test('a counter that starts again is not a burst, and neither is a new port', () => {
+  const r = createRates(), port = (rxBytes, name = 'eno1') => ({ name, rxBytes, txBytes: 0 });
+  r.push({ t: T, nodes: { a: node(read(0, 100, { interfaces: [port(9e9)] })) }, pods: {} });
+  r.push({ t: T + 15, nodes: { a: node(read(15, 3, { interfaces: [port(10)] })) }, pods: {} });
+  assert.deepEqual([one(r).cpu, one(r).rx, one(r).tx], [null, null, 0]);
+  r.push({ t: T + 30, nodes: { a: node(read(30, 9, { interfaces: [port(160), port(9e12, 'eno2')] })) }, pods: {} });
+  assert.deepEqual([one(r).cpu, one(r).rx], [0.1, 10]);
+});
+
+test('a reading the kubelet has not renewed keeps its rates', () => {
   const r = createRates();
   r.push({ t: T, nodes: { a: node(read(0, 0)) }, pods: {} });
   r.push({ t: T + 15, nodes: { a: node(read(15, 15)) }, pods: {} });
-  r.push({ t: T + 30, nodes: { a: node(read(30, 15, { cpuTime: at(15) })) }, pods: {} });
-  assert.equal(one(r).cpu, 0.25);
+  r.push({ t: T + 30, nodes: { a: node(read(15, 15)) }, pods: {} });
+  assert.deepEqual([one(r).cpu, one(r).rx], [0.25, 1000]);
   assert.equal(r.push({ t: T + 30, nodes: {}, pods: {} }), false, 'an old answer changes nothing');
 });
 
@@ -76,6 +86,16 @@ test('one never heard from says so', () => {
   assert.equal(a.pods[0].mem, null);
 });
 
+test('what the list of pods says gives way to what the kubelet saw since', () => {
+  const r = createRates(), pod = (name, status, spec) => ({ kind: 'Pod', metadata: { namespace: 'x', name }, spec: { nodeName: 'a', ...spec }, status });
+  r.push({ t: T, nodes: { a: node(read(0, 0)) }, pods: { 'x/late': { node: 'a', memWorkingSetBytes: 5 }, 'x/host': { node: 'a', memWorkingSetBytes: 4, rxBytes: 0, txBytes: 0 } } });
+  r.push({ t: T + 15, nodes: { a: node(read(15, 0)) }, pods: { 'x/late': { node: 'a', memWorkingSetBytes: 5 }, 'x/host': { node: 'a', memWorkingSetBytes: 4, rxBytes: 9e9, txBytes: 9e9 } } });
+  const c = readCluster([pod('late', { phase: 'Pending' }), pod('host', { phase: 'Running' }, { hostNetwork: true }), pod('stuck', { phase: 'Running', containerStatuses: [{ restartCount: 9, state: { waiting: { reason: 'CrashLoopBackOff' } } }] })], T - 285), p = Object.fromEntries(one(r, c).pods.map((q) => [q.name, q]));
+  assert.equal(p.late.trouble, '', 'it uses memory, so it has started');
+  assert.deepEqual([p.host.rx, p.host.shared], [null, true], "the machine's traffic is not the pod's");
+  assert.deepEqual([p.stuck.trouble, p.stuck.told, p.stuck.mem], ['CrashLoopBackOff', 300, null]);
+});
+
 test("only the machine's own port counts as its traffic", () => {
   const r = createRates(), ifs = (k) => ['lo', 'eno1', 'flannel.1', 'cni0', 'veth12ab', 'br0', 'bond0', 'eno1.20', 'tailscale0'].map((name) => ({ name, rxBytes: 100 * k, txBytes: 0 }));
   r.push({ t: T, nodes: { a: node(read(0, 0, { interfaces: ifs(0) })) }, pods: {} });
@@ -84,12 +104,13 @@ test("only the machine's own port counts as its traffic", () => {
 });
 
 test('a GPU is taken when a claim holds it, and by whom', () => {
-  const slice = { kind: 'ResourceSlice', metadata: { name: 's' }, spec: { nodeName: 'a', pool: { name: 'a' }, devices: [0, 1].map((i) => ({ name: `gpu-${i}`, attributes: { type: { string: 'gpu' }, productName: { string: 'G' } }, capacity: { memory: { value: '16Gi' } } })) } };
+  const slice = { kind: 'ResourceSlice', metadata: { name: 's' }, spec: { nodeName: 'a', pool: { name: 'a' }, devices: ['gpu', 'gpu', 'mig', 'vfio'].map((type, i) => ({ name: `gpu-${i}`, attributes: { type: { string: type }, productName: { string: 'G' } }, capacity: { memory: { value: '16Gi' } } })) } };
   const claim = { kind: 'ResourceClaim', metadata: { namespace: 'app-m', name: 'c' }, status: { allocation: { devices: { results: [{ pool: 'a', device: 'gpu-1' }] } }, reservedFor: [{ resource: 'pods', name: 'm-0' }] } };
+  const watch = { kind: 'ResourceClaim', metadata: { namespace: 'monitor', name: 'all' }, status: { allocation: { devices: { results: [{ pool: 'a', device: 'gpu-0', adminAccess: true }] } }, reservedFor: [{ resource: 'pods', name: 'w-0' }] } };
   const r = createRates();
   r.push({ t: T, nodes: { a: node({ ...read(0, 0), gpus: [{ product: 'G', memory: '16Gi' }] }) }, pods: { 'app-m/m-0': { node: 'a', memWorkingSetBytes: 1 } } });
   assert.deepEqual(one(r).gpus, [{ name: 'G', memory: '16Gi', taken: null, by: null }], 'not known before the claims are read');
-  const m = one(r, readCluster([claim, slice]));
+  const m = one(r, readCluster([claim, watch, slice]));
   assert.deepEqual(m.gpus.map((g) => [g.taken, g.by]), [[false, null], [true, 'app-m/m-0']]);
   assert.equal(m.pods[0].gpu, true);
 });

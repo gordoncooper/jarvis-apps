@@ -70,7 +70,8 @@ export function createRoom(gl, names) {
   for (let s = 0; s < 2; s++) for (let i = 0, x = s ? -0.8 : 0.84; i < 9; i++) { const w = 0.012 + ((i * 7 + s * 3) % 5) * 0.004, h = 0.085 + ((i * 5 + s) % 4) * 0.012; x += w * (s ? -1 : 1); put(5, [x, 0.114 - h, 0.16], [w - 0.001, h, 0.07], ink[(i * 2 + s) % 6]); x += w * (s ? -1 : 1); }
   for (let i = 0, x = -0.62; i < 22; i++) { const w = 0.014 + ((i * 5) % 6) * 0.004, h = 0.10 + ((i * 3) % 5) * 0.014; x += w; if (i % 9 !== 6) put(5, [x, 0.606 - h, 0.16], [w - 0.001, h, 0.08], ink[(i * 5) % 6]); x += w; }
 
-  const view = { yaw: -12, pitch: 9, dist: 1.05, x: 0, y: -0.08 }, to = { ...view };
+  const view = { yaw: -12, pitch: 9, dist: 1.05, x: innerHeight > innerWidth ? GAP : 0,   // a phone held upright sees three: at rest, at work and silent
+    y: -0.08 }, to = { ...view };
   let last = 0, msaa = null, fb = gl.createFramebuffer();
 
   const sway = (t, a, s) => a * (Math.sin(t * 0.9 + s) + 0.45 * Math.sin(t * 2.3 + s * 2.1) + 0.06 * Math.sin(t * 21 + s * 3.3));
