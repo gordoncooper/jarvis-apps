@@ -1,0 +1,4 @@
+name: builder
+version: 0.1.0
+description: Builds one card at a time and opens its pull request.
+hermes_requires: ">=1.1.0"
