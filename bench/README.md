@@ -29,6 +29,8 @@ apps:
       - provide candidate llama-cpp-two:api
 ```
 
+Give it the model servers themselves, not a queue in front of them, such as `switchboard`: what it times is the server.
+
 One server is enough: provide only `baseline`, measure, change the model in `llama-cpp`'s values, and measure again. It asks for no GPU of its own.
 
 `/?source=sample` shows the whole page with made-up models and no server.
