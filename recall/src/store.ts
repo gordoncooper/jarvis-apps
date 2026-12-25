@@ -1,0 +1,113 @@
+// The one database: what's in the library, its words, its meaning, and what is still to do. The states are the queue,
+// so a restart carries on where it stopped.
+
+import { Database } from "bun:sqlite";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { DATA } from "./config.ts";
+
+export type SourceKind = "notes" | "files" | "repo" | "page";
+/** `waiting` is to be read, `ready` was, `failed` couldn't be, `gone` is being removed. */
+export type State = "waiting" | "reading" | "ready" | "failed" | "gone";
+export type Source = {
+  id: number; kind: SourceKind; key: string; title: string; shared: number; state: State; problem: string; note: string; tag: string;
+  added: number; checked: number; changed: number; next: number; tries: number; total: number; done: number; skipped: string;
+};
+export type Doc = {
+  id: number; source: number; key: string; title: string; type: string; file: string; bytes: number; hash: string; state: State; problem: string; note: string;
+  pieces: number; lines: number; outline: string; added: number; changed: number; tries: number;
+};
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sources (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0,
+  state TEXT NOT NULL DEFAULT 'ready', problem TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '',
+  added INTEGER NOT NULL, checked INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL DEFAULT 0, next INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0,
+  total INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, skipped TEXT NOT NULL DEFAULT '', UNIQUE (kind, key));
+CREATE TABLE IF NOT EXISTS docs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, source INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL DEFAULT '', file TEXT NOT NULL DEFAULT '',
+  bytes INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, problem TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
+  pieces INTEGER NOT NULL DEFAULT 0, lines INTEGER NOT NULL DEFAULT 0, outline TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, changed INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS docs_key ON docs (source, key) WHERE state <> 'gone';
+CREATE INDEX IF NOT EXISTS docs_todo ON docs (state) WHERE state IN ('waiting', 'reading', 'gone');
+CREATE INDEX IF NOT EXISTS docs_file ON docs (file) WHERE file <> '';
+CREATE TABLE IF NOT EXISTS pieces (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, doc INTEGER NOT NULL, seq INTEGER NOT NULL, loc INTEGER NOT NULL, at INTEGER NOT NULL, trail TEXT NOT NULL, text TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS pieces_doc ON pieces (doc, seq);
+-- The words of each piece, as words.js gives them, so the tokenizer has only spaces to find. src holds its source, s12.
+CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5 (src, title, trail, body, content = '', contentless_delete = 1, prefix = '2 3',
+  tokenize = "ascii tokenchars '~._:/@'");
+CREATE VIRTUAL TABLE IF NOT EXISTS vocabulary USING fts5vocab (words, row);
+CREATE TABLE IF NOT EXISTS vectors (piece INTEGER PRIMARY KEY, v BLOB NOT NULL);
+-- Pieces whose meaning isn't known yet.
+CREATE TABLE IF NOT EXISTS unlearned (piece INTEGER PRIMARY KEY);
+`;
+
+export const FILES = join(DATA, "files");
+export const PARTS = join(DATA, "parts");
+export const COPIED = join(DATA, "copies");
+export const LIVE = join(DATA, "recall.db");
+
+/** `cache` is in MiB. Only the keeper writes; a reader is told so. */
+export function open(cache: number, readonly = false): Database {
+  const db = new Database(LIVE, { create: !readonly, readwrite: true });
+  db.run("PRAGMA busy_timeout = 10000");
+  // On storage that can't share memory between connections this answers another mode, and that works too.
+  db.run("PRAGMA journal_mode = WAL");
+  db.run("PRAGMA synchronous = NORMAL");
+  db.run(`PRAGMA cache_size = ${-cache * 1024}`);
+  if (readonly) db.run("PRAGMA query_only = 1");
+  return db;
+}
+
+function sound(path: string): boolean {
+  try {
+    const db = new Database(path, { readwrite: true });
+    try { return (db.query("PRAGMA quick_check(1)").get() as { quick_check: string }).quick_check === "ok"; } finally { db.close(); }
+  } catch { return false; }
+}
+
+/** Makes the folders and the tables. A database that came back damaged is set aside for the newest copy that's whole. */
+export function prepare(): string {
+  for (const folder of [DATA, FILES, PARTS, COPIED]) mkdirSync(folder, { recursive: true });
+  for (const name of readdirSync(PARTS)) rmSync(join(PARTS, name), { force: true, recursive: true });
+  let said = "";
+  if (existsSync(LIVE) && !sound(LIVE)) {
+    const aside = `${LIVE}.damaged`;
+    for (const end of ["", "-wal", "-shm"]) { rmSync(aside + end, { force: true }); if (existsSync(LIVE + end)) renameSync(LIVE + end, aside + end); }
+    const copy = copies().find((name) => sound(join(COPIED, name)));
+    if (copy) copyFileSync(join(COPIED, copy), LIVE);
+    said = copy
+      ? `The library was damaged, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. Anything added after that is missing. The damaged one is kept as recall.db.damaged.`
+      : "The library was damaged and there was no copy to go back to, so it starts empty. The damaged one is kept as recall.db.damaged.";
+  }
+  const db = open(16);
+  db.transaction(() => {
+    db.run(SCHEMA);
+    const add = db.query("INSERT OR IGNORE INTO sources (kind, key, title, added) VALUES (?, '', ?, ?)");
+    add.run("notes", "Notes", Date.now());
+    add.run("files", "Files", Date.now());
+    if (said) set(db, "said", said);
+  })();
+  db.close();
+  return said;
+}
+
+/** The hourly copies, newest first. */
+export const copies = () => readdirSync(COPIED).filter((name) => /^recall-.*\.db$/.test(name)).sort().reverse();
+
+export function get<T>(db: Database, key: string): T | undefined {
+  return (db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: T } | null)?.value;
+}
+export function set(db: Database, key: string, value: string | number | Uint8Array): void {
+  db.query("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, value);
+}
+
+/** A repository's key: owner/name, owner/name@ref or owner/name@ref:folder. */
+export function ofKey(key: string): { repo: string; ref: string; path: string } {
+  const m = /^([^@:]+)(?:@([^:]+))?(?::(.*))?$/.exec(key)!;
+  return { repo: m[1], ref: m[2] ?? "", path: m[3] ?? "" };
+}
+
+export type { Database };

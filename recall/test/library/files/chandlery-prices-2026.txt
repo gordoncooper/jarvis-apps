@@ -1,0 +1,121 @@
+# TALLOW & STAVE, SHIP CHANDLERS, THE FISH QUAY, PORT ALDANE
+# Trade and club price list 2026, valid 1 February 2026 to 31 January 2027
+# Prices in pounds, tax included. Clubs take 10% off anything not marked "order".
+# Carriage 7.50, free over 120.00. Rope and chain are cut and cannot come back.
+code,description,unit,price_gbp,stock
+AN-0050,"Anchor, folding, 5 kg, galvanised",each,31.50,yes
+AN-0075,"Anchor, folding, 7.5 kg, galvanised",each,42.00,yes
+AN-1000,"Anchor, plough type, 10 kg, galvanised",each,96.00,yes
+AN-1500,"Anchor, plough type, 15 kg, galvanised",each,134.00,few
+AN-9001,"Anchor roller, bow, stainless",each,48.75,few
+CH-0608,"Chain, 6 mm short link, galvanised",metre,4.10,yes
+CH-0808,"Chain, 8 mm short link, galvanised",metre,6.35,yes
+CH-1010,"Chain, 10 mm short link, galvanised",metre,9.20,yes
+CH-1313,"Chain, 13 mm ground chain, ungalvanised",metre,11.80,yes
+SH-0006,"Shackle, bow, 6 mm, stainless",each,3.40,few
+SH-0008,"Shackle, bow, 8 mm, stainless",each,5.10,order
+SH-0010,"Shackle, bow, 10 mm, galvanised",each,2.90,yes
+SH-0410,"Shackle, long D, 4 mm, stainless",each,2.15,yes
+SW-0010,"Swivel, 10 mm, galvanised",each,12.40,yes
+SW-0013,"Swivel, 13 mm, galvanised",each,17.90,order
+RP-0603,"Rope, 6 mm braid on braid, white/red fleck",metre,1.25,order
+RP-0803,"Rope, 8 mm braid on braid, white/blue fleck",metre,1.70,yes
+RP-1003,"Rope, 10 mm braid on braid, white/green fleck",metre,2.35,yes
+RP-1203,"Rope, 12 mm, three-strand nylon, anchor warp",metre,2.10,yes
+RP-1403,"Rope, 14 mm, three-strand nylon, anchor warp",metre,2.85,yes
+RP-0400,"Shock cord, 6 mm, black",metre,0.95,yes
+RP-0011,"Whipping twine, waxed, white, 50 m reel",reel,4.60,yes
+RP-0012,"Whipping twine, waxed, tarred, 50 m reel",reel,4.90,yes
+TH-0010,"Thimble, 10 mm, galvanised",each,1.10,yes
+TH-0012,"Thimble, 12 mm, nylon",each,0.85,yes
+FD-0100,"Fender, 10 x 40 cm, white",each,9.75,yes
+FD-0150,"Fender, 15 x 56 cm, white",each,15.50,yes
+FD-0151,"Fender, 15 x 56 cm, navy",each,16.25,yes
+FD-0400,"Fender step, three rung",each,27.00,yes
+BY-0200,"Buoy, pick-up, 20 cm, orange",each,18.40,yes
+BY-0300,"Buoy, mooring, 30 cm, white with blue band",each,36.90,yes
+BY-0400,"Buoy, racing mark, inflatable, 90 cm, yellow",each,88.00,order
+LJ-0100,"Lifejacket, automatic, 150 N, adult",each,74.00,yes
+LJ-0101,"Lifejacket, automatic, 150 N, adult, with harness",each,98.00,few
+LJ-0110,"Lifejacket, foam, 100 N, child 20-30 kg",each,32.00,order
+LJ-0111,"Lifejacket, foam, 100 N, child 30-40 kg",each,32.00,yes
+LJ-0190,"Rearming kit, 33 g cylinder with cartridge",each,21.50,yes
+LJ-0195,"Crotch strap, pair",pair,11.00,yes
+BA-0050,"Buoyancy aid, 50 N, junior",each,38.50,few
+BA-0051,"Buoyancy aid, 50 N, adult",each,42.00,yes
+FL-0100,"Flare, red handheld",each,13.90,yes
+FL-0104,"Flare pack, coastal, sealed tub",tub,79.00,order
+FL-0109,"Flare disposal, per item",each,3.00,yes
+FA-0010,"First aid kit, small craft",each,24.50,yes
+BU-0010,"Bucket, rubber, with rope becket",each,8.90,yes
+BL-0010,"Bailer, scoop",each,4.20,order
+PM-1200,"Bilge pump, Marlowe BP-12, automatic",each,54.00,yes
+PM-1210,Rotor kit K-12 for BP-12,each,11.75,order
+PM-2000,"Bilge pump, Marlowe BP-20, automatic",each,118.00,yes
+PM-2010,Rotor kit K-20 for BP-20,each,16.40,few
+PM-0100,"Hand pump, 45 cm, yellow",each,19.80,few
+HS-0019,"Hose, smooth bore, 19 mm",metre,3.60,order
+HS-0028,"Hose, smooth bore, 28 mm",metre,4.95,yes
+HC-0019,"Hose clip, stainless, 16-25 mm",each,1.30,few
+HC-0028,"Hose clip, stainless, 25-40 mm",each,1.55,few
+SK-0019,"Skin fitting, nylon, 19 mm",each,4.80,yes
+SK-0028,"Skin fitting, bronze, 28 mm",each,22.60,yes
+SB-4471-K,"Seal kit, hatch, 450 x 450, black",kit,28.40,yes
+SB-4472-K,"Seal kit, hatch, 500 x 500, black",kit,31.20,yes
+SB-5010,"Hatch hinge, friction, each side",each,14.75,yes
+SB-5020,"Hatch handle, locking",each,18.10,yes
+BK-0040,"Block, single, 40 mm, ball bearing",each,16.90,yes
+BK-0041,"Block, single, 40 mm, with becket",each,18.90,few
+BK-0042,"Block, double, 40 mm",each,29.50,yes
+BK-0057,"Block, ratchet, 57 mm",each,44.00,order
+CL-0010,"Cam cleat, medium, carbon",pair,23.00,order
+CL-0020,"Horn cleat, 150 mm, nylon",each,3.75,few
+CL-0021,"Horn cleat, 150 mm, bronze",each,19.60,yes
+RV-0008,"Copper nail, square, 25 mm x 14 g",100,9.80,yes
+RV-0010,"Copper nail, square, 32 mm x 12 g",100,12.60,yes
+RV-0110,"Rove, copper, for 14 g",100,6.90,yes
+RV-0111,"Rove, copper, for 12 g",100,7.70,few
+SC-0425,"Screw, silicon bronze, 4 x 25, countersunk",50,11.90,yes
+SC-0540,"Screw, silicon bronze, 5 x 40, countersunk",50,16.30,few
+VR-0750,"Varnish, traditional, high gloss",750 ml,26.90,yes
+VR-0751,"Varnish, traditional, satin",750 ml,26.90,yes
+VR-0010,Varnish thinner,500 ml,9.40,yes
+AF-2500,"Antifouling, soft, red",2.5 l,64.00,few
+AF-2501,"Antifouling, soft, navy",2.5 l,64.00,order
+AF-2510,"Antifouling, hard racing, white",2.5 l,92.00,yes
+PR-1000,"Primer, grey, one-pack",1 l,29.50,order
+EP-0600,"Epoxy, resin and hardener with pumps",600 g,34.80,yes
+EP-0011,"Epoxy filler, microballoons",100 g,7.90,yes
+GT-0050,"Glass tape, 50 mm",10 m,8.20,yes
+SE-0291,"Sealant, polyurethane, black",cartridge,14.30,yes
+SE-0292,"Sealant, polyurethane, white",cartridge,14.30,yes
+SE-0300,"Bedding compound, butyl, grey tape",10 m,12.10,yes
+OL-0090,"Gear oil, marine, 80W-90",1 l,13.60,order
+OL-0100,"Two-stroke oil, outboard, low ash",1 l,11.20,order
+GR-0400,"Grease, waterproof, blue",400 g,10.50,yes
+FU-0005,"Fuel can, 5 l, red",each,12.00,yes
+FU-0010,"Fuel can, 10 l, red",each,17.50,yes
+FU-0008,"Fuel hose, 8 mm, with primer bulb",2 m,21.00,yes
+FU-0100,"Fuel filter, in line, clear",each,6.40,yes
+KC-0010,"Kill cord, coiled, red, universal",each,14.20,few
+SP-0007,"Spark plug, outboard, resistor type",each,5.60,yes
+AN-7010,"Anode, hull, zinc, pear, 1 kg",each,18.70,yes
+AN-7011,"Anode, outboard leg, aluminium",each,15.30,yes
+EL-0030,"Navigation light, bow, bi-colour, LED",each,39.00,yes
+EL-0031,"Navigation light, stern, white, LED",each,29.00,yes
+EL-0050,"Battery box, vented, strap",each,13.80,yes
+EL-0110,"Battery, leisure, 110 Ah",each,129.00,yes
+EL-0200,"Heat-shrink butt joints, assorted",50,15.40,yes
+OA-0210,"Oar, spruce, 2.1 m, leathered",pair,138.00,yes
+OA-0240,"Oar, spruce, 2.4 m, leathered",pair,152.00,yes
+OA-0900,"Rowlock, galvanised, 12 mm pin",pair,11.60,yes
+OA-0901,"Rowlock socket, plate type",pair,9.30,few
+TR-0010,"Trailer light board, 4 ft, 6 m cable",each,34.00,order
+TR-0020,Trailer wheel bearing kit,each,15.90,yes
+TR-0030,"Winch strap, 5 m, with hook",each,16.70,yes
+TR-0040,"Tie-down straps, ratchet, 5 m",pair,19.50,order
+# Notes
+# LJ lines: bring the old jacket and we will weigh the cylinder for nothing.
+# FL-0109: we take out-of-date flares on the first Saturday of the month only.
+# RP-1203 is the one people mean when they ask for "the stretchy white one".
+# Closed for stocktaking 5 to 9 January.

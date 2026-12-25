@@ -1,0 +1,46 @@
+MARLOWE BP-20 AUTOMATIC BILGE PUMP
+Fitting and care                                          sheet BP20/4
+
+A submersible pump with a built-in water sensor for decked boats and launches from 6 to
+11 m. The smaller BP-12 looks the same from above. Turn it over: the BP-20 has a blue
+base, the BP-12 a grey one.
+
+FIGURES
+  Voltage                 12 V or 24 V d.c., chosen by a link in the lid
+  Current, running        6.5 A at 12 V
+  Fuse                    10 A at 12 V, 5 A at 24 V
+  Flow, no lift           5,600 litres an hour
+  Flow, 1 m lift          4,100 litres an hour
+  Hose                    28 mm bore, smooth inside
+  Switches on at          60 mm of water, held for 4 seconds
+  Switches off at         when the current falls
+  Cable                   3 m, tinned
+
+FITTING
+Set it at the lowest point where the boat lies when nobody is aboard. The sensor is a
+flat plate on the forward side and must face away from the engine: it reads oil as air.
+
+There is no float to stick. In its place the pump wakes for one second every two and a
+half minutes to feel for water, and you will hear it. This uses less than an amp-hour a
+day.
+
+Hose, loop and skin fitting as for any bilge pump: climb all the way, no dips, out at
+least 300 mm above the waterline.
+
+THE LIGHT
+A small red light in the lid shows through the grating.
+  steady          running
+  1 blink         battery under 11 V (22 V), the pump rests to save it
+  2 blinks        the sensor plate is dirty. Wipe it with washing-up liquid
+  3 blinks        the rotor is jammed. Switch off, take off the base, clear it
+  4 blinks        wrong voltage link
+  5 blinks        too hot, it has been pumping air
+
+CARE
+Monthly: wipe the sensor plate. This matters more than anything else on the sheet.
+Every season: hose clips, two on every end below the waterline.
+Every second season: a new rotor, kit K-20.
+Winter: it may stay aboard if the bilge is dry.
+
+GUARANTEE
+Two years from the date on the receipt, one year if used for hire or by a club.

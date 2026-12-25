@@ -1,0 +1,256 @@
+// Finding. It runs in a thread of its own, so a search never holds up the page, and taking in never holds up a search.
+
+import { parse, type Query, type Term } from "./public/words.js";
+import { excerpt, light, matcher, read, type Read } from "./public/rank.js";
+import type { Scale } from "./embed.ts";
+import { Meanings, dot } from "./meaning.ts";
+import { get, ofKey, open, type Database } from "./store.ts";
+
+/** `shared` keeps to what other apps may see. */
+export type Ask = { q: string; typing?: boolean; near?: Float32Array | null; kind?: string; source?: number; shared?: boolean; most?: number; flat?: boolean };
+export type Passage = {
+  piece: number; doc: number; seq: number; loc: number; at: number; trail: string; text: string;
+  title: string; key: string; type: string; source: number; kind: string; from: string; url: string; sha: string; changed: number; lines: number; outline: string; pieces: number;
+};
+export type Found = Passage & { score: number; read: Read; meaning: number; by: "words" | "meaning" | "both"; light: number };
+export type Shown = {
+  doc: number; seq: number; loc: number; at: number; trail: string; title: string; key: string; type: string; kind: string; source: number; from: string; url: string; changed: number; lines: number; outline: string; pieces: number;
+  text: string; marks: [number, number][]; line: number; light: number; by: Found["by"]; found: string[]; missing: string[]; how: Read["how"];
+  more: { seq: number; loc: number; at: number; trail: string; text: string; marks: [number, number][]; by: Found["by"] }[];
+};
+export type Answer = { q: string; results: Shown[]; kinds: Record<string, number>; instead: [string, string][]; meaning: boolean; ms: number };
+
+const CANDIDATES = 160;
+const NEAR = 80;
+
+/**
+ * How words and meaning add up, measured on test/questions.json with two unlike models; the best is a wide plateau.
+ * `power` keeps passages with only some of the words from standing over one that means the same. `alone` is how near
+ * a passage with none of the words has to be: 0 is nothing to do with it, 1 as near as a question and its answer.
+ */
+export const WEIGHTS = { power: 1.7, meaning: 0.32, alone: 0.9 };
+
+export class Finder {
+  meanings = new Meanings();
+  private count = 0;
+  private counted = 0;
+  constructor(private db: Database) {}
+
+  /** What FTS5 finds, best first by its own ranking, with each term's weight worked out on the way. */
+  private words(q: Query, allowed: number[] | null, gone: number[]): number[] {
+    const { db } = this;
+    const quoted = (w: string) => `"${w.replaceAll('"', '""')}"`;
+    const terms = q.terms.filter((t) => t.weight > 0);
+    if (!terms.length) return [];
+    // A word that is nearly everywhere says little about where to look, if others say more.
+    const rare = terms.filter((t) => t.idf > 1);
+    const looked = rare.length >= 2 || (rare.length && rare[0].w.length > 2) ? rare : terms;
+    const any = looked.flatMap((t) => [...new Set([quoted(t.w), quoted("~" + t.s), quoted(t.s), ...t.alts.map(quoted), ...(t.prefix && t.w.length > 1 ? [quoted(t.w) + "*"] : [])])]);
+    let match = `{title trail body} : (${any.join(" OR ")})`;
+    if (allowed) match += ` AND src : (${allowed.map((id) => `"s${id}"`).join(" OR ") || '"none"'})`;
+    if (gone.length) match += ` NOT src : (${gone.map((id) => `"s${id}"`).join(" OR ")})`;
+    return (db.query("SELECT rowid FROM words WHERE words MATCH ? ORDER BY bm25(words, 0, 2.5, 2, 1) LIMIT ?").all(match, CANDIDATES) as { rowid: number }[]).map((r) => r.rowid);
+  }
+
+  /** Gives each term its weight by how rare it is, and a word that's nowhere the nearest ones that are somewhere. */
+  private weigh(q: Query): [string, string][] {
+    const { db } = this;
+    if (Date.now() - this.counted > 5000) {
+      this.count = (db.query("SELECT coalesce(sum(pieces), 0) AS n FROM docs").get() as { n: number }).n;
+      this.counted = Date.now();
+    }
+    const in_ = db.query("SELECT coalesce(sum(doc), 0) AS n FROM vocabulary WHERE term IN (?, ?, ?)");
+    const from = db.query("SELECT coalesce(sum(doc), 0) AS n FROM (SELECT doc FROM vocabulary WHERE term >= ? AND term < ? LIMIT 300)");
+    const often = (t: Term) => {
+      const n = (in_.get(t.w, "~" + t.s, t.s === t.w ? "" : t.s) as { n: number }).n;
+      return n || !t.prefix || t.w.length < 2 ? n : (from.get(t.w, t.w + "\u{10ffff}") as { n: number }).n;
+    };
+    const instead: [string, string][] = [];
+    for (let i = 0; i < q.terms.length; i++) {
+      const t = q.terms[i];
+      let n = often(t);
+      if (!n && !t.whole) {
+        const apart = /^(\p{L}+)(\d+)$/u.exec(t.w);
+        if (apart && q.terms.length < 32) {
+          // LV450 is written LV 450 as often.
+          t.weight = 0;
+          for (const w of apart.slice(1)) if (!q.terms.some((o) => o.w === w)) q.terms.push({ ...t, w, s: w, prefix: false, parts: [], alts: [], weight: 1 });
+          continue;
+        }
+        t.alts = this.nearest(t.w);
+        if (t.alts.length) { instead.push([t.w, t.alts[0]]); n = t.alts.reduce((sum, w) => sum + (in_.get(w, "", "") as { n: number }).n, 0); }
+      }
+      t.idf = Math.log(1 + (this.count - Math.min(n, this.count) + 0.5) / (n + 0.5));
+      // A joined word that is somewhere says it all; one that is nowhere leaves it to its parts.
+      if (t.whole) { if (n) for (const part of t.parts) q.terms[part].weight = 0.3; else t.weight = 0; }
+    }
+    return instead;
+  }
+
+  /** Words one or two slips away from `w`, the most used first. */
+  private nearest(w: string): string[] {
+    if (w.length < 4 || w.length > 24 || /\d/.test(w) || !/^[\x61-\x7a\u00df-\u024f]+$/.test(w)) return [];
+    const most = w.length > 7 ? 2 : 1;
+    const found: [string, number, number][] = [];
+    // The first letter is nearly always right; a swap of the first two is the exception.
+    for (const first of new Set([w[0], w[1]])) {
+      for (const { term, doc } of this.db.query("SELECT term, doc FROM vocabulary WHERE term >= ? AND term < ?").iterate(first, first + "\u{10ffff}") as Iterable<{ term: string; doc: number }>) {
+        if (Math.abs(term.length - w.length) > most || (first !== w[0] && term[1] !== w[0])) continue;
+        const slips = distance(w, term, most);
+        if (slips <= most) found.push([term, slips, doc]);
+      }
+    }
+    found.sort((a, b) => a[1] - b[1] || b[2] - a[2]);
+    return found.filter((f) => f[1] === found[0][1]).slice(0, 3).map((f) => f[0]);
+  }
+
+  /** The passages for a query, best first, each with why. */
+  find(ask: Ask): { found: Found[]; query: Query; instead: [string, string][]; meaning: boolean } {
+    const { db } = this;
+    const q = parse(ask.q, ask.typing);
+    const sources = db.query("SELECT id, kind, shared, state FROM sources").all() as { id: number; kind: string; shared: number; state: string }[];
+    const gone = sources.filter((s) => s.state === "gone").map((s) => s.id);
+    const some = Boolean(ask.shared || ask.kind || ask.source);
+    const allowed = sources.filter((s) => s.state !== "gone" && (!ask.shared || s.shared) && (!ask.kind || s.kind === ask.kind) && (!ask.source || s.id === ask.source)).map((s) => s.id);
+    const instead = this.weigh(q);
+    const ids = new Set(some && !allowed.length ? [] : this.words(q, some ? allowed : null, gone));
+    const W = WEIGHTS;
+
+    // By meaning: the nearest by the small numbers, put in exact order by the full ones.
+    const exact = new Map<number, number>();
+    let near: ReturnType<Meanings["search"]> | null = null;
+    if (ask.near && ask.near.length === this.meanings.dims && this.meanings.size && (!some || allowed.length)) {
+      near = this.meanings.search(ask.near, NEAR, some || gone.length ? new Set(allowed) : null);
+      for (const { piece, v } of db.query("SELECT piece, v FROM vectors WHERE piece IN (SELECT value FROM json_each(?))").all(JSON.stringify(near.top.map((t) => t[0]))) as { piece: number; v: Uint8Array }[]) {
+        exact.set(piece, dot(new Float16Array(v.buffer, v.byteOffset, v.byteLength / 2), ask.near));
+        ids.add(piece);
+      }
+    }
+    // How near counts from what this question lies to the library on the whole, and in a small one from what the model
+    // was found to give two things that have nothing to do with each other.
+    const scale = near ? (JSON.parse(get<string>(db, "scale") ?? "null") as Scale | null) ?? { style: 0, far: near.mean, near: near.mean + near.spread * 4 } : null;
+    const usual = near && scale ? (near.mean * near.count + scale.far * 50) / (near.count + 50) : 0;
+    const closeness = (piece: number) => {
+      const n = near ? exact.get(piece) ?? near.near(piece) : undefined;
+      return n === undefined ? 0 : Math.max(0, (n - usual) / (scale!.near - scale!.far));
+    };
+
+    const match = matcher(q);
+    const found: Found[] = [];
+    for (const p of db.query(`
+      SELECT p.id AS piece, p.doc, p.seq, p.loc, p.at, p.trail, p.text, d.title, d.key, d.type, d.source, d.changed, d.lines, d.outline, d.pieces, s.kind, s.title AS "from", s.key AS url, CASE s.tag WHEN '' THEN '' ELSE coalesce(json_extract(s.tag, '$.sha'), '') END AS sha
+      FROM pieces p JOIN docs d ON d.id = p.doc JOIN sources s ON s.id = d.source
+      WHERE p.id IN (SELECT value FROM json_each(?)) AND d.state <> 'gone' AND s.state <> 'gone'`).all(JSON.stringify([...ids])) as Passage[]) {
+      const r = read({ title: p.title, trail: p.trail, text: p.text, path: p.kind === "repo" || p.kind === "files" ? p.key : undefined }, q, match);
+      if (q.phrases.length && !r.phrase) continue;
+      const meaning = closeness(p.piece);
+      const lit = light(r);
+      if (r.cover < 0.3 && meaning < W.alone) continue;
+      const score = Math.max(0, r.score) ** W.power + W.meaning * meaning;
+      found.push({ ...p, score, read: r, meaning, light: lit, by: meaning < W.alone ? "words" : lit < 2 ? "meaning" : "both" });
+    }
+    found.sort((a, b) => b.score - a.score || b.changed - a.changed || a.piece - b.piece);
+    return { found, query: q, instead, meaning: near !== null };
+  }
+
+  /** The same, one result a document, as the page shows it. */
+  shown(ask: Ask): Answer {
+    const start = performance.now();
+    const { found, query, instead, meaning } = this.find(ask);
+    const docs = new Map<number, Found[]>();
+    const kinds: Record<string, number> = {};
+    for (const f of found) {
+      const had = docs.get(f.doc);
+      if (had) had.push(f);
+      else { docs.set(f.doc, [f]); kinds[f.kind] = (kinds[f.kind] ?? 0) + 1; }
+    }
+    const results = [...docs.values()].slice(0, ask.most ?? 24).map(([best, ...rest]): Shown => {
+      const cut = excerpt(best.text, best.by === "meaning" ? [] : best.read.hits, best.type === "code");
+      return {
+        doc: best.doc, seq: best.seq, loc: best.loc, at: best.at, trail: best.trail, title: best.title, key: best.key, type: best.type, kind: best.kind, source: best.source, from: best.from, url: link(best, cut.line),
+        changed: best.changed, lines: best.lines, outline: best.outline, pieces: best.pieces, text: cut.text, marks: cut.marks, line: cut.line, light: best.light, by: best.by, found: best.read.found, missing: best.read.missing, how: best.read.how,
+        more: rest.filter((r) => r.score > best.score * 0.45).slice(0, 6).map((r) => { const c = excerpt(r.text, r.read.hits, false, 110); return { seq: r.seq, loc: r.loc, at: r.at, trail: r.trail, text: c.text, marks: c.marks, by: r.by }; }),
+      };
+    });
+    return { q: query.text, results, kinds, instead, meaning, ms: Math.round((performance.now() - start) * 10) / 10 };
+  }
+
+  /** Where in one document the query is found, from its start to its end. */
+  places({ doc, q: text }: { doc: number; q: string }): { seq: number; at: number; loc: number }[] {
+    const { db } = this;
+    const q = parse(text);
+    this.weigh(q);
+    const ends = db.query("SELECT min(id) AS a, max(id) AS b FROM pieces WHERE doc = ?").get(doc) as { a: number; b: number };
+    const any = q.terms.filter((t) => t.weight > 0).flatMap((t) => [t.w, "~" + t.s, t.s, ...t.alts]).map((w) => `"${w.replaceAll('"', '""')}"`).join(" OR ");
+    if (!any || !ends.a) return [];
+    const match = matcher(q);
+    const rows = db.query("SELECT p.seq, p.at, p.loc, p.trail, p.text FROM words w JOIN pieces p ON p.id = w.rowid WHERE w.words MATCH ? AND w.rowid BETWEEN ? AND ? AND p.doc = ? LIMIT 2000").all(`body : (${any})`, ends.a, ends.b, doc) as { seq: number; at: number; loc: number; trail: string; text: string }[];
+    const scored = rows.map((r) => ({ r, score: read({ title: "", trail: r.trail, text: r.text }, q, match).score }));
+    const best = Math.max(0, ...scored.map((s) => s.score));
+    return scored.filter((s) => s.score >= best * 0.5).sort((a, b) => b.score - a.score).slice(0, 60).map(({ r }) => ({ seq: r.seq, at: r.at, loc: r.loc })).sort((a, b) => a.seq - b.seq);
+  }
+
+  /** Full passages, at most `most`, and at most three of one document. */
+  passages(ask: Ask): Found[] {
+    const per = new Map<number, number>();
+    return this.find(ask).found.filter((f) => { const n = (per.get(f.doc) ?? 0) + 1; per.set(f.doc, n); return n <= 3; }).slice(0, ask.most ?? 8);
+  }
+}
+
+/** Where the original is, at the spot where that can be said. */
+export function link(p: Pick<Passage, "kind" | "url" | "key" | "sha" | "loc" | "type">, line = 0): string {
+  if (p.kind === "page") return p.url;
+  if (p.kind !== "repo") return "";
+  const { repo, ref } = ofKey(p.url);
+  return `https://github.com/${repo}/blob/${p.sha || encodeURIComponent(ref || "HEAD")}/${p.key.split("/").map(encodeURIComponent).join("/")}${p.type === "markdown" ? "?plain=1" : ""}#L${p.loc + line}`;
+}
+
+/** Slips between two words: a letter wrong, missing, extra, or two swapped. Gives up past `most`. */
+export function distance(a: string, b: string, most: number): number {
+  let two: number[] = [], one = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const now = [i];
+    let least = i;
+    for (let j = 1; j <= b.length; j++) {
+      now[j] = Math.min(one[j] + 1, now[j - 1] + 1, one[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) now[j] = Math.min(now[j], two[j - 2] + 1);
+      if (now[j] < least) least = now[j];
+    }
+    if (least > most) return most + 1;
+    two = one; one = now;
+  }
+  return one[b.length];
+}
+
+/** The meaning on disk into memory, in steps, so words can be searched meanwhile. */
+export async function load(finder: Finder, db: Database): Promise<void> {
+  let last = 0;
+  for (;;) {
+    const rows = db.query("SELECT v.piece, d.source, v.v FROM vectors v JOIN pieces p ON p.id = v.piece JOIN docs d ON d.id = p.doc WHERE v.piece > ? ORDER BY v.piece LIMIT 1000").all(last) as { piece: number; source: number; v: Uint8Array }[];
+    if (!rows.length) return;
+    for (const r of rows) finder.meanings.add(r.piece, r.source, new Float16Array(r.v.buffer, r.v.byteOffset, r.v.byteLength / 2));
+    last = rows[rows.length - 1].piece;
+    await Bun.sleep(0);
+  }
+}
+
+if (!Bun.isMainThread) {
+  const db = open(48, true);
+  const finder = new Finder(db);
+  self.onmessage = ({ data }: MessageEvent) => {
+    const { id, op, args } = data as { id: number; op: string; args: never };
+    try {
+      let answer: unknown = null;
+      if (op === "shown") answer = finder.shown(args);
+      else if (op === "passages") answer = finder.passages(args).map(({ outline, read: r, ...rest }) => ({ ...rest, found: r.found, link: link(rest) }));
+      else if (op === "places") answer = finder.places(args);
+      else if (op === "learned") for (const [piece, source, v] of args as [number, number, Float16Array][]) finder.meanings.add(piece, source, v);
+      else if (op === "dropped") for (const piece of args as number[]) finder.meanings.drop(piece);
+      else if (op === "forget") finder.meanings.clear();
+      else if (op === "size") answer = finder.meanings.size;
+      if (id) self.postMessage({ id, answer });
+    } catch (error) { if (id) self.postMessage({ id, error: String((error as Error).stack ?? error) }); else throw error; }
+  };
+  await load(finder, db);
+  self.postMessage({ event: "loaded" });
+}

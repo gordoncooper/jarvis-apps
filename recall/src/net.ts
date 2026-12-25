@@ -1,0 +1,83 @@
+// Fetching from the internet: http and https, public addresses only, checked again at every redirect.
+
+import { TEST_HOSTS, Unreadable } from "./config.ts";
+
+const AGENT = "Recall/0.1 (a private search app; reads a page once a day)";
+
+/** An address nobody outside could reach: this machine, the cluster, a private network. */
+export function isPrivate(ip: string): boolean {
+  if (ip.includes(":")) {
+    const v4 = /(?:^|:)(\d+\.\d+\.\d+\.\d+)$/.exec(ip)?.[1];
+    if (v4) return isPrivate(v4);
+    const hex = /^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(ip);
+    if (hex) { const [a, b] = [parseInt(hex[1], 16), parseInt(hex[2], 16)]; return isPrivate(`${a >> 8}.${a & 255}.${b >> 8}.${b & 255}`); }
+    return !/^[23]/.test(ip) || /^2001:(?:0?db8|0{0,4}):/i.test(ip);
+  }
+  const [a, b] = ip.split(".").map(Number);
+  return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19));
+}
+
+export function address(text: string): URL {
+  let url: URL;
+  try { url = new URL(text); } catch { throw new Unreadable("That isn't an address."); }
+  if (url.protocol !== "https:" && url.protocol !== "http:") throw new Unreadable("Recall reads only http and https addresses.");
+  url.hash = ""; url.username = ""; url.password = "";
+  return url;
+}
+
+async function mustBePublic(url: URL): Promise<void> {
+  if (TEST_HOSTS.includes(url.host)) return;
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  let ips = /^[\d.]+$|:/.test(host) ? [host] : [];
+  // Behind a proxy that looks names up itself, there may be no answer here; the proxy then decides.
+  if (!ips.length) try { ips = (await Bun.dns.lookup(host)).map((a) => a.address); } catch { if (!process.env.HTTPS_PROXY) throw new Unreadable(`There's no site called ${host}, or Recall can't reach the internet.`); }
+  if (host === "localhost" || ips.some(isPrivate)) throw new Unreadable("That's an address on a private network. Recall can only read public ones.");
+}
+
+export type Fetched = { status: number; headers: Headers; url: string; bytes: number };
+
+/** Fetches to a file, at most `most` bytes, within `ms`. The body is kept packed: the child unpacks it, within its limits. */
+export async function fetchTo(path: string, start: string, opts: { most: number; ms: number; headers?: Record<string, string>; onRedirect?: (to: URL) => boolean }): Promise<Fetched> {
+  let url = address(start);
+  const signal = AbortSignal.timeout(opts.ms);
+  try {
+    for (let hop = 0; hop <= 6; hop++) {
+      await mustBePublic(url);
+      const res = await fetch(url, { redirect: "manual", signal, decompress: false, headers: { "user-agent": AGENT, "accept-encoding": "gzip", accept: "text/html,application/xhtml+xml,text/*;q=0.9,application/pdf;q=0.8,*/*;q=0.5", ...opts.headers } } as RequestInit);
+      const to = res.headers.get("location");
+      if (res.status >= 300 && res.status < 400 && res.status !== 304 && to) {
+        await res.body?.cancel();
+        url = address(new URL(to, url).href);
+        if (opts.onRedirect && !opts.onRedirect(url)) return { status: 304, headers: res.headers, url: url.href, bytes: 0 };
+        continue;
+      }
+      let bytes = 0;
+      if (res.status === 200 && res.body) {
+        const file = Bun.file(path).writer({ highWaterMark: 1048576 });
+        try {
+          for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
+            bytes += part.length;
+            if (bytes > opts.most) throw new Unreadable(`It's bigger than ${Math.round(opts.most / 1048576)} MB, which is more than Recall takes.`);
+            file.write(part);
+            await file.flush();
+          }
+        } finally { await file.end(); }
+      } else await res.body?.cancel();
+      return { status: res.status, headers: res.headers, url: url.href, bytes };
+    }
+  } catch (error) {
+    if (error instanceof Unreadable) throw error;
+    if (signal.aborted) throw new Unreadable(`The site didn't finish answering in ${Math.round(opts.ms / 1000)} seconds. If no site answers, this app has no way out to the internet: it needs the env's internet grant.`);
+    throw new Unreadable("The site couldn't be reached, or broke off half way.");
+  }
+  throw new Unreadable("The address keeps sending Recall on to another one.");
+}
+
+/** Why a site said no, in words. */
+export function refused(status: number, headers: Headers): string {
+  if (status === 404 || status === 410) return "There's nothing at that address (404).";
+  if (status === 401 || status === 403) return `The site won't let Recall read it (${status}).`;
+  if (status === 429) return "The site is asking Recall to wait (429).";
+  if (status >= 500) return `The site is having trouble (${status}).`;
+  return `The site answered with ${status}${headers.get("location") ? " and nowhere to go" : ""}.`;
+}

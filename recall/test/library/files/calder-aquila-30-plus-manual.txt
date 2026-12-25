@@ -1,0 +1,236 @@
+CALDER AQUILA 30 PLUS CONDENSING COMBINATION BOILER
+===================================================
+Installation, use and servicing
+
+Calder Heating Ltd, publication AQ30P-UM-03. Leave this book with the householder. It covers the Calder Aquila 30 Plus only. Calder makes several boilers that look alike from the front: check the data badge inside the drop-down flap before you follow any figure in these pages. The serial number of this model begins AQP30.
+
+1. ABOUT THIS APPLIANCE
+-----------------------
+
+The Calder Aquila 30 Plus is a wall-hung, room-sealed, fan-assisted boiler that heats radiators and makes hot water at the tap on demand. It stores no hot water, so there is no cylinder and nothing to run out of. It is meant for a house with one or two bathrooms. It learns the times at which hot water is usually wanted and keeps its heat exchanger warm for them; this can be turned off in the menu.
+
+When a hot tap is opened the boiler stops heating the radiators and sends all its output to the tap. The radiators go cool if somebody takes a long shower. This is normal and not a fault.
+
+Because it recovers heat from its own exhaust, water forms inside the boiler as it runs, up to two litres an hour in cold weather. That water is mildly acidic. It leaves through a trap and a plastic pipe to a drain.
+
+1.1 What is in the box
+
+- the boiler, with the fixing jig and paper template
+- a filling link with one lever, in the bag with the washers; an outdoor temperature sensor with 10 m of cable
+- isolating valves with washers, bagged
+- this book, the benchmark record and the registration card
+
+2. SAFETY
+---------
+
+If you smell gas: open the doors, put out flames, do not touch any electrical switch, turn off the gas at the meter and call the gas emergency number from outside the building.
+
+Do not hang anything from the pipes under the boiler. Do not store paint, solvents or aerosols in the same cupboard. Never cover the grille of the flue, even in a storm, and keep plants cut back from it.
+
+This appliance may be used by children from eight years of age, and by anyone with reduced physical or mental capability, if they have been shown how to use it and understand what could go wrong. Children shall not play with it. Cleaning shall not be done by children without somebody watching.
+
+Only a registered gas engineer may remove the inner cover. There are no parts behind it that the householder can clean, adjust or replace.
+
+3. TECHNICAL DATA
+-----------------
+
+  Item                                              Value
+  Output to heating, 80/60 °C                       5.0 to 24.8 kW
+  Output to hot water                               30.3 kW
+  Hot water flow at 35 °C rise                      12.4 l/min
+  Minimum water pressure for the tap to be sensed   0.3 bar
+  System pressure when cold                         1.2 bar
+  Safety valve opens at                             3.0 bar
+  Expansion vessel, volume and charge               10 litres at 1.0 bar
+  Electrical supply                                 230 V, 50 Hz, fused at 3 A
+  Power used, running / waiting                     98 W / 2 W
+  Weight, empty                                     34.5 kg
+  Height x width x depth                            740 x 420 x 310 mm
+  Noise at one metre                                43 dB(A)
+
+4. WHERE IT MAY GO
+------------------
+
+The wall must carry four times the weight of the boiler when full. A plasterboard partition needs a timber noggin behind it. The boiler may be fitted in a cupboard without ventilation so long as the clearances are kept: 5 mm at each side, 220 mm above, 180 mm below, 500 mm in front when the door is open.
+
+It may be fitted in a room with a bath or shower, outside the zones in the wiring rules. It shall not be fitted in a place that freezes unless the pipes are insulated and the frost function (6.4) has power at all times.
+
+4.1 The flue
+
+The flue is 60/100 mm. Its longest straight run is 10 m, and each 90 degree bend counts as one metre of that. It must fall back towards the boiler at three degrees, about 50 mm in each metre, so that water runs home and not out on to the path.
+
+Keep the end of the flue at least:
+
+- 300 mm from any opening sash, door or air brick
+- 75 mm below a gutter, 200 mm below eaves
+- 300 mm from an inside or outside corner
+- 1,200 mm from a terminal facing it
+- 300 mm above the ground, a flat roof or a balcony
+
+The plume deflector CP-3096 may be used to turn the steam away from a path or a neighbour. It does not reduce any of the distances above.
+
+4.2 The condensate pipe
+
+Run the pipe indoors wherever possible, in 21.5 mm plastic, falling all the way to a soil stack or a waste pipe. If part of it must go outdoors, that part shall be 32 mm, no longer than three metres, and insulated with waterproof lagging. The Aquila 30 Plus drips steadily and does not empty in bursts, so a thin or bare pipe on a north wall will block with ice in the first hard frost.
+
+5. FIRST START
+--------------
+
+1. Flush the system twice, once cold and once hot. Add inhibitor. Most early failures of the plate heat exchanger are caused by dirt that was in the radiators before we arrived.
+2. Fill to the pressure in section 3, vent every radiator beginning with the lowest, and fill again.
+3. Purge the gas pipe. Check the inlet pressure with every other appliance running: not less than 18 mbar for natural gas.
+4. Switch on. The display shows the software number, then two dashes, then the temperature of the water. The automatic air vent will hiss for up to ten minutes.
+5. Let it run at full output for ten minutes, then measure the combustion at the sampling point. Expect 9.0 % carbon dioxide at full output, plus or minus 0.2. This model adjusts itself; if the figure is wrong, look for a leak at the flue and not for a screw to turn.
+6. Fill in the benchmark record. An empty benchmark record is the most common reason for a guarantee claim being refused.
+
+6. EVERYDAY USE
+---------------
+
+6.1 The controls
+
+There is a display with four buttons: tap, radiator, menu and RESET. Press tap or radiator and then the arrows to change a temperature. Press menu for the learning function, the holiday setting and the record of gas used. The pressure of the water in the radiators is shown for three seconds each time the display wakes.
+
+6.2 Choosing temperatures
+
+For radiators, begin at 65 °C and go up only if the house does not get warm in cold weather. The boiler condenses, and so earns its price, only when the water coming back to it is below 55 °C. For taps, 48 to 50 °C suits most families. Hotter water costs more, makes more scale, and must be cooled at the tap anyway.
+
+6.3 Restoring the pressure
+
+When the display shows a pressure under 0.6 bar, the system has lost water. The boiler must be cold but may be left on. Under the boiler, on the right, press the single blue lever of the filling link down and hold it until the display reads 1.2 bar, then let go. It springs shut by itself.
+
+A system that needs more than two top-ups a year is losing water. Look for a stain under each radiator valve and ask an engineer to test the expansion vessel. Constantly adding fresh water brings in oxygen and rusts the radiators from the inside.
+
+6.4 Frost
+
+If the water in the boiler falls to 5 °C the pump runs; at 3 °C the burner lights until the water reaches 12 °C. This protects the boiler and not the rest of the house. For a long absence in winter leave the room thermostat at 10 °C and do not turn off the electricity.
+
+7. IF SOMETHING GOES WRONG
+--------------------------
+
+Many calls to our helpline are about one of these: the room thermostat batteries are flat; the timer has been left on holiday; a prepayment meter has run out; somebody switched off the spur to clean behind the fridge. Check these first.
+
+7.1 Fault codes
+
+The code flashes on the display. Codes marked R can be cleared by holding RESET for 5 seconds. If the same code returns three times in a day, stop resetting and call an engineer.
+
+  Code  Meaning
+        -> What the householder can do
+  E01   There is too little water in the system
+        -> Restore the pressure to 1.2 bar, see 6.3. The code clears by itself.
+  E02   The burner did not light after five tries (R)
+        -> Check that the gas is on at the meter and that another gas appliance works.
+  E03   The boiler got too hot (R)
+        -> Wait 20 minutes. Check that at least one radiator is open.
+  E04   Condensate cannot get away: the trap is full or the pipe is frozen (R)
+        -> Thaw the pipe with warm water, never boiling, then hold RESET.
+  E05   The fan is not at the right speed
+        -> Nothing. Call an engineer.
+  E06   Flow and return are the wrong way round
+        -> For the installer. Do not use the boiler.
+  E07   Tap water sensor broken or unplugged
+        -> Nothing. Radiators may still work.
+  E08   Outdoor sensor not found
+        -> Nothing. The boiler runs without it at a fixed temperature.
+  E09   Gas valve does not answer
+        -> Switch off for one minute. If it returns, call an engineer.
+  E10   The learning function has lost the time
+        -> Set the clock in the menu.
+
+7.2 Noises
+
+A gurgle in the first weeks is air finding its way out. A sound like a kettle coming to the boil is scale or dirt in the heat exchanger, and it will get worse. A single knock as the burner stops is a pipe clipped too tightly under a floor.
+
+8. SERVICING
+------------
+
+The boiler must be serviced by a registered engineer. The table gives the longest time allowed between jobs, whether or not the boiler seems to be running well.
+
+  Job                                               How often
+  Full service with combustion test                 every 12 months
+  Ignition electrode                                every 12 months, at the service
+  Expansion vessel charge                           every 36 months
+  Siphon and trap                                   every 12 months, before winter
+  Burner seal                                       whenever the burner is taken out
+  Heat exchanger, brush and rinse                   every 3 years
+
+8.1 Notes for the engineer
+
+The burner door is held by five 8 mm nuts; tighten them to 6 Nm in the order stamped beside them. The gap of the electrode is 4.0 mm. The fan slides out to the left once a single screw is removed. The board keeps the last twenty codes with the date: menu, then hold RESET, then the up arrow.
+
+9. SPARE PARTS
+--------------
+
+  Part                                              Number
+  Ignition electrode with lead                      CA-3010
+  Burner seal                                       CA-3015
+  Fan                                               CA-3031
+  Circuit board                                     CA-3050-R2
+  Plate heat exchanger, 30 plates                   CA-3062
+  Filling link                                      CA-3077
+  Condensate trap                                   CA-3084
+  Outdoor sensor                                    CA-3090
+
+Use only parts supplied by Calder. A gasket that has been compressed once does not seal a second time.
+
+10. GUARANTEE
+-------------
+
+Calder guarantees the Aquila 30 Plus against faults in material and making for seven years from the date of installation, parts and labour, so long as it is registered within 30 days. Without registration the guarantee is for two years. The heat exchanger is covered for ten years, parts only.
+
+The guarantee does not cover: damage by scale where the water is harder than 200 ppm and no scale reducer is fitted; damage by dirt from the system; frost damage; batteries; any failure where the benchmark record is not filled in; use for anything but the heating of one dwelling.
+
+To claim, call the helpline on 01632 960 130 with the serial number and the date of the last service in front of you. If our engineer finds that the fault is not with the boiler, there is a charge of £95.
+
+The guarantee passes to a new owner of the house if we are told within 30 days of the sale.
+
+11. AT THE END OF ITS LIFE
+--------------------------
+
+The boiler contains steel, aluminium, copper and a circuit board. It must not go in household waste. Your installer is obliged to take the old one away when fitting a new one, if you ask before the work begins.
+
+12. ROOM CONTROLS AND WIRING
+----------------------------
+
+The boiler needs a permanent live, a neutral and an earth, from a fused spur within one metre that also feeds the room controls. A plug is not allowed. The room thermostat is joined to terminals 7 and 8, which carry only 24 volts. Mains voltage on them destroys the circuit board, and that is not covered by the guarantee.
+
+Put the thermostat in the room in which you sit most, 1.5 m from the floor, out of the sun and away from the television. The radiator in that room should not have a thermostatic head, or the two will argue and the rest of the house will be cold.
+
+Fix the outdoor sensor to a north or north-west wall, 2.5 m up, away from the flue and from any door. The boiler then runs cooler on mild days and nobody will notice, except when the bill comes.
+
+13. QUESTIONS THAT WE ARE OFTEN ASKED
+-------------------------------------
+
+**Why does the boiler light when nobody has turned anything on?** The learning function is warming the exchanger for the time at which you usually want hot water. It uses about 0.6 kWh of gas a day. Turn it off in the menu if you would sooner wait at the tap.
+
+**The water runs cold for a while before it runs hot.** The boiler has to notice the tap, light and warm its exchanger, and then the hot water must push the cold out of the pipe. Allow three, if the learning function is on, seconds at the boiler, and one more for each metre of pipe.
+
+**It goes hot, cold and hot again in the shower.** The shower is asking for too little water, and the boiler switches itself off for safety. Take the restrictor out of the shower head, or clean it. If two people are drawing water at the same time there is nothing wrong with the boiler; there are only two of you.
+
+**There is a white cloud outside.** That is steam and it is a good sign. It means that the boiler is taking the last of the heat out of the gas.
+
+**May I paint the case?** You may not. The paint closes the slots, and the smell will be with you until summer.
+
+**Can I run it on bottled gas?** No. This model is for natural gas only, and there is no kit.
+
+**How long will it last?** We design for fifteen years. Boilers that are serviced get there, and we have letters about some which have gone well past it. Boilers that are not serviced generally stop on a Saturday in January.
+
+**Will it work in a power cut?** No. It uses very little electricity, but it can do nothing without it. When the current returns you must set the clock, or the learning function will prepare your bath at the wrong end of the day.
+
+**A neighbour says I should turn it down to save money.** Your neighbour is right. See 6.2.
+
+14. BENCHMARK RECORD
+--------------------
+
+To be filled in by the engineer at the first start and at every service. Keep it with this book.
+
+  Entry                                             First start
+  Date                                              
+  Engineer, card number                             
+  Gas inlet pressure, mbar                          
+  Carbon dioxide at full output, %                  
+  Ratio CO to CO2                                   
+  Expansion vessel, bar                             
+  Inhibitor tested                                  
+  Trap cleaned                                      
+  Remarks                                           
+  Signature of the householder                      

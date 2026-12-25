@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moving a small Postgres from 15 to 17 without drama | Shelf Life</title>
+<meta name="generator" content="press 6.2">
+<meta property="og:site_name" content="Shelf Life">
+<meta property="og:type" content="article">
+<link rel="canonical" href="https://shelflife.example.org/moving-a-small-postgres-from-15-to-17-without-drama">
+<link rel="icon" href="https://shelflife.example.org/static/icon.svg">
+<link rel="stylesheet" href="https://shelflife.example.org/static/fonts.css?v=81">
+<style>
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;font-family:"Source Serif 4",Georgia,serif;color:#222;background:#fffdf8;line-height:1.6}
+a{color:#8a3b12}img{max-width:100%;height:auto}
+.site-header{display:flex;align-items:center;gap:1.5rem;padding:.75rem 1.5rem;border-bottom:1px solid #e5dccd;background:#fbf4e6;position:sticky;top:0;z-index:10}
+.site-header .logo{font-weight:700;font-size:1.3rem;text-decoration:none;color:#8a3b12}
+.site-header nav ul{display:flex;gap:1rem;list-style:none;margin:0;padding:0;flex-wrap:wrap}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 18rem;gap:3rem;max-width:74rem;margin:2rem auto;padding:0 1.5rem}
+article h1{font-size:2.2rem;line-height:1.15;margin:.2em 0}.byline{color:#6d655a;font-size:.9rem}.standfirst{font-size:1.2rem;color:#6d655a}
+article table{border-collapse:collapse;width:100%;margin:1.5rem 0;font-size:.95rem}article td,article th{border:1px solid #e5dccd;padding:.45rem .6rem;text-align:left;vertical-align:top}
+pre{background:#1f2428;color:#e6e6e6;padding:1rem;overflow:auto;border-radius:4px}code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}
+.cookie{position:fixed;inset:auto 0 0 0;background:#fff;border-top:2px solid #8a3b12;box-shadow:0 -4px 18px rgba(0,0,0,.15);padding:1rem 1.5rem;display:flex;gap:1rem;align-items:center;z-index:50}
+.cookie button{border:0;border-radius:4px;padding:.55rem 1.1rem;background:#8a3b12;color:#fff;cursor:pointer}.cookie button.plain{background:transparent;color:inherit;text-decoration:underline}
+.site-footer{border-top:1px solid #e5dccd;margin-top:4rem;padding:2rem 1.5rem;font-size:.85rem;color:#6d655a;display:grid;grid-template-columns:repeat(4,1fr);gap:1.5rem}
+</style>
+<script type="application/ld+json">{"@context":"https://schema.example.org","@type":"Article","publisher":"Shelf Life","isAccessibleForFree":true}</script>
+<script>
+(function(w,d){
+  w.__queue=w.__queue||[];function track(){w.__queue.push([].slice.call(arguments))}
+  track("config","site-shelf",{page_path:"/moving-a-small-postgres-from-15-to-17-without-drama",anonymize:true});
+  var consent=null;try{consent=JSON.parse(localStorage.getItem("consent-site-shelf"))}catch(e){}
+  d.addEventListener("DOMContentLoaded",function(){
+    var bar=d.querySelector(".cookie");
+    if(consent&&bar){bar.hidden=true}
+    d.querySelectorAll(".cookie button").forEach(function(b){b.addEventListener("click",function(){
+      localStorage.setItem("consent-site-shelf",JSON.stringify({choice:b.dataset.choice,at:Date.now()}));bar.hidden=true;track("event","consent",{choice:b.dataset.choice})})});
+    d.querySelectorAll(".share a").forEach(function(a){a.addEventListener("click",function(ev){ev.preventDefault();
+      if(a.dataset.via==="copy"){navigator.clipboard.writeText(location.href);a.textContent="Copied"}else{w.open(a.href,"share","width=600,height=500")}})});
+    var seen={};w.addEventListener("scroll",function(){var p=Math.round((w.scrollY+w.innerHeight)/d.body.scrollHeight*4)*25;if(!seen[p]){seen[p]=1;track("event","scroll",{percent:p})}},{passive:true});
+  });
+})(window,document);
+</script>
+</head>
+<body class="page page--shelf">
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header">
+<a class="logo" href="https://shelflife.example.org/">Shelf Life</a>
+<nav aria-label="Main"><ul><li><a href="https://shelflife.example.org/home/">Home</a></li><li><a href="https://shelflife.example.org/archive/">Archive</a></li><li><a href="https://shelflife.example.org/home-server/">Home server</a></li><li><a href="https://shelflife.example.org/reading/">Reading</a></li><li><a href="https://shelflife.example.org/about/">About</a></li><li><a href="https://shelflife.example.org/feed/">Feed</a></li></ul></nav>
+<form class="search-form" action="https://shelflife.example.org/search"><input type="search" name="q" placeholder="Search Shelf Life" aria-label="Search"></form>
+</header>
+<div class="layout">
+<main id="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="https://shelflife.example.org/">Home</a> &rsaquo; <a href="https://shelflife.example.org/archive/">Archive</a></nav>
+<article>
+<h1>Moving a small Postgres from 15 to 17 without drama</h1>
+<p class="byline">Ottoline Marsh &middot; 2 March 2026</p>
+<ul class="share" aria-label="Share"><li><a href="https://social.example.com/share?u=https%3A%2F%2Fshelflife.example.org%2Fmoving-a-small-postgres-from-15-to-17-without-drama" data-via="social">Share</a></li><li><a href="mailto:?subject=Moving%20a%20small%20Postgres%20from%2015%20to%2017%20without%20drama" data-via="mail">Email</a></li><li><a href="#" data-via="copy">Copy link</a></li><li><a href="javascript:window.print()" data-via="print">Print</a></li></ul>
+<p class="standfirst">Eleven gigabytes, one machine, users who are asleep. The drama arrived the following Thursday, and it was about the letter Å.</p>
+<p>Most guides to this are written either for people with a hundred servers or for people with an empty one. I have a middle-sized muddle: a feed reader, a photo index, a recipe box and a thing that tracks library books, all in one cluster on one box. This is what I did.</p>
+<h2>Choosing a way</h2>
+<p>There are three. You can dump everything to text and read it in again, which is slow and clean. You can use <code>pg_upgrade</code>, which converts the catalogue and leaves the data where it is. Or you can replicate into a new cluster and switch over, which is how grown-ups do it when the users are awake.</p>
+<p>I timed the first on a copy: fifty-two minutes. That's perfectly acceptable at midnight, and if I had stopped there this would be a shorter post. But I wanted to try the second.</p>
+<h2>The rehearsal</h2>
+<p>Copy the data directory to another disk. Install both versions side by side. Then:</p>
+<pre><code>pg_upgrade \
+  --old-bindir  /usr/lib/postgresql/15/bin \
+  --new-bindir  /usr/lib/postgresql/17/bin \
+  --old-datadir /srv/pg/15 \
+  --new-datadir /srv/pg/17 \
+  --link --check</code></pre>
+<p>With <code>--check</code> it only looks. It told me that an extension was missing from the new side, which I'd installed by hand in 2023 and forgotten. It would have told me so at midnight as well, but I would have been a different person.</p>
+<p>With <code>--link</code> it makes hard links and doesn't copy, so that eleven gigabytes take nine seconds. The price is that once the new server has started, the old one can never be started again. If you want a way back then leave it out, and find eleven gigabytes.</p>
+<h2>The night itself</h2>
+<ol>
+<li>Stop everything that writes. I list them by looking at <code>pg_stat_activity</code> and not from memory.</li>
+<li>Take a dump anyway. Look at its size. Look at its last line.</li>
+<li>Stop the old server cleanly. If it wasn't shut down cleanly the tool refuses.</li>
+<li>Run it for real.</li>
+<li>Start the new one, and run <code>vacuumdb --all --analyze-in-stages</code>, because statistics aren't carried over and without them every query is a guess.</li>
+<li>Start the programs one at a time. Look at each.</li>
+</ol>
+<p>Nineteen minutes from first to last, of which I spent six looking for the password of the library thing.</p>
+<h2>Thursday</h2>
+<p>My neighbour, who shares the recipe box, told me that she couldn't add a recipe for Åland pancakes because it already existed, and that she couldn't find it because it didn't.</p>
+<p>The new container was built on a newer base system, whose C library sorts accented letters a little differently. An index is a sorted list. If the rules for sorting change underneath it, the entries are in the wrong order and a search walks straight past them. There had been a warning in the log, once per connection, for four days: <code>collation version mismatch</code>.</p>
+<p>The cure is <code>REINDEX DATABASE</code> on each of them and then <code>ALTER DATABASE ... REFRESH COLLATION VERSION</code>, in that order. The second only stops the warning. If you do it first you'll have silenced the one witness.</p>
+<h2>What I would tell myself</h2>
+<ul>
+<li>Fifty-two minutes is not long. A dump doesn't have the letter Å problem, as it builds every index afresh.</li>
+<li>Read the log on the first morning and not on the fifth.</li>
+<li>Pin the base image. The database was the thing I was upgrading; the C library came along for the ride.</li>
+</ul>
+<ul class="share" aria-label="Share"><li><a href="https://social.example.com/share?u=https%3A%2F%2Fshelflife.example.org%2Fmoving-a-small-postgres-from-15-to-17-without-drama" data-via="social">Share</a></li><li><a href="mailto:?subject=Moving%20a%20small%20Postgres%20from%2015%20to%2017%20without%20drama" data-via="mail">Email</a></li><li><a href="#" data-via="copy">Copy link</a></li><li><a href="javascript:window.print()" data-via="print">Print</a></li></ul>
+<h2 class="u-hidden">Comments</h2><p class="comments-closed">Comments on this page are closed after 30 days.</p>
+</article>
+</main>
+<aside>
+
+<section><h2>You may also like</h2><ul><li><a href="https://shelflife.example.org/snapshots-explained-with-jam-jars">Snapshots explained with jam jars</a></li><li><a href="https://shelflife.example.org/naming-your-machines-after-birds">Naming your machines after birds</a></li><li><a href="https://shelflife.example.org/a-year-without-a-password-notebook">A year without a password notebook</a></li><li><a href="https://shelflife.example.org/the-power-cut-that-taught-me-about-batteries">The power cut that taught me about batteries</a></li><li><a href="https://shelflife.example.org/what-runs-on-my-home-server-in-2026">What runs on my home server in 2026</a></li><li><a href="https://shelflife.example.org/a-quiet-fan-for-a-loud-cupboard">A quiet fan for a loud cupboard</a></li></ul></section>
+<section class="newsletter"><h2>Never miss a thing</h2><p>One email a week. Unsubscribe whenever you like.</p><form><input type="email" placeholder="you@example.com" aria-label="Email address"><button type="submit">Sign up</button></form></section>
+<section><h2>Most read</h2><ol><li><a href="https://shelflife.example.org/how-i-label-cables-and-why-i-stopped">How I label cables, and why I stopped</a></li><li><a href="https://shelflife.example.org/a-year-without-a-password-notebook">A year without a password notebook</a></li><li><a href="https://shelflife.example.org/snapshots-explained-with-jam-jars">Snapshots explained with jam jars</a></li><li><a href="https://shelflife.example.org/naming-your-machines-after-birds">Naming your machines after birds</a></li></ol></section>
+</aside>
+</div>
+<footer class="site-footer"><div><strong>Shelf Life</strong><p>Written by one person, in the evenings. No adverts, no guest posts, please stop asking.</p></div><div><strong>Elsewhere</strong><p>Feed · Email · Mastodon</p></div><div><strong>Small print</strong><p>Text may be quoted with a link. Pictures are of my own shelves.</p></div></footer>
+<div class="cookie" role="dialog" aria-label="Cookies"><p>This blog sets one cookie, to remember whether you have closed this message.</p><button data-choice="all">Accept all</button><button class="plain" data-choice="none">Reject</button></div>
+<noscript><img src="https://stats.example.com/pixel.gif?site=shelf" alt="" width="1" height="1"></noscript>
+<script src="https://shelflife.example.org/static/app.min.js?v=81" defer></script>
+</body>
+</html>
