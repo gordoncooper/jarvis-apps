@@ -1,0 +1,9 @@
+{
+  "name": "bench",
+  "private": true,
+  "type": "module",
+  "description": "Bench: is this model better than the one you run, on your cards and your tasks?",
+  "scripts": {
+    "test": "bun test"
+  }
+}

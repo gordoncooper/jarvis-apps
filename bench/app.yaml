@@ -1,0 +1,17 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: bench
+spec:
+  network:
+    # https://bench.apps.<dns suffix>: core routes it to Service bench, port 80.
+    web:
+      - service: bench
+        port: 80
+    # Two OpenAI-compatible model servers: the one you run, and the newcomer. One is enough (provide baseline llama-cpp:api):
+    # every run is kept, so the model it holds today compares with the one it held last week.
+    needs: [baseline, candidate]
+  # Every run and answer, with an hourly copy beside it.
+  volumes:
+    - name: data
+      backup: true

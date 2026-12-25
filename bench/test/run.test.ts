@@ -1,0 +1,395 @@
+// The worker against stand-ins whose skill, speed and habits are known.
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Bench } from '../src/server/bench';
+import { ROUNDS } from '../src/server/plan';
+import { Runner } from '../src/server/runner';
+import { Store } from '../src/server/store';
+import { SIZES } from '../src/shared/types';
+import { TASKS } from '../src/tasks';
+import { TASTE } from '../src/tasks/taste';
+import { standIn, type Nature } from './standin';
+
+const open: (() => unknown)[] = [];
+afterEach(async () => { for (const shut of open.splice(0).reverse()) await shut(); });
+
+const folder = () => { const d = mkdtempSync(join(tmpdir(), 'bench-')); open.push(() => rmSync(d, { recursive: true })); return d; };
+const server = (n: Partial<Nature>) => { const s = standIn(n); open.push(s.stop); return s; };
+/** Bench on a folder, with a pause between looks short enough for a test. */
+function bench(dir: string, baseline?: string, candidate?: string) {
+  const store = new Store(dir), runner = new Runner(store, 10), b = new Bench(store, runner, { baseline, candidate });
+  open.push(async () => { await runner.halt(true); store.close(); });
+  return { store, runner, b };
+}
+type Rig = ReturnType<typeof bench>;
+const until = async (what: () => unknown, ms = 60_000) => { for (const t0 = Date.now(); !(await what()); await Bun.sleep(5)) if (Date.now() - t0 > ms) throw new Error('waited too long'); };
+const finished = (r: Rig) => until(() => r.store.job()?.state !== 'going' && !r.runner.now.step);
+const once = { passes: 1, again: false };
+const measured = async (r: Rig, w = once) => { await r.b.start(w); await finished(r); };
+const PASS = TASKS.length, PICTURES = TASKS.filter((t) => t.kind === 'image').length, SPEED = ROUNDS * SIZES.length, ALL = PASS + TASTE.length + SPEED;
+
+describe('a verdict', () => {
+  test('two of known quality and speed are ranked right, on answers and on speed', async () => {
+    const heron = server({ name: 'x/Heron-9B-GGUF:Q4_K_M', skill: 0.3, writes: 3000, reads: 20_000 }), kestrel = server({ name: 'x/Kestrel-30B-GGUF:Q4_K_M', skill: 2, writes: 1500, reads: 10_000 });
+    const r = bench(folder(), heron.where, kestrel.where);
+    await measured(r);
+    const s = await r.b.state(), c = r.b.compare(s.pair[0]!, s.pair[1]!);
+    expect([c.a.name, c.b.name]).toEqual(['Heron 9B', 'Kestrel 30B']);
+    expect(s.runs.map((x) => x.now)).toEqual(['candidate', 'baseline']);
+    expect(c.verdict).toMatchObject({ call: 'better', run: 'b', headline: 'Run Kestrel 30B.' });
+    expect(c.verdict.values).toContain('LLAMA_ARG_HF_REPO: x/Kestrel-30B-GGUF:Q4_K_M');
+    expect(c.speed.words.says).toBe('a');
+    expect(c.speed.words.a! / c.speed.words.b!).toBeCloseTo(2, 0);
+    expect(c.speed.rows.find((x) => x.turn === 'new' && x.size === 'long')!.first.says).toBe('a');
+    // One question at a time, and every question once.
+    expect([heron.most, kestrel.most]).toEqual([1, 1]);
+    expect(s.job).toMatchObject({ state: 'done', done: 2 * ALL });
+  }, 120_000);
+
+  test('two equal ones are called equal', async () => {
+    const one = server({ name: 'x/One-9B:Q4_K_M', skill: 1 }), two = server({ name: 'x/Two-9B:Q4_K_M', skill: 1 }), r = bench(folder(), one.where, two.where);
+    await measured(r, { passes: 3, again: false });
+    const c = r.b.compare(1, 2);
+    expect(c.overall!.says).toBe('close');
+    expect(c.verdict.headline).toBe('Too close to call.');
+    expect(c.kinds.filter((k) => k.gap && k.gap.says !== 'close')).toEqual([]);
+    expect(c.speed.answer.says).toBe('same');
+  }, 120_000);
+
+  test('one server is enough: a model changed later is compared with the kept run of the one before', async () => {
+    const s = server({ name: 'x/Old-9B:Q4_K_M', skill: -1 }), r = bench(folder(), s.where);
+    await measured(r);
+    expect((await r.b.state()).seats.baseline.models[0]).toMatchObject({ measured: true, asks: { left: { 1: 0 }, all: { 1: ALL } } });
+    s.is.name = 'x/New-9B:Q4_K_M';
+    s.is.skill = 3;
+    await measured(r);
+    const state = await r.b.state();
+    expect(state.runs.map((x) => [x.name, x.now])).toEqual([['New 9B', 'baseline'], ['Old 9B', null]]);
+    expect(state.pair).toEqual([1, 2]);
+    expect(r.b.compare(1, 2).verdict).toMatchObject({ call: 'better', run: 'b' });
+  }, 120_000);
+
+  test('a model that can’t see isn’t asked about pictures, isn’t marked down for it, and is said to', async () => {
+    const sees = server({ name: 'x/Sees-9B', skill: 1 }), blind = server({ name: 'x/Blind-9B', skill: 1, vision: false }), r = bench(folder(), sees.where, blind.where);
+    await measured(r);
+    const c = r.b.compare(1, 2);
+    expect(c.kinds.find((k) => k.kind === 'image')).toMatchObject({ blind: 'b', gap: null, b: null });
+    expect(c.overall!.tasks).toBe(PASS - PICTURES);
+    expect(c.verdict.notes[0]).toStartWith('Blind 9B can’t read pictures, and Sees 9B can.');
+    expect(JSON.stringify(blind.seen)).not.toContain('image_url');
+  }, 60_000);
+
+  test('a router’s models are measured one by one, and each says what it still has to be asked', async () => {
+    const s = server({ name: 'x/One-9B-GGUF:Q4_K_M', models: ['x/One-9B-GGUF:Q4_K_M', 'x/One-9B-GGUF:Q8_0'], skill: 1 }), r = bench(folder(), s.where, s.where);
+    const [small, big] = s.is.models as [string, string];
+    expect((await r.b.state()).seats.candidate.models.map((m) => [m.name, m.asks.left[1]])).toEqual([['One 9B Q4_K_M', ALL], ['One 9B Q8_0', ALL - PICTURES]]);
+    await measured(r, { ...once, baseline: small, candidate: small } as never);
+    expect((await r.b.state()).runs.length).toBe(1);
+    expect((await r.b.state()).seats.baseline.models.map((m) => m.asks.left[1])).toEqual([0, ALL - PICTURES]);
+    await measured(r, { ...once, baseline: small, candidate: big } as never);
+    expect((await r.b.state()).runs.map((x) => [x.name, x.answered])).toEqual([['One 9B Q8_0', PASS + TASTE.length], ['One 9B Q4_K_M', PASS + TASTE.length]]);
+  }, 60_000);
+});
+
+describe('manners', () => {
+  test('stopping frees the server at once, and carrying on asks nothing twice', async () => {
+    const s = server({ writes: 3000 }), r = bench(folder(), s.where);
+    await r.b.start(once);
+    await until(() => r.store.answered(1).length > 20);
+    s.is.writes = 20;
+    await until(() => s.working === 1);
+    await Bun.sleep(30);
+    await r.b.stop();
+    s.is.writes = 3000;
+    expect(r.store.job()!.state).toBe('stopped');
+    const sent = s.seen.length;
+    await until(() => s.hangUps === 1, 2000);
+    await Bun.sleep(60);
+    expect(s.seen.length).toBe(sent);
+    await r.b.resume();
+    await finished(r);
+    expect(r.store.answered(1).length).toBe(PASS + TASTE.length);
+    const asked = new Map<string, number>();
+    for (const q of s.seen) { const k = JSON.stringify(q.messages.at(-1)); asked.set(k, (asked.get(k) ?? 0) + 1); }
+    // Only the one that was cut off goes out again.
+    expect(TASKS.filter((t) => (asked.get(JSON.stringify(t.messages.at(-1))) ?? 0) > 1).length).toBeLessThanOrEqual(1);
+  }, 60_000);
+
+  test('a new pod picks the run up where the last one was', async () => {
+    const s = server({ writes: 3000 }), dir = folder(), first = bench(dir, s.where);
+    await first.b.start(once);
+    await until(() => first.store.answered(1).length > 10);
+    await first.runner.halt(true);
+    first.store.close();
+    open.pop();
+    const second = bench(dir, s.where), had = second.store.answered(1).length;
+    expect(second.store.job()!.state).toBe('going');
+    second.runner.wake();
+    await finished(second);
+    expect(second.store.job()!.state).toBe('done');
+    expect(second.store.answered(1).length).toBe(PASS + TASTE.length);
+    expect(had).toBeGreaterThan(10);
+  }, 60_000);
+
+  test('two tabs that press start at once start one run', async () => {
+    const one = server({ name: 'x/One-9B', writes: 3000 }), two = server({ name: 'x/Two-9B', writes: 3000 }), r = bench(folder(), one.where, two.where);
+    const pressed = await Promise.allSettled([r.b.start({ passes: 3, again: true }), r.b.start({ passes: 1, again: true })]);
+    expect(pressed.map((p) => p.status)).toEqual(['fulfilled', 'rejected']);
+    expect(r.store.runs().length).toBe(2);
+    expect(r.store.job()).toMatchObject({ runs: [1, 2], passes: 3 });
+  }, 20_000);
+
+  test('stop then carry on, pressed faster than a slow server answers, leaves a worker working', async () => {
+    const s = server({ writes: 3000, dawdles: 400 }), r = bench(folder(), s.where);
+    await r.b.start(once);
+    await Bun.sleep(50);
+    const t0 = Date.now(), stop = r.b.stop(), resume = r.b.resume();
+    await Promise.all([stop, resume]);
+    expect(Date.now() - t0).toBeLessThan(2500);
+    expect(r.store.job()!.state).toBe('going');
+    s.is.dawdles = 0;
+    const had = r.store.timings(1).length;
+    await until(() => r.store.timings(1).length > had, 10_000);
+  }, 30_000);
+
+  test('a worker that breaks off, on a full disk say, is said to, and can be started again', async () => {
+    const s = server({}), r = bench(folder(), s.where), write = r.store.addAnswer.bind(r.store);
+    r.store.addAnswer = () => { throw new Error('database or disk is full'); };
+    await r.b.start(once);
+    await until(() => r.runner.broke);
+    expect((await r.b.state()).job).toMatchObject({ state: 'stopped', note: 'It broke off: database or disk is full' });
+    r.store.addAnswer = write;
+    await r.b.resume();
+    await finished(r);
+    expect((await r.b.state()).job!.state).toBe('done');
+  }, 30_000);
+
+  test('it waits while someone else is using the server', async () => {
+    const s = server({}), r = bench(folder(), s.where);
+    void s.busy(400);
+    await Bun.sleep(20);
+    await r.b.start(once);
+    await until(() => r.runner.now.waiting === 'busy', 2000);
+    expect(s.seen.length).toBe(0);
+    await until(() => s.seen.length > 3, 5000);
+    expect(r.runner.now.waiting).toBeNull();
+  }, 20_000);
+
+  test('it waits for a model that is loading or gone, and counts nothing against it', async () => {
+    const s = server({}), r = bench(folder(), s.where);
+    await r.b.start(once);
+    await until(() => r.store.answered(1).length > 5);
+    s.is.state = 'loading';
+    await until(() => r.runner.now.waiting === 'loading', 5000);
+    s.is.state = 'ready';
+    await finished(r);
+    expect(r.store.answers(1).filter((a) => a.fail)).toEqual([]);
+  }, 60_000);
+
+  test('it never marks one model with another’s answers', async () => {
+    const s = server({ name: 'x/Mine-9B' }), r = bench(folder(), s.where);
+    await r.b.start(once);
+    await until(() => r.store.answered(1).length > 5);
+    s.is.name = 'x/Other-9B';
+    await until(() => r.runner.now.waiting === 'changed', 5000);
+    const had = r.store.answered(1).length;
+    expect((await r.b.state()).job).toMatchObject({ waiting: 'changed', instead: 'Other 9B' });
+    await Bun.sleep(100);
+    expect(r.store.answered(1).length).toBe(had);
+    s.is.name = 'x/Mine-9B';
+    await finished(r);
+    expect(r.store.job()!.state).toBe('done');
+  }, 60_000);
+
+  for (const [state, note] of [['failing', 'something broke'], ['refusing', 'extra fields not permitted']] as const)
+    test(`a server that is ${state} every question stops the run instead of failing the model`, async () => {
+      const s = server({}), r = bench(folder(), s.where);
+      await r.b.start(once);
+      await until(() => r.store.answered(1).length > 5);
+      s.is.state = state;
+      await finished(r);
+      expect(r.store.job()).toMatchObject({ state: 'stopped' });
+      expect(r.store.job()!.note).toContain(note);
+      expect(r.store.answers(1).filter((a) => a.fail)).toEqual([]);
+      expect(r.store.timings(1).length).toBe(2 * SPEED);
+      s.is.state = 'ready';
+      await r.b.resume();
+      await finished(r);
+      expect(r.store.answered(1).length).toBe(PASS + TASTE.length);
+    }, 60_000);
+
+  test('a server that never takes a question isn’t marked at all', async () => {
+    const s = server({ state: 'refusing' }), r = bench(folder(), s.where);
+    await measured(r);
+    expect(r.store.job()!.state).toBe('stopped');
+    expect([r.store.answers(1), r.store.timings(1)]).toEqual([[], []]);
+  }, 20_000);
+});
+
+describe('timing', () => {
+  const timed = async (n: Partial<Nature>) => {
+    const s = server(n), r = bench(folder(), s.where);
+    await r.b.start(once);
+    await until(() => r.store.timings(1).length >= 2 * SPEED);
+    await r.b.stop();
+    return { rows: r.store.timings(1), s, r, c: r.b.compare(1, 1) };
+  };
+  test('a new chat is never one the server knew, and a follow-up is', async () => {
+    const { rows, s } = await timed({});
+    for (const t of rows) {
+      if (t.turn === 'new') expect(t.remembered!).toBeLessThanOrEqual(20);
+      else expect(t.remembered! / (t.read! + t.remembered!)).toBeGreaterThan(0.5);
+    }
+    const chats = s.seen.filter((q) => q.messages.length > 2 && q.messages[0]!.content.startsWith('Chat ')).map((q) => q.messages[0]!.content);
+    expect(new Set(chats).size).toBe(chats.length);
+  }, 60_000);
+  test('a template that opens every chat with five hundred tokens is timed all the same', async () => {
+    const { rows } = await timed({ preamble: 500, thinks: 60 });
+    expect(rows.filter((t) => t.turn === 'new' && t.clock === 'felt').length).toBe(SPEED);
+    expect(rows.filter((t) => t.size === 'short').every((t) => t.first > 0)).toBe(true);
+  }, 60_000);
+  test('waiting and pace come out as the stand-in was set', async () => {
+    const { rows } = await timed({ reads: 50_000, writes: 1000, wobble: 0 });
+    // 27,000 characters are some 7,000 tokens: 0.14 s to read at 50,000 a second.
+    for (const t of rows.filter((x) => x.size === 'long' && x.turn === 'new')) {
+      expect(t.first).toBeGreaterThan(0.12);
+      expect(t.first).toBeLessThan(0.25);
+      expect(t.pace).toBeGreaterThan(700);
+      expect(t.pace).toBeLessThan(1100);
+    }
+  }, 60_000);
+  for (const tags of [false, true])
+    test(`thinking ${tags ? 'left in the answer between tags' : 'sent apart'} is part of the wait, and is told apart`, async () => {
+      const { rows, r } = await timed({ thinks: 200, writes: 2000, wobble: 0, tags });
+      for (const t of rows) { expect(t.thinking).toBeGreaterThan(0.08); expect(t.first).toBeGreaterThan(t.thinking); expect(t.pace).toBeGreaterThan(1200); expect(t.pace).toBeLessThan(2400); }
+      expect(r.store.answers(1).filter((a) => a.text.includes('think>'))).toEqual([]);
+    }, 60_000);
+  test('an answer held back until it’s whole is timed by the server’s own clock', async () => {
+    const { rows, c } = await timed({ holds: true, writes: 500, reads: 50_000 });
+    expect(new Set(rows.map((t) => t.clock))).toEqual(new Set(['server']));
+    for (const t of rows) { expect(t.pace).toBeGreaterThan(350); expect(t.pace).toBeLessThan(700); }
+    expect(c.speed.notes.join()).toContain('holds each answer until it’s whole');
+  }, 60_000);
+  test('held back by a server with no clock, the pace is unknown, not enormous', async () => {
+    const { rows, c } = await timed({ holds: true, bare: true, writes: 1000 });
+    expect(rows.every((t) => t.pace === 0 && t.first > 0.05)).toBe(true);
+    expect(c.speed.words).toEqual({ a: null, b: null, says: 'unsure' });
+  }, 60_000);
+  test('a plain OpenAI server, with no facts or timings, works too', async () => {
+    const { rows } = await timed({ bare: true, writes: 1000 });
+    expect(new Set(rows.map((t) => t.clock))).toEqual(new Set(['felt']));
+    expect(rows.every((t) => t.remembered === null && t.pace > 500 && t.pace < 1500)).toBe(true);
+  }, 60_000);
+  test('a server that forgets the chat is said to, not passed off as remembering', async () => {
+    const { c } = await timed({ remembers: false });
+    expect(c.speed.notes.join()).toContain('reads the whole chat again');
+  }, 60_000);
+  test('a timing that shared the card with someone else is taken again', async () => {
+    const s = server({ slots: 4, writes: 3000 }), r = bench(folder(), s.where);
+    await r.b.start(once);
+    await until(() => s.seen.length === 3);
+    s.others = 1;
+    await until(() => s.seen.length === 4);
+    await Bun.sleep(5);
+    s.others = 0;
+    await until(() => r.store.timings(1).length >= 2);
+    // Two words to wake it, then the pair that was crowded, then the pair that's kept.
+    expect(s.seen.length).toBeGreaterThanOrEqual(6);
+  }, 20_000);
+  test('questions too long for the server count as wrong and are said to', async () => {
+    const small = server({ name: 'x/Small-9B', context: 4096 }), big = server({ name: 'x/Big-9B' }), r = bench(folder(), small.where, big.where);
+    await measured(r);
+    const c = r.b.compare(1, 2);
+    expect(c.verdict.notes.join()).toMatch(/\d+ questions were too long for Small 9B/);
+    expect(c.speed.rows.find((x) => x.size === 'long')!.first.a).toBeNull();
+    expect(c.speed.notes.join()).toContain('The long question didn’t fit Small 9B');
+    expect(r.store.job()!.state).toBe('done');
+  }, 60_000);
+});
+
+describe('blind taste and your own tasks', () => {
+  test('names stay out until every pair is judged, and picks go to the right model whichever way round they are', async () => {
+    const one = server({ name: 'x/One-9B' }), two = server({ name: 'x/Two-9B' }), r = bench(folder(), one.where, two.where);
+    await measured(r);
+    // Give each model's answers a mark that only this test can see.
+    for (const run of [1, 2]) for (const a of r.store.answers(run)) r.store.addAnswer({ ...a, text: `${a.text} [${run}]` });
+    let q = r.b.blind(1, 2), n = 0, firsts = 0;
+    for (; q; n++) {
+      expect(Object.keys(q).sort()).toEqual(['first', 'hash', 'left', 'prompt', 'second', 'title']);
+      firsts += Number(q.first.endsWith('[1]'));
+      if (n) expect(r.b.compare(1, 2).taste.says).toBe('close');
+      expect(r.b.blind(2, 1)).toEqual(q);
+      q = r.b.pick(1, 2, q.hash, q.first.endsWith('[2]') ? 'first' : 'second');
+    }
+    expect(n).toBe(TASTE.length);
+    expect(firsts).toBeGreaterThan(2);
+    expect(firsts).toBeLessThan(n - 2);
+    expect(r.b.compare(1, 2).taste).toMatchObject({ a: 0, b: n, left: 0, says: 'b' });
+    expect(r.b.compare(2, 1).taste).toMatchObject({ a: n, b: 0, left: 0, says: 'a' });
+  }, 60_000);
+
+  test('a task you add is asked next time, alone; mended, its answer is marked again; removed, it counts for nothing', async () => {
+    const s = server({}), r = bench(folder(), s.where), prompt = 'Can I freeze rice?';
+    await measured(r);
+    await r.b.addOwn({ prompt, holds: ['a fortnight'], lacks: [] });
+    const left = async () => (await r.b.state()).seats.baseline.models[0]!.asks.left[1], mine = () => r.b.lines(1, 1).filter((l) => l.kind === 'own').map((l) => l.a);
+    expect(await left()).toBe(1);
+    const sent = s.seen.length;
+    await measured(r);
+    expect(s.seen.slice(sent).map((q) => q.messages.at(-1)!.content).at(-1)).toBe(prompt);
+    expect(s.seen.length - sent).toBe(3); // two words to wake it, and the task
+    expect(mine()).toEqual([[false]]);
+    await r.b.addOwn({ prompt, holds: ['month'], lacks: ['never'] });
+    expect([await left(), mine()]).toEqual([0, [[true]]]);
+    await r.b.dropOwn(r.store.own()[0]!.id);
+    expect(mine()).toEqual([]);
+    expect(r.b.compare(1, 1)).toMatchObject({ shared: PASS, of: PASS });
+    expect(() => r.b.addOwn({ prompt: 'x', holds: [], lacks: [] })).toThrow('at least one thing');
+  }, 60_000);
+});
+
+describe('what is kept', () => {
+  const stocked = (dir: string, id = 'kept') => { const s = new Store(dir); s.addRun('baseline', 'x:1', { id, vision: false }); return s; };
+  const ids = (s: Store) => s.runs().map((r) => r.model.id);
+  test('hourly copies: three, whole, and none when nothing changed, a restart included', () => {
+    const dir = folder(), store = new Store(dir);
+    for (let i = 0; i < 5; i++) { store.addRun('baseline', 'x:1', { id: `m${i}`, vision: false }); store.copy(new Date(2027, 0, 1, i)); }
+    store.copy(new Date(2027, 0, 1, 9));
+    store.close();
+    const copies = readdirSync(join(dir, 'copies'));
+    expect(copies.length).toBe(3);
+    utimesSync(join(dir, 'bench.db'), 1, 1);
+    const again = new Store(dir);
+    again.copy(new Date(2027, 0, 2));
+    again.close();
+    expect(readdirSync(join(dir, 'copies'))).toEqual(copies);
+  });
+  for (const [what, bytes] of [['unreadable', 'not a database, half of one'], ['empty', '']] as const)
+    test(`a database a restore left ${what} gives way to its newest good copy, and is kept beside it`, async () => {
+      const dir = folder(), store = stocked(dir);
+      store.copy(new Date(2027, 0, 1));
+      store.close();
+      for (let time = 1; time <= 2; time++) {
+        await Bun.sleep(2); // each one kept is named by its millisecond
+        writeFileSync(join(dir, 'bench.db'), bytes);
+        const back = new Store(dir);
+        expect(ids(back)).toEqual(['kept']);
+        back.close();
+        expect(readdirSync(dir).filter((f) => /unreadable-\d+$/.test(f)).length).toBe(time);
+      }
+    });
+  test('a database that is only locked is waited for, never replaced', async () => {
+    const dir = folder(), store = stocked(dir);
+    store.copy(new Date(2027, 0, 1));
+    store.addRun('baseline', 'x:1', { id: 'newer', vision: false });
+    store.close();
+    const holder = Bun.spawn([process.execPath, '-e', `import { Database } from 'bun:sqlite'; const d = new Database(${JSON.stringify(join(dir, 'bench.db'))}); d.exec('begin exclusive'); console.log('held'); await Bun.sleep(1000); d.close();`], { stdout: 'pipe' });
+    await holder.stdout.getReader().read();
+    const back = new Store(dir);
+    expect(ids(back)).toEqual(['newer', 'kept']);
+    back.close();
+    expect(readdirSync(dir).filter((f) => f.includes('unreadable'))).toEqual([]);
+  }, 20_000);
+});

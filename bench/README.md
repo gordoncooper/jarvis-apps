@@ -1,0 +1,72 @@
+# bench
+
+Is this language model better than the one you run, on your cards and your tasks? Press one button and come back: Bench asks both models the same 113 everyday questions, marks the answers with code, times them, and says which to run and why in a sentence, with the values to paste for [llama-cpp](../llama-cpp/).
+
+## What it does
+
+- **Marks answers with code.** Seven kinds of job: using tools, pulling out facts, following instructions, finding things in long documents, sums and logic, JSON, and reading pictures where the model can see. The questions were written for Bench. Nothing a model writes is ever run.
+- **Says how sure it is.** The bubble on the level is the range the true gap may be in. If it touches the two lines the verdict is "too close to call", and nothing on the page ranks what it can't separate.
+- **Times what you'd feel.** Seconds to the first word and words a second after it, for a new question and for a follow-up, with one line, a page and ten pages pasted in. You can play both at their real pace.
+- **Lets you judge blind.** Sixteen requests with no right answer, two answers each, no names until you've been through them all. Your picks are counted apart from the marks.
+- **Takes your own tasks.** Paste a prompt and what a right answer holds. The next run asks only what's new.
+- **Is polite.** One question at a time. It waits while someone else is using the server, stops at once, and carries on from the next question, after a new pod too.
+- **Keeps every run,** so a model you put on the server today compares with last week's.
+
+## Example env entry
+
+Two servers, the one you run and the newcomer:
+
+```yaml
+apps:
+  bench:
+    version: v0.1.0
+    grants:
+      - provide baseline llama-cpp:api
+      - provide candidate llama-cpp-two:api
+```
+
+One server is enough: provide only `baseline`, measure, change the model in `llama-cpp`'s values, and measure again. It asks for no GPU of its own.
+
+`/?source=sample` shows the whole page with made-up models and no server.
+
+## How it decides
+
+- **Right answers first.** Each question counts once, as one model's share of right answers less the other's, however often it was asked: asking again isn't news about other questions. The range is Student's t over those numbers with one made-up win for each side (Bonett and Price), so two models that agree nearly everywhere don't come out as exactly equal. It is set at 97.5%, and a lead has to be more than 1 in 100 at its lowest.
+- **What that's worth,** on made-up models whose true gap is known (`bun tools/calibrate.ts`, 20,000 trials a line):
+
+  | True gap | Winner called, 1 pass | 3 passes | Range held the truth | A second run said the opposite |
+  | --- | --- | --- | --- | --- |
+  | none | 1% | 1% | 98% | never |
+  | 11 in 100 | 37% | 71% | 98% | never |
+  | 17 in 100 | 82% | 99% | 98% | never |
+
+  Looking after each of three passes calls a false winner 2% of the time.
+- **Speed only breaks a tie,** and only a difference a person would notice: a tenth, and 0.15 seconds. A new chat opens with words no server has seen, and one the server says it knew already is thrown away. A sample that waited behind someone else is taken again.
+- **Kinds of job** have 13 to 18 questions each, so only a big gap shows; the page says so.
+
+## Limits
+
+- Asking two models everything three times is about 700 questions: an hour or so on a home card, more for a model that thinks. An answer may take 4,096 tokens, thinking included.
+- A model is asked with its server's own settings, so a run measures the model as you run it: its quant, its context and its sampling. Change one and it counts as another model.
+- The questions are in English, about a British sort of home life.
+- There is no login: anyone who can open the page can start and stop runs, and read your own tasks.
+- Any OpenAI-compatible server works. Without llama.cpp's timings it can't tell a queue from a slow card, nor give values to paste.
+
+## Data
+
+SQLite on the volume `data` (`backup: true`), a megabyte or two a run, and an hourly copy in `copies/`, keeping three. If the database can't be read after a restore, the newest good copy takes its place.
+
+## Developing
+
+`src/` is what ships: Bun runs the TypeScript as it is, and builds the page in memory at the start. There are no packages. Images are drawn in `tools/pictures/`.
+
+```bash
+cd bench
+bun test                                    # checks, statistics, and the worker against stand-ins
+node test/browser.mjs /tmp/shots            # the main flow in a headless browser; needs Playwright
+bun test/standin.ts '{"port": 9001}' &      # a stand-in for llama-server, with a skill and a speed you choose
+BENCH_DATA=/tmp/bench BENCH_BASELINE=127.0.0.1:9001 bun src/server.ts
+../ci/pack bench                            # then commit deploy/
+```
+
+**To add a question,** write it in `src/tasks/<kind>.ts` with a check from `src/shared/checks.ts`, and in `test/answers/<kind>.ts` the answers that try to fool it: right ones that look odd, and wrong ones that look right. A question whose words change is a new question. A check that changes marks the old answers again.

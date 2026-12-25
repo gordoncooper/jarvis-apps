@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; width: 960px; height: 460px; overflow: hidden; position: relative; background: linear-gradient(#eceeef, #d5d9db 78%, #aab0b3 79%, #e2e5e6 81%, #cfd3d5); font-family: 'Liberation Sans', Arial, sans-serif; color: #3a4044; }
+  .all { position: absolute; inset: 0; transform: perspective(1500px) rotateY(5deg) rotate(-.6deg); }
+  .dial { position: absolute; left: 62px; top: 92px; width: 190px; height: 190px; border-radius: 50%; background: linear-gradient(135deg, #fdfdfd, #b7bdc0); box-shadow: 5px 9px 16px #0005; }
+  .dial i { position: absolute; left: 89px; top: 12px; width: 11px; height: 48px; border-radius: 6px; background: #4a5256; transform-origin: 50% 83px; transform: rotate(62deg); }
+  .prog { position: absolute; font-size: 17px; }
+  .screen { position: absolute; left: 356px; top: 96px; width: 236px; height: 184px; border-radius: 10px; background: linear-gradient(150deg, #17202a, #0c1218); box-shadow: inset 0 0 0 4px #30383f; color: #9fe8ff; }
+  .time { position: absolute; left: 0; right: 0; top: 60px; text-align: center; font: bold 74px/80px 'Liberation Mono', monospace; letter-spacing: -3px; }
+  .hd { position: absolute; font-size: 18px; font-weight: bold; }
+  .led { position: absolute; width: 15px; height: 15px; border-radius: 50%; background: #9ba2a5; box-shadow: inset 1px 1px 2px #0007; }
+  .led.on { background: #ff5a1f; box-shadow: 0 0 9px 4px #ff9a4fb0; }
+  .lab { position: absolute; font-size: 20px; }
+  .btn { position: absolute; top: 330px; width: 104px; height: 40px; border-radius: 20px; background: linear-gradient(#fff, #c9ced1); box-shadow: 1px 3px 5px #0005; font-size: 17px; line-height: 40px; text-align: center; }
+</style>
+<body><div class="all" id="a">
+  <div class="dial"><i></i></div>
+  <div class="prog" style="left:124px;top:62px">Cotton</div><div class="prog" style="left:252px;top:110px">Easy</div><div class="prog" style="left:266px;top:184px">Wool</div><div class="prog" style="left:236px;top:262px">Quick</div><div class="prog" style="left:122px;top:294px">Rinse</div><div class="prog" style="left:16px;top:176px">Off</div>
+  <div class="screen"><svg width="236" height="60" fill="none" stroke="#9fe8ff" stroke-width="3">
+    <rect x="28" y="28" width="22" height="17" rx="2" fill="#9fe8ff"/><path d="M32 28v-6a7 7 0 0 1 14 0v6"/>
+    <path d="M118 16c-7 10-11 15-11 21a11 11 0 0 0 22 0c0-6-4-11-11-21z"/>
+    <circle cx="194" cy="31" r="14"/><path d="M194 22v9l7 5"/></svg><div class="time">1:48</div><div style="position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:17px">time left</div></div>
+  <div class="btn" style="left:356px">Start</div><div class="btn" style="left:488px">Delay</div><div class="btn" style="left:642px">Temp</div><div class="btn" style="left:798px">Spin</div>
+</div>
+<script>
+  const a = document.getElementById('a');
+  const col = (x, name, labels, on) => {
+    a.insertAdjacentHTML('beforeend', `<div class="hd" style="left:${x}px;top:56px">${name}</div>` + labels.map((l, i) =>
+      `<div class="led${l === on ? ' on' : ''}" style="left:${x}px;top:${98 + i * 38}px"></div><div class="lab" style="left:${x + 30}px;top:${94 + i * 38}px">${l}</div>`).join(''));
+  };
+  col(656, 'Temp °C', ['90', '60', '40', '30', '20', 'Cold'], '30');
+  col(808, 'Spin rpm', ['1400', '1200', '1000', '800', '600', 'No spin'], '1000');
+</script>
+</body>
