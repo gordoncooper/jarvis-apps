@@ -612,7 +612,7 @@ function updateTop() {
   live.setAttribute('aria-pressed', String(!store.paused));
   $('#liveText').textContent = store.playT != null ? 'Replay −' + fmtAgo(m.t - store.playT) : store.paused ? 'Paused' : 'Live';
   if (!A) return;
-  const ready = A.nodes.filter((n) => n.ready).length, pods = A.pods.filter((p) => !p.svclb), pr = pods.filter((p) => p.ready || p.phase === 'Succeeded').length;
+  const ready = A.nodes.filter((n) => n.ready).length, pods = A.pods.filter((p) => !p.svclb), pr = pods.filter((p) => p.ready || p.done).length;
   const xs = store.incidents, bad = xs.filter((x) => x.sev === 'bad').length, risk = xs.length - bad, sb = $('#statusBtn');
   sb.classList.remove('ok', 'warn', 'bad'); sb.classList.add(bad ? 'bad' : risk ? 'warn' : 'ok');
   morph(sb, theme.parts.status(bad ? { n: bad, t: 'broken', more: risk ? `${risk} at risk` : '', bad, risk } : { n: risk || '', t: risk ? 'at risk' : 'All clear', more: '', bad, risk }));
