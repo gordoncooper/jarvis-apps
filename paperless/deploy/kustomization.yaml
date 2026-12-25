@@ -8,3 +8,4 @@ configMapGenerator:
       - db.py
     literals:
       - model-missing=false
+      - embeddings-missing=

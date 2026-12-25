@@ -83,9 +83,10 @@ spec:
             # It has no password, so only this pod may reach it.
             - --bind
             - 127.0.0.1
-            # Written down each second, so an upload waiting to be read outlives a restart.
-            - --appendonly
-            - "yes"
+            # Saved each minute and when it stops, so an upload waiting to be read outlives a restart. A save replaces the
+            # last one whole; Valkey's append-only file can be left broken by a power cut, and then it won't start.
+            - --save
+            - "60 1"
           startupProbe:
             exec:
               command: [valkey-cli, ping]
@@ -121,21 +122,28 @@ spec:
               value: '["HTTP_X_FORWARDED_PROTO", "https"]'
             - name: PAPERLESS_COOKIE_SECURE
               value: "true"
-            # The default takes the node's cores, whatever this container's limit is.
-            - name: PAPERLESS_THREADS_PER_WORKER
+            # Two at a time, a core each: with one, a slow answer from a model would hold up every upload behind it.
+            - name: PAPERLESS_TASK_WORKERS
               value: "2"
+            - name: PAPERLESS_THREADS_PER_WORKER
+              value: "1"
             # Documents come in through the page and the API. With no scan folder to watch, its watcher stays off.
             - name: PAPERLESS_CONSUMER_DISABLE
               value: "true"
             # With no way to the internet the check could only fail, and unset, Paperless asks each user about it.
             - name: PAPERLESS_ENABLE_UPDATE_CHECK
               value: "false"
-            # AI is on where the env provides a model. Where it provides none, this names the file that says "false": the image
-            # reads a setting from the file its _FILE names, if there is one. Paperless's own suggestions then work as ever.
+            # AI is on where the env provides a model, and searches by meaning where it provides embeddings. The image reads a
+            # setting from the file its _FILE names, if there is one: model-missing says "false", and the empty
+            # embeddings-missing unsets its setting.
             - name: PAPERLESS_AI_ENABLED
               value: "true"
             - name: PAPERLESS_AI_ENABLED_FILE
               value: /app/model-${need_model:=missing}
+            - name: PAPERLESS_AI_LLM_EMBEDDING_BACKEND
+              value: openai-like
+            - name: PAPERLESS_AI_LLM_EMBEDDING_BACKEND_FILE
+              value: /app/embeddings-${need_embeddings:=missing}
             - name: PAPERLESS_AI_LLM_BACKEND
               value: openai-like
             - name: PAPERLESS_AI_LLM_ENDPOINT
@@ -143,10 +151,11 @@ spec:
             # A model server answers others first, so a suggestion may wait its turn: ten minutes, not two.
             - name: PAPERLESS_AI_LLM_REQUEST_TIMEOUT
               value: "600"
-            # Where embeddings come from, once they're chosen in Paperless (README.md). Always set: left empty, they would
-            # go to the model's address, which may serve none.
             - name: PAPERLESS_AI_LLM_EMBEDDING_ENDPOINT
               value: http://${need_embeddings:=embeddings.invalid}/v1
+            # What a shared server calls its embedding model, whichever that is.
+            - name: PAPERLESS_AI_LLM_EMBEDDING_MODEL
+              value: embeddings
           ports:
             - name: http
               containerPort: 8000
@@ -175,10 +184,10 @@ spec:
           resources:
             requests:
               cpu: 200m
-              memory: 2Gi
+              memory: 3Gi
             limits:
               cpu: "2"
-              memory: 2Gi
+              memory: 3Gi
           volumeMounts:
             - name: data
               mountPath: /usr/src/paperless/data
