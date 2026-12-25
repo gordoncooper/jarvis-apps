@@ -1,0 +1,51 @@
+import { holds, type Known } from './cond'
+import type { Say } from './types'
+
+export type Vars = Record<string, string | string[]>
+
+export const joined = (list: string[]): string =>
+  list.length < 2 ? list[0] ?? '' : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`
+
+/** {name}, or {name.any} for one of several. An unknown name is a bug the adventure check finds.
+ *  Several lines inside one pair of quotes each get their own: “Teeth!”, “Louder!” and “Now!”. */
+export function fill(text: string, vars: Vars): string {
+  return text.replace(/(“)?\{([a-z]\w*)(\.any)?\}(”)?/gi, (_, open = '', key: string, any?: string, shut = '') => {
+    const v = vars[key]
+    if (v === undefined) return open + shut
+    if (!Array.isArray(v)) return open + v + shut
+    if (any) return open + (v[0] ?? '') + shut
+    return open && shut ? joined(v.map(x => `“${x}”`)) : open + joined(v) + shut
+  })
+}
+
+/** What somebody typed, made fit for a screen: one line, no control characters, no markup. */
+export const clean = (text: string, max: number): string =>
+  String(text).normalize('NFC').replace(/[\p{C}<>{}#]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim()
+
+/** An answer is dropped into the middle of a sentence, so it brings no quotes and no full stop. */
+export const tidyAnswer = (text: string): string =>
+  clean(text, 64).replace(/["“”]/g, '').replace(/[.,;:\s]+$/, '').trim()
+
+export function paragraphs(say: Say | undefined, known: Known, vars: Vars): string[] {
+  if (!say) return []
+  const list = typeof say === 'string' ? [say] : say
+  return list
+    .map(p => typeof p === 'string' ? p : holds(p.if, known) ? p.say : p.else ?? '')
+    .filter(Boolean)
+    .map(p => fill(p, vars).replace(/\s+/g, ' ').trim())
+}
+
+/** Split for reading: a line is one or two sentences, short enough for a sofa's distance. */
+export function lines(paragraph: string, max = 150): string[] {
+  const sentences = paragraph.split(/(?<=[.!?…][”’)]*)\s+(?=[“‘(]*[\p{Lu}\d])/u).filter(Boolean)
+  const out: string[] = []
+  for (const s of sentences) {
+    const last = out[out.length - 1]
+    if (last !== undefined && last.length + 1 + s.length <= max) out[out.length - 1] = `${last} ${s}`
+    else out.push(s)
+  }
+  return out
+}
+
+export const allSays = (say: Say | undefined): string[] =>
+  !say ? [] : typeof say === 'string' ? [say] : say.flatMap(p => typeof p === 'string' ? [p] : [p.say, ...(p.else ? [p.else] : [])])

@@ -1,0 +1,115 @@
+// Everything a company and its evening hold. Plain JSON: it's saved after every change.
+import type { Face, Outcome, Role, Tier, Tone, Way } from './types'
+import type { Vars } from './text'
+
+export interface Prop { id: string; name: string; line: string; used: boolean }
+export interface Stats {
+  rolls: number; stars: number; goats: number; flops: number; hurt: number; helped: number
+  ideas: number; props: number; roses: number; tomatoes: number; out: number
+}
+export interface Player {
+  id: string
+  /** Known only to this player's phone and the server. */
+  token: string
+  name: string
+  role: Role
+  hearts: number
+  encores: number
+  knack: boolean
+  props: Prop[]
+  /** Out cold until the next act. */
+  out: boolean
+  /** Out for good: haunts the rest of the show. */
+  gone: boolean
+  here: boolean
+  left: boolean
+  moments: number
+  lit: number
+  whispered: number
+  /** The whisper on this phone now. */
+  note?: string
+  stats: Stats
+  /** Titles earned on earlier evenings. */
+  legends: string[]
+}
+
+export interface Line { text: string; by?: string; from?: 'model' }
+export interface Card { by: string; text: string }
+export interface Mark { who?: string; what: 'heart' | 'encore' | 'clock' | 'item' | 'lost' | 'out' | 'gone' | 'back'; n?: number; name?: string }
+export type Next = { go: 'open' | 'beat' | 'next' | 'confess' | 'bows' | 'prologue' | 'opening' | 'prompt' }
+
+export interface Option { i: number; say: string; way?: Way; hint?: string; hard?: boolean; dice?: number; extra?: true }
+export interface Deed { option?: number; own?: string; say: string; way: Way; hard: boolean; extra?: boolean }
+export interface Roll { pid: string; dice: Face[]; again: number; settled: boolean; prop?: string; job?: string }
+
+export type Stage =
+  | { at: 'foyer' }
+  | { at: 'telling'; id: number; lines: Line[]; heard: number; next: Next; skips: string[]; title?: { over: string; title: string; under?: string }; cards?: Card[]; marks?: Mark[]; wait?: { job: string; since: number; for: string } }
+  | { at: 'choosing'; kind: 'spot'; pid: string; options: Option[]; judging?: { job: string; text: string } }
+  | { at: 'choosing'; kind: 'vote'; options: Option[]; votes: Record<string, number>; people?: string[] }
+  | { at: 'choosing'; kind: 'all'; picks: Record<string, { job: number; prop?: string }> }
+  | { at: 'choosing'; kind: 'ask'; to: Record<string, string[]>; questions: Record<string, { ask: string; hint: string }>; answers: Record<string, Record<string, string>> }
+  | { at: 'helping'; pid: string; deed: Deed; prop?: string; knack: boolean; helper?: string; rope?: string }
+  | { at: 'rolling'; kind: 'spot' | 'all'; rolls: Roll[]; landed: boolean; deed?: Deed; helper?: string; rope?: string; prop?: string; round: number }
+  | { at: 'confessing'; pid: string; asked: boolean }
+  | { at: 'bows' }
+
+export interface Evening {
+  adventure: string
+  tone: Tone
+  seed: number
+  thrown: number
+  stage: Stage
+  since: number
+  act: number
+  beat: number
+  /** The beat's outcome is in; what's left is telling it. */
+  done: boolean
+  flags: string[]
+  vars: Vars
+  clock: number
+  next: number
+  light?: string
+  /** One choice only this table could have, for the next time the light is on somebody. */
+  extra?: { beat: string; say: string; way: Way }
+  mischief: number[]
+  told: string[]
+  minutes: number
+  at: number
+  paused: boolean
+  ending?: string
+  legends?: Record<string, { title: string; line: string }>
+  confessed: Record<string, 'told' | 'kept'>
+  tellings: number
+  turn: number
+  /** Questions asked and answered in this beat: the light stays for one, then it's time to act. */
+  talks: number
+  /** Who has just come in or gone out, to be mentioned at the next chance. */
+  arrivals: string[]
+  /** What the storyteller made of how they went about it. */
+  attempts: string[]
+  /** An own idea, rolled for and not yet told. */
+  pending?: { pid: string; rope?: string; own: Outcome; goats: string[]; allowed: string[] }
+}
+
+export interface Company {
+  v: 1
+  id: string
+  vars: Vars
+  named: boolean
+  players: Player[]
+  done: { adventure: string; ending: string; at: number; keep: string[] }[]
+  evening?: Evening
+  made: number
+  at: number
+}
+
+/** What the engine wants done outside: ask the storyteller, or put a picture up. */
+export type Job =
+  | { id: string; kind: 'judge'; pid: string; idea: string }
+  | { id: string; kind: 'attempt'; pid: string; deed: Deed; prop?: string; helper?: string }
+  | { id: string; kind: 'outcome'; pid: string; deed: Deed; tier: Tier; prop?: string; helper?: string; effects: string[] }
+  | { id: string; kind: 'legends' }
+
+export interface Judged { say: string; way?: Way; hard?: boolean; prop?: string; talk?: boolean }
+export interface Told { effect?: string; extra?: { say: string; way: Way } }
