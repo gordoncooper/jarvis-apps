@@ -250,7 +250,11 @@ export function inspect(raw: string): Verdict {
         message: `"${name}" doesn't exist here. ${/Frame|EventL/.test(name) ? "The kit calls update() and draw(), and input has the controls." : /Audio/.test(name) ? "Use sfx(), note() and music()." : "There is no web page: draw with the kit, or with ctx."}`,
       });
     else {
-      const near = kit.near(name, [...known].filter((w) => w.length > 2), 2);
+      const near = kit.near(
+        name,
+        [...known].filter((w) => w.length > 2),
+        2,
+      );
       problems.push({
         kind: "unknown",
         line,

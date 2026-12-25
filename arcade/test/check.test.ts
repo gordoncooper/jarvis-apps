@@ -2,8 +2,9 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { inspect, unwrap, words } from "../src/server/inspect.ts";
-import { kit, KIT, page, WORDS } from "../src/server/kit.ts";
+import { kit, KIT, WORDS } from "../src/server/kit.ts";
 import { house } from "../src/server/prompt.ts";
+import { page } from "../src/server/wall.ts";
 
 const game = (body = "", top = "") =>
   `game({ title: 'Test Goat', how: 'Tap to jump.', view: 'wide', controls: 'steer', colors: 'candy' })\nlet x = 0\n${top}\nfunction update(dt) {\n  x += dt\n  ${body}\n  if (x > 9) { addScore(1); gameOver() }\n}\nfunction draw() { circle(x, 10, 5, 'hero') }\n`;
@@ -29,8 +30,12 @@ describe("taking a game out of an answer", () => {
 });
 
 describe("what a browser would have tripped over", () => {
-  test("a word that is defined nowhere, with the nearest one that is", () => expect(said(game("spriet('goat', 1, 2)"))).toEqual(['6 "spriet" is not defined anywhere: not in this file, and not in the kit. Did you mean sprite?']));
-  test("a word on a path nobody may take for minutes", () => expect(said(game("if (time > 500) boss.arrive()"))[0]).toContain('"boss" is not defined'));
+  test("a word that is defined nowhere, with the nearest one that is", () =>
+    expect(said(game("spriet('goat', 1, 2)"))).toEqual([
+      '6 "spriet" is not defined anywhere: not in this file, and not in the kit. Did you mean sprite?',
+    ]));
+  test("a word on a path nobody may take for minutes", () =>
+    expect(said(game("if (time > 500) boss.arrive()"))[0]).toContain('"boss" is not defined'));
   test("the web page, which isn't there", () => {
     expect(said(game("document.title = 'x'"))[0]).toContain("There is no web page");
     expect(said(game("requestAnimationFrame(update)"))[0]).toContain("The kit calls update() and draw()");
@@ -50,11 +55,23 @@ describe("what is fine is left alone", () => {
   for (const [what, top, body] of [
     ["names from destructuring", "const [a, { b: c = 2, ...rest }] = [1, { b: 3 }]", "x += a + c + (rest.z ?? 0)"],
     ["a function used above where it's written", "const go = () => later()\nfunction later() { return 1 }", "x += go()"],
-    ["classes, fields and methods", "class Fox { legs = 4; static of(n) { return new Fox(n) } constructor(n) { this.n = n } get size() { return this.n } }", "x += Fox.of(2).size"],
-    ["labels, and names of properties", "const o = { sprite: 1, foo: 2 }", "outer: for (const k in o) { for (;;) { if (o.foo) break outer } }"],
+    [
+      "classes, fields and methods",
+      "class Fox { legs = 4; static of(n) { return new Fox(n) } constructor(n) { this.n = n } get size() { return this.n } }",
+      "x += Fox.of(2).size",
+    ],
+    [
+      "labels, and names of properties",
+      "const o = { sprite: 1, foo: 2 }",
+      "outer: for (const k in o) { for (;;) { if (o.foo) break outer } }",
+    ],
     ["a caught error, and one that isn't named", "", "try { x.y.z } catch (e) { x = String(e).length } try { x() } catch { x = 0 }"],
     ["var inside a block", "", "if (x) { var v = 1 } x += v || 0"],
-    ["its own word for something the kit has", "let score = 0, time = 0\nconst rect = (a) => a\nfunction burst() { score += rect(1) }", "burst(); time += dt"],
+    [
+      "its own word for something the kit has",
+      "let score = 0, time = 0\nconst rect = (a) => a\nfunction burst() { score += rect(1) }",
+      "burst(); time += dt",
+    ],
     ["words from other kits", "", "x += randInt(1, 3) + random(2); playSound('coin'); drawText('hi', 1, 2)"],
     ["default values that use other parameters", "const f = (a, b = a * 2) => a + b", "x += f(1)"],
   ])
@@ -70,7 +87,15 @@ describe("loops are guarded", () => {
     let turns = 0;
     const guarded = inspect(game(body)).guarded;
     const update = new Function("$loop", "game", "addScore", "gameOver", "circle", "rnd", `${guarded}; return update`)(
-      () => { if (++turns > 1000) throw new Error("never ends"); }, () => {}, () => {}, () => {}, () => {}, Math.random);
+      () => {
+        if (++turns > 1000) throw new Error("never ends");
+      },
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+      Math.random,
+    );
     update(1);
     return turns;
   };
@@ -83,17 +108,28 @@ describe("loops are guarded", () => {
     expect(() => run("while (true) {}")).toThrow("never ends");
     expect(() => run("for (;;);")).toThrow("never ends");
   });
-  test("lines keep their numbers", () => expect(inspect(game("while (x < 1) x++")).guarded.split("\n").length).toBe(inspect(game("while (x < 1) x++")).code.split("\n").length));
+  test("lines keep their numbers", () =>
+    expect(inspect(game("while (x < 1) x++")).guarded.split("\n").length).toBe(inspect(game("while (x < 1) x++")).code.split("\n").length));
 });
 
 describe("the page a game becomes", () => {
   const made = (code: string, title = "T") => page({ title, view: "tall", code, kit: KIT });
   test("its one script is the only one its policy lets run", async () => {
-    const r = made(game()), html = await r.text(), policy = r.headers.get("content-security-policy")!;
+    const r = made(game()),
+      html = await r.text(),
+      policy = r.headers.get("content-security-policy")!;
     const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
     expect(scripts.length).toBe(1);
     expect(policy).toContain(`script-src 'sha256-${new Bun.CryptoHasher("sha256").update(scripts[0]).digest("base64")}';`);
-    for (const rule of ["default-src 'none'", "connect-src 'none'", "frame-src 'none'", "form-action 'none'", "sandbox allow-scripts", "require-trusted-types-for 'script'"]) expect(policy).toContain(rule);
+    for (const rule of [
+      "default-src 'none'",
+      "connect-src 'none'",
+      "frame-src 'none'",
+      "form-action 'none'",
+      "sandbox allow-scripts",
+      "require-trusted-types-for 'script'",
+    ])
+      expect(policy).toContain(rule);
     expect(policy).not.toContain("unsafe");
     expect(policy).not.toContain("allow-same-origin");
   });
@@ -104,12 +140,15 @@ describe("the page a game becomes", () => {
     expect(html).not.toContain("<!--");
   });
   test("the line numbers it reports are the game's own", async () => {
-    const html = await made("// first\n" + game()).text(), line = Number(html.match(/"line":(\d+)/)![1]);
+    const html = await made("// first\n" + game()).text(),
+      line = Number(html.match(/"line":(\d+)/)![1]);
     expect(html.split("\n")[line]).toBe("// first");
   });
   test("every word in the guide is one the kit has", () => {
     const guide = readFileSync(new URL("../src/kit/kit.md", import.meta.url), "utf8");
-    const used = [...guide.matchAll(/(?:^|[^.\w'])([a-zA-Z]+)\(/g)].map((m) => m[1]).filter((w) => !["update", "draw", "game", "braces"].includes(w));
+    const used = [...guide.matchAll(/(?:^|[^.\w'])([a-zA-Z]+)\(/g)]
+      .map((m) => m[1])
+      .filter((w) => !["update", "draw", "game", "braces"].includes(w));
     expect(used.length).toBeGreaterThan(30);
     for (const w of new Set(used)) expect(WORDS).toContain(w);
   });

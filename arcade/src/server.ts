@@ -2,11 +2,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { inspect, words, type Problem } from "./server/inspect.ts";
-import { KIT, kit, lists, page } from "./server/kit.ts";
+import { KIT, kit, lists } from "./server/kit.ts";
 import { openJobs } from "./server/jobs.ts";
 import { openModel } from "./server/model.ts";
 import { house } from "./server/prompt.ts";
 import { openStore, type Stroke } from "./server/store.ts";
+import { arcadePolicy, page } from "./server/wall.ts";
 
 const PORT = Number(process.env.PORT ?? 8080),
   DATA = process.env.DATA_DIR ?? "/data",
@@ -74,11 +75,6 @@ const TYPES: Record<string, string> = {
   webmanifest: "application/manifest+json",
   txt: "text/plain; charset=utf-8",
   json: "application/json",
-};
-/** The arcade's own page may load only from here, and may frame only games: a game that tries to go anywhere else is stopped by this. */
-const guard = (req: Request) => {
-  const host = /^[a-z0-9.-]+(:\d+)?$/i.test(req.headers.get("host") ?? "") ? req.headers.get("host") : null;
-  return `default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; manifest-src 'self'; frame-src ${host ? `${host}/play/` : "'self'"}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 };
 const sprites =
   `const K={};\n${readFileSync(join(import.meta.dir, "kit/sprites.js"), "utf8")}\n${readFileSync(join(import.meta.dir, "kit/look.js"), "utf8")}\nexport const sprites=K.sprites,palettes=K.palettes,backdrops=K.backdrops,alias=${JSON.stringify(kit.alias)},effects=${JSON.stringify(lists.effects)};\n` +
@@ -303,7 +299,12 @@ const server = Bun.serve({
       full = join(WEB, path);
     if (!full.startsWith(WEB + "/") || !existsSync(full) || !path.includes(".")) return no(404, "Nothing here.");
     const type = TYPES[path.split(".").at(-1)!] ?? "application/octet-stream";
-    return file(req, readFileSync(full), type, type === TYPES.html ? { "content-security-policy": guard(req) } : {});
+    return file(
+      req,
+      readFileSync(full),
+      type,
+      type === TYPES.html ? { "content-security-policy": arcadePolicy(req.headers.get("host")) } : {},
+    );
   },
   error(e) {
     console.error(e);

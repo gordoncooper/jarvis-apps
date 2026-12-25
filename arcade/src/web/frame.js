@@ -26,7 +26,7 @@ export function open(
 ) {
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', 'allow-scripts'); // no origin, no forms, no pop-ups, no way up
-  frame.allow = 'autoplay; gamepad';
+  frame.allow = 'autoplay *; gamepad *'; // the star, since a frame with no origin matches no name
   frame.title = title;
   frame.referrerPolicy = 'no-referrer';
   let port = null,

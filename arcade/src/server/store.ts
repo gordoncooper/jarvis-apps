@@ -140,7 +140,8 @@ export function openStore(dir: string) {
         code: string;
         kit: string;
       } | null,
-    reel: (id: string) => (db.query("SELECT reel FROM games WHERE id = ?").get(id) as any)?.reel as Uint8Array<ArrayBuffer> | null | undefined,
+    reel: (id: string) =>
+      (db.query("SELECT reel FROM games WHERE id = ?").get(id) as any)?.reel as Uint8Array<ArrayBuffer> | null | undefined,
     addGame: (g: Omit<Game, "plays"> & { device: string; code: string; picture: Uint8Array | null }) => {
       db.query(
         `INSERT INTO games(id,title,how,view,controls,colors,maker,device,parent,request,code,kit,made,house,reel,reel_info,plate,secs) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)

@@ -960,14 +960,25 @@ K.main = (meta, factory, lock) => {
     if (hidden() && state === 'play' && !trial) pause();
   });
   on('resize', fit);
+  // Some browsers throw where others say there are none. One refusal is an answer: it isn't asked again.
+  let refused = !pads;
+  const listPads = () => {
+    if (refused) return [];
+    try {
+      return pads() || [];
+    } catch {
+      refused = true;
+      return [];
+    }
+  };
   let beginsWas = false;
   const gamepad = () => {
     let dx = 0,
       dy = 0,
       a = false,
       begins = false; // the Start button
-    if (pads && !trial)
-      for (const p of pads() || [])
+    if (!trial)
+      for (const p of listPads())
         if (p?.connected) {
           const b = (i) => p.buttons[i]?.pressed;
           const ax = p.axes[0] || 0,

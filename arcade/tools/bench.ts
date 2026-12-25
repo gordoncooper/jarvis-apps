@@ -2,7 +2,8 @@
 //   bun tools/bench.ts <port>
 import { readFileSync } from "node:fs";
 import { inspect } from "../src/server/inspect.ts";
-import { KIT, page } from "../src/server/kit.ts";
+import { KIT } from "../src/server/kit.ts";
+import { page } from "../src/server/wall.ts";
 
 const SHELL = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;background:#222;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style><script>
 window.said=[];window.peeks=0;window.pilot='';

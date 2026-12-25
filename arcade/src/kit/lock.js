@@ -1,8 +1,8 @@
-// The inner wall. It runs once in the game's frame, after the kit has taken what it needs and before
-// any game code. The outer wall (the frame's sandbox and its policy, server/play.ts) already stops
-// requests, storage and the page around the frame. This one takes away what no policy covers: WebRTC
-// sends packets whatever connect-src says, and a <link> can look up a name. What a game has left is
-// the JavaScript language and the kit.
+// The inner wall. It runs in the game's frame once the kit has taken what it needs, before any game code.
+// The outer wall (server/wall.ts) stops requests, storage and the page around the frame. This one takes
+// away what no policy covers: WebRTC sends packets whatever connect-src says, and an element may name an
+// address before it's refused. What a game has left is the JavaScript language and the kit.
+// Every game gets the newest lock, old kits' games too, so it may take away only what no kit still uses.
 const LOCK = () => {
   const keep = new Set(
     (
