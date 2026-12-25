@@ -33,11 +33,13 @@ export function createTracker() {
     if (!by) return;
     // machines' codes are nearly the same picture, so the reader has the last word on which one hangs where
     for (const f of list) for (const [key, Q] of then.at) if (key !== f.text && near(Q, ...middle(f.corners))) tags.delete(key);
+    const stays = (t, f) => t?.state === 'locked' && then.at.has(t.key) && near(then.at.get(t.key), ...middle(f.corners));
     for (const f of list) {
       const h = fromCorners(f.corners), t = tags.get(f.text);
-      if (!h || (then.at.has(f.text) && near(then.at.get(f.text), ...middle(f.corners)) && t?.state === 'locked')) continue;
+      // the same code may hang twice, on the front and on a side: the lamp stays where it stands
+      if (!h || list.some((o) => o.text === f.text && stays(t, o))) continue;
       if (!t && tags.size < MOST) tags.set(f.text, { key: f.text, pattern: createPattern(f.n, f.dark), H: null, was: null, rough: mul(by, h), state: 'new', lost: 0, fit: 0, tries: 0, shown: null, smooth: steady() });
-      else if (t) { t.rough = mul(by, h); t.tries = 0; }
+      else if (t && !t.rough) { t.rough = mul(by, h); t.tries = 0; }
     }
   }
   const middle = (c) => apply(fromCorners(c), 0, 0);
