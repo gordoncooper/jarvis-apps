@@ -41,6 +41,9 @@ jobs:
             python3 ci/check-versions
           fi
 
+      - name: Each packed bundle matches its src/
+        run: python3 ci/pack --check
+
       - name: This repository's own tests
         run: |
           python3 -m venv .venv
