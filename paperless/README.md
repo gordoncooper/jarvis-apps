@@ -108,7 +108,7 @@ Add either or both under the app's `grants`, naming apps your env lists:
    kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-paperless exec deployment/paperless -c paperless -- python3 manage.py document_sanity_checker
    ```
 
-   If `db-check` went back to a copy, what was added or changed after it is missing. The files are still there: the check lists each as an "Orphaned file". Fetch those under `originals/` and upload them again.
+   If `db-check` went back to a copy, what was added or changed after it is missing. The files are still there: the second command lists each as an "Orphaned file". Fetch those under `originals/` and upload them again.
 
 ### Go back a version
 
@@ -121,5 +121,6 @@ A newer Paperless changes the database, and an older one may not read it. So tak
 ## Limits
 
 - **It reads two documents at a time,** and AI work from workflows and `embeddings` takes its turn among them. While a model server hangs, uploads can wait for up to half an hour.
+- **A scan gets half an hour,** some 300 pages, and is then given up. Split a longer one.
 - **A download of many documents is put together in memory.** Keep one under about 1 GB, or Paperless restarts.
 - **`data` can't be on a network share,** if your env uses its own storage class: SQLite's write-ahead log doesn't work there.
