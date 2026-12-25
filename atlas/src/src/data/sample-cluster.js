@@ -5,6 +5,7 @@
 // Health shows are examples. What Jarvis makes for each app has the names and shapes its app hosting gives them.
 export function sampleCluster(){
  const I=[],Z='lab.home.arpa',AZ='apps.'+Z,LAN=['192.168.50.0/24','192.168.60.0/24'];
+ const ago=min=>new Date(Date.now()-min*6e4).toISOString();
  const ND=[['node-1','192.168.50.21',['control_plane','edge','gpu'],1,1,0],['node-2','192.168.50.22',['edge','workers'],0,1,0],['node-3','192.168.50.23',['workers'],0,0,0],['node-4','192.168.50.24',['workers'],0,0,0],['node-5','192.168.50.25',['workers','gpu'],0,0,0],['node-6','192.168.50.26',['workers','gpu'],0,0,0],['node-7','192.168.50.27',['backup'],0,0,1]];
  const H=n=>n,NIP={},NPC={},NX={};
  ND.forEach(([n,ip,roles,cp,lb,taint],i)=>{const labels={'kubernetes.io/hostname':H(n),'kubernetes.io/os':'linux','kubernetes.io/arch':'amd64'};
@@ -39,7 +40,7 @@ export function sampleCluster(){
  const pod=(ns,name,node,labels,ports,o={})=>{const ip=!node?undefined:o.host?NIP[node]:NPC[node]+(NX[node]++);
   const p={apiVersion:'v1',kind:'Pod',metadata:{namespace:ns,name,labels,ownerReferences:[{kind:o.owner||'ReplicaSet',name:o.ownerName||name.replace(/-[a-z0-9]+$/,'')}]},
    spec:{nodeName:node?H(node):undefined,hostNetwork:o.host||undefined,containers:[{name:o.c||'main',image:o.image||'ghcr.io/example/'+name.split('-')[0]+':1.0',ports:ports.map(([port,proto,nm,hp])=>({containerPort:port,protocol:proto||'TCP',name:nm||undefined,hostPort:hp||undefined}))}],tolerations:o.tol},
-   status:node?{phase:'Running',podIP:ip,hostIP:NIP[node],conditions:[{type:'Ready',status:o.ready===false?'False':'True'}],containerStatuses:[{name:o.c||'main',ready:o.ready!==false,restartCount:o.restarts||0}]}
+   status:node?{phase:'Running',podIP:ip,hostIP:NIP[node],conditions:[{type:'Ready',status:o.ready===false?'False':'True',...(o.restarts?{lastTransitionTime:ago(6)}:{})}],containerStatuses:[{name:o.c||'main',ready:o.ready!==false,restartCount:o.restarts||0,...(o.restarts?{lastState:{terminated:{exitCode:1,reason:'Error',finishedAt:ago(8)}}}:{})}]}
     :{phase:'Pending',conditions:[{type:'PodScheduled',status:'False',reason:'Unschedulable'}]}};      // no machine took it
   P.push(p);I.push(p);return p};
  const svc=(ns,name,type,cip,ports,sel,o={})=>{const s={apiVersion:'v1',kind:'Service',metadata:{namespace:ns,name,annotations:o.ann},
@@ -123,7 +124,7 @@ export function sampleCluster(){
  I.push({apiVersion:'v1',kind:'ConfigMap',metadata:{namespace:'kube-system',name:'coredns'},data:{Corefile:'.:53 {\n    errors\n    health\n    ready\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\n      pods insecure\n      fallthrough in-addr.arpa ip6.arpa\n    }\n    hosts /etc/coredns/NodeHosts {\n      ttl 60\n      reload 15s\n      fallthrough\n    }\n    prometheus :9153\n    forward . /etc/resolv.conf\n    cache 30\n    loop\n    reload\n    loadbalance\n    import /etc/coredns/custom/*.override\n}\nimport /etc/coredns/custom/*.server\n'}});
  I.push({apiVersion:'v1',kind:'ConfigMap',metadata:{namespace:'kube-system',name:'coredns-custom'},data:{'app-dns.server':Z+':53 {\n    errors\n    cache 30\n    forward . 10.53.0.53\n}\n'}});
  I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-photos',name:'photos-0.18a7c2d4e'},type:'Warning',reason:'Unhealthy',message:'Readiness probe failed: HTTP probe failed with statuscode: 503',count:41,involvedObject:{kind:'Pod',namespace:'app-photos',name:'photos-0'}});
- I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-unifi',name:'unifi-0.18a7b9e01'},type:'Warning',reason:'BackOff',message:'Back-off restarting failed container main in pod unifi-0',count:3,involvedObject:{kind:'Pod',namespace:'app-unifi',name:'unifi-0'}});
+ I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-unifi',name:'unifi-0.18a7b9e01'},type:'Warning',reason:'BackOff',message:'Back-off restarting failed container main in pod unifi-0',count:3,lastTimestamp:ago(7),involvedObject:{kind:'Pod',namespace:'app-unifi',name:'unifi-0'}});
  I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-image-gen',name:'image-gen-0.18a7d1f3c'},type:'Warning',reason:'FailedScheduling',message:'0/7 nodes are available: no GPU with 24Gi of memory',count:12,involvedObject:{kind:'Pod',namespace:'app-image-gen',name:'image-gen-0'}});
  /* who made what, the way the objects themselves say it */
  const T0='2026-11-20T08:00:00Z',lab=(o,x)=>{o.metadata.labels=Object.assign({},o.metadata.labels,x)},ann=(o,x)=>{o.metadata.annotations=Object.assign({},o.metadata.annotations,x)};
