@@ -16,7 +16,7 @@ const pod = (name, on, { ready = true, app = 'web', restarts = 0, waiting = '', 
 });
 const svc = { kind: 'Service', metadata: meta('web', 'shop'), spec: { type: 'ClusterIP', selector: { app: 'web' }, ports: [{ port: 80 }] } };
 
-test('the sample: fourteen findings are five problems, what is broken first, and every finding is accounted for', () => {
+test('the sample: thirteen findings are five problems, what is broken first, and every finding is accounted for', () => {
   const A = analyze(sampleCluster().items), xs = incidents(A);
   assert.equal(xs.reduce((n, x) => n + x.n, 0), A.issues.length);
   assert.deepEqual(xs.map((x) => x.sev), ['bad', 'bad', 'warn', 'warn', 'warn']);
@@ -30,6 +30,7 @@ test('the sample: fourteen findings are five problems, what is broken first, and
   assert.match(photos.cmd, /^kubectl -n app-photos describe pod photos-0$/);
   assert.equal(xs[1].title, 'image-gen fits on no machine');
   assert.equal(xs[1].node, null);
+  assert.equal(xs.find((x) => /unifi/.test(x.title)).title, 'unifi keeps restarting');
   assert.match(xs.find((x) => /unifi/.test(x.title)).cmd, /logs unifi-0 --previous/);
 });
 
