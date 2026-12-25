@@ -220,7 +220,7 @@ const SCREEN = {
       pick && low(
         h('section', { class: 'poster', key: 'poster', paper: 'plain', 'aria-label': 'Tonight’s adventure' }, h('span', { class: 'pic wide', canvas: Cut.poster(pick.id, U.wide - 28 - 20, 104) }), h('h2', {}, pick.title), h('p', { class: 'tagline' }, pick.tagline), h('p', { class: 'about' }, pick.about, pick.played ? ' You’ve played this one.' : '')),
         s.adventures.length > 1 && h('div', { class: 'thumbs', key: 'thumbs', role: 'group', 'aria-label': 'The shelf' }, s.adventures.map(a => button('thumb', undefined, () => T.set({ pick: { ...U.pick, adventure: a.id } }), { key: a.id, 'aria-pressed': String(a === pick), 'aria-label': a.played ? `${a.title}, played` : a.title }, h('span', { class: 'pic', canvas: Cut.poster(a.id, Math.floor((U.wide - 28 - 16) / 3), 60) }), a.played && h('small', {}, 'Played')))),
-        h('div', { class: 'tones', key: 'tones', role: 'group', 'aria-label': 'How dark it gets' }, s.tones.map(t => button('tone', t === tone ? 'mine' : 'quiet', () => T.set({ pick: { ...U.pick, tone: t.id } }), { key: t.id, 'aria-pressed': String(t === tone) }, t.name))),
+        h('div', { class: 'tones', key: 'tones', role: 'group', 'aria-label': 'How dark it gets' }, s.tones.map(t => button('tone', t === tone ? 'mine' : 'quiet', () => T.set({ pick: { ...U.pick, tone: t.id } }), { key: t.id, 'aria-pressed': String(t === tone) }, h('span', {}, t.name)))),
         tone && line(tone.line, 'why'),
         button('choice go center tall', 'go', () => T.begin(pick.id, tone.id), { key: 'begin' }, h('span', { class: 'say' }, alone ? 'Begin, on my own' : 'Begin')))]
   },
