@@ -15,7 +15,7 @@ import { h, memo, swap } from "./dom.ts";
 import { ServerLink } from "./link.ts";
 import { Paper } from "./paper.ts";
 import type { Scene, Sky } from "./scene/contract.ts";
-import { makeScene } from "./scene/scene.ts";
+import { makePrintScene } from "./scene/print/scene.ts";
 
 const query = new URLSearchParams(location.search);
 const sample = query.get("source") === "sample";
@@ -32,6 +32,7 @@ await Promise.all(faces.map(async ([name, url, how]) => { const face = new FontF
 const state = {
   t: 0, rate: 0, people: {} as Record<string, Seen>, talks: [] as NonNullable<Live["talks"]>, sky: { cloud: 0.2, rain: 0, snow: 0, fog: 0, wind: 0.3 },
   hooks: {} as Record<string, string>, issue: 0, pace: "even" as Pace, heard: false, who: null as string | null, following: false, place: null as PlaceId | null, wander: false,
+  /** Holds the picture, for a photographer. */ still: false,
 };
 
 // ---------------------------------------------------------------- the frame around the town
@@ -70,11 +71,12 @@ document.body.append(h("header", { class: "mast" }, h("h1", null, "Little Neap")
 
 // ---------------------------------------------------------------- the scene
 
-const scene: Scene = makeScene({ canvas, calm, onMoved: () => { if (state.following) { state.following = false; scene.follow(null); drawFollow(); } setWander(false); } });
+/** `?ratio=2` pins how finely it's printed, for taking pictures; otherwise that follows the frame rate. */
+const pin = query.has("ratio") ? { ratio: Number(query.get("ratio")) || 1 } : undefined;
+const scene: Scene = makePrintScene({ canvas, calm, onMoved: () => { if (state.following) { state.following = false; scene.follow(null); drawFollow(); } setWander(false); } }, pin);
 scene.setPeople(IDS.map((id) => ({ id, look: CAST[id]!.look })));
 const bodies = new Bodies();
 const fit = (): void => scene.resize(stage.clientWidth, stage.clientHeight);
-new ResizeObserver(fit).observe(stage);
 fit();
 
 const marks = new Map<string, HTMLButtonElement>();
@@ -264,8 +266,11 @@ async function greet(): Promise<void> {
 
 const SKY_WORDS = (): string => { const s = state.sky; return s.snow > 0.3 ? "snow" : s.rain > 0.6 ? "heavy rain" : s.rain > 0.2 ? "rain" : s.fog > 0.45 ? "fog" : s.wind > 0.8 ? "a gale" : s.wind > 0.62 ? "windy" : s.cloud > 0.55 ? "grey" : "fine"; };
 
+const slipped = new Set<number>();
 function slip(n: NonNullable<Live["news"]>[number]): void {
-  const el = h("button", { class: "slip", onclick: () => { if (n.who[0] && state.people[n.who[0]]) choose(n.who[0]); else if (n.place) openPlace(n.place); } }, h("b", null, clockOf(n.t)), " ", n.said);
+  if (slipped.has(n.id)) return;
+  slipped.add(n.id);
+  const el = h("button", { class: "slip", onclick: () => { if (n.who[0] && state.people[n.who[0]]) choose(n.who[0]); else if (n.place) openPlace(n.place); } }, h("b", null, dayOf(n.t) === dayOf(state.t) ? clockOf(n.t) : `Yesterday, ${clockOf(n.t)}`), " ", n.said);
   slips.prepend(el);
   while (slips.children.length > 4) slips.lastElementChild!.remove();
   setTimeout(() => el.classList.add("old"), 28_000);
@@ -372,7 +377,7 @@ const ease = (from: number, to: number, by: number): number => from + (to - from
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
-  step(now);
+  if (!state.still) step(now);
 }
 
 function step(now: number): void {
@@ -393,8 +398,11 @@ function tellTime(): void {
   const text = `${dateOf(dayOf(state.t))}, ${clockOf(state.t)}, ${SKY_WORDS()}`;
   if (when.textContent !== text) when.textContent = text;
   const m = minuteOf(state.t);
-  document.body.classList.toggle("night", m < 330 || m > 1230);
+  document.body.classList.toggle("night", m < 330 || m > 1268);
 }
+
+// A resized canvas is a blank one until it's drawn again, so that happens at once.
+new ResizeObserver(() => { fit(); step(performance.now()); }).observe(stage);
 
 // ---------------------------------------------------------------- being shown round
 

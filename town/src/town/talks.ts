@@ -4,7 +4,7 @@
 import { DAY, minuteOf, weekday } from "./clock.ts";
 import { isErrand, line } from "./days.ts";
 import { MINE, fill } from "./facts.ts";
-import { PLACE, type PlaceId } from "./map.ts";
+import { PLACE, buildingAt, shore, type PlaceId } from "./map.ts";
 import type { Fact, Line, Plan, Talk } from "./state.ts";
 import { wantChoice, wantTalk } from "./think.ts";
 import { CAST, IDS, cap, clamp } from "./folk.ts";
@@ -243,7 +243,17 @@ function stand(town: Town, x: string, y: string): void {
   if (gap < 0.2) { dx = 1; dz = 0; gap = 1; }
   const want = 1.45;
   if (Math.abs(gap - want) > 0.35) {
-    const at = { ...c, x: s.x + (dx / gap) * want, z: s.z + (dz / gap) * want };
+    // Face to face, but not on top of anyone else, in the sea or through a wall.
+    const away = Math.atan2(dx, dz);
+    const others = IDS.filter((id) => id !== x && id !== y).map((id) => town.spot(id));
+    let best = { x: s.x + (dx / gap) * want, z: s.z + (dz / gap) * want };
+    for (const by of [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, Math.PI]) {
+      const p = { x: s.x + Math.sin(away + by) * want, z: s.z + Math.cos(away + by) * want };
+      if (others.some((o) => (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < 1.3) || shore(p.x) - p.z < 0.4 || buildingAt(p.x, p.z) !== (s.inside ? s.place : null)) continue;
+      best = p;
+      break;
+    }
+    const at = { ...c, ...best };
     town.live(come).at = { ...at, place: s.place, inside: s.inside, spot: 98 };
     // The step across is seen, not simulated: the view eases people to where they stand.
   }

@@ -2,6 +2,7 @@
 // secrets, festivals, the council and what it builds, money, illness, forgetting.
 
 import { DAY, YEAR_DAYS, dayOf, ofYear, seasonOf, weekday } from "./clock.ts";
+import { WANTS } from "./cast.ts";
 import { INCIDENTS } from "./incidents.ts";
 import { PLACE, type PlaceId } from "./map.ts";
 import { diaries, issue, dayRow } from "./press.ts";
@@ -512,7 +513,9 @@ const NEW_WANTS: { kind: "save" | "finish" | "win"; coins?: number; what: string
 export function got(town: Town, id: string): void {
   const l = town.live(id);
   const old = l.want;
-  town.happen("got", [id], { thing: old.what, about: `what ${town.short(id)} was after`, weight: 46 });
+  // The wants they were born with are nobody else's business; saving up or winning is there to see.
+  const quiet = old.what === WANTS[id]?.what && !["save", "win"].includes(old.kind);
+  town.happen("got", [id], { thing: old.what, about: `what ${town.short(id)} was after`, weight: 46, ...(quiet ? { secret: true, hidden: true } : {}) });
   town.cheer(id, 24);
   const sore = IDS.find((x) => x !== id && town.tie(id, x).warm < -25);
   const sweet = town.partner(id) || id === "ratna" ? undefined : IDS.find((x) => x !== id && town.tie(id, x).spark > 30 && !town.partner(x));
@@ -528,7 +531,8 @@ function wants(town: Town): void {
     const l = town.live(id);
     const w = l.want;
     if (w.kind === "save" && l.purse >= (w.coins ?? 50) + 8) { town.pay(id, -(w.coins ?? 50)); got(town, id); }
-    else if (w.kind === "mend" && w.who && town.tie(id, w.who).warm > 22 && town.tie(w.who, id).warm > 22 && town.tie(w.who, id).at > town.t - DAY) got(town, id);
+    else if (id === "ewart" && w.who === "ratna" && s.out.oil !== undefined && w.kind === "mend" && w.what === WANTS.ewart!.what) l.want = { ...w, what: "be forgiven by Ratna", since: town.t };
+    else if (w.kind === "mend" && w.who && (id !== "koldo" || w.who !== "nekane" || s.used.spoke !== undefined) && Math.min(town.tie(id, w.who).warm, town.tie(w.who, id).warm) > (id === "ewart" ? 64 : 22) && town.tie(w.who, id).at > town.t - DAY) got(town, id);
     else if (w.kind === "court" && w.who && (town.loves(id) === w.who ? id !== "gunvor" || town.home("gunvor") === town.home("ousmane") : id === "joaquim" && s.out.typed !== undefined)) got(town, id);
     else if (w.kind === "learn" && w.who && town.tie(id, w.who).at > town.t - DAY) { w.far += 5; if (w.far >= 100) got(town, id); }
     else if (w.kind === "finish" && (id !== "dervla" || s.out.oil !== undefined) && town.live(id).ill < town.t) { w.far += town.rng.int(1, 4) * (0.6 + CAST[id]!.temper.order / 120); if (w.far >= 100) got(town, id); }

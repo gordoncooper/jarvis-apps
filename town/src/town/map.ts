@@ -186,6 +186,19 @@ export function height(x: number, z: number): number {
   return y;
 }
 
+/** The building whose walls a point is within, if any. */
+export function buildingAt(x: number, z: number): PlaceId | null {
+  for (const p of PLACES) {
+    if (p.open) continue;
+    const c = Math.cos(p.face);
+    const s = Math.sin(p.face);
+    const dx = x - p.x;
+    const dz = z - p.z;
+    if (Math.abs(dx * c - dz * s) < p.w / 2 + 0.15 && Math.abs(dx * s + dz * c) < p.d / 2 + 0.15) return p.id;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- where people stand
 
 export type Pose = "stand" | "sit" | "work" | "lean" | "sleep" | "kneel" | "sweep" | "carry" | "read" | "fish" | "dig" | "hammer" | "drink" | "play" | "wave" | "swim" | "hold";

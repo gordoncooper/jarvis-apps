@@ -1,0 +1,66 @@
+# town
+
+Little Neap: a small harbour town in 3D, drawn as a living print, whose sixteen people get on with their lives whether or not you're watching. They work, eat, gossip, fall out and make it up, and each morning **The Morning Tide** says what came of yesterday. What it prints happened.
+
+![Little Neap by day](shots/day.webp)
+
+## What you can do
+
+- **Look** down on it, or come as close as two people talking. Tap a roof to lift it.
+- **Follow someone:** what they're doing, what's on their mind, what they've heard and from whom, their diary, whom they can't stand.
+- **Talk to them.** You're a visitor. They stop, answer from what they know, and may take what you say to heart.
+- **Drop something in:** a whale, a purse of coins, an unsigned note. It really happens, and they make of it what they will.
+- **Read the paper,** and every past issue. **How we know** under a story shows the facts it stands on, and how word of them reached the editor.
+- **Come back after days away** and be told what you missed.
+
+With `/?source=sample` the whole town runs in the page itself, with no server and no model.
+
+## Example env entry
+
+```yaml
+apps:
+  town:
+    version: v0.1.0
+    grants:
+      - provide model llama-cpp:api
+```
+
+It works without the grant: everyone then speaks in lines written for them, and the editor writes the paper from templates. It asks for no internet and needs no login, so anyone on the LAN can look, talk and drop things in.
+
+## The town is code; the model only thinks
+
+Clock, weather, hunger, work, money, walking and gossip are a simulation. The model is asked at moments that matter: what two people say, what someone does about a hurt, a diary, the paper. It's given facts and a short list of things that can come of it, as a JSON schema, and its answer is checked against what the town knows. An answer that's late, broken or makes something up is dropped, and the town uses its own.
+
+| | |
+| --- | --- |
+| Requests | One at a time, about 36 a town day |
+| Prompts | About 1,100 tokens at most, and answers up to 900 |
+| Pace, watched | A town day takes about two hours; About has a slower and a faster one |
+| Pace, unwatched | About eight hours, so three papers a day and little use of the model |
+| When the model is slow | The clock slows to match. After 75 seconds the town decides for itself |
+| When it's down | The town goes on alone, and tries again after 30 seconds, then less often, up to ten minutes |
+
+## What it keeps
+
+One SQLite file on the volume `data`, with a safe copy beside it each hour, keeping three. If a restored file turns out damaged, the town starts from the newest sound copy. Papers, a line of history a day and the facts that mattered are kept for good; talk goes after 10 days, trifles after 40, diaries after 60. A simulated year comes to about 5 MB.
+
+## Developing
+
+`src/` ships as it is. The pod's init container unpacks it and has the same Bun bundle the page, so no built file is committed. three.js is npm's own file, unchanged, in `src/web/vendor/`.
+
+- `src/town/`: the simulation, with no server or browser in it. `town.ts` is a minute; `days.ts` what each person does next; `talks.ts` who stops for whom and what comes of it; `turns.ts` weather, mishaps, secrets, festivals; `think.ts` what the model is asked and how it's checked; `press.ts` the paper and diaries; `cast.ts`, `voices/`, `incidents.ts`, `reveals.ts` and `pressroom.ts` the writing.
+- `src/server/` and `server.ts`: records, the model, and the page's live line.
+- `src/web/`: the page. `scene/contract.ts` is what the 3D town must do; `scene/print/` does it.
+
+```bash
+cd town && npm ci && npm run types
+bun test ./test/                        # the simulation, the checks, the server
+bun --smol test/proof.ts                # thirty town days: time, size, and the same twice
+node test/browser.mjs /tmp/shots        # the main flow in a headless browser; needs Playwright
+bun test/model-server.ts 9090 &         # a stand-in for the model
+bun src/build.ts dist && MODEL_URL=http://127.0.0.1:9090 WWW=dist bun src/server.ts
+```
+
+Then `ci/pack town` from the repository's root, and commit what it writes.
+
+Three.js is MIT; Bevan, League Gothic and Vollkorn are under the SIL Open Font License. Their texts are beside them, and served at `/LICENSES.txt`.

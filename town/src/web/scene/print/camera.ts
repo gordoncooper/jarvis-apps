@@ -33,6 +33,9 @@ export interface Eye {
   open: string | null;
   /** Set while following someone who has stopped out of doors: worth walking round a house for. */
   still: boolean;
+  /** Which way they face, and whether someone is facing them. */
+  facing: number;
+  company: boolean;
   /** 0 to 1: how far to lean back, for something worth seeing over the hill. */
   tip: number;
   update(dt: number): void;
@@ -50,7 +53,7 @@ export function makeEye(canvas: HTMLCanvasElement, onMoved: () => void): Eye {
   /** Looking into a room: how much so, the turn that gives a clear view, and whether they've zoomed for themselves. */
   const room = { much: 0, turn: 0, now: 0, id: "", base: 0, free: false };
   /** Walking round what hides the person being followed. */
-  const aside = { turn: 0, x: 1e9, z: 0, base: 0 };
+  const aside = { turn: 0, x: 1e9, z: 0, base: 0, facing: 9, company: false };
   let tip = 0;
   let drift = { x: 0, z: 0 };
   const dir = new Vector3();
@@ -71,7 +74,7 @@ export function makeEye(canvas: HTMLCanvasElement, onMoved: () => void): Eye {
   };
 
   const eye: Eye = {
-    camera, close: 0, px: 0.001, span: 70, target: new Vector3(), open: null, still: false, tip: 0,
+    camera, close: 0, px: 0.001, span: 70, target: new Vector3(), open: null, still: false, facing: 0, company: false, tip: 0,
     resize(width, high) {
       w = Math.max(1, width);
       h = Math.max(1, high);
@@ -212,12 +215,14 @@ export function makeEye(canvas: HTMLCanvasElement, onMoved: () => void): Eye {
 
   /** The smallest turn from which whoever is being followed isn't behind a house. */
   function goRound(): void {
-    if ((aside.x - want.x) ** 2 + (aside.z - want.z) ** 2 < 2 && Math.abs(aside.base - want.yaw) < 0.12) return;
-    aside.x = want.x; aside.z = want.z; aside.base = want.yaw;
+    if ((aside.x - want.x) ** 2 + (aside.z - want.z) ** 2 < 2 && Math.abs(aside.base - want.yaw) < 0.12 && aside.company === eye.company && Math.cos(aside.facing - eye.facing) > 0.8) return;
+    aside.x = want.x; aside.z = want.z; aside.base = want.yaw; aside.company = eye.company; aside.facing = eye.facing;
     const level = pitchOf(at.close);
     let best = 1e9;
     for (const by of TURNS) {
-      const cost = Math.abs(by) * 0.35 + (clearPitch(level, want.yaw + by, want.x, want.z) - level) * 3;
+      // Two people talking are best seen from the side; one alone, from in front.
+      const front = Math.cos(want.yaw + by - eye.facing);
+      const cost = Math.abs(by) * 0.35 + (clearPitch(level, want.yaw + by, want.x, want.z) - level) * 3 + (eye.company ? Math.abs(front) * 1.3 : (1 - front) * 0.3);
       if (cost < best - 0.001) { best = cost; aside.turn = by; }
     }
   }

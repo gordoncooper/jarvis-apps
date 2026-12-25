@@ -30,6 +30,8 @@ export interface Body {
   inside: PlaceId | null;
   /** Speaking just now: the scene may gesture. */
   talking: boolean;
+  /** In a conversation, speaking or not: the scene looks on from the side. */
+  company: boolean;
   /** -1 low, 0 even, 1 glad: how they carry themselves. */
   mood: number;
   /** Carrying an umbrella or a lantern, by weather and hour. */

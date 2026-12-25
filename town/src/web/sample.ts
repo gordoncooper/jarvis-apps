@@ -54,7 +54,7 @@ export class SampleLink implements Link {
   }
 
   /** For taking pictures: lets the town live on in one go. */
-  skip(minutes: number): void { for (let i = 0; i < minutes; i++) this.runner.town.tick(); this.runner.save(); this.live(this.runner.hello()); }
+  skip(minutes: number): void { for (let i = 0; i < minutes; i++) this.runner.town.tick(); this.runner.catchUp(); this.runner.save(); this.live(this.runner.hello()); }
   get town(): Town { return this.runner.town; }
 
   async card(id: string): Promise<Card> { return this.runner.card(id)!; }

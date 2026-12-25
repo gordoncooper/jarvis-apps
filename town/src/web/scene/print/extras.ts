@@ -136,7 +136,7 @@ function cast(m: Mesher, look: Guise, how: Pick<Body, "pose" | "lantern" | "face
   figure(t, look, 0);
   const bones = new Float32Array(ROW * 4);
   const w = newWalker("cast", look, 0);
-  move(w, { id: "cast", x: 0, z: 0, face: how.face, pose: how.pose, speed: 0, inside: null, talking: false, mood: 0.2, umbrella: false, lantern: how.lantern }, 0, 0.35, 0.016, scale, true, bones, 0);
+  move(w, { id: "cast", x: 0, z: 0, face: how.face, pose: how.pose, speed: 0, inside: null, talking: false, company: false, mood: 0.2, umbrella: false, lantern: how.lantern }, 0, 0.35, 0.016, scale, true, bones, 0);
   const pts: V3[] = [];
   const nor: V3[] = [];
   const here: boolean[] = [];

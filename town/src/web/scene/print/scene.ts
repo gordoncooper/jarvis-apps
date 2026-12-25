@@ -353,7 +353,7 @@ export function makePrintScene(options: Parameters<MakeScene>[0], pin?: { ratio:
   }
   const roll = u.uMover.value[0]!.clone();
 
-  const visitor: Body = { id: FIDDLER, x: 0, z: 0, face: 0.15, pose: "play", speed: 0, inside: null, talking: false, mood: 0.8, umbrella: false, lantern: false };
+  const visitor: Body = { id: FIDDLER, x: 0, z: 0, face: 0.15, pose: "play", speed: 0, inside: null, talking: false, company: false, mood: 0.8, umbrella: false, lantern: false };
 
   function seat(b: Body, t: number, dt: number, big: number): void {
     const w = people.walkers.get(b.id);
@@ -436,7 +436,7 @@ export function makePrintScene(options: Parameters<MakeScene>[0], pin?: { ratio:
     u.uPx.value = (2 * Math.tan((10 * Math.PI) / 180)) / css;
     page.x = page.y = css;
     mixEditions(press.inks, 0, 1, 0, 0, 0);
-    const still: Body = { id, x: 0, z: 0, face: 0.42, pose: "stand", speed: 0, inside: null, talking: true, mood: 0.35, umbrella: false, lantern: false };
+    const still: Body = { id, x: 0, z: 0, face: 0.42, pose: "stand", speed: 0, inside: null, talking: true, company: false, mood: 0.35, umbrella: false, lantern: false };
     const pose = newWalker(id, w.look, w.index);
     pose.robbed = w.robbed;
     still.talking = false;
@@ -603,6 +603,7 @@ export function makePrintScene(options: Parameters<MakeScene>[0], pin?: { ratio:
 
       if (who) eye.chase(who.x, who.z);
       eye.still = who !== null && !who.inside && who.speed === 0;
+      if (who) { eye.facing = who.face; eye.company = who.company; }
       const up = (acts.lights ? 1 : 0) * u.uNight.value * (1 - 0.75 * sky.cloud);
       u.uAurora.value += (up - u.uAurora.value) * (first ? 1 : Math.min(1, dt * 0.5));
       eye.tip = u.uAurora.value;

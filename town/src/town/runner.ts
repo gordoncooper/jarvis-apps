@@ -213,6 +213,9 @@ export class Runner {
     return true;
   }
 
+  /** The town has been moved on by hand: its clock is the one to go by. */
+  catchUp(): void { this.now = this.town.t; }
+
   /** The whole picture, for someone just arrived. */
   hello(): Live {
     const { town } = this;

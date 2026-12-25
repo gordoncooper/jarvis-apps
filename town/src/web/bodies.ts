@@ -2,19 +2,9 @@
 // placed along their way by the town's clock, and small steps are eased.
 
 import { IDS } from "../town/folk.ts";
-import { PLACE, WORK_AT, height, type PlaceId } from "../town/map.ts";
+import { buildingAt, type PlaceId } from "../town/map.ts";
 import type { Seen, SeenTalk } from "../town/view.ts";
 import type { Body, Sky } from "./scene/contract.ts";
-
-const inFootprint = (place: PlaceId, x: number, z: number): boolean => {
-  const p = PLACE[place];
-  if (p.open) return false;
-  const c = Math.cos(p.face);
-  const s = Math.sin(p.face);
-  const dx = x - p.x;
-  const dz = z - p.z;
-  return Math.abs(dx * c - dz * s) < p.w / 2 + 0.15 && Math.abs(dx * s + dz * c) < p.d / 2 + 0.15;
-};
 
 const turnTo = (from: number, to: number, by: number): number => {
   const gap = Math.atan2(Math.sin(to - from), Math.cos(to - from));
@@ -22,7 +12,7 @@ const turnTo = (from: number, to: number, by: number): number => {
 };
 
 export class Bodies {
-  readonly list: Body[] = IDS.map((id) => ({ id, x: 0, z: 0, face: 0, pose: "stand", speed: 0, inside: null, talking: false, mood: 0, umbrella: false, lantern: false }));
+  readonly list: Body[] = IDS.map((id) => ({ id, x: 0, z: 0, face: 0, pose: "stand", speed: 0, inside: null, talking: false, company: false, mood: 0, umbrella: false, lantern: false }));
   private readonly by = new Map(this.list.map((b) => [b.id, b]));
   private readonly placed = new Set<string>();
 
@@ -56,7 +46,7 @@ export class Bodies {
           break;
         }
         if (part >= 1) face = go.face; else speed = Math.min(3.4, (len / Math.max(1, go.t1 - go.t0)) * rate);
-        inside = inFootprint(s.place, x, z) ? s.place : inFootprint(go.place, x, z) ? go.place : null;
+        inside = buildingAt(x, z);
       }
       if (!this.placed.has(b.id)) { this.placed.add(b.id); b.x = x; b.z = z; b.face = face; }
       const gap = Math.hypot(x - b.x, z - b.z);
@@ -75,6 +65,7 @@ export class Bodies {
       b.umbrella = !inside && sky.rain > 0.3 && (speed > 0 || s.kind !== "work") && s.pose !== "swim";
       b.lantern = !inside && dark && !b.umbrella && s.kind !== "sleep" && s.pose !== "swim";
       b.talking = false;
+      b.company = s.kind === "talk";
     }
     for (const k of talks) { const line = lineAt(k, t); if (line) { const b = this.by.get(line.who); if (b) b.talking = true; } }
   }
@@ -86,6 +77,3 @@ export function lineAt(k: SeenTalk, t: number): SeenTalk["lines"][number] | unde
   for (const line of k.lines) if (line.at <= t) now = line;
   return now && t - now.at < 1.25 && t < k.t1 + 0.4 ? now : undefined;
 }
-
-export const workAt = WORK_AT;
-export const groundAt = height;
