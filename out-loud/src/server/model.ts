@@ -1,0 +1,91 @@
+// The `model` need: an OpenAI-compatible server, read as it writes. Its model's name comes from /v1/models.
+
+export interface Message { role: "system" | "user" | "assistant" | "tool"; content: string | null; tool_calls?: unknown[]; tool_call_id?: string }
+export interface Call { id: string; name: string; args: string }
+export type Delta = { text: string } | { call: Call };
+export class ModelError extends Error { constructor(readonly why: "waking" | "nomodel", detail: string) { super(detail); } }
+
+// Reasoning out loud would take seconds nobody hears. It's asked for off; what comes all the same is left out.
+export function createUnthink() {
+  let held = "", inside = false;
+  return (more: string): string => {
+    held += more;
+    let out = "";
+    for (;;) {
+      const mark = inside ? "</think>" : "<think>", at = held.indexOf(mark);
+      if (at >= 0) { if (!inside) out += held.slice(0, at); held = held.slice(at + mark.length); inside = !inside; continue; }
+      // The end of what's held may be the start of a mark.
+      let keep = Math.min(held.length, mark.length - 1);
+      while (keep && !mark.startsWith(held.slice(-keep))) keep--;
+      if (!inside) out += held.slice(0, held.length - keep);
+      held = keep ? held.slice(-keep) : "";
+      return out;
+    }
+  };
+}
+
+export function createModel(address: string) {
+  let name = "";
+  async function whichModel(signal: AbortSignal): Promise<string> {
+    if (name) return name;
+    const answer = await fetch(`${address}/v1/models`, { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
+    if (!answer.ok) throw new ModelError(answer.status === 503 ? "waking" : "nomodel", `model said ${answer.status}`);
+    const { data = [] } = (await answer.json()) as { data?: { id: string; status?: { value?: string } }[] };
+    const pick = data.find((each) => each.status?.value === "loaded") ?? data[0];
+    if (!pick) throw new ModelError("nomodel", "no model listed");
+    return (name = pick.id);
+  }
+
+  return {
+    async *think(messages: Message[], tools: unknown[], signal: AbortSignal): AsyncGenerator<Delta> {
+      let answer: Response;
+      try {
+        answer = await fetch(`${address}/v1/chat/completions`, {
+          method: "POST", headers: { "content-type": "application/json" }, signal,
+          // A queue in front of the model may hold the line open for a while before it says anything.
+          timeout: false,
+          body: JSON.stringify({
+            model: await whichModel(signal), messages, ...(tools.length ? { tools } : {}), stream: true, max_tokens: 260, temperature: 0.6,
+            chat_template_kwargs: { enable_thinking: false },
+          }),
+        } as RequestInit);
+      } catch (error) {
+        if (signal.aborted || error instanceof ModelError) throw error;
+        throw new ModelError("nomodel", String(error));
+      }
+      if (!answer.ok || !answer.body) {
+        name = "";
+        throw new ModelError(answer.status === 503 ? "waking" : "nomodel", `model said ${answer.status}`);
+      }
+      const unthink = createUnthink(), calls: Call[] = [], decoder = new TextDecoder();
+      let left = "";
+      for await (const chunk of answer.body as unknown as AsyncIterable<Uint8Array>) {
+        left += decoder.decode(chunk, { stream: true });
+        for (let end = left.indexOf("\n"); end >= 0; end = left.indexOf("\n")) {
+          const line = left.slice(0, end).trim();
+          left = left.slice(end + 1);
+          if (!line.startsWith("data:") || line === "data: [DONE]") continue;
+          const event = JSON.parse(line.slice(5));
+          if (event.error) throw new ModelError("nomodel", "the model stopped with an error");
+          const delta = event.choices?.[0]?.delta;
+          if (delta?.content) { const text = unthink(delta.content); if (text) yield { text }; }
+          for (const part of delta?.tool_calls ?? []) {
+            const call = (calls[part.index ?? 0] ??= { id: "", name: "", args: "" });
+            if (part.id) call.id = part.id;
+            if (part.function?.name) call.name = part.function.name;
+            if (part.function?.arguments) call.args += part.function.arguments;
+          }
+        }
+      }
+      for (const call of calls) if (call?.name) yield { call };
+    },
+    // llama-server lists its model while it still loads it, and answers 503 on /health; other servers may not have one.
+    async up(): Promise<"ok" | "waking" | "down"> {
+      try {
+        const [health, list] = await Promise.all(["/health", "/v1/models"].map((path) => fetch(address + path, { signal: AbortSignal.timeout(3000) })));
+        return health.status === 503 || list.status === 503 ? "waking" : list.ok ? "ok" : "down";
+      } catch { return "down"; }
+    },
+  };
+}
+export type Model = ReturnType<typeof createModel>;

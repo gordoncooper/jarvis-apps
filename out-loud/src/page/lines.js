@@ -1,0 +1,20 @@
+// What Jarvis says when it can't answer, or while it can't yet. Each is recorded in sound/<name>.mp3 (tools/clips.py),
+// so it can say that its voice is missing out loud.
+export const LINES = {
+  hello: 'Hello. I\u2019m listening.',
+  yes: 'Yes?',
+  anytime: 'Any time.',
+  night: 'Good night.',
+  look: 'Let me look.',
+  still: 'Still thinking. The model\u2019s busy.',
+  late: 'That\u2019s taking too long, so I\u2019ve stopped. Ask me again in a bit.',
+  waking: 'The model\u2019s still waking up. Try me again in a minute.',
+  nomodel: 'I can\u2019t think right now. The model isn\u2019t answering.',
+  noears: 'I can\u2019t make out words right now. You can type to me instead.',
+  novoice: 'My voice is out, so I\u2019ll write instead.',
+  neither: 'I can\u2019t hear or speak right now. You can type to me, and I\u2019ll write back.',
+  nomic: 'I can\u2019t use the microphone here, so type to me instead.',
+  echo: 'I can hear myself on this device, so hold me while you talk.',
+  again: 'Sorry, I didn\u2019t catch that.',
+  lost: 'I\u2019ve lost the connection to home. I\u2019ll keep trying.',
+};

@@ -1,0 +1,89 @@
+// Jarvis out loud: serves the page, and holds one conversation per open page over a WebSocket.
+import { createCluster } from "./server/cluster.ts";
+import { createConversation } from "./server/conversation.ts";
+import { createModel } from "./server/model.ts";
+import { createTools } from "./server/tools.ts";
+import { createVoice, type Sound } from "./server/voice.ts";
+
+// Where a need is, as host:port; one the env doesn't provide is a name in .invalid, or empty.
+const need = (name: string) => { const at = process.env[name]; return at && !/\.invalid(:|$)/.test(at) ? `http://${at}` : null; };
+const at = { model: need("MODEL"), voice: need("VOICE"), cluster: need("CLUSTER") };
+const voice = at.voice ? createVoice(at.voice) : null, model = at.model ? createModel(at.model) : null;
+const tools = createTools({ cluster: at.cluster ? createCluster(at.cluster) : null });
+
+// ---- the page
+
+const PAGE = `${import.meta.dir}/page`;
+const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json", svg: "image/svg+xml", png: "image/png", mp3: "audio/mpeg", woff2: "font/woff2", bin: "application/octet-stream", webmanifest: "application/manifest+json" };
+const files = new Map<string, { headers: Record<string, string>; body: Uint8Array; small: Uint8Array | null }>();
+for (const path of ["../icon.svg", ...new Bun.Glob("**/*").scanSync(PAGE)]) {
+  const body = await Bun.file(`${PAGE}/${path}`).bytes(), kind = path.split(".").at(-1)!;
+  files.set(`/${path === "index.html" ? "" : path.replace("../", "")}`, {
+    body, small: /^(html|js|css|json|svg|bin)$/.test(kind) ? Bun.gzipSync(body, { level: 9 }) : null,
+    headers: { "content-type": TYPES[kind] ?? "application/octet-stream", etag: `"${Bun.hash(body).toString(36)}"`, "cache-control": "no-cache" },
+  });
+}
+// The browser is told to hold the page to what the README says: nothing it loads or sends leaves this server.
+const RULES = {
+  "content-security-policy": "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+  "permissions-policy": "microphone=(self), screen-wake-lock=(self), camera=(), geolocation=()", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+};
+function page(request: Request, path: string): Response {
+  const file = files.get(path);
+  if (!file) return new Response("Not found", { status: 404 });
+  if (request.headers.get("if-none-match") === file.headers.etag) return new Response(null, { status: 304, headers: { ...file.headers, ...RULES } });
+  const small = file.small && /\bgzip\b/.test(request.headers.get("accept-encoding") ?? "");
+  return new Response((small ? file.small : file.body) as BodyInit, { headers: { ...file.headers, ...RULES, vary: "accept-encoding", ...(small ? { "content-encoding": "gzip" } : {}) } });
+}
+
+// ---- is everything it needs there?
+
+type State = "ok" | "waking" | "down" | "none";
+let needs: Record<"model" | "voice", State> & { cluster: boolean } = { model: model ? "ok" : "none", voice: voice ? "ok" : "none", cluster: Boolean(at.cluster) };
+const check = async () => {
+  const [m, v] = await Promise.all([model?.up(), voice?.up()]);
+  const now: typeof needs = { ...needs, model: m ?? "none", voice: !voice ? "none" : v ? "ok" : "down" };
+  if (now.model === needs.model && now.voice === needs.voice) return;
+  needs = now;
+  server.publish("needs", JSON.stringify({ t: "needs", needs }));
+};
+
+// ---- conversations
+
+interface Socket { talk: ReturnType<typeof createConversation> | null }
+const server = Bun.serve<Socket>({
+  port: Number(process.env.PORT ?? 8080),
+  async fetch(request, server) {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/healthz") return new Response("ok\n");
+    if (pathname === "/talk") {
+      // Another site open in the same browser may not talk to it.
+      const origin = request.headers.get("origin");
+      if (origin && new URL(origin).host !== request.headers.get("host")) return new Response("Not from there", { status: 403 });
+      return server.upgrade(request, { data: { talk: null } }) ? (undefined as unknown as Response) : new Response("A WebSocket goes here", { status: 426 });
+    }
+    return request.method === "GET" || request.method === "HEAD" ? page(request, pathname) : new Response(null, { status: 405 });
+  },
+  websocket: {
+    idleTimeout: 60, sendPings: true, maxPayloadLength: 1 << 20, perMessageDeflate: false,
+    async open(socket) {
+      const send = (message: Record<string, unknown>, sound?: Sound | null) => {
+        socket.sendText(JSON.stringify(sound ? { ...message, rate: sound.rate } : message));
+        if (sound) socket.sendBinary(new Uint8Array(sound.pcm.buffer, sound.pcm.byteOffset, sound.pcm.byteLength));
+      };
+      socket.data.talk = createConversation({ voice, model, tools, send });
+      socket.subscribe("needs");
+      await check();
+      send({ t: "needs", needs });
+    },
+    message(socket, message) {
+      if (typeof message !== "string") return socket.data.talk?.sound(new Int16Array(message.buffer.slice(message.byteOffset, message.byteOffset + (message.byteLength & ~1))));
+      try { socket.data.talk?.message(JSON.parse(message)); } catch (error) { console.error("bad message:", (error as Error).message); }
+    },
+    close(socket) { socket.data.talk?.close(); },
+  },
+});
+// While someone is there, notice what comes and goes.
+setInterval(() => { if (server.subscriberCount("needs")) void check(); }, 10_000);
+process.on("SIGTERM", () => { void server.stop(true); process.exit(0); });
+console.log(`listening on ${server.port}: model ${at.model ?? "none"}, voice ${at.voice ?? "none"}, cluster ${at.cluster ?? "none"}`);

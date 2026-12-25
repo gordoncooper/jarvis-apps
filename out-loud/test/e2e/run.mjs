@@ -1,0 +1,157 @@
+// Whole conversations in a headless browser, timed. Needs playwright (NODE_PATH) and Bun (BUN, or on the path):
+//   node test/e2e/run.mjs [part of a name ...]
+import assert from 'node:assert/strict';
+import { home, launch, sleep, visit } from './harness.mjs';
+
+const wanted = process.argv.slice(2), results = [], browser = await launch();
+let port = 8100;
+async function scene(name, setup, play) {
+  if (wanted.length && !wanted.some(part => name.includes(part))) return;
+  const h = await home({ port: port += 4, ...setup }), measured = {};
+  let v;
+  try {
+    if (setup.paces) await h.pace(setup.paces);
+    v = await visit(browser, h.url, { clips: ['machines', 'time', 'paris', 'egg', 'runny', 'mmhm', 'stop', 'news', 'jarvis-time', 'yeah', 'long', 'thanks', 'wait'], ...setup });
+    if (!setup.wait) { await v.start(); await v.quiet(); await sleep(400); await h.log(); }
+    await play(v, h, measured);
+    assert.deepEqual(v.complaints.filter(text => !(setup.expect ?? /^$/).test(text)), []);
+    results.push([name, 'pass', measured]);
+  } catch (error) {
+    results.push([name, 'FAIL', { error: error.message.slice(0, 600), log: await v?.log().catch(() => null), now: await v?.now().catch(() => null) }]);
+    await v?.page.screenshot({ path: `/tmp/fail-${name.replace(/\W+/g, '-')}.png` }).catch(() => {});
+  } finally { await v?.close(); h.close(); }
+  const [, how, what] = results.at(-1);
+  console.log(how, name, JSON.stringify(what));
+}
+const answers = log => log.filter(([asked]) => asked);
+// From the last sound they made to the first Jarvis makes: what a person waits.
+const gapAfter = async (v, name) => { const end = await v.say(name); const spoke = (await v.mics()).filter(([t, loud]) => t <= end + 5 && loud > 0.01).at(-1)[0]; return Math.round(await v.out(spoke + 60) - spoke); };
+
+await scene('a turn', {}, async (v, h, m) => {
+  m.gap = await gapAfter(v, 'time');
+  await v.quiet();
+  const [[asked, answer]] = answers(await v.log());
+  assert.equal(asked, 'What time is it?'); assert.match(answer, /^It's \d+:\d\d\.$/);
+  Object.assign(m, await v.page.evaluate(() => jarvis.talk.timings.at(-1)));
+  assert.ok(m.gap < 2000);
+  assert.equal((await h.log()).filter(({ what }) => what === 'think').length, 1);
+});
+await scene('a turn that needs the cluster', {}, async (v, h, m) => {
+  m.gap = await gapAfter(v, 'machines');
+  await v.quiet();
+  assert.match(answers(await v.log())[0][1], /^Let me look\. All five machines are up/);
+  const thinks = (await h.log()).filter(({ what }) => what === 'think');
+  m.promptLetters = thinks.map(({ letters }) => letters);
+  assert.match(thinks[1].messages.at(-1).content, /5 machines, all up/);
+});
+await scene('a long question', {}, async (v, h, m) => {
+  m.gap = await gapAfter(v, 'long'); await v.quiet();
+  const [[asked]] = answers(await v.log());
+  assert.match(asked, /^So we've got friends .* What would you make\?$/);
+  assert.equal(answers(await v.log()).length, 1);
+});
+await scene('talking over it', {}, async (v, h, m) => {
+  await v.say('long'); await v.talks(); await sleep(1800); await h.log();
+  const began = await v.page.evaluate(() => { const t = performance.now(); void room.say('paris'); return t; });
+  await sleep(2600);
+  const spoke = (await v.mics()).find(([t, loud]) => t > began && loud > 0.02)[0], outs = (await v.outs()).filter(([t]) => t > spoke);
+  m.quietAfter = Math.round(outs.findLast(([t, loud]) => t < spoke + 1500 && loud > 0.02)[0] - spoke);
+  const hearing = await v.now(); assert.equal(hearing.state === 'hearing' || hearing.state === 'thinking', true);
+  await v.talks(); await v.quiet();
+  const [first, second] = answers(await v.log());
+  assert.match(first[1], / —$/); assert.equal(second[0], 'Actually, tell me about the kitchen lights instead.'); assert.match(second[1], /lights/);
+  const told = (await h.log()).filter(({ what }) => what === 'think').at(-1).messages.at(-2).content;
+  assert.equal(told, first[1]); m.heardSoFar = told;
+  assert.ok(m.quietAfter < 350);
+});
+await scene('a cough while it talks, and one while it doesn\'t', {}, async (v, h, m) => {
+  await v.page.evaluate(() => room.noise(500, false)); await sleep(900); assert.equal((await v.now()).state, 'ready');
+  await v.page.evaluate(() => room.noise(350, true)); await sleep(1200); assert.equal((await v.now()).state, 'ready');
+  await v.say('time'); await v.talks(); await sleep(200);
+  await v.page.evaluate(() => room.noise(350, true)); await v.quiet();
+  assert.equal(answers(await v.log()).length, 1); assert.doesNotMatch(answers(await v.log())[0][1], /—/);
+  assert.equal((await h.log()).filter(({ what }) => what === 'think').length, 1);
+});
+await scene('a nod', {}, async (v, h, m) => {
+  await v.say('long'); await v.talks(); await sleep(1500); await v.say('mmhm'); await v.quiet();
+  assert.match(answers(await v.log())[0][1], /until it's done\.$/); assert.equal(answers(await v.log()).length, 1);
+});
+await scene('"stop"', {}, async (v, h, m) => {
+  await v.say('long'); await v.talks(); await sleep(1500); await h.log(); await v.say('stop'); const end = await v.page.evaluate(() => performance.now());
+  await sleep(1500);
+  assert.equal((await v.now()).state, 'ready'); assert.equal((await v.outs()).some(([t, loud]) => t > end + 100 && loud > 0.01), false);
+  assert.match(answers(await v.log())[0][1], / —$/); assert.equal((await h.log()).some(({ what }) => what === 'think'), false);
+});
+await scene('stopping while the model still writes', { paces: { words: 4, off: [] } }, async (v, h, m) => {
+  await v.say('long'); await v.talks(); await v.say('paris'); await v.quiet();
+  const log = await h.log(), first = log.find(({ what }) => what === 'think'), dropped = log.find(({ what, id }) => what === 'dropped' && id === first.id), heard = log.filter(({ what }) => what === 'hear');
+  assert.ok(dropped); m.droppedAfterFirstWord = Math.round(dropped.at - first.at); assert.ok(heard.length >= 2);
+  assert.equal(log.some(({ what, id }) => what === 'thought' && id === first.id), false);
+});
+await scene('a pause in the middle of a sentence', {}, async (v, h, m) => {
+  await v.say('egg'); await sleep(650); m.gap = await gapAfter(v, 'runny'); await v.quiet();
+  const log = answers(await v.log());
+  assert.equal(log.length, 1); assert.equal(log[0][0], 'How long do I boil an egg if I want it runny?'); assert.match(log[0][1], /^About six minutes/);
+  const thinks = (await h.log()).filter(({ what }) => what === 'think'); m.asksOfTheModel = thinks.length;
+});
+await scene('going on after it seemed over', { paces: { first: 900 } }, async (v, h, m) => {
+  await v.say('egg'); await sleep(1000); m.stateBefore = (await v.now()).state; await v.say('runny'); await v.quiet();
+  const log = answers(await v.log()); assert.equal(log.length, 1); assert.equal(log[0][0], 'How long do I boil an egg if I want it runny?');
+  const thinks = await h.log(), first = thinks.find(({ what }) => what === 'think'); assert.ok(thinks.some(({ what, id }) => what === 'dropped' && id === first.id));
+});
+await scene('the model is slow', { paces: { first: 7500 } }, async (v, h, m) => {
+  const end = await v.say('time'); m.tap = Math.round(await v.out(end + 300, 0.004) - end); assert.ok(m.tap > 1200 && m.tap < 1900);
+  assert.equal((await v.now()).state, 'thinking'); await v.talks();
+  assert.equal(await v.page.evaluate(() => jarvis.talk.said.parts[0].text), 'Still thinking. The model\u2019s busy.');
+  await sleep(2600); await v.quiet(); assert.match(answers(await v.log())[0][1], /It's \d/);
+});
+await scene('no voice server', { needs: ['MODEL', 'CLUSTER'], wait: true }, async (v, h, m) => {
+  await v.start(); await sleep(300); await v.page.waitForFunction(() => jarvis.talk.log.some(({ answer }) => /can\u2019t hear or speak/.test(answer)));
+  const loud = (await v.outs()).filter(([, loud]) => loud > 0.01); m.secondsOutLoud = Math.round((loud.at(-1)[0] - loud[0][0]) / 100) / 10; assert.ok(m.secondsOutLoud > 2);
+  await v.page.keyboard.press('t'); await v.page.fill('#line', 'How are the machines doing?'); await v.page.keyboard.press('Enter'); await v.talks(); await v.quiet();
+  const [[, answer]] = answers(await v.log()); assert.match(answer, /All five machines are up/);
+});
+await scene('the voice breaks', { paces: { off: ['speak'] }, expect: /./ }, async (v, h, m) => {
+  await v.say('time'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /My voice is out, so I\u2019ll write instead\. It's/);
+});
+await scene('it can\'t make out words', { paces: { off: ['hear'] } }, async (v, h, m) => {
+  await v.say('time'); await v.talks(); await v.quiet(); m.said = (await v.log()).at(-1)[1]; assert.match(m.said, /type to me instead/);
+});
+await scene('no model', { paces: { off: ['waking'] } }, async (v, h, m) => {
+  await v.say('time'); await v.talks(); await v.quiet(); m.said = (await v.log()).at(-1)[1]; assert.match(m.said, /waking up/);
+});
+await scene('no microphone', { mic: false, expect: /no microphone/ }, async (v, h, m) => {
+  m.said = (await v.log())[0][1]; assert.match(m.said, /type to me/);
+  await v.page.click('#typing'); await v.page.keyboard.type('What time is it?'); await v.page.keyboard.press('Enter'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /It's/);
+});
+await scene('a speaker its microphone hears', { leak: 0.6, wait: true }, async (v, h, m) => {
+  await v.start(); await sleep(300); await v.quiet();
+  await v.say('long').catch(() => {}); await sleep(6000);
+  m.now = await v.now(); assert.equal(m.now.mode, 'hold'); assert.ok((await v.log()).some(([, answer]) => /hear myself/.test(answer)));
+  await v.quiet(); const before = answers(await v.log()).length; await sleep(1500); assert.equal(answers(await v.log()).length, before);
+  const box = { x: 400, y: 500 }; await v.page.mouse.move(box.x, box.y); await v.page.mouse.down(); await sleep(150); await v.say('time'); await v.page.mouse.up(); const end = await v.page.evaluate(() => performance.now());
+  m.gapAfterLettingGo = Math.round(await v.out(end + 60) - end); await v.quiet(); assert.equal(answers(await v.log()).at(-1)[0], 'What time is it?');
+});
+await scene('asleep', { query: '?timings&doze=2' }, async (v, h, m) => {
+  await v.state('asleep', 6000); await v.say('news'); await sleep(900);
+  assert.equal((await v.now()).state, 'asleep'); assert.equal((await h.log()).some(({ what }) => what === 'think'), false); assert.equal(answers(await v.log()).length, 0);
+  m.gap = await gapAfter(v, 'jarvis-time'); await v.quiet(); assert.match(answers(await v.log())[0][0], /^Jarvis, what time/);
+});
+await scene('goodbye', {}, async (v, h, m) => { await v.say('thanks'); await v.talks(); await v.state('asleep', 5000); assert.match((await v.log()).at(-1)[1], /Any time/); assert.equal((await h.log()).some(({ what }) => what === 'think'), false); });
+await scene('talk that isn\'t for it', {}, async (v, h, m) => { await h.says('[pass]', '[pass]', '[pass]'); await v.say('news'); await v.state('asleep', 6000); assert.equal(answers(await v.log()).length, 0); });
+await scene('the line drops', { expect: /WebSocket/ }, async (v, h, m) => {
+  await v.say('time'); await v.quiet(); h.stop(); await v.state('trouble', 4000); await v.page.waitForFunction(() => jarvis.talk.log.at(-1).answer.includes('lost the connection')); await v.quiet();
+  await h.start(); await v.state('ready', 12000); await sleep(300); await v.say('machines'); await v.quiet();
+  const thinks = (await h.log()).filter(({ what }) => what === 'think'); assert.match(thinks.at(-1).messages[1].content, /What time is it/); assert.match(answers(await v.log()).at(-1)[1], /All five/);
+});
+await scene('typing over it, with the sound off', {}, async (v, h, m) => {
+  await v.page.click('#sound'); await v.page.click('#typing'); await v.page.keyboard.type('What can I cook for friends?'); await v.page.keyboard.press('Enter'); await v.talks();
+  await v.page.waitForFunction(() => document.getElementById('aloud').textContent.length > 0); await sleep(1500);
+  { const outs = await v.outs(); assert.equal(outs.filter(([t]) => t > outs.at(-1)[0] - 1200).every(([, loud]) => loud < 0.003), true); } assert.equal((await h.log()).some(({ what }) => what === 'speak'), false);
+  await v.page.click('#line'); await v.page.keyboard.type('Never mind, what time is it?'); await v.page.keyboard.press('Enter'); await v.quiet();
+  const [first, second] = answers(await v.log()); assert.match(first[1], /—$/); assert.match(second[1], /It's/);
+});
+await browser.close();
+const failed = results.filter(([, how]) => how === 'FAIL').length;
+console.log(`${results.length - failed} pass, ${failed} fail`);
+process.exit(failed ? 1 : 0);

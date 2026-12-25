@@ -1,0 +1,22 @@
+{
+  "time": ["am_michael", "What time is it?"],
+  "yes": ["am_michael", "Yes."],
+  "no": ["bf_emma", "No."],
+  "stop": ["am_puck", "Stop."],
+  "wait": ["bf_emma", "Wait, wait, not that one."],
+  "yeah": ["am_puck", "Yeah."],
+  "okay": ["bf_emma", "Okay."],
+  "right": ["am_michael", "Right, right."],
+  "mmhm": ["bf_emma", "Mm-hmm."],
+  "jarvis": ["am_michael", "Jarvis?"],
+  "jarvis-time": ["bf_emma", "Jarvis, what time is it?"],
+  "machines": ["am_michael", "How are the machines doing?"],
+  "egg": ["bf_emma", "How long do I boil an egg"],
+  "runny": ["bf_emma", "if I want it runny?"],
+  "paris": ["am_puck", "Actually, tell me about the kitchen lights instead."],
+  "goon": ["am_michael", "Go on."],
+  "long": ["bf_emma", "So we've got friends coming over on Saturday, there'll be six of us, one of them doesn't eat meat, and I was thinking of doing something in the oven so I'm not stuck in the kitchen all evening. What would you make?"],
+  "news": ["am_fenrir", "Good evening. Here are the headlines tonight. Trains across the north are running again after two days of storms, and the harbour is expected to open in the morning."],
+  "thanks": ["am_michael", "Thanks, that's all."],
+  "answer": ["af_heart", "All five machines are up, and nothing is waiting on you. The busiest is node three, at about sixty percent, mostly from last night's backups, and there are two graphics cards free if you want one."]
+}
