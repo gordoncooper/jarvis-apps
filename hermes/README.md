@@ -2,7 +2,7 @@
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent), an agent with a web app, memory, tools and a task board. It runs from the community chart [`jyje/hermes-agent-helm`](https://github.com/jyje/hermes-agent-helm), non-root and with a read-only root filesystem. It asks for no risky grant.
 
-An env can run several copies side by side, each with its own web address, login, volumes and backups: say a chat bot, and a second Hermes that works through a board of coding tasks ([Two copies](#two-copies)).
+An env can run several copies side by side, each with its own web address, login, volumes and backups: say a chat bot, and a second Hermes that works as a [code factory](#a-code-factory).
 
 ## Who decides what
 
@@ -79,6 +79,49 @@ apps:
 `kanban.max_in_progress` is how many tasks run at once. Set it for a copy that works a board: left out, Hermes sizes it from the node's memory, not the pod's.
 
 An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMounts`, `extraEnv` or `extraResources` drops the entries here, and Hermes won't start without them.
+
+## A code factory
+
+A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. Both roles are in [roles/](roles/).
+
+**First, on GitHub:**
+
+- **An account of its own,** a collaborator only on the repositories it builds.
+- **A classic token** for that account, with the scopes `repo` and `read:org`. Leave out `workflow`, so it can't edit the CI that judges it.
+- **A ruleset on `main`** that requires the CI check and one approval. It has to be a ruleset: Hermes reads the required checks as this account, and GitHub shows a classic protection rule to admins only. Hermes won't finish a card when it sees no required check.
+
+**Then once, in the `hermes-agent` container:**
+
+```bash
+hermes pm install gh
+export GH_CONFIG_DIR=/opt/data/gh PATH="$PATH:$(echo /opt/data/tools/gh-*/bin)"
+gh auth login --with-token        # paste the token, Enter, Ctrl-D
+
+cd /work
+gh repo clone <owner>/<repo>
+git -C <repo> config credential.https://github.com.helper '!gh auth git-credential'
+git -C <repo> config user.name "<name>"
+git -C <repo> config user.email "<email>"
+
+git clone https://github.com/<owner>/jarvis-apps roles
+for role in builder reviewer; do
+  hermes profile install roles/hermes/roles/$role -y
+  echo GH_CONFIG_DIR=/opt/data/gh >> /opt/data/profiles/$role/.env
+done
+
+hermes kanban boards create <board> --default-workdir /work/<repo> --switch
+```
+
+**A card** says what to change and what done looks like:
+
+```bash
+hermes kanban create "<title>" --body "<what, and what done looks like>" \
+  --assignee builder --workspace worktree --completion-contract <owner>/<repo>
+```
+
+The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board, but its own form for a new card can't set that option. Its chat can: run `hermes tools enable kanban` once, start a new chat, and ask for a card with that completion contract.
+
+To change a role, change it in `roles/`. Then, in the container, `git -C /work/roles pull` and `hermes profile update <role>`.
 
 ## Storage
 
