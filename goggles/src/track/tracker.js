@@ -10,6 +10,7 @@ import { oneEuro, poseOf } from './pose.js';
 export const CELL = 256;                 // each window reaches us as a square of this many pixels
 export const MOST = 12;                  // codes followed at once
 const HOLD = 0.7, FADE = 0.6;            // seconds a lost code stays, then seconds it takes to go
+const TRUST = 1, DOUBT = 1.5;            // the same in its own widths, where only the whole picture says where it went
 const LOCKED = 0.5, AGAIN = 0.65;        // how well a code must fit to stay locked, and to be locked again
 const SMEAR = 0.12;                      // of the way a code went since the last picture: a shutter open for about half of it
 const MOVES = 90;                        // pictures a reading may be old
@@ -41,7 +42,7 @@ export function createTracker() {
       const h = fromCorners(f.corners), t = tags.get(f.text);
       // the same code may hang twice, on the front and on a side: the lamp stays where it stands
       if (!h || (t?.state === 'locked' && t.fit > 0.9) || list.some((o) => o.text === f.text && stays(t, o))) continue;
-      if (!t && tags.size < MOST) tags.set(f.text, { key: f.text, pattern: known.get(f.text), H: null, was: null, rough: mul(by, h), state: 'new', lost: 0, fit: 0, tries: 0, shown: null, smooth: steady() });
+      if (!t && tags.size < MOST) tags.set(f.text, { key: f.text, pattern: known.get(f.text), H: null, was: null, rough: mul(by, h), state: 'new', lost: 0, far: 0, fit: 0, tries: 0, shown: null, smooth: steady() });
       else if (t) { t.rough = mul(by, h); t.tries = 0; }
     }
   }
@@ -100,7 +101,7 @@ export function createTracker() {
       if (next && sane(next, t, by)) {
         t.was = held ? null : t.H;
         t.H = next.map((v) => v / next[8]);
-        t.state = 'locked'; t.lost = 0; t.rough = null;
+        t.state = 'locked'; t.lost = 0; t.far = 0; t.rough = null;
         t.fit = got.fit;
         at.set(t.key, t.H);
         t.shown = t.smooth(poseOf(t.H, W, H), dt);
@@ -112,13 +113,14 @@ export function createTracker() {
         if (t.state === 'locked') t.smooth = steady();
         t.state = 'held'; t.was = null;
         const m = step || by;
-        // when nothing says where it went, a lamp left standing would stand on something else
-        t.lost = Math.max(t.lost + dt, sure || step ? 0 : HOLD);
+        t.lost += dt;
         t.H = mul(m, t.H).map((v) => v / mul(m, t.H)[8]);
         const s = t.shown, [a, b] = apply(m, s.x, s.y), j = jacobian(m, s.x, s.y), up = [j[0] * s.up[0] + j[1] * s.up[1], j[2] * s.up[0] + j[3] * s.up[1]], z = Math.hypot(...up);
         t.shown = { ...s, x: a, y: b, size: s.size * z, up: [up[0] / z, up[1] / z] };
+        // the picture's own way is a guess, and the further the worse: a lamp left standing would stand on the next machine
+        if (!step) t.far += sure ? Math.hypot(a - s.x, b - s.y) / s.size : TRUST;
         if (t.rough && ++t.tries > 6) t.rough = null;
-        if (t.lost > HOLD + FADE) tags.delete(t.key);
+        if (left(t) <= 0) tags.delete(t.key);
       }
     }
     // two codes in one place: the one that isn't seen there, or fits less well, is a mistake
@@ -154,11 +156,15 @@ export function createTracker() {
 
   return {
     found, plan, track, know,
+    clear() { tags.clear(); past = []; },
     get frame() { return frame; },
     /** The codes to draw: { key, H, state, alpha, x, y, size, up, yaw, pitch, dist }. */
-    list: () => [...tags.values()].filter((t) => t.shown && t.state !== 'new').map((t) => ({ key: t.key, H: t.H, state: t.state, fit: t.fit, alpha: t.lost <= HOLD ? 1 : Math.max(0, 1 - (t.lost - HOLD) / FADE), ...t.shown })),
+    list: () => [...tags.values()].filter((t) => t.shown && t.state !== 'new').map((t) => ({ key: t.key, H: t.H, state: t.state, fit: t.fit, alpha: left(t), ...t.shown })),
   };
 }
+
+/** How much is left of a lamp whose code isn't seen, from 1 to 0. */
+const left = (t) => Math.max(0, Math.min(1, 1 - (t.lost - HOLD) / FADE, 1 - (t.far - TRUST) / DOUBT));
 
 /**
  * Place, size and up are shown as they were measured: they are good to a tenth of a pixel, and any smoothing lags behind

@@ -135,6 +135,23 @@ test('a code that drops out stays a moment, goes with the picture, then goes', (
   assert.deepEqual(list, []);
 });
 
+test('it stays 0.7 s and is gone after 1.3 s', () => {
+  const { look } = follow(['node1'], from({})), l = see(room(['node1']).filter((s) => s.kind !== 'tag'), from({}), { seed: 1 }), alpha = [];
+  for (let i = 0; i < 45; i++) alpha.push(look(from({}), { l })[0]?.alpha ?? 0);
+  assert.ok(alpha[19] > 0.98 && alpha[24] < 0.95 && alpha[24] > 0.7 && alpha[41] === 0, [19, 24, 41].map((i) => alpha[i]).join());
+});
+
+test('a lamp whose code is lost in a swing goes before it can stand on the next machine', () => {
+  const { look } = follow(['node1'], from({})), bare = room(['node1']).filter((s) => s.kind !== 'tag'), size = 0.119 / 1.6;
+  let far = 0, left = 1;
+  for (let i = 1; i <= 8 && left > 0; i++) { const cam = from({ off: [0.03 * i, 0] }); far = (0.03 * i) / size; left = look(cam, { l: see(bare, cam, { seed: i }) })[0]?.alpha ?? 0; if (far < 0.9) assert.equal(left, 1); }
+  assert.ok(far < 2.9 && left === 0, `${far.toFixed(1)} widths away it is still there`);
+  // and where the pictures have nothing in common, nothing says where it went
+  const again = follow(['node1'], from({})), dots = (k) => Uint8Array.from({ length: W * H }, (_, i) => ((((i % W) >> 5) * 7 + ((i / W) >> 5) * 13 + k * 31) % 11) * 23);
+  for (let k = 1; k <= 3; k++) again.look(null, { l: dots(k * k) });
+  assert.deepEqual(again.tracker.list(), []);
+});
+
 test('a code with a hand on it goes with its neighbour, not with the wall behind them', () => {
   const { tags, look } = follow(['node1', 'node2'], from({})), [a] = tags;
   for (let i = 1; i <= 10; i++) {

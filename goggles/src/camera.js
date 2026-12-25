@@ -1,4 +1,5 @@
 // camera.js: the phone's back camera, and what to say when there is none.
+const AWAY = 60_000;                      // ms hidden after which the camera is let go
 
 /**
  * Opens the camera into `video`. Resolves to a camera, or throws an Error whose `why` is one of these; onLost gets the same
@@ -11,8 +12,9 @@
 export async function openCamera(video, onLost) {
   // on a page a browser doesn't trust, mediaDevices isn't there at all
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('no secure context'), { why: 'untrusted' });
-  let stream = null, closed = false;
-  const ask = async () => {
+  let stream = null, closed = false, asking = null;
+  const ask = () => (asking ??= open().finally(() => { asking = null; }));
+  const open = async () => {
     try {
       stream?.getTracks().forEach((t) => t.stop());
       // the sharpest picture both phones give at 30 a second, uncut: a small code across the room needs every pixel
@@ -27,11 +29,13 @@ export async function openCamera(video, onLost) {
   };
   await ask();
 
-  // iOS mutes the camera while the page is hidden and may not give it back; ask again if it stays dark
+  // a page left behind another lets go of the camera. iOS mutes it at once and may not give it back: ask again if it stays dark
   let timer = 0;
   const back = () => {
     clearTimeout(timer);
-    if (document.hidden || !stream) return;
+    if (!stream) return;
+    if (document.hidden) { timer = setTimeout(() => stream?.getTracks().forEach((t) => t.stop()), AWAY); return; }
+    if (stream.getVideoTracks()[0].readyState === 'ended') return void ask().catch(onLost);
     video.play().catch(() => {});
     timer = setTimeout(() => { const t = stream?.getVideoTracks()[0]; if (t && (t.readyState === 'ended' || t.muted)) ask().catch(onLost); }, 1500);
   };

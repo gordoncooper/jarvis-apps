@@ -1,6 +1,6 @@
 // test/eye.mjs: what the page's shaders do, in Node: patches and a thumbnail out of a grey picture.
 import { CELL, createTracker } from '../src/track/tracker.js';
-import { drift, pyramid } from '../src/track/drift.js';
+import { drift, pyramid, STILL } from '../src/track/drift.js';
 
 export function patch(l, W, H, { x, y, side }) {
   const o = new Uint8Array(CELL * CELL), k = side / CELL;
@@ -32,7 +32,7 @@ export function createEye() {
       last = p;
       // from thumbnail pixels to the picture's
       const by = [d[0], d[1], k * (d[2] + 0.5) - 0.5 * k * (d[0] + d[1]), d[3], d[4], k * (d[5] + 0.5) - 0.5 * k * (d[3] + d[4]), 0, 0, 1];
-      const win = tracker.plan(W, H, by), t1 = performance.now(), cells = win.map((w) => patch(l, W, H, w)), t2 = performance.now();
+      const win = tracker.plan(W, H, by, d !== STILL), t1 = performance.now(), cells = win.map((w) => patch(l, W, H, w)), t2 = performance.now();
       tracker.track((i) => cells[i], dt);
       ms += performance.now() - t0 - (t2 - t1); n++;
       return tracker.list();

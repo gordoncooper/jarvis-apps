@@ -17,7 +17,7 @@ function goggles() {
   const ui = createUi($('page'), {
     sample,
     look: () => look(),
-    leave: () => { turn++; waiting = false; view?.pause(); camera?.close(); camera = null; lock?.then((l) => l?.release()); lock = null; if (view) view.source = null; },
+    leave: () => { turn++; waiting = false; view?.pause(); camera?.close(); camera = null; free(); if (view) view.source = null; },
     pick: (p) => { if (view) view.pick = p; },
   });
 
@@ -29,7 +29,7 @@ function goggles() {
   function open() {
     if (view || dead) return view;
     try {
-      view = createView($('view'), { host, onPick: ui.picked, onSeen: ui.seen, onError: (e) => ui.trouble(e), probe: window.gogglesProbe });
+      view = createView($('view'), { host, onPick: ui.picked, onSeen: (up) => { ui.seen(up); doze(up); }, onError: (e) => ui.blind(e), probe: window.gogglesProbe });
     } catch (e) { dead = String(e); console.error(e); }
     if (!view) dead ||= 'no WebGL 2';
     else {
@@ -65,8 +65,13 @@ function goggles() {
     } catch (e) { if (mine === turn) ui.cannot(e.why || 'busy'); }
   }
 
-  // the screen stays on while the camera does
-  const wake = () => { if (camera && !document.hidden) { lock?.then((l) => l?.release()); lock = navigator.wakeLock?.request('screen').catch(() => null); } };
+  // the screen stays on while there are lamps to look at, and three minutes more
+  let stood = 0, dozing = false;
+  const free = () => { lock?.then((l) => l?.release()); lock = null; };
+  const wake = () => { if (camera && !document.hidden) { free(); lock = navigator.wakeLock?.request('screen').catch(() => null); stood = performance.now(); dozing = false; } };
+  const doze = (up) => {
+    if (up.length) { if (dozing) wake(); stood = performance.now(); } else if (!dozing && performance.now() - stood > 180_000) { dozing = true; free(); }
+  };
   document.addEventListener('visibilitychange', wake);
   $('view').addEventListener('click', (e) => { if (!$('view').dataset.dragged) view?.tap(e.clientX, e.clientY); });
 

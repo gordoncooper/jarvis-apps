@@ -4,7 +4,7 @@
 //   createRates()            GET /stats: counters in, rates out (every 15 seconds)
 //   join(rates, cluster)     the machines, as the page draws them
 //
-// Nothing is made up: a number that wasn't read is null, and a machine whose kubelet gave no counters is 'silent'.
+// Nothing is made up: a number that wasn't read is null, and a machine whose kubelet gives no counters is 'silent'.
 
 // Interfaces made in software: a cluster's own, and bridges, bonds and VLANs, whose bytes the port below them counts too.
 const VIRTUAL = /^(lo$|flannel|cni|veth|docker|tailscale|kube-ipvs|cilium|wg|virbr|br|bond|cali|tun|tap|dummy)|[.@]/;
@@ -101,25 +101,29 @@ export function createRates() {
 
 /**
  * The machines: [{ name, state, cordoned, heard, silentFor, cores, memBytes, cpu, mem, rx, tx, gpus, pods, own }].
- *   state      'ready' | 'notready' | 'silent' (its kubelet gave no counters: everything below is what was last read)
+ *   state      'ready' | 'notready' | 'silent' (its kubelet gave no counters twice: everything below is what was last read)
  *   cpu, mem   of the whole machine, 0 to 1; rx, tx in bytes a second; null when not read
  *   late       set by the page's reader: seconds since cluster-read last had news of any of them, or 0
+ *   told       how many seconds old the list is that says Ready, GPUs and pods, for a machine and for each of its pods
  *   own        memory the machine uses outside its pods, 0 to 1
- *   pods       [{ key, ns, name, app, cores, mem, rx, tx, shared, restarts, ready, trouble, told, gpu }], largest first;
- *              told is how many seconds old the news of its trouble is
+ *   pods       [{ key, ns, name, app, cores, mem, rx, tx, shared, restarts, ready, trouble, told, gpu }], largest first
  */
 export function join(rates, cluster) {
-  const by = {}, known = cluster?.pods || {};
+  const by = {}, known = cluster?.pods || {}, told = cluster?.at ? Math.max(0, rates.t - cluster.at) : 0;
   for (const [key, p] of rates.pods) (by[p.node] ??= {})[key] = p.read;
-  for (const [key, p] of Object.entries(known)) if (rates.nodes.has(p.node) && !(by[p.node] && key in by[p.node]) && (p.trouble || rates.nodes.get(p.node).answered === false)) (by[p.node] ??= {})[key] = null;
+  // listed and not measured: it can't start, or its machine is silent. One that is measured elsewhere has moved since
+  for (const [key, p] of Object.entries(known)) if (rates.nodes.has(p.node) && !rates.pods.has(key) && (p.trouble || rates.nodes.get(p.node).answered === false)) (by[p.node] ??= {})[key] = null;
   return [...rates.nodes].map(([name, n]) => {
-    const r = n.read, silent = !n.answered;
+    // a busy kubelet may miss one of cluster-read's questions: that is no news, and two are
+    const r = n.read, silent = !n.answered && (n.heard == null || rates.t - n.heard > 1.5 * rates.every);
     const pods = Object.entries(by[name] || {}).map(([key, p]) => {
-      const k = known[key], [ns, ...rest] = key.split('/');
+      const k = known[key], [ns, ...rest] = key.split('/'), own = k && !k.shared, started = k?.trouble === 'Pending' && p?.mem;
       return {
-        key, ns, name: rest.join('/'), app: k?.app || ns.replace(/^app-/, ''), cores: p?.cores ?? null, mem: p?.mem ?? null, rx: k?.shared ? null : p?.rxRate ?? null, tx: k?.shared ? null : p?.txRate ?? null, shared: !!k?.shared,
-        // one that uses memory has started since
-        restarts: k?.restarts ?? null, ready: k ? k.ready : null, trouble: k?.trouble === 'Pending' && p?.mem ? '' : k?.trouble || '', told: cluster?.at ? Math.max(0, rates.t - cluster.at) : 0, gpu: false,
+        key, ns, name: rest.join('/'), app: k?.app || ns.replace(/^app-/, ''), cores: p?.cores ?? null, mem: p?.mem ?? null,
+        // until the list has it, nobody knows whether it is the machine's own traffic
+        rx: own ? p?.rxRate ?? null : null, tx: own ? p?.txRate ?? null : null, shared: !!k?.shared,
+        // one that uses memory has started since, and whether it is Ready by now isn't known
+        restarts: k?.restarts ?? null, ready: k && !started ? k.ready : null, trouble: started ? '' : k?.trouble || '', told, gpu: false,
       };
     }).sort((a, b) => (b.mem || 0) - (a.mem || 0) || (a.key < b.key ? -1 : 1));
     // claims say which card is taken; without /cluster only that there is one
@@ -128,7 +132,7 @@ export function join(rates, cluster) {
     for (const g of gpus) { const p = pods.find((q) => q.key === g.by); if (p) p.gpu = true; }
     const inPods = pods.reduce((s, p) => s + (p.mem || 0), 0), share = (v, all) => (v != null && all ? Math.min(1, Math.max(0, v / all)) : null);
     return {
-      name, state: silent ? 'silent' : n.ready ? 'ready' : 'notready', cordoned: !!cluster?.nodes[name]?.cordoned,
+      name, state: silent ? 'silent' : n.ready ? 'ready' : 'notready', cordoned: !!cluster?.nodes[name]?.cordoned, told,
       heard: n.heard, silentFor: silent ? rates.t - (n.heard ?? n.first) : 0, everHeard: n.heard != null,
       cores: n.cores, memBytes: n.memBytes, cpu: share(r?.cores, n.cores), mem: share(r?.mem, n.memBytes), rx: r?.rxRate ?? null, tx: r?.txRate ?? null,
       own: r?.mem != null && n.memBytes ? Math.max(0, (r.mem - inPods) / n.memBytes) : null, gpus, pods,

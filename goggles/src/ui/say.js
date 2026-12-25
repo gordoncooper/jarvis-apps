@@ -15,8 +15,10 @@ export const since = (n) => (n.silentFor ? `for ${n.everHeard ? '' : 'over '}${a
 export function state(n) {
   if (n.state === 'silent') return `Not answering ${since(n)}`.trim();
   if (n.late) return `No reading for ${ago(n.late)}`;
-  return (n.state === 'notready' ? 'Not ready' : 'Ready') + (n.cordoned ? ', cordoned' : '');
+  return (n.state === 'notready' ? `Not ready${then(n.told)}` : 'Ready') + (n.cordoned ? ', cordoned' : '');
 }
+/** How old bad news is, once it could have changed. */
+export const then = (told) => (told > 45 ? `, ${ago(told)} ago` : '');
 /** Do we hear from it? If not, its lamp is off and what there is to say about it is old. */
 export const quiet = (n) => n.state === 'silent' || n.late > 0;
 /** What to call a pod: its app, or where one app has several here, their own names without the part a controller made up. */

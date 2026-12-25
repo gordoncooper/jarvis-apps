@@ -30,7 +30,7 @@ export function createLampOf() {
       on += (full * lit - on) * ease;
       load += (Math.sqrt(node.cpu ?? 0) - load) * ease;
       const net = (v) => (v ? clamp(Math.log10((v * 8) / 1e4) / 5, 0.04, 1) : 0);
-      return { blobs: node.state ? wax.list(yaw) : [], pool: node.state ? wax.pool : 0, on, load, yaw, alpha, pick, words, time: t, gpu: !node.gpus?.length ? 0 : node.gpus.some((g) => g.taken) ? 2 : 1, net: alive ? [net(node.rx), net(node.tx)] : [0, 0] };
+      return { blobs: node.state ? wax.list(yaw) : [], pool: node.state ? wax.pool : 0, on, load, yaw, alpha, pick, words, time: t, gpu: node.gpus?.some((g) => g.taken) ? 2 : node.gpus?.some((g) => g.taken === false) ? 1 : 0, net: alive ? [net(node.rx), net(node.tx)] : [0, 0] };
     },
     get node() { return node; },
   };
@@ -100,7 +100,8 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
       k.lamp.set(node);
       if (k.melt && now >= k.born) { k.lamp.cool(); k.melt = false; }
       const lit = clamp((now - k.born) / 700, 0, 1), grow = 1 - (1 - clamp((now - k.born) / 320, 0, 1)) ** 3;
-      // as large as the box is, but never too small to read, unless it would hide its neighbours, nor too tall for the screen
+      // as large as the box is, but never too small to read, nor too tall for the screen. From far off the one the phone
+      // points at then covers a part of its neighbours, and the others give each other more room
       const apart = Math.min(...list.map((o) => (o.c === c ? Infinity : Math.hypot(o.c.x - c.x, o.c.y - c.y)))) * scale / r, least = mix(clamp(0.9 * apart, 42, 54), clamp(1.25 * apart, 62, 84), k.near);
       k.least += (least - k.least) * (1 - Math.exp(-dt / 0.25));
       const px = Math.min(Math.max(c.size * scale, k.least * r), Math.max(most, 54 * r)) * mix(0.6, 1, grow);
@@ -136,7 +137,7 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
 
   return {
     gl, watcher, eye,
-    set source(s) { source = s; seenAt = 0; }, get source() { return source; },
+    set source(s) { source = s; seenAt = 0; watcher.forget(); }, get source() { return source; },
     start() { if (!raf) { prev = performance.now(); raf = requestAnimationFrame(frame); } },
     pause() { cancelAnimationFrame(raf); raf = 0; },
     setMachines(list) {

@@ -88,10 +88,15 @@ dd { margin: 0; white-space: pre-line; font-weight: 700; font-variant-numeric: t
 .ask { max-width: 190mm; margin: 0 auto; padding: 28px 18px; }
 .ask h1 { font-size: 42px; margin-bottom: 6px; }
 .ask .plain { color: var(--cream); }
+.far { margin-top: 14px; }
+.far select { font: inherit; font-weight: 700; color: inherit; background: #fff; border: 1px solid #a99fb4; border-radius: 10px; padding: 8px 10px; }
+.ask details { margin-top: 10px; }
+.ask details p { margin-top: 6px; }
+.ask summary { padding: 8px 0; font-weight: 650; cursor: pointer; }
 .tag { width: 190mm; margin: 0 auto 24px; padding: 10mm 0; background: #fff; text-align: center; }
 .cut { display: inline-block; padding: 0 0 5mm; border: .3mm dashed #999; }
 .cut svg { display: block; fill: #000; }
-.who { font: 400 11mm/1 Righteous, system-ui, sans-serif; margin: -4mm auto 0; padding: 0 6mm; max-width: 150mm; overflow-wrap: anywhere; }
+.who { font: 400 11mm/1 Righteous, system-ui, sans-serif; margin: -.36em auto 0; overflow-wrap: anywhere; }
 .about { max-width: 150mm; margin: 7mm auto 0; font-size: 4mm; text-align: left; }
 .about p + p { margin-top: 2.5mm; }
 .rule span { display: block; width: 100mm; height: 2.5mm; margin-bottom: 1mm; border: solid #17111d; border-width: 0 .3mm .3mm; }
@@ -100,7 +105,7 @@ dd { margin: 0; white-space: pre-line; font-weight: 700; font-variant-numeric: t
   .tag { width: auto; padding: 22px 18px; }
   .cut { max-width: 100%; }
   .cut svg { width: 100% !important; height: auto !important; }
-  .who { font-size: 28px; margin-top: 0; padding-bottom: 8px; }
+  .who { font-size: 28px !important; max-width: 100% !important; margin-top: 0; padding-bottom: 8px; }
   .about { font-size: 16px; margin-top: 18px; }
   .rule { display: none; }
 }

@@ -2,22 +2,39 @@
 //
 //   npm i --no-save playwright && node goggles/test/browser.mjs [folder for screenshots]
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { sampleItems, sampleStats } from '../src/data/sample.js';
+import { readCodes } from '../src/track/reader.js';
+import { prepareZXingModule } from '../src/vendor/zxing-wasm/reader/index.js';
 import { serve } from './serve.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright'), shots = process.argv[2];
 const browser = await chromium.launch({ args: ['--use-fake-device-for-media-stream', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const wasm = fs.readFileSync(new URL('../src/vendor/zxing-wasm/zxing_reader.wasm', import.meta.url));
+prepareZXingModule({ overrides: { wasmBinary: wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.length) } });
 let failed = 0;
 
-async function way(name, { url = '/', api, size = [390, 844], init, dpr = 1 }, walk) {
+/** A camera, and a page that can be hidden, both in our hands. */
+const FAKE = () => {
+  const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), tracks = (window.tracks = []), locks = (window.locks = []);
+  setInterval(() => c.getContext('2d').fillRect(0, 0, 64, 64), 50);
+  navigator.mediaDevices.getUserMedia = async () => { await new Promise((ok) => setTimeout(ok, location.hash === '#slow' ? 3000 : 300)); const s = c.captureStream(20); tracks.push(...s.getTracks()); return s; };
+  Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => { const l = { on: true, async release() { this.on = false; } }; locks.push(l); return l; } } });
+  let hidden = false;
+  Object.defineProperty(document, 'hidden', { get: () => hidden });
+  window.hide = (v) => { hidden = v; document.dispatchEvent(new Event('visibilitychange')); };
+};
+
+async function way(name, { url = '/', api, size = [390, 844], init, dpr = 1, block, expect }, walk) {
   const site = await serve(0, { api }), wrong = [], page = await (await browser.newContext({ viewport: { width: size[0], height: size[1] }, deviceScaleFactor: dpr, hasTouch: true })).newPage();
   page.on('pageerror', (e) => wrong.push(e.message));
-  page.on('console', (m) => m.type() === 'error' && !/status of (404|50\d)/.test(m.text()) && wrong.push(m.text()));
+  page.on('console', (m) => m.type() === 'error' && !/status of (404|50\d)/.test(m.text()) && !expect?.test(m.text()) && wrong.push(m.text()));
   page.on('request', (r) => { if (!/^(blob|data):/.test(r.url()) && !r.url().startsWith(site.url)) wrong.push(`asked ${r.url()}`); });
   await page.addInitScript(() => { window.gogglesProbe = (o) => { window.last = o; }; });
   if (init) await page.addInitScript(init);
+  if (block) await page.route(block, (r) => r.abort());
   try {
     await page.goto(site.url + url);
     await walk({ page, see: (text, timeout = 15_000) => page.getByText(text, { exact: false }).first().waitFor({ timeout }), shot: async (n) => shots && page.screenshot({ path: path.join(shots, `${n}.png`) }), lamps: (n) => page.waitForFunction((k) => window.last?.shown.filter((s) => s.look.on > 0.95 || s.node.state === 'silent').length >= k, n, { timeout: 60_000 }) });
@@ -74,18 +91,38 @@ await way('the list changes under a finger and keeps what it holds', { url: '/?s
   await page.keyboard.press('Escape');
   assert.ok(await held.evaluate((e) => document.activeElement === e), 'and back again');
 });
-await way('leaving for the list turns the camera and the wake lock off, also while it is being asked for', { init: () => {
-  const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), tracks = (window.tracks = []), locks = (window.locks = []);
-  setInterval(() => c.getContext('2d').fillRect(0, 0, 64, 64), 50);
-  navigator.mediaDevices.getUserMedia = async () => { await new Promise((ok) => setTimeout(ok, 300)); const s = c.captureStream(20); tracks.push(...s.getTracks()); return s; };
-  Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => { const l = { on: true, async release() { this.on = false; } }; locks.push(l); return l; } } });
-} }, async ({ page }) => {
+await way('leaving for the list turns the camera and the wake lock off, also while it is being asked for', { init: FAKE }, async ({ page }) => {
   await page.waitForFunction(() => document.body.dataset.mode === 'on' && window.locks.length);
   await page.getByRole('button', { name: 'List' }).click();
   await page.getByRole('button', { name: 'Open the camera' }).click();
   await page.evaluate(() => { location.hash = '#node=node2'; });
   await page.waitForTimeout(1200);
   assert.deepEqual(await page.evaluate(() => [document.body.dataset.mode, window.tracks.map((t) => t.readyState), window.locks.map((l) => l.on)]), ['list', ['ended', 'ended'], [false]]);
+});
+await way('behind another page for a minute, it lets go of the camera, and has it again when it comes back', { init: FAKE }, async ({ page }) => {
+  await page.waitForFunction(() => document.body.dataset.mode === 'on');
+  await page.clock.install();
+  await page.evaluate(() => window.hide(true));
+  await page.clock.runFor(50_000);
+  assert.deepEqual(await page.evaluate(() => window.tracks.map((t) => t.readyState)), ['live']);
+  await page.clock.runFor(15_000);
+  assert.deepEqual(await page.evaluate(() => window.tracks.map((t) => t.readyState)), ['ended']);
+  await page.evaluate(() => window.hide(false));
+  await page.clock.runFor(1000);
+  await page.waitForFunction(() => window.tracks.length === 2 && window.tracks[1].readyState === 'live');
+});
+await way('back from the list, no lamp stands where one was before', { url: '/?source=sample' }, async ({ page, lamps }) => {
+  await lamps(2);
+  await page.getByRole('button', { name: 'List' }).click();
+  await page.evaluate(() => { window.gogglesProbe = null; window.last.watcher.stop(); });     // from here on nothing is read
+  await page.getByRole('button', { name: 'Look at the shelf' }).click();
+  await page.waitForTimeout(400);
+  assert.equal(await page.evaluate(() => window.last.watcher.tracker.list().length), 0);
+});
+await way("a code reader that doesn't load says so, and doesn't send anyone looking for codes", { url: '/#slow', init: FAKE, block: '**/zxing_reader.wasm', expect: /wasm|abort|instantiat|ERR_FAILED|fetch/i }, async ({ page, see }) => {
+  await see('The code reader didn’t load');
+  await page.waitForTimeout(2500);
+  assert.equal(await page.locator('.tip').innerText(), 'The code reader didn’t load.Try again');
 });
 await way('an old code says its machine is gone', { url: '/#node=node9' }, async ({ see }) => { await see('There is no node9 in this cluster'); });
 await way('no camera allowed: how to turn it on, and the list', { init: () => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; } }, async ({ page, see }) => {
@@ -106,10 +143,26 @@ await way("cluster-read goes quiet: the lamps burn low, and say since when", { a
 await way('the codes, a page for each machine', { url: '/tags', size: [900, 1100] }, async ({ page, see, shot }) => {
   await see('5 machines, a page each');
   assert.equal(await page.locator('.tag').count(), 5);
-  assert.match(await page.locator('.tag').first().innerText(), /119 mm wide, 4\.1 mm a square[\s\S]*to 2 m, up to 45°/);
+  assert.match(await page.locator('.tag').first().innerText(), /119 mm wide, 4\.1 mm a square[\s\S]*to 2\sm, up to 45°/);
   await page.evaluate(() => document.fonts.ready);
   await shot('tags');
+  /** What the page's own reader makes of the first sheet, and how wide its code is in mm. */
+  const read = async () => {
+    const png = (await page.locator('.tag .cut').first().screenshot()).toString('base64');
+    const { w, h, grey } = await page.evaluate(async (b) => {
+      const im = await createImageBitmap(new Blob([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))])), c = new OffscreenCanvas(im.width, im.height).getContext('2d');
+      c.drawImage(im, 0, 0);
+      return { w: im.width, h: im.height, grey: [...c.getImageData(0, 0, im.width, im.height).data].filter((_, i) => i % 4 === 1) };
+    }, png), [f] = await readCodes(Uint8Array.from(grey), w, h);
+    return [f?.text, f && Math.round((Math.hypot(f.corners[1][0] - f.corners[0][0], f.corners[1][1] - f.corners[0][1]) / 96) * 25.4)];
+  };
+  assert.deepEqual(await read(), [`https://${new URL(page.url()).host}/#node=node1`, 119]);
   for (const format of ['Letter', 'A4']) assert.equal((await page.pdf({ format })).toString('latin1').match(/\/Type\s*\/Page\b/g).length, 5, `${format}: one page each`);
+  await page.getByLabel('Read them from up to').selectOption('1');
+  assert.match(await page.locator('.tag').first().innerText(), /78 mm wide, and tape[\s\S]*61 mm wide, 2\.1 mm a square[\s\S]*to 1\sm/);
+  assert.equal((await read())[1], 61);
+  await page.getByText('When a phone warns about this page').click();
+  await see('Certificate Trust Settings');
 });
 await browser.close();
 process.exitCode = failed ? 1 : 0;

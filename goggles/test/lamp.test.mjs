@@ -5,6 +5,7 @@ import { AREA, BLOBS, GLASS, glassAt } from '../src/gfx/shape.js';
 import { ANGLE, codeOf, codeText, NEED, REACH, SEEN, squareFor } from '../src/ui/codes.js';
 import { ago, bytes, cores, gpu, label, percent, quiet, speed, state } from '../src/ui/say.js';
 import { nodeOf } from '../src/data/cluster.js';
+import { createLampOf } from '../src/view.js';
 
 const pod = (key, mem, used, o = {}) => ({ key, name: key, app: key, mem, cores: used, ready: true, trouble: '', gpu: false, ...o });
 const node = (pods, o = {}) => ({ name: 'a', state: 'ready', cores: 8, memBytes: 32e9, own: 0.05, pods, ...o });
@@ -39,6 +40,16 @@ test('a silent machine is still, and has no heat', () => {
   const a = at(w, 'a').y;
   for (let i = 600; i < 900; i++) w.step(i / 30, 1 / 30);
   assert.ok(Math.abs(at(w, 'a').y - a) < 1e-3 && at(w, 'a').heat === 0);
+});
+
+test('the light in the cap is on for a GPU that is held, off for a free one, and not there before anyone knows', () => {
+  const light = (...taken) => { const l = createLampOf(); l.set(node([], { gpus: taken.map((t) => ({ taken: t })) })); return l.look(0, 0.1, {}).gpu; };
+  assert.deepEqual([light(), light(null), light(false), light(true), light(false, true)], [0, 0, 1, 2, 2]);
+});
+
+test('a lamp is lit when its machine answers, low when nobody has news, and off when it is silent', () => {
+  const on = (o) => { const l = createLampOf(); l.set(node([], o)); let v; for (let i = 0; i < 90; i++) v = l.look(i / 30, 1 / 30, {}).on; return Math.round(v * 100) / 100; };
+  assert.deepEqual([on({}), on({ state: 'notready' }), on({ late: 90 }), on({ state: 'silent' }), on({ state: 'silent', late: 90 })], [1, 1, 0.45, 0, 0]);
 });
 
 test('a pod that ends melts away, and a sick one is only a skin', () => {

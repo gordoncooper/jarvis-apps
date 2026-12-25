@@ -32,7 +32,8 @@ data:
       # What the page reads from the cluster, and nothing else, from whatever provides the need.
       location ~ ^/api/(cluster|stats|stats/history)$ {
         set $upstream http://${need_cluster:=cluster.invalid};
-        rewrite ^/api/(.*)$ /$1 break;
+        # and not ?refresh=1, which would have it read the whole cluster anew
+        rewrite ^/api/(.*)$ /$1? break;
         proxy_pass $upstream;
         proxy_http_version 1.1;
         proxy_set_header Connection "";

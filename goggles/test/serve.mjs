@@ -28,7 +28,7 @@ export function serve(port = 0, { api = null } = {}) {
   const s = http.createServer(answer);
   return new Promise((ok) => s.listen(port, '127.0.0.1', () => ok({ url: `http://localhost:${s.address().port}`, close: () => s.close() })));
 }
-// the same line as in deploy/goggles.yaml
-export const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+/** The policy the app ships. */
+export const CSP = /Content-Security-Policy "([^"]+)"/.exec(fs.readFileSync(new URL('../deploy/goggles.yaml', import.meta.url), 'utf8'))[1];
 
 if (process.argv[1] === import.meta.filename) console.log(`${(await serve(Number(process.argv[2]) || 8000)).url}/?source=sample`);

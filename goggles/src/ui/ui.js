@@ -2,16 +2,12 @@
 import { createLampOf, hit } from '../view.js';
 import { heatOf } from '../gfx/wax.js';
 import { BASE, BLOBS, CAP, GLASS } from '../gfx/shape.js';
-import { ago, bytes, cores, label, percent, quiet, speed, state, why } from './say.js';
+import { ago, bytes, cores, label, percent, quiet, speed, state, then, why } from './say.js';
 import { h, renew } from './dom.js';
+import { how, trust } from './trust.js';
 
-const IPHONE = /iP(hone|ad|od)/.test(navigator.userAgent), ANDROID = /Android/.test(navigator.userAgent);
-const how = (iphone, android) => [!ANDROID && h('p', null, h('b', null, 'iPhone: '), iphone), !IPHONE && h('p', null, h('b', null, 'Android: '), android)];
 const HELP = {
-  untrusted: ['This phone doesn’t trust this page yet, so there’s no camera', () => [
-    h('p', null, 'Your cluster signs its own pages, and each phone has to accept that once. Send it ', h('code', null, 'ca.crt'), ' from your env’s folder, then:'),
-    ...how('open it in Safari or Mail and allow the profile. In Settings, tap Profile Downloaded and install it. Then General, About, Certificate Trust Settings: turn it on there too.', 'Settings, Security, Encryption & credentials, Install a certificate, CA certificate, and pick the file. The names differ a little between makers.'),
-    h('p', null, `Then open https://${location.host} again.`)]],
+  untrusted: ['This phone doesn’t trust this page yet, so there’s no camera', trust],
   refused: ['The camera is off for this page', () => how('tap the button beside the address, then Website Settings, and set Camera to Allow.', 'tap the icon before the address, then Permissions, and allow the camera. If it isn’t there: Settings, Apps, Chrome, Permissions, Camera.')],
   none: ['No camera here', () => [h('p', null, 'Open this page on a phone to see the machines through it.')]],
   busy: ['The camera didn’t start', () => [h('p', null, 'Another app may be using it. Close that one and try again.')]],
@@ -22,7 +18,7 @@ const LEGEND = 'Each blob is a pod. Bigger holds more memory, hotter and higher 
 const swatch = (v) => { const stops = [[0, [92, 33, 219]], [0.38, [237, 33, 128]], [0.7, [255, 102, 26]], [1, [255, 219, 97]]], i = Math.max(1, stops.findIndex(([s]) => s >= v)), [[a, p], [b, q]] = [stops[i - 1], stops[i]], k = (v - a) / (b - a); return `rgb(${p.map((c, j) => Math.round(c + (q[j] - c) * k)).join()})`; };
 
 export function createUi(root, { sample, look, leave, pick }) {
-  let machines = null, mode = 'welcome', chosen = null, view = null, seen = false, empty = 0, raf = 0, told = false, first = null, from = null;
+  let machines = null, mode = 'welcome', chosen = null, view = null, seen = false, empty = 0, raf = 0, told = false, blind = false, first = null, from = null;
   const cards = new Map(), paper = sample ? '/tags?source=sample' : '/tags';
 
   const greeting = h('canvas', { 'aria-hidden': 'true' });
@@ -42,7 +38,7 @@ export function createUi(root, { sample, look, leave, pick }) {
   const fact = (name, value) => h('div', null, h('dt', null, name), h('dd', null, value));
   function pod(n, p) {
     const part = p.mem != null && n.memBytes ? `, ${percent(p.mem / n.memBytes)} of ${n.name}` : '', bad = p.trouble || (p.ready === false ? 'Not ready' : '');
-    return [h('h2', null, p.app), h('p.sub', null, `${p.name} in ${p.ns}`), bad && h('p.bad', null, p.told > 45 ? `${bad}, ${ago(p.told)} ago` : bad), p.gpu && h('p.good', null, 'Holds the GPU'),
+    return [h('h2', null, p.app), h('p.sub', null, `${p.name} in ${p.ns}`), bad && h('p.bad', null, bad + then(p.told)), p.gpu && h('p.good', null, 'Holds the GPU'),
       h('dl', null, fact('Memory', bytes(p.mem) + part), fact('CPU', p.cores != null && n.cores ? `${cores(p.cores).replace(/ cores$/, '')} of ${n.cores} cores` : cores(p.cores)),
         fact('Restarts', p.restarts == null ? 'not read yet' : String(p.restarts)), fact('Network', p.shared ? 'the machine’s own' : `↓ ${speed(p.rx)}\n↑ ${speed(p.tx)}`)),
       quiet(n) && h('p.sub', null, 'This is what was last read.')];
@@ -64,7 +60,7 @@ export function createUi(root, { sample, look, leave, pick }) {
     sheet.hidden = !n;
     if (!n) return;
     const pods = rest ? n.pods.slice(BLOBS - 1) : n.pods;
-    const body = p ? pod(n, p) : chosen.key && !rest ? [h('h2', null, chosen.key.split('/')[1]), h('p.sub', null, `It is gone from ${n.name}.`)]
+    const body = p ? pod(n, p) : chosen.key && !rest ? [h('h2', null, chosen.key.split('/')[1]), h('p.sub', null, `${n.name} no longer reports it.`)]
       : [h('h2', null, n.name), h('p.sub', null, `${state(n)}. ${rest ? `${pods.length} small pods, drawn as one` : `${pods.length} ${pods.length === 1 ? 'pod' : 'pods'}`}`), h('div.pods', null, pods.map((q) => line(n, q)))];
     renew(sheet, h('button.shut', { onclick: () => choose(null), 'aria-label': 'Close' }, '×'), body);
   }
@@ -142,12 +138,13 @@ export function createUi(root, { sample, look, leave, pick }) {
   return {
     set view(v) { view = v; },
     waiting() { if (mode !== 'on') { show('welcome'); animate(); } },
-    on() { show('on'); seen = false; empty = performance.now(); say(); },
+    on() { show('on'); seen = false; empty = performance.now(); hint(); },
     cannot: (reason) => list(reason),
     /** One machine, asked for by its code. */
     node(name) { first = name; list(); go(); },
     data(m, error) {
-      const once = !machines && m, text = error && !m ? why(error) : error && m.some((n) => n.late) ? `No news from the cluster. ${why(error)}` : '';
+      const once = !machines && m, old = Math.max(0, ...(m || []).map((n) => n.told));
+      const text = error && !m ? why(error) : error && m.some((n) => n.late) ? `No news from the cluster. ${why(error)}` : old > 420 ? `Ready, GPUs and the list of pods are from ${ago(old)} ago: cluster-read can’t renew them.` : '';
       machines = m;
       news.hidden = !text;
       if (news.textContent !== text) news.textContent = text;
@@ -157,7 +154,7 @@ export function createUi(root, { sample, look, leave, pick }) {
     picked(n, key) { choose(n?.state ? { node: n.name, key } : null); },
     /** Every drawn picture: which lamps are up. */
     seen(up) {
-      if (mode !== 'on') return;
+      if (mode !== 'on' || blind) return;
       const now = performance.now(), quietFor = now - empty;
       if (up.length) {
         empty = now;
@@ -166,8 +163,10 @@ export function createUi(root, { sample, look, leave, pick }) {
       } else if (quietFor > 7000 && !tip.childElementCount) say(POINT, h('a', { href: paper }, 'Print the codes'));
       else if (quietFor > 1200 && !tip.childNodes.length) say(POINT);
     },
-    trouble(e) { console.error(e); },
+    /** The code reader didn't start: without it no lamp will ever stand. */
+    blind(e) { console.error(e); blind = true; hint(); },
   };
   function say(...what) { tip.replaceChildren(...what); }
+  function hint() { if (blind) say('The code reader didn’t load.', h('a', { href: location.href, onclick: () => location.reload() }, 'Try again')); else say(); }
 }
 const POINT = 'Point at the code on a machine';

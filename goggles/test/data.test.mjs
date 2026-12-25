@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createRates, join, nodeOf, readCluster } from '../src/data/cluster.js';
 import { sampleItems, sampleStats } from '../src/data/sample.js';
+import { state } from '../src/ui/say.js';
 
 const T = 1_800_000_000, at = (s) => new Date((T + s) * 1000).toISOString();
 const node = (o = {}) => ({ ready: true, cores: 4, memBytes: 16e9, gpus: [], ...o });
 const read = (s, cpu, o = {}) => ({ cpuTime: at(s), cpuNanoSeconds: cpu * 1e9, memWorkingSetBytes: 4e9, interfaces: [{ name: 'eno1', rxBytes: 1000 * s, txBytes: 500 * s }], ...o });
 const one = (r, c) => join(r, c)[0];
+/** A list of pods read at `t`: { 'ns/name': { node, hostNetwork, phase, ready } }. */
+const listed = (pods, t = T) => readCluster([...Object.entries(pods).map(([key, p]) => ({ kind: 'Pod', metadata: { namespace: key.split('/')[0], name: key.split('/')[1] }, spec: { nodeName: p.node || 'a', hostNetwork: p.hostNetwork }, status: { phase: p.phase || 'Running', conditions: [{ type: 'Ready', status: p.ready === false ? 'False' : 'True' }] } }))], t);
 
 test('rates come from two readings and the time between them', () => {
   const r = createRates();
@@ -20,7 +23,7 @@ test('rates come from two readings and the time between them', () => {
   assert.equal(one(r).rx, 1000);
   assert.equal(one(r).tx, 500);
   assert.equal(one(r).pods[0].cores, 0.5);
-  assert.equal(one(r).pods[0].rx, 200);
+  assert.equal(one(r, listed({ 'x/p': {} })).pods[0].rx, 200);
   assert.equal(one(r).own, 0.1875, 'what the machine uses beside its pods');
 });
 
@@ -37,7 +40,7 @@ test('steady traffic reads as steady, though kubelet and answers keep different 
     while (next <= i * 15) { measured = next; next += 10 + ((i * 7) % 11); }
     const n = 12.5e6 * measured;
     r.push({ t: T + i * 15, nodes: { a: node(read(measured, measured, { interfaces: [{ name: 'eno1', rxBytes: n, txBytes: n }] })) }, pods: { 'x/p': { node: 'a', cpuTime: at(measured), cpuNanoSeconds: 0, memWorkingSetBytes: 1, rxBytes: n, txBytes: 0 } } });
-    if (i > 5) { seen.push(one(r).rx); pod.push(one(r).pods[0].rx); }
+    if (i > 5) { seen.push(one(r).rx); pod.push(one(r, listed({ 'x/p': {} })).pods[0].rx); }
   }
   for (const v of seen) assert.ok(Math.abs(v / 12.5e6 - 1) < 0.01, `${v}`);
   for (const v of pod) assert.ok(Math.abs(v / 12.5e6 - 1) < 0.35, `${v}`);
@@ -78,6 +81,22 @@ test('a machine that stops answering is silent, not idle', () => {
   assert.equal(join(r)[0].pods.length, 0);
 });
 
+test('one question missed is no news, and two are', () => {
+  const r = createRates(), pods = { 'x/p': { node: 'a', cpuTime: at(0), cpuNanoSeconds: 0, memWorkingSetBytes: 1e9 } };
+  r.push({ t: T, nodes: { a: node(read(0, 0)) }, pods });
+  r.push({ t: T + 15, nodes: { a: node() }, pods: {} });
+  assert.deepEqual([one(r).state, one(r).mem, one(r).pods.length], ['ready', 0.25, 1]);
+  r.push({ t: T + 30, nodes: { a: node() }, pods: {} });
+  assert.deepEqual([one(r).state, one(r).silentFor], ['silent', 30]);
+});
+
+test("a machine's Ready is as old as the list it stands in", () => {
+  const r = createRates();
+  r.push({ t: T, nodes: { a: node({ ...read(0, 0), ready: false }) }, pods: {} });
+  assert.equal(state(one(r, listed({}, T - 10))), 'Not ready');
+  assert.equal(state(one(r, listed({}, T - 240))), 'Not ready, 4 min ago');
+});
+
 test('one never heard from says so', () => {
   const r = createRates();
   r.push({ t: T, nodes: { a: node({ ready: false }) }, pods: {} });
@@ -91,9 +110,23 @@ test('what the list of pods says gives way to what the kubelet saw since', () =>
   r.push({ t: T, nodes: { a: node(read(0, 0)) }, pods: { 'x/late': { node: 'a', memWorkingSetBytes: 5 }, 'x/host': { node: 'a', memWorkingSetBytes: 4, rxBytes: 0, txBytes: 0 } } });
   r.push({ t: T + 15, nodes: { a: node(read(15, 0)) }, pods: { 'x/late': { node: 'a', memWorkingSetBytes: 5 }, 'x/host': { node: 'a', memWorkingSetBytes: 4, rxBytes: 9e9, txBytes: 9e9 } } });
   const c = readCluster([pod('late', { phase: 'Pending' }), pod('host', { phase: 'Running' }, { hostNetwork: true }), pod('stuck', { phase: 'Running', containerStatuses: [{ restartCount: 9, state: { waiting: { reason: 'CrashLoopBackOff' } } }] })], T - 285), p = Object.fromEntries(one(r, c).pods.map((q) => [q.name, q]));
-  assert.equal(p.late.trouble, '', 'it uses memory, so it has started');
+  assert.deepEqual([p.late.trouble, p.late.ready], ['', null], 'it uses memory, so it has started, and may be Ready by now');
   assert.deepEqual([p.host.rx, p.host.shared], [null, true], "the machine's traffic is not the pod's");
   assert.deepEqual([p.stuck.trouble, p.stuck.told, p.stuck.mem], ['CrashLoopBackOff', 300, null]);
+});
+
+test('a pod too new for the list may be on the network of the machine, so its traffic is not said', () => {
+  const r = createRates(), pods = (n) => ({ 'x/p': { node: 'a', memWorkingSetBytes: 1, rxBytes: n, txBytes: n } });
+  r.push({ t: T, nodes: { a: node(read(0, 0)) }, pods: pods(0) });
+  r.push({ t: T + 15, nodes: { a: node(read(15, 0)) }, pods: pods(9e9) });
+  for (const c of [null, listed({})]) assert.deepEqual([one(r, c).pods[0].rx, one(r, c).pods[0].tx], [null, null]);
+});
+
+test('a pod that moved is on one machine, though the list has not heard of it', () => {
+  const r = createRates(), db = (n) => ({ 'x/db-0': { node: n, memWorkingSetBytes: 1e9 } });
+  r.push({ t: T, nodes: { a: node(read(0, 0)), b: node(read(0, 0)) }, pods: db('a') });
+  r.push({ t: T + 60, nodes: { a: node(), b: node(read(60, 0)) }, pods: db('b') });
+  assert.deepEqual(join(r, listed({ 'x/db-0': { node: 'a' } })).map((n) => [n.name, n.state, n.pods.length]), [['a', 'silent', 0], ['b', 'ready', 1]]);
 });
 
 test("only the machine's own port counts as its traffic", () => {
