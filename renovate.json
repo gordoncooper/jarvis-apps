@@ -36,12 +36,12 @@
       ]
     },
     {
-      "description": "Keep hermes-agent's upstream Helm chart and container image digest pins moving together in one PR.",
+      "description": "Keep hermes's upstream Helm chart and container image digest pins moving together in one PR.",
       "matchDepNames": [
         "ghcr.io/jyje/hermes-agent-helm/hermes-agent",
         "nousresearch/hermes-agent"
       ],
-      "groupName": "hermes-agent upstream"
+      "groupName": "hermes upstream"
     }
   ],
   "customManagers": [
