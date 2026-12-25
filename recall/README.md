@@ -27,7 +27,7 @@ apps:
     grants:
       - internet
       - provide embeddings localai-voice:api
-      - provide model switchboard:background
+      - provide model llama-cpp:api         # or switchboard:chat, so Ask never waits behind a background job
 ```
 
 Recall asks a new model a few questions it knows the answers to, to learn how it wants to be asked and what it calls near. When the model behind the name changes it notices, and works out the meaning of everything again; words go on finding meanwhile.
