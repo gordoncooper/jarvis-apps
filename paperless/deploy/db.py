@@ -106,6 +106,7 @@ def put_back(good):
     for part in (WAL, SHM, DB):
         if part.exists():
             part.replace(f"{part}.broken")
+    ASKED.unlink(missing_ok=True)  # once more would put the copy over what was just kept
     new.replace(DB)
     (DB.parent / "index" / ".index_settings.json").unlink(missing_ok=True)  # Paperless then makes its search index again
 
@@ -115,19 +116,19 @@ def check():
     last = max((written(part) for part in (DB, WAL) if part.exists()), default=0)  # before opening it changes that
     asked = ASKED.exists() and copies()
     if sound(DB) and not asked:
+        ASKED.unlink(missing_ok=True)  # asked for with no copy there: not a wish to keep for later
         return
     good = next((each for each in copies() if sound(each)), None)
     # The copies stop when a database breaks in use, so going back to an old one would drop all that came after.
     if good and (gone or asked or last - written(good) < 2 * HOUR):
         put_back(good)
-        ASKED.unlink(missing_ok=True)
         say(f"started from {good.name}: the database was broken or gone, or someone asked for it")
     elif gone:
         say("no database and no copy: a first start")
     elif sound(DB, first="REINDEX"):
         say("the database had a broken index, and it is mended")
     else:
-        say(f"the database is broken, and {f'{good.name} is too old to use unasked' if good else 'there is no good copy'}")
+        say(f"the database is broken, and {f'{good.name} is too old to use unasked (README.md)' if good else 'there is no good copy'}")
 
 
 if __name__ == "__main__":

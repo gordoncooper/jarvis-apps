@@ -78,11 +78,16 @@ Add either or both under the app's `grants`, naming apps your env lists:
   kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-paperless exec -it deployment/paperless -c paperless -- python3 manage.py changepassword <name>
   ```
 
-- **Changing the Secret:** sealing replaces all of it, so open it, change it, and seal it again with `--force`. Push it, and once it's applied, restart Paperless.
+- **Changing the Secret:** sealing replaces all of it, so open it, change it, and seal it again with `--force`:
 
   ```bash
   umask 077
   SOPS_AGE_KEY_FILE=<age_key_file> "$(mise -C ~/.cache/jarvis/core/<tag>-<commit> which sops)" -d envs/<env>/secrets/app-paperless/paperless-credentials.sops.yaml > <file>
+  ```
+
+  Push it, and once it's applied, restart Paperless:
+
+  ```bash
   kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-paperless rollout restart deployment/paperless
   ```
 
