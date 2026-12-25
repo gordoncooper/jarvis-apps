@@ -4,7 +4,8 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "test": "bun test",
+    "build": "bun src/build.ts dist",
+    "test": "bun test ./test/",
     "types": "tsc -p ."
   },
   "devDependencies": {
@@ -13,7 +14,6 @@
     "@fontsource/vollkorn": "5.3.1",
     "@types/bun": "1.5.0",
     "@types/three": "0.188.0",
-    "esbuild": "0.28.2",
     "three": "0.188.0",
     "typescript": "7.1.2"
   }

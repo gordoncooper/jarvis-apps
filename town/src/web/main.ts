@@ -1,10 +1,10 @@
 // The page: the printed town, the people in it, and the paper on the step.
 
-import bevan from "@fontsource/bevan/files/bevan-latin-400-normal.woff2";
-import gothic from "@fontsource/league-gothic/files/league-gothic-latin-400-normal.woff2";
-import vollkornItalic from "@fontsource/vollkorn/files/vollkorn-latin-400-italic.woff2";
-import vollkorn from "@fontsource/vollkorn/files/vollkorn-latin-400-normal.woff2";
-import vollkornBold from "@fontsource/vollkorn/files/vollkorn-latin-700-normal.woff2";
+import bevan from "./fonts/bevan-latin-400-normal.woff2";
+import gothic from "./fonts/league-gothic-latin-400-normal.woff2";
+import vollkornItalic from "./fonts/vollkorn-latin-400-italic.woff2";
+import vollkorn from "./fonts/vollkorn-latin-400-normal.woff2";
+import vollkornBold from "./fonts/vollkorn-latin-700-normal.woff2";
 import { DAY, SEASON_DAYS, clockOf, dateOf, dayOf, minuteOf, within } from "../town/clock.ts";
 import { CAST, IDS } from "../town/folk.ts";
 import { PLACE, WORK_AT, type PlaceId } from "../town/map.ts";

@@ -1,0 +1,212 @@
+import { afterAll, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Model } from "../src/server/model.ts";
+import { Records } from "../src/server/store.ts";
+import { DAY } from "../src/town/clock.ts";
+import { Runner, type Thinker } from "../src/town/runner.ts";
+import { Town } from "../src/town/town.ts";
+import type { Live } from "../src/town/view.ts";
+import { live } from "./live.ts";
+import { desk } from "./model-server.ts";
+import { standIn } from "./stand-in.ts";
+
+const dirs: string[] = [];
+const dir = (): string => { const d = mkdtempSync(join(tmpdir(), "town-")); dirs.push(d); return d; };
+afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
+const ask = { system: "s", user: "u", schema: { type: "object", properties: { say: { type: "string" } } }, tokens: 100 };
+
+// ---------------------------------------------------------------- the model's manners
+
+test("a server that refuses the extras is asked again without them, and isn't sent them again", async () => {
+  const d = desk(0, "strict");
+  const model = new Model(d.url);
+  expect(await model.ask(ask, new AbortController().signal)).toEqual({ say: "Plain words, then." });
+  expect(await model.ask(ask, new AbortController().signal)).toEqual({ say: "Plain words, then." });
+  expect(d.bodies.length).toBe(3);
+  expect(model.name()).toBe("stand-in-35b");
+  d.stop();
+});
+
+test("a model that thinks its allowance away is given more room", async () => {
+  const d = desk(0, "loud");
+  expect(await new Model(d.url).ask(ask, new AbortController().signal)).toEqual({ say: "I'd have to think about that." });
+  d.stop();
+});
+
+// ---------------------------------------------------------------- pace
+
+/** A runner on a clock of its own, with a mind that takes `seconds` to answer. */
+function run(seconds: number, how: "answers" | "fails" | "hangs" = "answers"): { runner: Runner; go(minutes: number): Promise<void>; seen: Live[]; at: { ms: number }; most: () => number } {
+  const at = { ms: 1e9 };
+  let now = 0;
+  let most = 0;
+  const waiting: { at: number; done: () => void }[] = [];
+  const thinker: Thinker = {
+    name: () => "stand-in",
+    ask: (a, signal) => new Promise((resolve, reject) => {
+      most = Math.max(most, ++now);
+      const end = () => { now--; };
+      signal.addEventListener("abort", () => { end(); reject(new Error("stopped")); }, { once: true });
+      if (how !== "hangs") waiting.push({ at: at.ms + seconds * 1000, done: () => { if (signal.aborted) return; end(); if (how === "fails") reject(new Error("503")); else resolve(standIn(a)); } });
+    }),
+  };
+  const { town } = live(Town.begin(31), 1.3, null);
+  const seen: Live[] = [];
+  const store = new Records(dir());
+  const runner = new Runner(town, store, thinker, (l) => seen.push(l), () => at.ms);
+  runner.watchers = 1;
+  return {
+    runner, seen, at, most: () => most,
+    async go(minutes) {
+      for (let i = 0; i < minutes * 60 * 2; i++) {
+        at.ms += 500;
+        for (const w of waiting.filter((x) => x.at <= at.ms)) { waiting.splice(waiting.indexOf(w), 1); w.done(); }
+        await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+        runner.step(0.5);
+      }
+    },
+  };
+}
+
+test("one thought at a time, and the clock bends to how long each takes", async () => {
+  const quick = run(2);
+  const slow = run(55);
+  const [a, b] = [quick.runner.town.t, slow.runner.town.t];
+  await quick.go(60);
+  await slow.go(60);
+  expect(quick.most()).toBe(1);
+  expect(slow.most()).toBe(1);
+  expect(quick.runner.tally.missed).toBe(0);
+  const [fast, bent] = [quick.runner.town.t - a, slow.runner.town.t - b];
+  expect(fast).toBeGreaterThan(500);
+  expect(bent).toBeLessThan(fast * 0.9);
+  expect(bent).toBeGreaterThan(120);
+  expect(slow.runner.town.s.thoughts.length).toBeLessThan(14);
+}, 30_000);
+
+test("a model that's down or hangs costs the town a pause, not its life", async () => {
+  for (const how of ["fails", "hangs"] as const) {
+    const r = run(1, how);
+    const from = r.runner.town.t;
+    await r.go(90);
+    expect(r.seen.some((l) => l.mind?.state === "away")).toBe(true);
+    expect(r.runner.town.t - from).toBeGreaterThan(500);
+    expect(r.runner.tally.asked).toBeLessThan(24);
+  }
+}, 30_000);
+
+test("with nobody watching the town lives a quarter as fast, and still lives", async () => {
+  const r = run(2);
+  r.runner.watchers = 0;
+  const from = r.runner.town.t;
+  await r.go(60);
+  expect(r.runner.town.t - from).toBeGreaterThan(100);
+  expect(r.runner.town.t - from).toBeLessThan(260);
+}, 30_000);
+
+// ---------------------------------------------------------------- the records
+
+test("a week's records are small, trifles go in time, and papers stay", () => {
+  const store = new Records(dir());
+  const life = live(Town.begin(4), 7, "good");
+  store.save(life.out, life.town.s);
+  expect(store.load()).toEqual(life.town.s);
+  expect(store.paper(3)?.no).toBe(3);
+  expect(store.papers(99, 40).length).toBe(6);
+  expect(store.diary("femke", 3).length).toBe(3);
+  expect(store.row(5)?.day).toBe(5);
+  expect(store.weighty(0, 50).some((f) => f.secret)).toBe(false);
+  store.close();
+});
+
+test("a torn database gives way to the newest sound copy, and only three copies are kept", () => {
+  const d = dir();
+  const store = new Records(d);
+  const life = live(Town.begin(4), 2, null);
+  store.save(life.out, life.town.s);
+  for (let i = 1; i <= 5; i++) store.copy(i);
+  store.close();
+  expect(readdirSync(join(d, "copies")).sort()).toEqual([3, 4, 5].map((n) => `town-${String(n).padStart(14, "0")}.db`));
+  truncateSync(join(d, "town.db"), 9000);
+  writeFileSync(join(d, "copies", "town-00000000000005.db"), "not a database at all");
+  const lines: string[] = [];
+  const again = new Records(d, (l) => lines.push(l));
+  expect(again.load()).toEqual(life.town.s);
+  expect(lines[0]).toContain("town-00000000000004.db");
+  expect(existsSync(join(d, "town.db.torn"))).toBe(true);
+  again.close();
+});
+
+// ---------------------------------------------------------------- the whole of it
+
+test("the server: a page, a live town, a word with someone, a restart that forgets nothing", async () => {
+  const d = desk(0, "good", 5);
+  const data = dir();
+  const www = dir();
+  writeFileSync(join(www, "index.html"), "<!doctype html><title>x</title>");
+  const start = async () => {
+    const proc = Bun.spawn([process.execPath, "--smol", join(import.meta.dir, "../src/server.ts")], { env: { ...process.env, PORT: "0", DATA: data, WWW: www, MODEL_URL: d.url, SEED: "6", BEAT_MS: "50" }, stdout: "pipe", stderr: "inherit" });
+    let text = "";
+    const reader = proc.stdout.getReader();
+    while (!/listening on (\d+)/.test(text)) { const { value, done } = await reader.read(); if (done) throw new Error(`it stopped: ${text}`); text += new TextDecoder().decode(value); }
+    return { proc, base: `http://127.0.0.1:${/listening on (\d+)/.exec(text)![1]}`, text };
+  };
+  const one = await start();
+  const { base } = one;
+  expect((await fetch(`${base}/healthz`)).status).toBe(200);
+  const home = await fetch(base);
+  expect(home.headers.get("Content-Security-Policy")).toContain("default-src 'self'");
+  for (const bad of ["/../server.ts", "/%2e%2e/server.ts", "/etc/passwd", "/api/card/__proto__", "/api/card/constructor", "/api/paper/9999", "/api/paper/x", "/api/nothing"]) expect((await fetch(base + bad)).status).toBe(404);
+
+  const messages: Live[] = [];
+  const ws = new WebSocket(`${base.replace("http", "ws")}/live`);
+  await new Promise<void>((resolve) => { ws.onmessage = (e) => { messages.push(JSON.parse(String(e.data)) as Live); if (messages.length > 5) resolve(); }; });
+  expect(Object.keys(messages[0]!.people!).length).toBe(16);
+  expect(messages[0]!.t).toBeGreaterThan(2 * DAY);
+  expect(messages.at(-1)!.t).toBeGreaterThan(messages[0]!.t);
+
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(base + path, { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers });
+  const awake = Object.entries(messages[0]!.people!).find(([, p]) => p.kind !== "sleep" && p.kind !== "talk" && p.kind !== "ill")![0];
+  const said = await (await post("/api/say", { who: awake, text: "Good morning. How are you?" })).json() as { say: string };
+  expect(said.say.length).toBeGreaterThan(5);
+  expect((await (await fetch(`${base}/api/card/${awake}`)).json() as { chat: unknown[] }).chat.length).toBe(2);
+  expect((await post("/api/say", "{nope")).status).toBe(400);
+  expect((await post("/api/say", "x".repeat(9000))).status).toBe(413);
+  expect((await post("/api/drop", { kind: "whale" }, { Origin: "https://elsewhere.example" })).status).toBe(403);
+  expect(await (await post("/api/drop", { kind: "whale" })).json()).toMatchObject({ said: expect.stringContaining("whale") });
+  expect(await (await post("/api/pace", { pace: "brisk" })).json()).toEqual({});
+  await Bun.sleep(1500);
+  const before = await (await fetch(`${base}/api/town`)).json() as Live;
+  const paper = await (await fetch(`${base}/api/paper/1`)).json();
+  ws.close();
+  one.proc.kill("SIGTERM");
+  expect(await one.proc.exited).toBe(0);
+
+  const two = await start();
+  expect(two.text).toContain("the town goes on from day 3");
+  const after = await (await fetch(`${two.base}/api/town`)).json() as Live;
+  expect(after.pace).toBe("brisk");
+  expect(Math.abs(after.t - before.t)).toBeLessThan(4);
+  expect(await (await fetch(`${two.base}/api/paper/1`)).json()).toEqual(paper);
+  expect(d.most).toBe(1);
+  two.proc.kill("SIGKILL");
+  await two.proc.exited;
+  // Cut off without warning, it still wakes.
+  const three = await start();
+  expect((await fetch(`${three.base}/healthz`)).status).toBe(200);
+  three.proc.kill("SIGTERM");
+  await three.proc.exited;
+  d.stop();
+}, 60_000);
+
+test("the page is built from this source alone, with nothing fetched from elsewhere", async () => {
+  const { buildPage } = await import("../src/build.ts");
+  const out = dir();
+  const names = await buildPage(out);
+  expect(names).toContain("index.html");
+  const html = readFileSync(join(out, "index.html"), "utf8");
+  for (const ref of html.matchAll(/(?:src|href)="([^"]+)"/g)) expect(names).toContain(ref[1]!);
+  for (const name of names.filter((n) => /\.(js|css)$/.test(n))) expect(readFileSync(join(out, name), "utf8").match(/(?:import|src|url)\s*\(?["']?https?:\/\/[^"')]+/)?.[0]).toBeUndefined();
+});

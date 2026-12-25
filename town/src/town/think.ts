@@ -246,7 +246,7 @@ export function tidy(value: unknown, max: number): string | undefined {
   if (text.length <= max) return text;
   const cut = text.slice(0, max);
   const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
-  return stop > max * 0.4 ? cut.slice(0, stop + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`;
+  return stop >= max * 0.3 ? cut.slice(0, stop + 1) : `${cut.slice(0, cut.lastIndexOf(" "))}…`;
 }
 
 // ---------------------------------------------------------------- choices
@@ -319,7 +319,8 @@ function choose(town: Town, id: string, kind: ChoiceKind, about: { fact?: number
   const list = options(town, id, kind, about);
   const got = raw as { pick?: unknown; why?: unknown } | null | undefined;
   const picked = typeof got?.pick === "number" ? list[Math.round(got.pick) - 1] : undefined;
-  const why = picked ? tidy(got!.why, 160) : undefined;
+  const whys = picked ? tidy(got!.why, 160) : undefined;
+  const why = whys && !strangers(whys).length ? whys : undefined;
   const option = picked ?? town.rng.weigh(list, (o) => Math.max(1, o.w) ** 1.5)!;
   const { t, rng } = town;
   const who = about.who;

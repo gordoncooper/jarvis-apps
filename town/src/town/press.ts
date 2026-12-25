@@ -138,7 +138,9 @@ export function usePaper(town: Town, th: Thought, raw: unknown): void {
     const story = checkStory(town, one, allowed);
     if (story && !story.facts.some((f) => used.has(f.id))) { stories.push(story); for (const f of story.facts) used.add(f.id); }
   }
-  print(town, facts, { stories, signoff: tidy(got?.signoff, 120) }, cut);
+  // The last line is about nothing in particular, so it names nobody.
+  const last = tidy(got?.signoff, 120);
+  print(town, facts, { stories, signoff: last && !strangers(last).length && !namesIn(last).length ? last : undefined }, cut);
 }
 
 /** One fact as the editor would set it with nobody to help. */

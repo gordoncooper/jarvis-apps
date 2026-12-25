@@ -4,12 +4,12 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { ServerWebSocket } from "bun";
-import { prelive } from "../town/begin.ts";
-import { Runner } from "../town/runner.ts";
-import { Town } from "../town/town.ts";
-import type { Live, Pace } from "../town/view.ts";
-import { Model } from "./model.ts";
-import { Records } from "./store.ts";
+import { prelive } from "./town/begin.ts";
+import { Runner } from "./town/runner.ts";
+import { Town } from "./town/town.ts";
+import type { Live, Pace } from "./town/view.ts";
+import { Model } from "./server/model.ts";
+import { Records } from "./server/store.ts";
 
 const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
 const { PORT = "8080", DATA = "./data", WWW = "./dist", MODEL_URL = "", SEED = "", BEAT_MS = "500" } = process.env;
@@ -48,7 +48,8 @@ function page(request: Request, path: string): Response {
 
 const records = new Records(DATA, log);
 const kept = records.load();
-const thinker = MODEL_URL ? new Model(MODEL_URL.replace(/\/+$/, "")) : null;
+// An env that provides no model leaves the address at a name that can't exist.
+const thinker = MODEL_URL && !/\.invalid(?::\d+)?\/*$/.test(MODEL_URL) ? new Model(MODEL_URL.replace(/\/+$/, "")) : null;
 let town: Town;
 if (kept) {
   town = Town.load(kept, thinker !== null);

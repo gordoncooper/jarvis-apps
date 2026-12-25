@@ -1,16 +1,9 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": ["ES2023", "DOM", "DOM.Iterable"],
-    "allowImportingTsExtensions": true,
-    "noEmit": true,
-    "strict": true,
-    "noUncheckedIndexedAccess": true,
-    "noUnusedLocals": true,
-    "skipLibCheck": true,
-    "types": ["bun"]
-  },
-  "include": ["town", "server", "web", "test", "tools"]
+    "target": "ES2022",
+    "baseUrl": ".",
+    "paths": { "three": ["./web/vendor/three/three.module.js"] }
+  }
 }

@@ -1,8 +1,8 @@
 // A stand-in for the model: the same question always gets the same answer, shaped by the schema it
 // was asked for. It knows no English, but what it says about facts it takes from the prompt.
 
-import type { Ask } from "../town/think.ts";
-import { Rng } from "../town/rng.ts";
+import type { Ask } from "../src/town/think.ts";
+import { Rng } from "../src/town/rng.ts";
 
 export type Temper = "good" | "nonsense" | "hostile" | "empty";
 
