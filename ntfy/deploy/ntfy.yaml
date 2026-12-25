@@ -64,12 +64,9 @@ spec:
             # Phones and the web app use exactly this address, and iPhone pushes carry its hash.
             - name: NTFY_BASE_URL
               value: https://${app_host}
-            # The default, 80, needs a privilege.
+            # Upstream's 80 needs a privilege on some runtimes.
             - name: NTFY_LISTEN_HTTP
               value: ":8080"
-            # The Gateway names the caller in X-Forwarded-For; without this every web caller is the Gateway.
-            - name: NTFY_BEHIND_PROXY
-              value: "true"
             # Messages survive a restart; with no file they are kept in memory only.
             - name: NTFY_CACHE_FILE
               value: /data/cache.db

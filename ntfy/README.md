@@ -16,7 +16,7 @@ One place every app can send a notice that reaches your phone: [ntfy](https://nt
 ~/.cache/jarvis/core/<tag>-<commit>/.venv/bin/python -c 'import bcrypt, getpass; print(bcrypt.hashpw(getpass.getpass().encode(), bcrypt.gensalt(10)).decode())'
 ```
 
-or with Docker: `docker run --rm -it binwiederhier/ntfy:v2.39.0 user hash`.
+or with Docker: `docker run --rm -it binwiederhier/ntfy user hash`.
 
 **2. Seal the Secret.** ntfy's pod waits until it's there. Write it outside the repository with mode `0600`, keep the single quotes, seal it, then delete it:
 
@@ -72,40 +72,33 @@ Titles, priorities, tags and buttons: [ntfy's publishing guide](https://docs.ntf
 
 ## Logins, rules and tokens
 
-All are in the same Secret, which can hold any other [ntfy setting](https://docs.ntfy.sh/config/#config-options) too, but for the ones `deploy/ntfy.yaml` sets.
+All are in the same Secret, which can hold any other [ntfy setting](https://docs.ntfy.sh/config/#config-options) too, but for the ones under `env` in `deploy/ntfy.yaml`.
 
 | Key | Value |
 | --- | --- |
 | `NTFY_AUTH_USERS` | `<name>:<hash>:<role>`, separated by commas. An `admin` reads and writes every topic; a `user` only what the rules allow |
 | `NTFY_AUTH_ACCESS` | `<name>:<topic>:<ro, wo, rw or deny>`, separated by commas; the name `*` is anyone with no login. It replaces this app's own rule, so start it with `*:home:wo`: `'*:home:wo,kid:home:ro'` |
-| `NTFY_AUTH_TOKENS` | `<name>:<token>`, separated by commas, for a script that shouldn't hold a password. It can do all that login can. Make one with `docker run --rm binwiederhier/ntfy:v2.39.0 token generate` |
+| `NTFY_AUTH_TOKENS` | `<name>:<token>`, separated by commas, for a script that shouldn't hold a password. It can do all that login can. Make one with `docker run --rm binwiederhier/ntfy token generate` |
 
 To change any of it, open the Secret, edit it, and seal it again with `--force`. Sealing replaces all of it, so keep the lines you still want:
 
 ```bash
+umask 077
 SOPS_AGE_KEY_FILE=<age_key_file> "$(mise -C ~/.cache/jarvis/core/<tag>-<commit> which sops)" -d envs/<env>/secrets/app-ntfy/ntfy-credentials.sops.yaml > <file>
 ```
 
 Push it, and once it's applied, restart ntfy, which reads it only when it starts:
 
 ```bash
-kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-ntfy delete pod -l app=ntfy
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-ntfy rollout restart deployment/ntfy
 ```
 
-If ntfy can't read what you wrote, it doesn't start and its log says why. What you took out is gone. A changed password has to be entered on each phone, but a browser that's signed in stays so for up to three days: to end that, take the login out for one restart.
+If ntfy can't read what you wrote, it doesn't start and its log says why. What you took out is gone. A changed password has to be entered on each phone. A browser that's signed in stays so as long as it's opened every three days: to end that, give the login another name too, also in its rules and tokens.
 
 ## Limits
 
-- **Any device on your network can write to `home`,** through the web address, and can replace or delete a notice there. It can't read one. For a notice that nobody may tamper with, use another topic, which only a login or a token can write to.
-- **A message is text, up to 4,096 bytes.** ntfy refuses a longer one, and files. It would keep those under links that open without a login, so they are off.
-- **One caller gets 60 requests at once, then one every five seconds,** and `429` after that. Each app counts on its own. All phones and browsers count as one, because k3s's load balancer hides their addresses. If they run into it, raise `NTFY_VISITOR_REQUEST_LIMIT_BURST`.
-- **Wrong passwords count together too:** thirty, then one a minute. A handful of devices that keep trying an old password use that up, and then nobody can sign in until they're changed.
+- **Any device on your network can write to `home`,** through the web address, and can replace or delete a notice whose sequence ID it can guess. It can't read one. For notices that have to be genuine, use another topic: only a login or a token can write to it.
+- **A message's body is text, up to 4,096 bytes.** ntfy refuses a longer one, and files. It would keep those under links that open without a login, so they are off.
+- **One caller gets 60 requests at once, then one every five seconds,** and `429` after that. Each app counts on its own. All phones and browsers count as one, because they come through the Gateway. If they run into it, raise `NTFY_VISITOR_REQUEST_LIMIT_BURST`.
+- **Wrong passwords count together too:** thirty, then one a minute. A handful of devices that keep trying an old password use that up, and then ntfy refuses right ones as well, phones already set up included.
 - **Messages are kept for twelve hours,** and the volume isn't backed up. If it's lost, so are they, and browsers sign in again. Phones carry on.
-
-## Go back a version
-
-Set the old `version` in `values/apps.yaml`, render and push. If ntfy then refuses to start, its database is too new for it. Nothing in it has to be kept, so delete it, and Flux makes an empty one within ten minutes:
-
-```bash
-kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-ntfy delete deployment/ntfy pvc/data
-```
