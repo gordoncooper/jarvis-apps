@@ -74,10 +74,9 @@ export class Runner {
   step(seconds: number): void {
     const before = this.town.t;
     this.now += Math.min(seconds, 5) * this.rate();
-    let held = false;
     while (this.town.t + 1 <= this.now) {
       try {
-        if (!this.town.tick()) { this.now = Math.min(this.now, this.town.t + 0.98); held = true; break; }
+        if (!this.town.tick()) { this.now = Math.min(this.now, this.town.t + 0.98); break; }
         this.faults = 0;
       } catch (error) {
         // One bad minute isn't the end of the town: the next is a different one. Many in a row is.
@@ -85,7 +84,8 @@ export class Runner {
         if (this.faults > 100) return;
       }
     }
-    if (held) this.hold(); else this.heldSince = 0;
+    // Eased almost to a stop counts as standing still.
+    if (this.now > this.town.t + 0.9 && this.town.waiting()) this.hold(); else this.heldSince = 0;
     this.think();
     this.keep();
     this.tell(before !== this.town.t);
