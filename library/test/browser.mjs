@@ -149,7 +149,7 @@ const real = (bend = () => undefined, more = async () => {}) => async (page) => 
 };
 const again = async (page) => { await page.getByRole('button', { name: 'Look again' }).click(); await page.getByText('Up to date.').waitFor(); };
 
-await visit('a README with Windows line ends', { address: '#/chess', before: real((url) => (url.endsWith('/chess/README.md') ? '# chess\r\n\r\nChess.\r\n\r\n- a\r\n- b\r\n' : undefined)) }, async (page) => {
+await visit('a README with CRLF line ends', { address: '#/chess', before: real((url) => (url.endsWith('/chess/README.md') ? '# chess\r\n\r\nChess.\r\n\r\n- a\r\n- b\r\n' : undefined)) }, async (page) => {
   await page.getByText('Its maker\'s notes').click();
   await page.locator('.readme li').first().waitFor();
   assert.deepEqual(await page.locator('.readme li').allTextContents(), ['a', 'b']);
