@@ -31,7 +31,8 @@ spec:
       # What this copy runs: LocalAI model configs, picked by the env. README.md has ready lists.
       models: []
       # LocalAI's image and backends come in one build for a CPU and one for an NVIDIA card. A copy whose container
-      # asks for nvidia.com/gpu gets cuda13, any other cpu. All are the same LocalAI release, and move together.
+      # asks for nvidia.com/gpu gets cuda13, any other cpu. They belong to one LocalAI release: move every tag and
+      # digest below, and the README's version, together.
       images:
         cpu:
           repository: quay.io/go-skynet/local-ai
@@ -234,7 +235,7 @@ spec:
                 - path: /backends
                   subPath: backends
               # Read-only, so what runs stays what was pinned: any caller could have the server add a model of its own,
-              # and Kokoro downloads one it can't find.
+              # and Kokoro downloads one it can't find. LocalAI logs that it can't write here every 30 seconds.
               localai:
                 - path: /models
                   subPath: models

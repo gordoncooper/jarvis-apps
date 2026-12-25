@@ -4,13 +4,13 @@ One [LocalAI](https://localai.io) 5.3.1 server that your other apps call for spe
 
 ## Turn it on
 
-Paste one of these entries under `apps:` in `envs/<env>/values/apps.yaml`, then render and push as for [any app](https://github.com/gordoncooper/jarvis/blob/main/docs/add-a-hosted-app.md). The first start downloads its models, up to 6 GB.
+Paste one of these entries under `apps:` in `envs/<env>/values/apps.yaml`, then render and push as for [any app](https://github.com/gordoncooper/jarvis/blob/main/docs/add-a-hosted-app.md). The first start downloads the server and its models: about 4 GB on a CPU, 8 GB for speech on a card, 10 GB for pictures.
 
-A card serves one copy, so speech and pictures on cards need two. `<node>` is the card's node, by its name in the inventory. The app's file asks for a card, so a copy on a CPU needs the grant `gpu` too, and never takes one.
+On a card, the env needs the feature `gpu`, and `<node>` is the card's node, by its name in the inventory. A copy takes a whole card, so speech and pictures need one each. On a CPU, a copy needs the grant `gpu` too, because the app's file asks for a card, but it never takes one.
 
 ### Speech on an 8 GB card
 
-`transcribe` and `embeddings` run on the card, `speak` on the CPU.
+Parakeet v3 (by NVIDIA, CC BY 4.0) and Qwen3-Embedding 0.6B on the card, Kokoro on the CPU.
 
 ```yaml
   localai-voice:
@@ -72,11 +72,13 @@ A card serves one copy, so speech and pictures on cards need two. `<node>` is th
 
 ### Pictures on an 8 GB card
 
+FLUX.2 klein 4B, in four steps. It keeps in the pod's memory what the card isn't using.
+
 ```yaml
   localai-studio:
     app: localai
     version: v0.1.0
-    resources: {cpu: "2", memory: 12Gi}
+    resources: {cpu: "2", memory: 10Gi}
     grants:
       - gpu 8G <node>
       - internet
@@ -87,7 +89,7 @@ A card serves one copy, so speech and pictures on cards need two. `<node>` is th
             localai:
               resources:
                 limits:
-                  memory: 12Gi
+                  memory: 10Gi
                   nvidia.com/gpu: 1
       models:
         - name: picture
@@ -116,6 +118,8 @@ A card serves one copy, so speech and pictures on cards need two. `<node>` is th
 ```
 
 ### A small one on a CPU
+
+Qwen3.5 2B to chat with, and the speech and embeddings above.
 
 ```yaml
   localai:
@@ -185,9 +189,9 @@ A card serves one copy, so speech and pictures on cards need two. `<node>` is th
               sha256: bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d
 ```
 
-## Call it
+## Let an app call it
 
-In the calling app's entry, grant its need: `provide <need> localai:api`, with the copy's own name for a copy, such as `localai-voice:api`. The address is then `http://localai.app-localai.svc.cluster.local:8080/v1` (`app-localai-voice` for that copy), which most apps read by themselves. There is no key.
+In that app's entry, grant one of the `needs` its file names: `provide <need> localai:api`, or `localai-voice:api` for the copy of that name. Jarvis passes the app the address, `localai.app-localai.svc.cluster.local:8080`, or `localai.app-localai-voice…` for that copy. The API starts at `/v1` and has no key. The app asks for a model by its name here:
 
 | `model` | Call | Good to know |
 | --- | --- | --- |
@@ -203,35 +207,33 @@ Keep these names when you put another model behind one, and no app that calls it
 
 `models` is a list of LocalAI's own [model configs](https://localai.io/docs/models/model-configuration/). Each needs a `backend`, and each file under `download_files` an https address and its sha256, which Hugging Face shows on the file's page. Give files a folder of their own, or LocalAI lists the loose ones as models.
 
-- **A chat model** keeps up to 8 GiB of past prompts in memory unless `cache_ram` says less, and that counts towards the pod's limit.
-- **Another backend** than `llama-cpp`, `parakeet-cpp`, `kokoros` and `stablediffusion-ggml` needs its pin beside `models`, from [upstream's tags](https://quay.io/repository/go-skynet/local-ai-backends?tab=tags) for the same release. `cuda13` is optional:
+- **A bigger model** needs more memory in two places: the entry's `resources`, and `limits.memory` under the container's `resources`, where the entries for a card set `nvidia.com/gpu`.
+- **A chat model** also keeps up to 8 GiB of past prompts in memory, unless its `cache_ram` says less.
+- **Old files stay** in the volume `cache` until you delete them. It isn't backed up.
 
-  ```yaml
+The app pins the backends `llama-cpp`, `parakeet-cpp`, `kokoros` and `stablediffusion-ggml`. Another needs its own pin beside `models`, from [upstream's tags](https://quay.io/repository/go-skynet/local-ai-backends?tab=tags) for the same release. Without `cuda13`, it runs on the CPU even beside a card.
+
+```yaml
       backends:
         whisper:
           cpu: v5.3.1-cpu-whisper@sha256:<digest>
           cuda13: v5.3.1-gpu-nvidia-cuda-13-whisper@sha256:<digest>
-  ```
-
-- **Old files stay** in the volume `cache` until you delete them. It isn't backed up.
+```
 
 ## When it isn't Ready
 
-A pod that stays `Pending` waits for its card, or for memory. Otherwise one of its two containers says why, and starts again until it's fixed:
+A pod that stays `Pending` waits for its card, or for memory. Otherwise one of its containers says why, and starts again until it's fixed. For a copy, the namespace is `app-<copy>` and the rest is the same.
 
 ```bash
 kubectl -n app-localai logs deploy/localai -c downloads   # a file or backend it can't get, or that isn't the one pinned
 kubectl -n app-localai logs deploy/localai --previous     # a model that can't load
 ```
 
-Ready means every model is loaded, but for one: a picture model reads its files at the first picture.
+Ready means every model is loaded, with one exception: `picture` reads its files when it draws, so one that's too big for its card fails there.
 
 ## What it keeps to itself
 
 - **After the first start it downloads nothing,** so you can take the grant `internet` away until you change a model.
-- **Its web page, settings, galleries, add-ons, chats and knowledge base are off.** An app you let in can still stop a model, or have the server call an address its own grants reach.
+- **Only the API answers.** LocalAI's web page, settings, galleries, add-ons, chats and knowledge base are off, and its models are read-only, which it warns about in its log.
+- **Let in only apps you trust.** One can stop a model, or have this server send requests for it.
 - **What was said or written isn't kept.** An answer in sound or pictures is a file for about an hour, which any app you let in could fetch, and a picture's prompt stays in a log until the pod stops.
-
-## Move it to a new LocalAI
-
-For whoever maintains this app; an env only moves `version`. The images and backends in `app.yaml` belong to one release and move together: take each tag's new digest, and bump `VERSION`.
