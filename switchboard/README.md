@@ -32,8 +32,8 @@ To take it out again, an app's one line goes back to `provide model llama-cpp:ap
 ## The rules
 
 1. As many calls run at once as the model server has slots (`total_slots` from its `/props`, else one).
-2. A free slot goes to the first in line, and the chat line goes first.
-3. When a chat finds every slot taken, the newest background job gives way: it is stopped, goes back to the front of its line, and later runs again from its start.
+2. A free slot goes to the first call in the chat lane, and to the background lane when no chat waits.
+3. When a chat finds every slot taken, the newest background job gives way: it is stopped, goes back to the front of its lane, and later runs again from its start.
 4. A slot that a chat leaves is kept for the next chat for five seconds, so a chat that calls tools doesn't stop a background job at every step.
 5. A caller that hangs up stops its call.
 
@@ -44,13 +44,15 @@ Only what takes a slot waits. `/v1/models`, `/props`, `/health` and the rest go 
 - **On `chat`, nothing.** The answer passes through as it comes: tool calls, reasoning, images, errors.
 - **On `background`, the answer comes all at once,** when it's whole. Until then a streaming caller gets a comment line every 15 seconds, as `llama-server` sends while it reads a long prompt. A caller that gives up when no token has come for some time needs that time set above its longest wait.
 - **The model loading or refusing** reaches the caller as the model's own answer. If a background caller has had its first comment by then, it comes as an `error` event. With no model to reach, Switchboard answers 503 in the same shape.
-- **Switchboard restarting** loses the queue and nothing else: each caller's connection drops, and it asks again.
+- **The model's machine going dark** leaves no closed connection to notice, so Switchboard looks for the model every five seconds, and after three misses in a row, about 20 seconds, stops the calls it was running.
+- **Switchboard restarting** loses the calls it holds, waiting or half answered, and the page's counts. Each caller's connection drops, and it has to ask again.
 
 ## Limits
 
 - A background job needs a gap as long as itself. On a day of constant chats a long one starts over many times; the page counts them.
-- `llama-server` looks for a closed connection once a second and between batches, so a chat that makes a job give way can wait about that long. A streaming job stops at once.
+- `llama-server` looks for a closed connection once a second and between batches, so a chat that makes a job give way can wait about that long. A job already streaming its tokens stops at once.
 - A call counts as one slot, even one that asks for several answers (`n`, or a list of prompts) and takes a slot for each. `llama-server` finishes embeddings and reranking even after their caller has gone, so a chat waits for those.
+- The model has to come from an app on the cluster. A `provide` line that names an address on the LAN gives an app no `${need_model}` to read.
 - An API key set on `llama-server` closes `/props` to Switchboard, which then runs one call at a time.
 - No WebSocket (`/v1/realtime`). `X-Conversation-Id` isn't passed on: with it, `llama-server` keeps a call's slot after its connection closes.
 - No login. The page shows each caller's name for itself, its address and the size of what it sent, never what was asked or answered.
@@ -58,6 +60,8 @@ Only what takes a slot waits. `/v1/models`, `/props`, `/health` and the rest go 
 ## Developing
 
 `deploy/server.ts` and `deploy/page.html` ship as they are. Open `deploy/page.html?source=sample` for a busy day with nothing behind it.
+
+With Bun 1.5.0, the image's version (an older one ends a cut stream as if it were whole):
 
 ```bash
 bun test switchboard                       # the queue, against a stand-in model

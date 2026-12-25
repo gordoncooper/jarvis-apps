@@ -219,6 +219,7 @@ test("the model's errors arrive with their status and words", async () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: { message: "the request exceeds the available context size", code: 400 } });
   }
+  expect((await state()).use).toMatchObject({ chat: { answered: 0 }, background: { answered: 0 } });
 });
 
 test("an error that comes after the first comment arrives as an event", async () => {
@@ -246,7 +247,7 @@ test("a model whose machine loses power gives its slots back", async () => {
   model.dark = true;
   await expect(lost).rejects.toThrow();
   model.close();
-  expect((await state()).running).toEqual([]);
+  expect(await state()).toMatchObject({ running: [], use: { chat: { answered: 0 } } });
 });
 
 test("an answer the model cuts off is cut off for a chat, and an error for a background job", async () => {
@@ -259,14 +260,29 @@ test("an answer the model cuts off is cut off for a chat, and an error for a bac
 
 test("a call reaches the model as it was sent, but for what belongs to its connection", async () => {
   const body = JSON.stringify({ say: "é", tools: [{ type: "function" }], image: "A".repeat(3_000_000) });
-  const headers = { authorization: "Bearer key", "x-custom": "1", "x-conversation-id": "abc", "content-type": "application/json" };
+  const headers = { authorization: "Bearer key", "x-custom": "1", "x-conversation-id": "abc", "accept-encoding": "br", "content-type": "application/json" };
   await (await fetch(`http://127.0.0.1:${lanes.chat}/v1/messages?beta=1`, { method: "POST", body, headers })).text();
   const [got] = model.requests;
-  expect(got!.path).toBe("/v1/messages");
+  expect(got!.path).toBe("/v1/messages?beta=1");
   expect(got!.body === body).toBe(true);
-  expect(Object.fromEntries(got!.headers)).toMatchObject({ authorization: "Bearer key", "x-custom": "1", "accept-encoding": expect.any(String) });
+  expect(Object.fromEntries(got!.headers)).toMatchObject({ authorization: "Bearer key", "x-custom": "1", "accept-encoding": "br" });
   expect(got!.headers.has("x-conversation-id")).toBe(false);
 });
+
+test("every call that takes a slot waits for one, whatever its path", async () => {
+  const busy = chat({ say: "long", tokens: 60 });
+  await logged("start long");
+  const paths = ["/v1/completions", "/v1/responses", "/v1/messages", "/v1/embeddings", "/v1/audio/transcriptions", "/infill", "/rerank"];
+  const calls = paths.map((path) => fetch(`http://127.0.0.1:${lanes.chat}${path}`, { method: "POST", body: JSON.stringify({ say: path }) }));
+  await until(async () => (await state()).waiting.chat.length === paths.length);
+  expect(model.log).toEqual(["start long"]);
+  await Promise.all([busy, ...calls]);
+});
+
+test("a long silence between tokens doesn't end a stream", async () => {
+  const text = await (await chat({ say: "slow", tokens: 2, every: 12_000, stream: true })).text();
+  expect(text).toEndWith("data: [DONE]\n\n");
+}, 30_000);
 
 test("a chat's tokens arrive as they come, less than 5 ms late", async () => {
   const res = await chat({ say: "t", tokens: 200, every: 5, stream: true });

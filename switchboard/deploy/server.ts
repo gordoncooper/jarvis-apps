@@ -1,15 +1,6 @@
-// Switchboard: one queue in front of the model server, so a chat never waits behind a background job.
-//
-//   1. As many calls run at once as the model server has slots.
-//   2. A free slot goes to the first in line, and the chat line goes first.
-//   3. When a chat finds every slot taken, the newest background job gives way: it is stopped, goes
-//      back to the front of its line, and later runs again from its start.
-//   4. A slot that a chat leaves is kept for the next chat for a few seconds, so a chat that calls
-//      tools doesn't stop a background job at every step.
-//   5. A caller that hangs up stops its call.
-//
-// A chat's answer passes through as it comes. A background answer is held until it is whole: once a
-// caller has read half an answer, its job can't run again.
+// Switchboard: one queue in front of the model server, by the rules in README.md. A chat's answer passes
+// through as it comes. A background answer is held until it is whole: once a caller has read half an
+// answer, its job can't run again.
 
 const MODEL = `http://${process.env.MODEL ?? "model.invalid"}`;
 const PAGE = Number(process.env.PORT ?? 8080);
@@ -21,8 +12,8 @@ const LOOK_MS = Number(process.env.LOOK_MS ?? 5_000);
 // What takes a slot in llama-server. The rest (/v1/models, /props, /health) goes straight through.
 const TAKES_A_SLOT = /\/(completions?|responses|messages|infill|embeddings?|rerank(ing)?|audio\/\w+|tts|systemone)$/;
 
-// These belong to one connection, not to the call. X-Conversation-Id is llama-server's own: with it,
-// a call keeps its slot after its connection closes, and rules 3 and 5 rest on closing it.
+// These belong to one connection, not to the call. X-Conversation-Id is llama-server's own: with it, a
+// call keeps its slot after its connection closes, and closing it is how Switchboard stops a call.
 const NOT_PASSED = ["connection", "keep-alive", "transfer-encoding", "upgrade", "host", "x-conversation-id"];
 
 type Lane = "chat" | "background";
@@ -136,7 +127,8 @@ function count(call: Call, chunk: Uint8Array) {
   call.tail = (call.tail + text).slice(-2048);
 }
 
-function answered(call: Call) {
+function answered(call: Call, status: number) {
+  if (status >= 400) return;
   const counts = [...call.tail.matchAll(/"(?:predicted_n|completion_tokens|output_tokens)":\s*(\d+)/g)];
   use[call.lane].answered++;
   use[call.lane].tokens += Number(counts.at(-1)?.[1] ?? call.tokens);
@@ -158,7 +150,7 @@ async function chat(call: Call, ask: Ask): Promise<Response> {
           count(call, chunk);
           out.enqueue(chunk);
         }
-        answered(call);
+        answered(call, answer.status);
         out.close();
       } catch (error) {
         out.error(error);
@@ -181,7 +173,7 @@ async function background(call: Call, ask: Ask): Promise<Response> {
       yield ":\n\n";
       done = await Promise.race([answer, Bun.sleep(PING_MS)]);
     }
-    // Status 200 has gone out by now, so an error goes the way llama-server sends one mid-stream.
+    // Status 200 has gone out by now, so an error follows as an event the OpenAI and Anthropic clients raise.
     const text = Buffer.from(done.body).toString();
     yield done.status < 400 ? done.body : `event: error\ndata: ${text.replaceAll("\n", "\ndata: ")}\n\n`;
   }
@@ -200,7 +192,7 @@ async function whole(call: Call, ask: Ask): Promise<Answer> {
         count(call, chunk);
         chunks.push(chunk);
       }
-      answered(call);
+      answered(call, status);
       return { status, headers: passed(headers), body: Buffer.concat(chunks) };
     } catch (error) {
       if (stop.signal.reason !== "gave way") throw error;
@@ -285,7 +277,7 @@ async function look() {
   } catch {
     model = { state: "down", name: "" };
     // A machine that loses power closes no connection, and its calls would hold their slots for good.
-    if (++missed >= 3) for (const call of [...running]) call.stop.abort();
+    if (++missed >= 3) for (const call of [...running]) call.stop.abort("it stopped answering");
   }
   fill();
 }

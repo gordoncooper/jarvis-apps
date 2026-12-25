@@ -42,9 +42,9 @@ assert.equal(await page.locator("#cords rect").count(), 3, "one cord, plugged in
 const chat = call(1, "chat", 90, "my-chat/2.1 (tablet)");
 await says("#now", "Answering a chat. A background job waits.");
 await says(".chat .on", "a second");
-await says(".background .waiting", "Next in line. Chats go first. Gave way once, and will run again.");
+await says(".background .waiting", "Next up. Chats go first. Gave way once, and will run again.");
 const second = call(1, "second", 40, "<img src=x onerror=alert(1)>");
-await says(".chat .waiting", "Next in line. Every line is on another chat.");
+await says(".chat .waiting", "Next up. Every line is on another chat.");
 await says(".chat .waiting b", "<img");
 await shot("2-a-job-gave-way");
 
@@ -56,7 +56,7 @@ await says(".background .on", "Held until it's whole.");
 await job;
 await says("#now", "All quiet.");
 await says(".background .use", "Gave way");
-assert.match(await page.locator(".chat .use").innerText(), /Answered\s+0\s*0\s*0\s*2\s+Tokens\s+0\s*0\s*0\s*0\s*1\s*3\s*0/);
+assert.match(await page.locator(".chat .use").innerText(), /Answered\s+2\s[\s\S]*Tokens\s+130\s/);
 
 model.loading = true;
 await says("#now", "The model is loading.");

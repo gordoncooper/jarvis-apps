@@ -33,6 +33,8 @@ h1 { font-size: 21px; font-weight: 600; padding: 2px 14px 3px; border-radius: 4p
 .top { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px 48px; align-items: center; margin: clamp(20px, 4vw, 44px) 0 clamp(20px, 3vw, 36px); }
 #now { font-size: clamp(28px, 4.6vw, 50px); font-weight: 500; line-height: 1.08; text-wrap: balance; }
 #meter { width: 100%; display: block; }
+#rate { text-align: center; font-size: 21px; font-weight: 500; line-height: 1.2; }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #needle { transform-origin: 130px 126px; transition: transform 0.9s cubic-bezier(0.3, 1.5, 0.5, 1); }
 
 #lines { list-style: none; padding: 16px 12px 26px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px clamp(12px, 5vw, 64px); border: 1px solid var(--edge); border-radius: 10px; box-shadow: inset 0 3px 10px #0007;
@@ -52,7 +54,7 @@ h2 small { font-size: 16px; font-weight: 400; color: var(--soft); }
 .call { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 9px 14px 10px 12px; color: var(--ink); background: linear-gradient(#fbf5e6, var(--strip)); border-radius: 3px; box-shadow: 0 2px 5px #0007; }
 .call b { font-weight: 600; font-size: 19px; line-height: 1.2; overflow-wrap: anywhere; }
 .call .time { font-size: 27px; font-weight: 500; line-height: 1; }
-.call p { grid-column: 2 / -1; font-size: 16px; line-height: 1.3; }
+.call p { grid-column: 2 / -1; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
 .call .from { color: #5b5443; font-size: 15px; }
 .eyelet { width: 17px; height: 17px; border-radius: 50%; background: radial-gradient(circle, var(--deep) 0 34%, var(--cord) 40%); box-shadow: 0 0 0 1px #0006; }
 .waiting { background: none; color: var(--ivory); box-shadow: inset 0 0 0 1px var(--edge); }
@@ -61,14 +63,15 @@ h2 small { font-size: 16px; font-weight: 400; color: var(--soft); }
 
 .use { display: flex; flex-wrap: wrap; gap: 14px 22px; padding-top: 16px; border-top: 1px solid var(--edge); }
 .use dt { font-size: 15px; color: var(--soft); }
-.use dd { display: flex; gap: 2px; margin-top: 3px; }
-.use dd i { font-style: normal; font-size: 21px; line-height: 27px; padding: 0 5px; border-radius: 2px; background: linear-gradient(#000, #2c2c2a 48%, #111 52%, #000); }
-.use dd span { padding: 0 2px; line-height: 27px; }
+.use .reels { display: flex; gap: 2px; margin-top: 3px; }
+.use i { font-style: normal; font-size: 21px; line-height: 27px; padding: 0 5px; border-radius: 2px; background: linear-gradient(#000, #2c2c2a 48%, #111 52%, #000); }
+.use u { text-decoration: none; padding: 0 2px; line-height: 27px; }
 footer { margin-top: 28px; font-size: 15px; color: var(--soft); padding-left: 46px; }
 #cords { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 5px 4px #0007); }
 #cords path { fill: none; stroke-linecap: round; }
 
 @media (max-width: 760px) {
+  #lines { gap: 12px 8px; } #lines li { width: 72px; }
   .top { grid-template-columns: minmax(0, 1fr); } #meter { max-width: 230px; margin: auto; }
   .lanes { grid-template-columns: minmax(0, 1fr); gap: 34px; margin-top: 72px; } .lane, footer { padding-left: 38px; }
 }
@@ -80,13 +83,12 @@ footer { margin-top: 28px; font-size: 15px; color: var(--soft); padding-left: 46
   <header><h1>Switchboard</h1><p id="model"><i class="lamp"></i><span>Looking for the model</span></p></header>
   <div class="top">
     <p id="now" role="status">Connecting</p>
-    <svg id="meter" viewBox="0 0 260 176" aria-hidden="true">
+    <div><svg id="meter" viewBox="0 0 260 144" aria-hidden="true">
       <path d="M8 138a122 122 0 0 1 244 0z" fill="#f5edda" stroke="#cfa95e" stroke-width="5"/>
       <g id="scale" font-size="16" fill="#1d1b16" text-anchor="middle"></g>
       <g id="needle"><path d="M130 124V26" stroke="#d1351b" stroke-width="3.5" stroke-linecap="round"/></g>
       <circle cx="130" cy="126" r="9" fill="#1d1b16"/>
-      <text id="rate" x="130" y="166" font-size="21" font-weight="500" fill="#f5edda" text-anchor="middle"></text>
-    </svg>
+    </svg><p id="rate"></p></div>
   </div>
   <ul id="lines" aria-label="Lines"></ul>
   <div class="lanes">
@@ -126,10 +128,13 @@ function sentence({ model, running, waiting, slots }) {
 
 function why(call, place, state) {
   const { running, waiting, kept } = state;
-  const chats = running.some((other) => other.lane === "chat") || waiting.chat.length;
-  const reason = call.lane === "chat" ? "Every line is on another chat." : chats ? "Chats go first." : kept ? "A line is kept a moment for the next chat." : "Every line is taken.";
+  const reason =
+    call.lane === "chat" ? "Every line is on another chat."
+    : kept ? "A line is kept a moment for the next chat."
+    : waiting.chat.length || running.every((other) => other.lane === "chat") ? "Chats go first."
+    : "Every line is taken.";
   const again = call.gaveWay ? ` Gave way ${["", "once", "twice"][call.gaveWay] ?? `${call.gaveWay} times`}, and will run again.` : "";
-  return `${place ? `Number ${place + 1} in line.` : `Next in line. ${reason}`}${again}`;
+  return `${place ? `Number ${place + 1} in the queue.` : `Next up. ${reason}`}${again}`;
 }
 
 function doing(call, now) {
@@ -158,16 +163,37 @@ function card(call, place, state) {
 
 function used({ answered, hungUp, gaveWay, tokens, busyMs }, lane, { running, now }) {
   const ms = running.filter((call) => call.lane === lane).reduce((sum, call) => sum + now - call.started, busyMs);
-  const reels = (count, places) => [...String(count).padStart(places, "0")].map((digit) => `<i>${digit}</i>`).join("");
-  const time = `${reels(Math.floor(ms / 3600000), 2)}<span>h</span>${reels(Math.floor(ms / 60000) % 60, 2)}<span>m</span>`;
-  const rows = [["Answered", reels(answered, 4)], ["Tokens", reels(tokens, 7)], ["Time on a line", time]];
-  if (lane === "background") rows.push(["Gave way", reels(gaveWay, 4)]);
-  rows.push(["Hung up", reels(hungUp, 3)]);
-  return rows.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("");
+  const hours = Math.floor(ms / 3600000), minutes = Math.floor(ms / 60000) % 60;
+  const reel = (count, places) => [...String(count).padStart(places, "0")].map((digit) => `<i>${digit}</i>`).join("");
+  const row = (name, count, reels) => `<div><dt>${name}</dt><dd><b class="spoken">${count}</b><span class="reels" aria-hidden="true">${reels}</span></dd></div>`;
+  return [
+    row("Answered", answered, reel(answered, 4)),
+    row("Tokens", tokens, reel(tokens, 7)),
+    row("Time on a line", `${hours} hours ${minutes} minutes`, `${reel(hours, 2)}<u>h</u>${reel(minutes, 2)}<u>m</u>`),
+    lane === "background" ? row("Gave way", gaveWay, reel(gaveWay, 4)) : "",
+    row("Hung up", hungUp, reel(hungUp, 3)),
+  ].join("");
 }
 
+// Changes only what differs, so a lamp keeps its blink, and a screen reader its place, from one second to the next.
 function set(element, markup) {
-  if (element.shown !== markup) element.innerHTML = element.shown = markup;
+  if (element.shown === markup) return;
+  element.shown = markup;
+  const fresh = element.cloneNode(false);
+  fresh.innerHTML = markup;
+  morph(element, fresh);
+}
+
+function morph(old, fresh) {
+  const nodes = [...fresh.childNodes];
+  while (old.childNodes.length > nodes.length) old.lastChild.remove();
+  nodes.forEach((node, i) => {
+    const was = old.childNodes[i];
+    if (!was) old.append(node);
+    else if (was.isEqualNode(node)) return;
+    else if (was.nodeType === 1 && was.cloneNode().isEqualNode(node.cloneNode())) morph(was, node);
+    else was.replaceWith(node);
+  });
 }
 
 function draw(state) {
@@ -178,7 +204,7 @@ function draw(state) {
 
   $("#model").className = model.state;
   const name = html(model.name.split("/").pop());
-  set($("#model span"), { ready: `${name || "The model"} is ready`, loading: "Callers are told to try again soon", down: "Callers are told so, and Switchboard keeps looking" }[model.state]);
+  set($("#model span"), { ready: `${name || "The model"} is ready`, loading: "Callers are told it's loading", down: "Callers are told so, and Switchboard keeps looking" }[model.state]);
   set($("#now"), sentence(state));
 
   const free = [...onLine.keys()].filter((i) => !onLine[i]);
@@ -192,11 +218,11 @@ function draw(state) {
     set($(`.${lane} .calls`), calls.join("") || `<li class="none">Nobody on this lane.</li>`);
     set($(`.${lane} .use`), used(use[lane], lane, state));
   }
-  set($("#since"), `Counted since Switchboard started, ${new Date(since).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" })}.`);
+  set($("#since"), `Counted since Switchboard started, ${new Date(since).toLocaleString([], { dateStyle: "long", timeStyle: "short" })}.`);
 
   const speed = running.reduce((sum, call) => sum + rate(call, now), 0);
   const full = [40, 100, 200, 400, 1000, 4000].find((top) => speed <= top) ?? 20000;
-  $("#rate").textContent = `${speed.toFixed(0)} tokens a second`;
+  $("#rate").textContent = running.length && !running.some((call) => call.streams) ? "Not streamed, so no speed" : `${speed.toFixed(0)} tokens a second`;
   $("#needle").style.transform = `rotate(${-80 + 160 * Math.min(1, speed / full)}deg)`;
   set($("#scale"), [0, 1, 2, 3, 4].map((step) => {
     const turn = ((-80 + 40 * step) * Math.PI) / 180, at = (r) => `${(130 + r * Math.sin(turn)).toFixed(1)} ${(126 - r * Math.cos(turn)).toFixed(1)}`;
@@ -291,7 +317,7 @@ function sample() {
   };
 }
 
-const read = new URLSearchParams(location.search).get("source") === "sample" ? sample() : () => fetch("state").then((res) => res.json());
+const read = new URLSearchParams(location.search).get("source") === "sample" ? sample() : () => fetch("state", { signal: AbortSignal.timeout(5000) }).then((res) => res.json());
 
 for (;;) {
   if (!document.hidden)

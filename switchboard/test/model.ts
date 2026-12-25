@@ -18,7 +18,7 @@ export class Model {
   close = () => this.server.stop(true);
 
   private async answer(req: Request): Promise<Response> {
-    const path = new URL(req.url).pathname;
+    const { pathname: path, search } = new URL(req.url);
     if (this.dark) return new Promise(() => {});
     if (this.loading)
       return Response.json({ error: { message: "Loading model", type: "unavailable_error", code: 503 } }, { status: 503 });
@@ -26,12 +26,13 @@ export class Model {
     if (req.method === "GET") return Response.json({ object: "list", data: [{ id: "stand-in" }] });
 
     const text = await req.text();
-    this.requests.push({ path, headers: req.headers, body: text });
+    this.requests.push({ path: path + search, headers: req.headers, body: text });
     const call = { say: "x", tokens: 3, every: 10, read: 0, pad: 0, stream: false, fail: 0, cut: false, ...JSON.parse(text) };
     let gone = false;
     req.signal.addEventListener("abort", () => (gone = true));
 
     if (this.busy >= this.slots) await new Promise<void>((go) => this.line.push(go));
+    if (gone) return this.line.shift()?.(), Response.error();
     this.busy++;
     this.log.push(`start ${call.say}`);
     const free = (how: string) => {
