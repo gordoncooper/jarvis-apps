@@ -6,11 +6,14 @@ import { start } from "./stage.ts";
 const passage = (text: string, more: Partial<Source> = {}): Source => ({ doc: 1, seq: 0, loc: 1, at: 0, lines: 1, outline: "", title: "Dishwasher", key: "", type: "text", kind: "files", from: "Files", trail: "Warranty", text, changed: Date.UTC(2026, 2, 1), link: "", ...more });
 const LV = passage("The LV 450 has a warranty of two years from the day it was bought.\nIt was bought on 3 March 2026 from Hobbs & Daughters.");
 const pick = (quote: string, question = "how long is the warranty?", passages = [LV], n = 1) => prove({ passage: n, quote }, passages, question);
-const shown = (text: string, quote: string) => pick(quote, "x", [passage(text, { title: "Note", trail: "" })]);
-const whole = (text: string, quote: string) => { const item = shown(text, quote); return item && [...item.lead, item.at].map(([s, e]) => text.slice(s, e).replace(/\s+/g, " ")).join(" "); };
+/** All of an item that's shown lit, and what's dim around it in brackets. */
+const shown = (text: string, quote: string, more: Partial<Source> = {}) => {
+  const i = pick(quote, "x", [passage(text, { title: "Note", trail: "", type: "markdown", ...more })]);
+  return i && `${i.under && `# ${i.under} # `}${i.lead && `${i.lead} `}${i.before && `(${i.before}) `}${i.quote}${i.after && ` (${i.after})`}`;
+};
 
 test("what the model picks is the library's own sentence, all of it", () => {
-  expect(pick("warranty of two years")).toEqual({ quote: "The LV 450 has a warranty of two years from the day it was bought.", passage: 0, at: [0, 66], lead: [] });
+  expect(pick("warranty of two years")).toEqual({ passage: 0, quote: "The LV 450 has a warranty of two years from the day it was bought.", after: "It was bought on 3 March 2026 from Hobbs & Daughters.", before: "", lead: "", under: "" });
   expect(pick("Bought on 3 MARCH  2026")?.quote).toBe("It was bought on 3 March 2026 from Hobbs & Daughters.");
   // The quote decides which passage it is, whatever number came with it.
   expect(pick("warranty of two years", undefined, undefined, 9)?.passage).toBe(0);
@@ -22,28 +25,43 @@ test("a quote that isn't there is no answer", () => {
   expect(prove(null as never, [LV], "x")).toBeNull();
 });
 
-test("half a sentence is never shown as if it were the whole one", () => {
-  for (const [text, quote, all] of [
+test("half of something is never shown as if it were the whole", () => {
+  for (const [text, quote, all, more] of [
     ["You must never drink the water from the kitchen tap.", "drink the water from the kitchen tap", "You must never drink the water from the kitchen tap."],
-    ["Keep 9 a.m. free. Not approx. 1.5 bar but more. Then go.", "1.5 bar but more", "Not approx. 1.5 bar but more."],
-    ["Der Termin ist am 3. Januar. Nicht vorher.", "Januar", "Der Termin ist am 3. Januar."],
-    ["Ask Dr. Smith or J. B. Hobbs. Nobody else.", "Hobbs", "Ask Dr. Smith or J. B. Hobbs."],
-    ["It isn't safe\nto mix them. Ever!", "to mix them", "It isn't safe to mix them."],
-    ["ペットは入れません。お風呂は二十三時まで。", "お風呂は二十三時まで", "お風呂は二十三時まで。"],
-    // What a list or a table's row hangs on comes with it.
-    ["Never:\n- drink the water\n- open the hatch", "open the hatch", "Never: - open the hatch"],
-    ["Ask first. Only for the front:\n\n1. lift it\n2. turn it", "turn it", "Only for the front: 2. turn it"],
-    ["Never do this\n- in winter\n  - open the hatch\n    or the door\n  - turn it. Not even once.", "Not even once", "Never do this - in winter Not even once."],
-    ["Something else.\n\n- open the hatch", "open the hatch", "- open the hatch"],
-    ["Knots:\n\n| Rope | Tucks |\n|---|---|\n| Hemp | 3 |\n| Nylon | 5 |", "Nylon | 5", "| Rope | Tucks | | Nylon | 5 |"],
-    [`Never:\n${Array.from({ length: 60 }, (_, i) => `- number ${i} of the things`).join("\n")}`, "number 40 of the things", "Never: - number 40 of the things"],
-  ]) expect(whole(text!, quote!)).toBe(all!);
+    ["Keep 9 a.m. free. Not approx. 1.5 bar but more. Then go.", "1.5 bar but more", "(Keep 9 a.m. free.) Not approx. 1.5 bar but more. (Then go.)"],
+    ["Der Termin ist am 3. Januar. Nicht vorher.", "Januar", "Der Termin ist am 3. Januar. (Nicht vorher.)"],
+    ["Ask Dr. Smith, Capt. J. B. Hobbs or the U.S. Navy, see no. 3. Nobody else.", "Hobbs", "Ask Dr. Smith, Capt. J. B. Hobbs or the U.S. Navy, see no. 3. Nobody else."],
+    ["It isn't safe\nto mix them. Ever!", "to mix them", "It isn't safe to mix them. (Ever!)"],
+    ["ペットは入れません。お風呂は二十三時まで。", "お風呂は二十三時まで", "(ペットは入れません。) お風呂は二十三時まで。"],
+    // An item or a row, all of it, and what it hangs on.
+    ["Never:\n- drink the water\n- open the hatch", "open the hatch", "Never: open the hatch"],
+    ["\n- never open the hatch\n- shut it", "open the hatch", "never open the hatch"],
+    ["**Never do this at sea:**\n\n- open the hatch\n- stand up", "stand up", "Never do this at sea: stand up"],
+    ["You must never\n\n- open the hatch", "open the hatch", "You must never open the hatch"],
+    ["Ask first. Only for the front:\n\n1. lift it\n2. turn it", "turn it", "Ask first. Only for the front: 2. turn it"],
+    ["Never do this\n- in winter\n  - open the hatch\n    or the door\n  - turn it. Not even once.", "Not even once", "Never do this in winter turn it. Not even once."],
+    ["All done.\n\n- open the hatch", "open the hatch", "open the hatch"],
+    ["This is false:\n\n> The water is safe to drink.", "water is safe", "This is false: The water is safe to drink."],
+    ["# Allowed\n\ndogs\n\n# Forbidden\n\n- the cats\n- rats", "the cats", "# Forbidden # the cats"],
+    ["- [x] pay the mooring\n- [ ] pay the insurance", "pay the insurance", "☐ pay the insurance"],
+    ["Knots:\n\n| Rope | Tucks |\n|---|---|\n| Hemp | 3 |\n| Nylon | Never 4. Use 5. |", "Use 5", "Knots: Rope · Tucks: Nylon · Never 4. Use 5."],
+    ["|  |  |\n|---|---|\n| Gate | 4471 |\n| Alarm | 9920 |", "9920", "Alarm · 9920", { type: "word" }],
+    [`Never:\n\n${Array.from({ length: 60 }, (_, i) => `▪ number ${i} of the things`).join("\n")}`, "number 40 of the things", "Never: ▪ number 40 of the things", { type: "text" }],
+    // The list began in the passage before.
+    ["- open the hatch\n- stand up", "stand up", "Never: stand up", { above: "Never:\n\n- drink the water\n" }],
+    ["def stop(pump):\n    # never cut it while wet\n    pump.off()", "never cut it", "# never cut it while wet", { type: "code" }],
+  ] as [string, string, string, Partial<Source>?][]) expect(shown(text, quote, more)?.replace(/ +/g, " ").trim()).toBe(all);
 });
 
 test("one that goes on for ever is shown round what was picked, and never dropped", () => {
-  const cut = shown(`${"so it went on, ".repeat(100)}the key is under the mat, ${"and on it went, ".repeat(100)}`, "the key is under the mat")!.quote;
-  expect(cut).toContain("the key is under the mat");
-  expect(cut.length).toBeLessThanOrEqual(600);
+  const cut = pick("the key is under the mat", "x", [passage(`${"so it went on, ".repeat(100)}the key is under the mat, ${"and on it went, ".repeat(100)}`)])!;
+  expect(cut.quote).toContain("the key is under the mat");
+  expect(cut.quote.length).toBeLessThanOrEqual(600);
+  expect(cut.before.length).toBeLessThan(170);
+});
+
+test("any script, and accents however they're written", () => {
+  for (const [text, quote] of [["गेट का कोड बदल गया है।", "गेट का कोड"], ["Der Schlu\u0308ssel ha\u0308ngt dort.", "Schlüssel hängt"], ["كَلْبُ الجيران", "كَلْبُ الجيران"], ["Café は 九時から。", "Café は 九時から"]] as const) expect([quote, locate(quote, text) !== null]).toEqual([quote, true]);
 });
 
 test("a question about another one is not answered from this one", () => {
@@ -97,7 +115,8 @@ const good = (prompt: string) => [{ passage: find(prompt, "warranty"), quote: "a
 test("an answer comes with its source, from the model that's there, by its own name", async () => {
   const { items, end, mind, parts } = await asked(good, "how long is the dishwasher's warranty?");
   expect([items.length, end.end]).toEqual([1, "answered"]);
-  expect(parts[0].passages[items[0].passage].text.slice(...items[0].at)).toBe("The LV 450 has a warranty of two years from the day it was bought.");
+  expect(items[0].quote).toBe("The LV 450 has a warranty of two years from the day it was bought.");
+  expect(parts[0].passages[items[0].passage].text).toContain(items[0].quote);
   expect(mind.bodies[0].model).toBe("some-language-model");
 });
 

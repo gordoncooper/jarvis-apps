@@ -27,7 +27,7 @@ export function blocks(text, { type, cuts = [], starts = [], keep = false, middl
   };
   if (type === "code") code(lines, starts, add);
   else if (type === "text" || type === "pdf") plain(lines, starts, add, type);
-  else markdown(lines, add, { keep, inside: middle && startsInFence(lines) });
+  else markdown(lines, add, { keep, inside: middle && startsInFence(lines), ours: type !== "markdown" });
   return out;
 }
 
@@ -87,7 +87,9 @@ function startsInFence(lines) {
   return fences.length % 2 === 1 && !fences[0][2];
 }
 
-function markdown(lines, add, { keep, inside, depth = 0 }) {
+/** `ours` is the text of a page or a Word file, where only the marks Recall put there are marks: # - | and fences. */
+function markdown(lines, add, { keep, inside, ours, depth = 0 }) {
+  const inline = ours ? (text) => [text.replaceAll("\\|", "|")] : inlined;
   let fence = inside ? "`" : "", head = null;
   for (let i = 0; i < lines.length; ) {
     const from = i, { raw } = lines[i];
@@ -116,17 +118,17 @@ function markdown(lines, add, { keep, inside, depth = 0 }) {
       add(h(`h${Math.min(4, level + 1)}`, inline(end && title[end - 1] !== " " ? title : title.slice(0, end))), from, i);
       continue;
     }
-    if (raw.length < 200 && RULE.test(raw)) { i++; add(h("hr"), from, i); continue; }
+    if (!ours && raw.length < 200 && RULE.test(raw)) { i++; add(h("hr"), from, i); continue; }
     if (isRow(raw) && (isDivider(lines[i + 1]?.raw ?? "") || (head && lines[i].cut))) {
       const cells = (row) => row.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).slice(0, 40).map((c) => c.trim().replaceAll("\\|", "|"));
       if (isDivider(lines[i + 1]?.raw ?? "")) { head = cells(raw); i += lines[i + 1].cut ? 1 : 2; }
       const body = [];
       while (more() || i === from) { if (!isRow(lines[i].raw)) break; if (!isDivider(lines[i].raw)) body.push(cells(lines[i].raw)); i++; }
-      add(h("div.wide", h("table", h("thead", h("tr", head.map((c) => h("th", inline(c))))), h("tbody", body.map((r) => h("tr", r.map((c) => h("td", inline(c)))))))), from, i);
+      add(h("div.wide", h("table", head.some(Boolean) && h("thead", h("tr", head.map((c) => h("th", inline(c))))), h("tbody", body.map((r) => h("tr", r.map((c) => h("td", inline(c)))))))), from, i);
       if (more()) head = null;
       continue;
     }
-    if (/^\s{0,3}>/.test(raw)) {
+    if (!ours && /^\s{0,3}>/.test(raw)) {
       const inner = [];
       while ((i === from || more()) && /^\s{0,3}>/.test(lines[i].raw)) { inner.push({ s: 0, e: 0, raw: lines[i].raw.replace(/^\s*> ?/, "") }); i++; }
       const box = h("blockquote");
@@ -134,8 +136,8 @@ function markdown(lines, add, { keep, inside, depth = 0 }) {
       add(box, from, i);
       continue;
     }
-    if (ITEM.test(raw)) { i = list(lines, i, add, keep); continue; }
-    if (/^(?: {4}|\t)/.test(raw) && (!i || !lines[i - 1].raw.trim())) {
+    if (ours ? /^ *- /.test(raw) : ITEM.test(raw)) { i = list(lines, i, add, keep, inline); continue; }
+    if (!ours && /^(?: {4}|\t)/.test(raw) && (!i || !lines[i - 1].raw.trim())) {
       const text = [];
       while ((i === from || more()) && (/^(?: {4}|\t)/.test(lines[i].raw) || !lines[i].raw.trim())) text.push(lines[i++].raw.replace(/^(?: {4}|\t)/, ""));
       add(h("pre", text.join("\n").trimEnd()), from, i);
@@ -143,9 +145,9 @@ function markdown(lines, add, { keep, inside, depth = 0 }) {
     }
     // A paragraph, or a heading with a line drawn under it.
     let line = "", under = 0;
-    while (i === from || (more() && lines[i].raw.trim() && !heading(lines[i].raw) && !FENCE.test(lines[i].raw) && !ITEM.test(lines[i].raw) && !/^\s{0,3}>/.test(lines[i].raw))) {
-      if (i > from && raw.length < 100 && i === from + 1 && /^\s{0,3}(?:=+|-{2,})\s*$/.test(lines[i].raw)) { under = lines[i].raw.includes("=") ? 2 : 3; i++; break; }
-      if (i > from && RULE.test(lines[i].raw.slice(0, 200))) break;
+    while (i === from || (more() && lines[i].raw.trim() && !heading(lines[i].raw) && !FENCE.test(lines[i].raw) && !ITEM.test(lines[i].raw) && (ours || !/^\s{0,3}>/.test(lines[i].raw)))) {
+      if (!ours && i > from && raw.length < 100 && i === from + 1 && /^\s{0,3}(?:=+|-{2,})\s*$/.test(lines[i].raw)) { under = lines[i].raw.includes("=") ? 2 : 3; i++; break; }
+      if (!ours && i > from && RULE.test(lines[i].raw.slice(0, 200))) break;
       line += (line ? "\n" : "") + lines[i++].raw.trimEnd();
     }
     add(under ? h(`h${under}`, inline(line)) : h(keep ? "p.keep" : "p", inline(line)), from, i);
@@ -153,7 +155,7 @@ function markdown(lines, add, { keep, inside, depth = 0 }) {
 }
 
 /** A list with what's nested in it. Answers the line after it. */
-function list(lines, from, add, keep) {
+function list(lines, from, add, keep, inline) {
   const stack = []; // { el, indent }, the outermost first
   let i = from, root;
   while (i < lines.length && (i === from || !lines[i].cut)) {
@@ -184,7 +186,7 @@ const TOKEN = /\\[!-/:-@[-`{-~]|(`+)|(\*{1,3}|_{1,3}|~~)|(!?\[)|\]|<(https?:\/\/
 const TARGET = /\(\s{0,4}<?((?:[^\s()<>]|\([^\s()<>]{0,200}\)){0,2000})>?(?:\s{1,4}["'(][^"'()\n]{0,300}["')])?\s{0,4}\)/y;
 
 /** Bold, italics, code, links and pictures' names inside a line. What isn't closed stays as it was typed. */
-export function inline(text) {
+function inlined(text) {
   if (!/[\\`*_~[\]<]|https?:/.test(text)) return [text];
   // Where each length of ` run stands, so an unclosed one costs one look.
   const ticks = new Map();

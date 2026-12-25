@@ -2,7 +2,7 @@
 
 import { $, api, count, edge, form, h, marker, onReturn, put, state, stay, to, two, under, where, wrong } from "./core.js";
 import { row } from "./find.js";
-import { excerpt, plainly } from "./rank.js";
+import { excerpt } from "./rank.js";
 
 const box = $("a"), out = $("answer");
 let asked = null, stop, waiting = false;
@@ -58,21 +58,12 @@ function done({ end, left }, items, passages, mk, status, nearest, q) {
     near(passages, mk));
 }
 
-function said({ at: [from, end], lead }, p, q) {
-  // What stands before and after it in the paragraph, dimmer, so it's read in its place. A line of a list has what it hangs on.
-  const piece = (s, e) => plainly(p.text, p.type, s, e), listed = /^\s*(?:[-*+•–|]|\d{1,3}[.)])\s/.test(p.text.slice(from, from + 12));
-  let s = 0, e = p.text.length;
-  for (const m of p.text.matchAll(/\n\s*\n/g)) if (m.index < from) s = m.index + m[0].length; else if (m.index >= end) { e = m.index; break; }
-  const hangs = lead.map(([a, b]) => `${piece(a, b)}${p.text[from] === "|" ? ": " : " "}`).join("");
-  let before = lead.length ? "" : listed ? (p.seq && !s ? "…" : "") : piece(s, from), after = listed ? "" : piece(end, e);
-  if (before.length > 160) before = `… ${before.slice(before.indexOf(" ", before.length - 150) + 1)}`;
-  if (after.length > 160) after = `${after.slice(0, after.lastIndexOf(" ", 150))} …`;
-  return h("li.ans.band.l4",
-    h(`p.say.${form(p.type)}`, before && h("span", before.trimEnd(), " "), h("mark", hangs, piece(from, end)), after && h("span", " ", after)),
-    h("div.edge", edge(p.outline, 22, [{ at: p.at / Math.max(1, p.lines), now: true }])),
-    h("p.at", under(p)),
-    h("div.src", h("a", { href: to({ doc: `${p.doc}:${p.seq}`, q }) }, h("b", p.title), h("span", two(where(p))))));
-}
+/** The sentence with what it hangs on, lit, and what stands around it, dimmer, so it's read in its place. */
+const said = ({ lead, under: head, before, quote, after }, p, q) => h("li.ans.band.l4",
+  h(`p.say.${form(p.type)}`, lead && h("mark", lead, " "), before && h("span", before, " "), h("mark", quote), after && h("span", " ", after)),
+  h("div.edge", edge(p.outline, 22, [{ at: p.at / Math.max(1, p.lines), now: true }])),
+  h("p.at", head === p.title ? "" : head || under(p)),
+  h("div.src", h("a", { href: to({ doc: `${p.doc}:${p.seq}`, q }) }, h("b", p.title), h("span", two(where(p))))));
 
 function near(passages, mk) {
   const docs = new Set();

@@ -42,18 +42,28 @@ async function ask(url: URL, init: RequestInit): Promise<Response> {
   const ips = await addressesOf(url);
   // A proxy looks names up by itself; there's one where Recall is developed, and none in a cluster.
   if (PROXY && url.protocol === "https:" && !TEST_HOSTS.includes(url.host)) return fetch(url, init);
-  let failed: unknown;
-  const some = ips.slice(0, 4);
-  for (const ip of some) {
-    const to = new URL(url), one = new AbortController();
+  return firstOf(ips.slice(0, 4).map((ip) => (signal) => {
+    const to = new URL(url);
     to.hostname = ip.includes(":") ? `[${ip}]` : ip;
-    // One that's silent gives way to the next; the last has all the time there is.
-    const quiet = ip === some.at(-1) ? undefined : setTimeout(() => one.abort(), 5000);
-    try { return await fetch(to, { ...init, signal: AbortSignal.any([one.signal, init.signal!]), headers: { ...(init.headers as Record<string, string>), host: url.host }, tls: { serverName: url.hostname } } as RequestInit); }
-    catch (error) { failed = error; if (init.signal!.aborted) break; }
-    finally { clearTimeout(quiet); }
-  }
-  throw failed;
+    return fetch(to, { ...init, signal: AbortSignal.any([signal, init.signal!]), headers: { ...(init.headers as Record<string, string>), host: url.host }, tls: { serverName: url.hostname } } as RequestInit);
+  }), 4000);
+}
+
+/** The first of them to answer. Each begins when the one before it failed, or has been silent for `ms` and goes on beside it. */
+export function firstOf<T>(ways: ((signal: AbortSignal) => Promise<T>)[], ms: number): Promise<T> {
+  return new Promise((done, fail) => {
+    const stops = ways.map(() => new AbortController());
+    let next = 0, open = 0, timer: Timer;
+    const begin = () => {
+      clearTimeout(timer);
+      if (next >= ways.length) return;
+      const i = next++;
+      open++;
+      timer = setTimeout(begin, ms);
+      ways[i](stops[i].signal).then((answer) => { next = ways.length; clearTimeout(timer); stops.forEach((s, n) => n !== i && s.abort()); done(answer); }, (error) => { open--; if (next < ways.length) begin(); else if (!open) fail(error); });
+    };
+    begin();
+  });
 }
 
 /** A part of an address as people read it, or as it is where it's written in nothing known. */

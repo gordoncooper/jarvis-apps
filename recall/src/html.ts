@@ -10,32 +10,44 @@ const ASIDE = /note|tip|warning|caution|admonition|callout|info/i;
 const DEEP = 2000;
 
 type Open = { name: string; skip: boolean; aside: boolean; main: boolean; pre: boolean };
-type Block = { text: string; links: number; main: boolean; aside: boolean; table: number };
+type Block = { text: string; links: number; main: boolean; aside: boolean; table?: Table; cells?: string[] };
+/** `down` are the cells that reach into the rows below, by column. */
+type Table = { head: boolean; wide: number; down: Map<number, { text: string; left: number }>; links: number; size: number };
 const CELL = "\u0001"; // begins one, until its row is whole
+const NUMBERS = /(?:^|\s)(?:linenos?|lineno|gutter|blob-num)(?:\s|$)/i; // beside the lines of a piece of code
 
 export function readHtml(html: string): { title: string; text: string } {
   const stack: Open[] = [{ name: "", skip: false, aside: false, main: false, pre: false }];
   const blocks: Block[] = [];
-  let title = "", h1 = "", text = "", links = 0, inLink = 0, prefix = "", tooDeep = 0, inRow = false, tables = 0;
+  let title = "", h1 = "", text = "", links = 0, inLink = 0, prefix = "", tooDeep = 0, inRow = false, lists = 0, spans: [across: number, down: number][] = [];
+  const tables: Table[] = [];
   const top = () => stack[stack.length - 1];
 
   const flush = () => {
     const { main, aside, pre } = top();
-    const cells = inRow ? text.split(CELL).slice(1).map((c) => c.replace(/\s+/g, " ").trim()) : [];
+    const table = inRow && top().name === "tr" ? tables.at(-1) : undefined;
     inRow = false;
-    if (cells.filter(Boolean).length > 1) { blocks.push({ text: `| ${cells.map((c) => c.replaceAll("|", "\\|")).join(" | ")} |`, links, main, aside, table: tables }); text = ""; links = 0; return; }
+    if (table) {
+      const cells = row(table, text.split(CELL).slice(1).map((c) => c.replace(/\s+/g, " ").trim()), spans);
+      if (cells.some(Boolean)) blocks.push({ text: cells.join(" "), links, main, aside, table, cells });
+      table.links += links; table.size += text.length; table.wide = Math.max(table.wide, cells.length);
+      text = ""; links = 0;
+      return;
+    }
     text = text.replaceAll(CELL, " ");
     const body = pre ? text.replace(/^\n+|\s+$/g, "") : text.replace(/[ \t\n\r\f]+/g, " ").trim();
     if (body) {
       if (prefix === "# " && !h1) h1 = body;
-      blocks.push({ text: pre ? "```\n" + body + "\n```" : prefix + body, links, main, aside, table: 0 });
+      blocks.push({ text: pre ? "```\n" + body + "\n```" : prefix + body, links, main, aside });
       prefix = "";
     }
     text = ""; links = 0;
   };
   const close = (to: number) => {
     while (stack.length > to) {
-      if (BLOCK.has(top().name)) { if (inRow && top().name !== "tr") text += " "; else flush(); }
+      const { name } = top();
+      if (BLOCK.has(name)) { if (inRow && name !== "tr") text += " "; else flush(); }
+      if (name === "table") tables.pop(); else if (name === "ul" || name === "ol") lists--;
       stack.pop();
     }
   };
@@ -87,19 +99,23 @@ export function readHtml(html: string): { title: string; text: string } {
     if (name === "hr") { flush(); continue; }
     if (VOID.has(name)) continue;
     // What stands in a cell stays in its row, unless it's a table made to lay out a page.
-    if (inRow && text.length < 2000 && /^(?:p|div|ul|ol|li|dl|dt|dd|pre|address|blockquote|figure|figcaption)$/.test(name)) text += " ";
+    if (inRow && text.length < 2000 && /^(?:p|div|ul|ol|li|dl|dt|dd|address|blockquote|figure|figcaption)$/.test(name)) text += " ";
     else if (BLOCK.has(name)) flush();
     if (inRow && name !== "td" && name !== "th") { /* no line of its own, so no mark either */ }
     else if (/^h[1-6]$/.test(name)) prefix = "#".repeat(Number(name[1])) + " ";
-    else if (name === "li") prefix = "- ";
-    else if (name === "table") tables++;
-    else if (name === "tr") inRow = true;
-    else if (name === "td" || name === "th") text += inRow ? CELL : " ";
+    else if (name === "li") prefix = `${"  ".repeat(Math.min(8, Math.max(0, lists - 1)))}- `;
+    else if (name === "tr") { inRow = tables.length > 0; spans = []; }
+    else if (name === "td" || name === "th") {
+      text += inRow ? CELL : " ";
+      spans.push([Number(attrs.colspan) || 1, Number(attrs.rowspan) || 1]);
+      if (inRow && name === "th" && spans.length === 2 && !tables.at(-1)!.wide) tables.at(-1)!.head = true;
+    }
     if (name === "a" && !/\/>$/.test(html.slice(end - 2, end))) inLink++;
     if (html[end - 2] === "/" && !BLOCK.has(name)) continue;
     if (stack.length >= DEEP) { tooDeep++; continue; }
     const up = top();
-    const skip = up.skip || SKIP.has(name) || hidden(attrs) || (name === "header" && !up.main) || /navigation|banner|contentinfo|search|dialog/.test(attrs.role ?? "");
+    if (name === "table") tables.push({ head: false, wide: 0, down: new Map(), links: 0, size: 0 }); else if (name === "ul" || name === "ol") lists++;
+    const skip = up.skip || NUMBERS.test(attrs.class ?? "") || SKIP.has(name) || hidden(attrs) || (name === "header" && !up.main) || /navigation|banner|contentinfo|search|dialog/.test(attrs.role ?? "");
     const aside = up.aside || (name === "aside" && !ASIDE.test(attrs.class ?? "")) || CLUTTER.test(`${attrs.class ?? ""} ${attrs.id ?? ""}`.slice(0, 300));
     stack.push({ name, skip, aside, main: up.main || name === "main" || name === "article" || attrs.role === "main", pre: up.pre || name === "pre" });
   }
@@ -109,17 +125,33 @@ export function readHtml(html: string): { title: string; text: string } {
   // The page's own main part where it names one that holds something, else all of it without the lists of links.
   const size = (list: Block[]) => list.reduce((sum, b) => sum + b.text.length, 0);
   const main = blocks.filter((b) => b.main);
-  let kept = size(main) >= 200 || size(main) > size(blocks) / 2 ? main : blocks.filter((b) => b.links < b.text.length * 0.6 || b.text.length > 200);
+  let kept = size(main) >= 200 || size(main) > size(blocks) / 2 ? main : blocks.filter((b) => (b.table ? b.table.links < b.table.size * 0.6 || b.table.head : b.links < b.text.length * 0.6 || b.text.length > 200));
   const calm = kept.filter((b) => !b.aside);
   if (size(calm) >= size(kept) * 0.4) kept = calm;
   let out = "";
   kept.forEach((b, i) => {
-    const list = /^- /.test(b.text) && /^- /.test(kept[i - 1]?.text ?? "");
-    const row = b.table > 0 && b.table === kept[i - 1]?.table;
-    out += (i ? (list || row ? "\n" : "\n\n") : "") + b.text + (b.table && !row ? `\n|${"---|".repeat(b.text.split(/(?<!\\)\|/).length - 2)}` : "");
+    const before = kept[i - 1], list = /^ *- /.test(b.text) && /^ *- /.test(before?.text ?? "");
+    // A table of one column only lays out the page.
+    if (!b.cells || b.table!.wide < 2) { out += (i ? (list ? "\n" : "\n\n") : "") + b.text; return; }
+    const { wide, head } = b.table!, first = before?.table !== b.table, line = (cells: string[]) => `| ${Array.from({ length: wide }, (_, n) => (cells[n] ?? "").replaceAll("|", "\\|")).join(" | ")} |`;
+    out += (i ? (first ? "\n\n" : "\n") : "") + (first ? `${line(head ? b.cells : [])}\n|${"---|".repeat(wide)}` : "") + (first && head ? "" : `${first ? "\n" : ""}${line(b.cells)}`);
   });
   if (h1 && (!title || fits(title, h1))) title = h1;
   return { title: title || h1, text: out };
+}
+
+/** A row's cells in their columns: one that reaches over several fills the first, one that reaches down is said again in every row. */
+function row(table: Table, texts: string[], spans: [number, number][]): string[] {
+  const out: string[] = [], above = () => {
+    for (let had; (had = table.down.get(out.length)); ) { if (--had.left < 1) table.down.delete(out.length); out.push(had.text); }
+  };
+  texts.forEach((text, i) => {
+    above();
+    const [across, down] = spans[i] ?? [1, 1];
+    for (let n = 0; n < Math.min(40, across) && out.length < 100; n++) { if (down > 1 && !table.down.has(out.length)) table.down.set(out.length, { text: n ? "" : text, left: Math.min(1000, down) - 1 }); out.push(n ? "" : text); }
+  });
+  above();
+  return out;
 }
 
 /** "Fixing a leak | The Plain Plumber" is the page "Fixing a leak". */
@@ -153,7 +185,7 @@ function attributes(html: string, at: number): [Record<string, string>, number] 
         value = html.slice(start, Math.min(at, start + 400));
       }
     }
-    if (/^(?:class|id|role|style|hidden|aria-hidden)$/.test(name) && !(name in out)) out[name] = value;
+    if (/^(?:class|id|role|style|hidden|aria-hidden|colspan|rowspan)$/.test(name) && !(name in out)) out[name] = value;
   }
 }
 

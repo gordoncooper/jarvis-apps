@@ -1,6 +1,7 @@
 // Recall without a server, for a look round: ?source=sample. A small invented library, searched in the page with the
 // same words.js and rank.js the server uses. What's added, changed or removed lives until the page is closed.
 
+import { quoted } from "./quote.js";
 import { eachWord, parse } from "./words.js";
 import { excerpt, light, matcher, read } from "./rank.js";
 
@@ -286,10 +287,9 @@ export default {
     for (const quote of items) {
       const passage = passages.findIndex((f) => f.p.text.includes(quote));
       if (passage < 0) continue;
-      // The whole sentence, near enough to what the server does.
-      const { text } = passages[passage].p, i = text.indexOf(quote), s = Math.max(...[...text.slice(0, i).matchAll(/[.!?]\s+|\n\s*/g)].map((m) => m.index + m[0].length), 0), e = i + quote.length + Math.max(0, text.slice(i + quote.length).search(/(?<=[.!?|])(?=\s|$)|\n|$/));
+      const { p, d } = passages[passage], from = p.text.indexOf(quote);
       await later(450, signal);
-      heard({ item: { quote, passage, at: [s, e], lead: text[s] === "|" ? [[text.indexOf("|"), text.indexOf("\n", text.indexOf("|"))]] : [] } });
+      heard({ item: { passage, ...quoted(p.text, d.type, [from, from + quote.length]) } });
     }
     heard({ end: items.length ? "answered" : "none", left: 0, dropped: 0 });
   },

@@ -6,13 +6,17 @@ const box = $("paste"), what = $("what"), rows = $("rows");
 let asNote = false, sending = false, given = "", looked = "note";
 const added = []; // the latest first: { name, words, link, id, source, done }
 
-box.value = draft.get("add");
+box.value = draft.get("add"); given = draft.get("add for");
 
 const EXAMPLES = ["The stopcock is behind the washing machine, quarter turn to the right.", "Spare boathouse key: with Ruth at number 9, green tag.", "Van tyres 2.9 bar front, 3.4 back. Low sidelights are W5W."];
 
 export function show(p) {
   // What comes from "Write it down" is a note, whatever it looks like.
-  if (p.add && p.add !== given) { box.value = given = p.add; looked = guess(p.add); asNote = !/^https?:/i.test(p.add); }
+  if (p.add && p.add !== given) {
+    // What's written there already isn't lost to it.
+    box.value = [box.value.trimEnd(), p.add].filter(Boolean).join("\n\n"); looked = guess(box.value); asNote = !/^https?:/i.test(p.add);
+    draft.set("add for", (given = p.add));
+  }
   draw();
 }
 export const focus = () => box.focus({ preventScroll: true });
@@ -60,7 +64,7 @@ async function send() {
   const first = !state?.docs;
   try {
     const { id, title, had } = kind === "note" ? await api.note(text) : await api.add(text.trim());
-    box.value = ""; asNote = false;
+    box.value = ""; asNote = false; draft.set("add for", (given = ""));
     list({ name: title, words: kind === "note" ? "A note. You can find it already." : had ? "It was in here already, so it's being looked at again." : "Being read.", link: kind === "note" ? { doc: id } : { docs: id }, source: kind === "note" ? 0 : id, done: kind === "note" });
     await touch();
     if (!("add" in here())) return; // they've gone somewhere else meanwhile

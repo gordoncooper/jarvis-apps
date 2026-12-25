@@ -186,7 +186,7 @@ export class Keeper {
     const { db } = this;
     const ids = (db.query("SELECT id FROM pieces WHERE doc = ? LIMIT ?").all(doc, most) as { id: number }[]).map((r) => r.id);
     const out = ["pieces WHERE id", "words WHERE rowid", "vectors WHERE piece", "unlearned WHERE piece"].map((where) => db.query(`DELETE FROM ${where} = ?`));
-    if (ids.length) db.transaction(() => { for (const id of ids) for (const each of out) each.run(id); set(db, "untidy", 1); })();
+    if (ids.length) db.transaction(() => { for (const id of ids) for (const each of out) each.run(id); set(db, "untidy", crypto.randomUUID()); })();
     this.pieces -= ids.length;
     this.dropped.push(...ids);
     return ids.length;
@@ -219,7 +219,7 @@ export class Keeper {
         // There's room again, so what was left out for want of it gets another try.
         if (this.pieces < MAX_PIECES * 0.98) {
           db.query("UPDATE docs SET state = 'waiting', problem = '', note = '', tries = 0 WHERE file <> '' AND (state = 'failed' AND problem = ?1 OR state = 'ready' AND note LIKE '%' || ?1)").run(FULL);
-          db.query("UPDATE sources SET next = 1 WHERE problem = ? AND state IN ('ready', 'failed')").run(FULL);
+          db.query("UPDATE sources SET next = 1 WHERE ? IN (problem, note) AND state IN ('ready', 'failed')").run(FULL);
         }
         this.tell({ event: "changed" });
       }
@@ -496,8 +496,8 @@ export class Keeper {
   /** The index only marks a removed piece's words as gone; writing it anew, a little at a time, is what takes them out. */
   private async tidy(): Promise<void> {
     const { db } = this;
-    if (!get(db, "untidy")) return;
-    db.run("DELETE FROM meta WHERE key = 'untidy'");
+    const since = get<string>(db, "untidy");
+    if (!since) return;
     const total = () => (db.query("SELECT total_changes() AS n").get() as { n: number }).n;
     try {
       // As SQLite has it: once with a minus, then until there's nothing left to do.
@@ -506,6 +506,8 @@ export class Keeper {
         db.query("INSERT INTO words (words, rank) VALUES ('merge', ?)").run(pages);
         await later(5);
       }
+      // Stopped on the way, or with more removed since, it isn't done.
+      if (!this.stopped) db.query("DELETE FROM meta WHERE key = 'untidy' AND value = ?").run(since);
     } catch (error) { console.error("keeper: tidying:", error); }
   }
 

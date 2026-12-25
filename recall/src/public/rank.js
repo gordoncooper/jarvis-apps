@@ -1,7 +1,7 @@
 // @ts-check
 // How well a passage answers a query, and why, from what can be checked in the passage itself.
 
-import { eachWord, stem, squash } from "./words.js";
+import { HAS_UNSPACED, eachWord, stem, squash } from "./words.js";
 
 /** @typedef {import("./words.js").Query} Query */
 /** @typedef {{t: number, level: number, s: number, e: number, i: number}} Hit */
@@ -41,6 +41,13 @@ export function read(piece, q, match) {
   /** @type {Hit[]} */
   const hits = [];
   const best = new Float64Array(n), count = new Float64Array(n), head = new Float64Array(n);
+  /** @type {Set<number>} */ const beside = new Set();
+  /** Which joined words have their parts side by side in a text: in their order, or a name and its number either way round. @param {{t: number, i: number}[]} seen */
+  const look = (seen) => q.terms.forEach(({ parts, raw }, i) => {
+    if (parts.length < 2) return;
+    const words = seen.filter((h) => !q.terms[h.t].parts.length), ways = [parts, ...(parts.length === 2 && /\p{L}/u.test(raw) ? [[parts[1], parts[0]]] : [])];
+    if (words.some((h, at) => ways.some((way) => way.every((part, k) => words[at + k]?.t === part && words[at + k].i === h.i + k)))) beside.add(i);
+  });
   let words = 0;
   eachWord(piece.text, (word, s, e, whole) => {
     if (!whole) words++;
@@ -50,20 +57,29 @@ export function read(piece, q, match) {
     if (m[1] > best[m[0]]) best[m[0]] = m[1];
     count[m[0]] += m[1];
   });
+  look(hits);
   /** @param {string} text @param {number} worth */
-  const above = (text, worth) => eachWord(text, (word) => {
-    const m = match(word);
-    if (m && m[1] * worth > head[m[0]]) head[m[0]] = m[1] * worth;
-  });
+  const above = (text, worth) => {
+    /** @type {{t: number, i: number}[]} */ const seen = [];
+    let i = 0;
+    eachWord(text, (word, _s, _e, whole) => {
+      if (!whole) i++;
+      const m = match(word);
+      if (!m) return;
+      seen.push({ t: m[0], i });
+      if (m[1] * worth > head[m[0]]) head[m[0]] = m[1] * worth;
+    });
+    look(seen);
+  };
   above(piece.trail, 0.8);
   above(piece.title, 0.72);
   if (piece.path) above(piece.path, 0.6);
 
-  // LV 450 or min_bar stands for its parts, which then weigh little, unless all of them are here and only it isn't.
+  // LV 450 or min_bar stands for its parts, which then weigh little, unless they stand here side by side and only it doesn't.
   const weight = q.terms.map((t) => t.weight), parts = new Set();
   q.terms.forEach((t, i) => {
     if (!t.whole || !t.parts.length || !t.weight) return;
-    if (!best[i] && !head[i] && t.parts.every((part) => best[part] || head[part])) weight[i] = 0;
+    if (!best[i] && !head[i] && beside.has(i)) weight[i] = 0;
     else for (const part of t.parts) { weight[part] = 0.3; parts.add(part); }
   });
   let got = 0, all = 0, covered = 0, inBody = 0;
@@ -85,7 +101,7 @@ export function read(piece, q, match) {
   // Where they stand is asked of single words, so 18mm and 18 mm are as close as each other.
   const single = q.terms.map((t) => !t.parts.length), main = single.filter(Boolean).length, near = window(hits.filter((h) => single[h.t]), n);
   const flat = q.phrases.length || n > 1 ? squash(piece.text) : "";
-  const phrase = q.phrases.length ? q.phrases.every((p) => flat.includes(p)) : n > 1 && flat.includes(squash(q.text));
+  const phrase = q.phrases.length ? q.phrases.every((p) => holds(flat, p, false)) : n > 1 && holds(flat, squash(q.text), Boolean(q.terms[n - 1].prefix));
   let score = (got / all) * (0.55 + 0.45 * cover);
   if (near.terms > 1) score += 0.16 * cover * (near.terms / Math.max(near.terms, near.width)) * (near.terms / main);
   if (phrase) score += 0.12;
@@ -98,6 +114,14 @@ export function read(piece, q, match) {
     else how = /[.!?。！？]["'’”)]*\s|\n\s*\n/.test(piece.text.slice(near.s, near.e)) ? "passage" : "sentence";
   }
   return { score, cover, hits, found, missing, how, phrase };
+}
+
+/** Is a run of words in a text, from the beginning of one to the end of one? `half` lets it end inside one. @param {string} flat @param {string} p @param {boolean} half */
+function holds(flat, p, half) {
+  if (!p) return false;
+  const free = (/** @type {number} */ at, /** @type {string} */ own) => at < 0 || at >= flat.length || flat[at] === " " || HAS_UNSPACED.test(own);
+  for (let at = flat.indexOf(p); at >= 0; at = flat.indexOf(p, at + 1)) if (free(at - 1, p[0]) && (half || free(at + p.length, p[p.length - 1]))) return true;
+  return false;
 }
 
 /** The tightest stretch that holds every term found. @param {Hit[]} hits @param {number} n */
@@ -130,10 +154,11 @@ export function light(r) {
   return r.cover >= 0.3 ? 1 : 0;
 }
 
+const OPEN = "☐ ", DONE = "☑ ";
 const LETTER = String.raw`[\p{L}\p{N}]`, RUN = String.raw`(?:[^*_\n]|\n(?!\s*\n))`;
 const INLINE = [
   /(?<!`)(`+)(?!`)((?:[^\n]|\n(?!\s*\n))+?)(?<!`)\1(?!`)/g,
-  /()\\(?=[*_`#[\]|<>~\\-])/g,
+  /()\\[*_`#[\]|<>~\\-]/g,
   /(!?\[)([^\][]{1,300})(\]\([^\s)]{0,400}(?: "[^"\n]{0,200}")?\))/g,
   // Twice, for one in the other.
   ...[1, 2].flatMap(() => [new RegExp(String.raw`(?<!${LETTER}|[\\*])(\*{1,3})(?![\s*])(${RUN}*?)(?<![\s\\])\1(?!${LETTER}|\*)`, "gu"), new RegExp(String.raw`(?<!${LETTER}|[\\_])(_{1,3})(?![\s_])(${RUN}*?)(?<![\s\\])\1(?!${LETTER}|_)`, "gu")]),
@@ -145,6 +170,8 @@ function marksOf(text, type) {
   const cuts = [];
   if (type === "pdf") for (const m of text.matchAll(/^#{1,6} /gm)) cuts.push([m.index, m.index + m[0].length, ""]);
   if (!/^(?:markdown|html|word)$/.test(type)) return cuts;
+  // A page's and a Word file's text has only the marks Recall put there itself: # - | and fences.
+  const ours = type !== "markdown";
   // What's been dealt with is blanked out, letter for letter, so nothing is looked at twice.
   let left = "", fence = "";
   for (const { 0: line, index: at } of text.matchAll(/[^\n]*(?:\n|$)/g)) {
@@ -154,20 +181,21 @@ function marksOf(text, type) {
     const end = line.trimEnd().length;
     let from = 0;
     if (mark && (!fence || fence === mark)) { fence = fence ? "" : mark; cut(0, end); from = line.length; }
-    else if (fence || (/^\s*(?:(?:[-*_=]\s*){3,}|\|[\s|:-]*-[\s|:-]*)$/.test(line))) { if (!fence) cut(0, end); from = line.length; }
+    else if (fence || (ours ? /^\|(?:---\|)+\s*$/ : /^\s*(?:(?:[-*_=]\s*){3,}|\|[\s|:-]*-[\s|:-]*)$/).test(line)) { if (!fence) cut(0, end); from = line.length; }
     else {
-      const lead = /^\s*(?:>\s?)*(?:#{1,6}\s+|([-*+]\s+(?:\[[ xX]\]\s+)?|\|[\s|]*))?/.exec(line);
-      if (lead?.[0].trim()) cut(0, (from = lead[0].length), lead[1] ? "· " : "");
+      const lead = (ours ? /^\s*(?:#{1,6} |(- |\|[\s|]*))/ : /^\s*(?:>\s?)*(?:#{1,6}\s+|([-*+]\s+(?:\[[ xX]\]\s+)?|\|[\s|]*))?/).exec(line);
+      const box = /\[([ xX])\]/.exec(lead?.[1] ?? "")?.[1];
+      if (lead?.[0].trim()) cut(0, (from = lead[0].length), box ? (box === " " ? OPEN : DONE) : lead[1] ? "· " : "");
       if (lead?.[1]?.[0] === "|") for (const m of line.slice(from).matchAll(/(?<!\\)\|[\s|]*/g)) cut(from + m.index, from + m.index + m[0].length, from + m.index + m[0].length < line.length ? "· " : "");
     }
     left += " ".repeat(Math.min(from, end)) + line.slice(Math.min(from, end));
   }
-  INLINE.forEach((mark, i) => {
+  (ours ? [/()\\\|/g] : INLINE).forEach((mark, i) => {
     left = left.replace(mark, (all, ...rest) => {
-      const at = Number(rest.find((x) => typeof x === "number")), before = i === 1 ? 1 : rest[0].length, inner = i === 1 ? "" : rest[1], after = all.length - before - inner.length;
+      const at = Number(rest.find((x) => typeof x === "number")), one = ours || i === 1, before = one ? 1 : rest[0].length, inner = one ? all[1] : rest[1], after = all.length - before - inner.length;
       cuts.push([at, at + before, ""]);
       if (after) cuts.push([at + before + inner.length, at + all.length, ""]);
-      return "\u0001".repeat(before) + (i ? inner : "\u0001".repeat(inner.length)) + "\u0001".repeat(after);
+      return "\u0001".repeat(before) + (i > 1 ? inner : "\u0001".repeat(inner.length)) + "\u0001".repeat(after);
     });
   });
   return cuts.sort((a, b) => a[0] - b[0]);
@@ -183,7 +211,12 @@ function reading(text, type, from, end, most) {
   let out = "", c = 0, i = from;
   while (i < end && (out.length <= most || (code && text[i - 1] !== "\n"))) {
     while (c < cuts.length && cuts[c][1] <= i) c++;
-    if (c < cuts.length && cuts[c][0] <= i) { if (cuts[c][2] && out) out = `${out.trimEnd()} ${cuts[c][2]}`; i = cuts[c][1]; continue; }
+    if (c < cuts.length && cuts[c][0] <= i) {
+      const put = cuts[c][2];
+      if (put && (out || put !== "· ")) out = `${out.replace(/[ ·]+$/, "")}${out ? " " : ""}${put}`;
+      i = cuts[c][1];
+      continue;
+    }
     if (code || /\S/.test(text[i])) { to[i] = out.length; out += text[i]; }
     else if (out && !out.endsWith(" ")) out += " ";
     i++;

@@ -136,6 +136,9 @@ function askStream(q: string, req: Request): Response {
         const found = (await findNow<Got>("passages", { q, near: await meaning(q, 8000), most: 10 }, stop.signal))?.found ?? [];
         const passages = found.map((f): Quoted => ({ doc: f.doc, seq: f.seq, loc: f.loc, title: f.title, key: f.key, type: f.type, kind: f.kind, from: f.from, trail: f.trail, text: f.text, changed: f.changed, at: f.at, lines: f.lines, outline: f.outline, link: f.link }));
         say({ passages, model: Boolean(name) });
+        // What a passage in the middle of a list hangs on may stand in the ones before it.
+        const before = db.query("SELECT text FROM pieces WHERE doc = ? AND seq >= ? AND seq < ? ORDER BY seq");
+        for (const p of passages) if (p.seq && p.type !== "code") p.above = (before.all(p.doc, p.seq - 3, p.seq) as { text: string }[]).map((r) => r.text).join("");
         if (!found.length) say({ end: "none", left: 0, dropped: 0 });
         else if (!name) say({ end: "failed", left: 0, dropped: 0 });
         else for await (const part of answer(q, passages, stop.signal)) say(part);

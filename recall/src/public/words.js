@@ -11,7 +11,7 @@ const MIXED = /^(?:(\d+)([A-Za-z]{1,4})|([A-Za-z]{2,5})(\d+[A-Za-z]?))$/;
 const CAMEL_PART = /[A-Z]+(?![a-z])\d*|[A-Z]?[a-z]+\d*|\d+/g;
 // Scripts written without spaces: every two neighbouring characters are a word.
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}ー]+/gu;
-const HAS_UNSPACED = new RegExp(UNSPACED.source, "u");
+export const HAS_UNSPACED = new RegExp(UNSPACED.source, "u");
 const ODD = { ß: "ss", ø: "o", æ: "ae", œ: "oe", ł: "l", đ: "d", ð: "d", þ: "th", ı: "i" };
 
 /** Lower case, without accents. @param {string} s */

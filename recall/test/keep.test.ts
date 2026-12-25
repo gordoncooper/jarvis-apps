@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { isPrivate } from "../src/net.ts";
+import { firstOf, isPrivate } from "../src/net.ts";
 import { whatIs } from "../src/keeper.ts";
 import { embeddings } from "./stand-ins.ts";
 import { LIBRARY, start, web, type Recall } from "./stage.ts";
@@ -27,6 +27,17 @@ test("what someone pastes: a repository, a folder of one, or a page", () => {
 test("addresses nobody outside could reach", () => {
   for (const ip of ["127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "::1", "fe80::1", "fd00::1", "::ffff:10.0.0.1", "::ffff:a9fe:a9fe"]) expect([ip, isPrivate(ip)]).toEqual([ip, true]);
   for (const ip of ["93.184.215.14", "172.32.0.1", "100.128.0.1", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"]) expect([ip, isPrivate(ip)]).toEqual([ip, false]);
+});
+
+test("of a site's addresses the first to answer is it, and a slow one isn't given up for a silent one", async () => {
+  const asked: number[] = [], way = (n: number, ms: number, fails = false) => (signal: AbortSignal) => { asked.push(n); return new Promise<string>((done, fail) => { const t = setTimeout(() => (fails ? fail(new Error(`no ${n}`)) : done(`answer ${n}`)), ms); signal.addEventListener("abort", () => { clearTimeout(t); fail(new Error(`stopped ${n}`)); }); }); };
+  const never = 1e6;
+  expect(await firstOf([way(1, 120), way(2, never), way(3, never)], 40)).toBe("answer 1");
+  expect(await firstOf([way(1, never), way(2, 10)], 40)).toBe("answer 2");
+  expect(await firstOf([way(1, 5, true), way(2, 5)], never)).toBe("answer 2");
+  expect(await firstOf([way(1, 5, true), way(2, 5, true)], 40).catch((e) => e.message)).toBe("no 2");
+  asked.length = 0;
+  expect([await firstOf([way(1, 5), way(2, 5)], 40), asked]).toEqual(["answer 1", [1]]);
 });
 
 test("a repository that didn't change costs one small request; one that did costs only its changes", async () => {

@@ -3,12 +3,12 @@
 
 import { MODEL } from "./config.ts";
 import type { Passage } from "./find.ts";
+import { quoted, type Quoted } from "./public/quote.js";
 import { eachWord, squash } from "./public/words.js";
 
-export type Source = Pick<Passage, "doc" | "seq" | "loc" | "title" | "key" | "type" | "kind" | "from" | "trail" | "text" | "changed" | "at" | "lines" | "outline"> & { link: string };
-type Span = [number, number];
-/** One sentence of the answer: which passage it's in, and where. `lead` is what it hangs on: the line over its list, or its table's head. */
-export type Item = { quote: string; passage: number; at: Span; lead: Span[] };
+export type Source = Pick<Passage, "doc" | "seq" | "loc" | "title" | "key" | "type" | "kind" | "from" | "trail" | "text" | "changed" | "at" | "lines" | "outline"> & { link: string; above?: string };
+/** One sentence of the answer, which passage it's from, and what it hangs on there. */
+export type Item = Quoted & { passage: number };
 
 const SYSTEM = `You find the sentences in one person's private library that answer their question. You're given passages from it.
 
@@ -55,67 +55,24 @@ export function withoutOrders(text: string): { text: string; left: number } {
 
 const wordsOf = (text: string) => { const out = new Set<string>(); eachWord(text, (w) => { out.add(w); }); return out; };
 
-// The end of a sentence, a list's line or a paragraph. "Mr.", "approx." and "3. Januar" end nothing.
-const ENDS = /(?<!(?:^|[\s(])(?:\p{Lu}\p{L}{0,2}|\p{L}|\d{1,3}|approx|appr|incl|excl|etc|ca|resp|bzw|usw|evtl|inkl|zzgl|vgl|Prof|Mrs|Messrs|Fig|Abs|Str|env|chap|art|pp|vol|ext|tel|e\.g|i\.e|z\.B|d\.h|u\.a))\.["'’”)\]*_]*(?=\s+["'“‘(\[*_]*[\p{Lu}\p{N}])|[!?]["'’”)\]*_]*(?=\s)|[。！？]|\n(?=[ \t]*\n)|\n(?=[ \t]*(?:[-*+•–|#>]|\d{1,3}[.)])[ \t])/gu;
-const LONGEST = 600;
-
-/** The whole sentence round a quote. Where that's too long, its own line; where that is too, what stands around it. */
-export function sentence(text: string, [from, to]: Span): Span {
-  let start = 0, end = text.length;
-  for (const m of text.matchAll(ENDS)) {
-    const after = m.index + m[0].length;
-    if (after <= from) start = after;
-    else if (m.index >= to - 1) { end = m[0][0] === "\n" ? m.index : after; break; }
-  }
-  const trim = (s: number, e: number): Span => { while (s < from && /\s/.test(text[s])) s++; while (e > to && /\s/.test(text[e - 1])) e--; return [s, e]; };
-  [start, end] = trim(start, end);
-  if (end - start <= LONGEST) return [start, end];
-  const nl = text.indexOf("\n", to);
-  [start, end] = trim(text.lastIndexOf("\n", from - 1) + 1, nl < 0 ? text.length : nl);
-  if (end - start <= LONGEST) return [start, end];
-  const room = Math.max(0, Math.floor((LONGEST - (to - from)) / 2)), a = text.indexOf(" ", Math.max(start, from - room)), b = text.lastIndexOf(" ", Math.min(end, to + room));
-  return [a > 0 && a < from ? a + 1 : from, b > to ? b : to];
-}
-
-const LIST = /^([ \t]*)(?:[-*+•–]|\d{1,3}[.)])[ \t]/;
-/** What a line of a list or a table hangs on: "Never:" over a list changes what every line of it says. */
-export function leads(text: string, start: number): Span[] {
-  const out: Span[] = [];
-  let at = text.lastIndexOf("\n", start - 1) + 1, indent = LIST.exec(text.slice(at, at + 80))?.[1].length ?? -1, rows = 0, top = at, para = -1, gap = false;
-  const row = /^\s*\|/.test(text.slice(at, at + 40));
-  while (at > 0) {
-    const above = text.lastIndexOf("\n", at - 2) + 1, line = text.slice(above, at), item = LIST.exec(line);
-    if (row) { if (!/^\s*\|/.test(line)) break; top = above; rows++; at = above; continue; }
-    if (!line.trim()) { if (para >= 0 || indent < 0) break; gap = true; }
-    else if (/^\s*#{1,6}\s/.test(line)) break;
-    else if (item) {
-      // The lines since are the rest of this one.
-      if (indent < 0) indent = item[1].length;
-      else if (item[1].length < indent) { out.unshift(sentence(text, [above + item[0].length, above + item[0].length + 1])); indent = item[1].length; }
-      para = -1; gap = false;
-    } else if (indent >= 0 && para < 0) para = above + line.trimEnd().length;
-    at = above;
-  }
-  if (row) { const end = text.indexOf("\n", top); return rows > 1 && /^\s*\|[\s|:-]+$/m.test(text.slice(end + 1, text.indexOf("\n", end + 1))) ? [[top, end]] : []; }
-  if (para >= 0 && (!gap || text[para - 1] === ":")) out.unshift(sentence(text, [para - 1, para]));
-  return out;
-}
-
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
-/** Where a quote stands in a text, whatever its spaces, case and marks, or null. */
-export function locate(quote: string, text: string): Span | null {
-  const q = squash(quote);
-  if (q.length < 3 || (!/\d/.test(q) && !q.includes(" ") && q.length < 5)) return null;
-  // The same folding, letter by letter, with the way back to where each came from.
-  let flat = "";
+/** Letters and digits only, folded one by one, and where each came from. A mark that belongs to a letter goes with it. */
+function flatten(text: string): { flat: string; back: number[] } {
+  let flat = "", i = 0;
   const back: number[] = [];
-  let i = 0;
   for (const ch of text) {
     const f = squash(ch);
     if (f) for (const c of f) { flat += c; back.push(i); }
-    else if (flat && !flat.endsWith(" ")) { flat += " "; back.push(i); }
+    else if (flat && !flat.endsWith(" ") && !/\p{M}/u.test(ch)) { flat += " "; back.push(i); }
     i += ch.length;
   }
+  return { flat, back };
+}
+/** Where a quote stands in a text, whatever its spaces, case and marks, or null. */
+export function locate(quote: string, text: string): [number, number] | null {
+  const q = flatten(quote).flat.trim();
+  if (q.length < 3 || (!/\d/.test(q) && !q.includes(" ") && q.length < 5)) return null;
+  const { flat, back } = flatten(text);
   // Whole words only, where the script has them.
   const joins = (a: string | undefined, b: string) => Boolean(a) && a !== " " && !UNSPACED.test(a!) && !UNSPACED.test(b);
   let at = flat.indexOf(q);
@@ -123,7 +80,7 @@ export function locate(quote: string, text: string): Span | null {
   if (at < 0) return null;
   const last = back[at + q.length - 1];
   let end = last + 1;
-  while (end < text.length && /[)"'’”\]%°]/.test(text[end])) end++;
+  while (end < text.length && /[)"'’”\]%°\p{M}]/u.test(text[end])) end++;
   return [back[at], end];
 }
 
@@ -132,15 +89,15 @@ export function prove(raw: { passage?: unknown; quote?: unknown }, passages: Sou
   if (typeof raw?.quote !== "string") return null;
   const named = Number(raw.passage) - 1;
   // A model may miscount; the quote decides which passage it is.
-  let n = -1, at: Span | null = null;
+  let n = -1, at: [number, number] | null = null;
   for (const i of [named, ...passages.keys()]) if (passages[i] && (at = locate(raw.quote, passages[i].text))) { n = i; break; }
   if (!at) return null;
-  at = sentence(passages[n].text, at);
   // Asked about 2024 or the LV 470, a passage that names neither answers another question.
   const p = passages[n], all = wordsOf(`${p.text}\n${p.title}\n${p.trail}\n${p.key}\n${p.from}`), year = String(new Date(p.changed).getFullYear());
   let other = false;
   eachWord(question, (w, _s, _e, whole) => { if (/\d/.test(w) && w.length >= 3 && !whole && !all.has(w) && w !== year) other = true; });
-  return other ? null : { quote: p.text.slice(...at).replace(/\s+/g, " ").trim(), passage: n, at, lead: leads(p.text, at[0]) };
+  const item = other ? null : quoted(p.text, p.type, at, p.above);
+  return item?.quote ? { passage: n, ...item } : null;
 }
 
 /** The whole objects in a list that is still being written, and how far they go. */
@@ -182,7 +139,7 @@ export async function* answer(question: string, passages: Source[], signal: Abor
   const shown = passages.map((p) => {
     const w = withoutOrders(p.text), clean = (line: string) => (ORDERS.test(line) ? (left++, "") : line);
     left += w.left;
-    return { ...p, text: w.text, title: clean(p.title), trail: clean(p.trail) };
+    return { ...p, text: w.text, above: withoutOrders(p.above ?? "").text, title: clean(p.title), trail: clean(p.trail) };
   });
   const mark = crypto.randomUUID().slice(0, 8);
   const quoted = shown.map((p, i) => `<passage-${mark} number="${i + 1}" from="${`${p.title}${p.trail ? ` › ${p.trail}` : ""}`.replace(/["<>\n]/g, " ")}" changed="${new Date(p.changed).toISOString().slice(0, 10)}">\n${p.text.trim()}\n</passage-${mark}>`).join("\n\n");
@@ -196,7 +153,7 @@ export async function* answer(question: string, passages: Source[], signal: Abor
   const check = function* (items: unknown[]): Generator<Told> {
     for (const raw of items) {
       const item = given < 4 ? prove(raw as never, shown, question) : null;
-      const key = item && squash(item.quote);
+      const key = item && squash(`${item.lead} ${item.quote}`);
       if (item && key && !seen.has(key)) { seen.add(key); given++; yield { item }; } else dropped++;
     }
   };

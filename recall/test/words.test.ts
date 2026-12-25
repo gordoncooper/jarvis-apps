@@ -59,3 +59,20 @@ test("an excerpt shows the match, marks it, and stays within bounds", () => {
   const code = "function a() {\n\treturn 1;\n}\n\nfunction flushPending() {\n\treturn 2;\n}\n", shown = excerpt(code, why(code, "flushPending").hits, "code");
   expect([shown.text.split("\n")[0], shown.line]).toEqual(["function flushPending() {", 4]);
 });
+
+test("what's nearly the number asked for isn't lit as if it were", () => {
+  for (const [text, q] of [["2026-10-05 was wet", "2026-05-10"], ["Version 1.3.0", "3.1.1"], ["10.0.0.70 has 7 disks", "10.0.0.7"], ["LV 470 costs 450 pounds", "LV 450"]] as const) expect([q, light(why(text, q)), why(text, q).missing.length]).toEqual([q, 1, 1]);
+  for (const [text, q] of [["Node 20 is old", "node 20"], ["on May 10 we left", "10 May"], ["the LV 450 pump", "LV450 pump"], ["set minBar", "min_bar"]] as const) expect([q, light(why(text, q)), why(text, q).missing]).toEqual([q, 4, []]);
+});
+
+test("Markdown's marks go, and what only looks like them stays", () => {
+  for (const [text, type, want] of [
+    ["# One **bold** `x*y*z` [link](https://a.example/pressure)", "markdown", "One bold x*y*z link"],
+    ["9 - 5, > 200, -18 °C, 2*3*4, snake_case_name, ls *.ts *.js, ~~450~~ 500", "markdown", "9 - 5, > 200, -18 °C, 2*3*4, snake_case_name, ls *.ts *.js, ~~450~~ 500"],
+    ["\\*not bold\\* and *so\non*", "markdown", "*not bold* and so on"],
+    ["- [ ] pay\n- [x] paid\n- else", "markdown", "☐ pay ☑ paid · else"],
+    ["```sh\n# **as** it is\n```\nAfter.", "markdown", "# **as** it is After."],
+    ["> 5 bar is too much\n\nCall __init__.py with *.ts,*.js in \\\\nas", "html", "> 5 bar is too much Call __init__.py with *.ts,*.js in \\\\nas"],
+    ["| a \\| b |  |\n|---|---|\n| c | d |", "word", "a | b · c · d"],
+  ] as const) expect(excerpt(text, [], type).text).toBe(want);
+});

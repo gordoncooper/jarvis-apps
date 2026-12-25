@@ -50,10 +50,28 @@ test("a page's words, without what's around them", () => {
   expect(text).toBe("# Fixing a leak\n\nTurn it off first & wait.\n\nThen tighten the nut.\n\n- Spanner\n- Tape\n\n| Size | Price |\n|---|---|\n| 15 mm | 2.40 |\n\n```\nif (a < b) {\n  go();\n}\n```");
 });
 
+test("a page's tables keep their columns, their heads and their rows, and one that only lays out a page is no table", () => {
+  const table = (rows: string) => readHtml(`<p>Before.<table>${rows}</table><p>After.`).text.split("\n\n").slice(1, -1).join("\n\n");
+  expect(table("<tr><th>Berth<th>Dogs<tr><td>North<td>allowed<tr><td>East<td><tr><td>South<td><p>forbidden</p>")).toBe("| Berth | Dogs |\n|---|---|\n| North | allowed |\n| East |  |\n| South | forbidden |");
+  expect(table("<tr><th>Model<th>Volts<th>Fuse<tr><td rowspan=2>LV 450<td>230<td>10 A<tr><td>110<td>20 A<tr><td colspan=2>LV 470<td>16 A")).toBe("| Model | Volts | Fuse |\n|---|---|---|\n| LV 450 | 230 | 10 A |\n| LV 450 | 110 | 20 A |\n| LV 470 |  | 16 A |");
+  expect(table("<tr><td>Gate<td>4471<tr><td>Alarm<td>99|20")).toBe("|  |  |\n|---|---|\n| Gate | 4471 |\n| Alarm | 99\\|20 |");
+  expect(table("<tr><td>Menu<td><h2>Body</h2><p>One.<table><tr><td>x<td>y</table><p>Two.<tr><td>foot<td>note")).toBe("Menu\n\n## Body\n\nOne.\n\n|  |  |\n|---|---|\n| x | y |\n\nTwo.\n\n|  |  |\n|---|---|\n| foot | note |");
+  expect(readHtml("<table><tr><td class=linenos><pre>1\n2</pre><td><pre>def stop():\n  pass</pre></table>").text).toBe("```\ndef stop():\n  pass\n```");
+  expect(readHtml("<ul><li>In winter never:<ul><li>open the hatch</ul><li>Else yes</ul>").text).toBe("- In winter never:\n  - open the hatch\n- Else yes");
+});
+
+test("a Word file's tables and lists", () => {
+  const cell = (text: string, what = "", bold = false) => `<w:tc><w:tcPr>${what}</w:tcPr><w:p><w:r>${bold ? "<w:rPr><w:b/></w:rPr>" : ""}<w:t>${text}</w:t></w:r></w:p></w:tc>`;
+  expect(docx(`<w:tbl><w:tr>${cell("Model", "", true)}${cell("Volts", "", true)}${cell("Fuse", "", true)}</w:tr><w:tr>${cell("LV 450", '<w:vMerge w:val="restart"/>')}${cell("230")}${cell("10 A")}</w:tr><w:tr>${cell("", "<w:vMerge/>")}<w:tc><w:p/></w:tc>${cell("20 A")}</w:tr><w:tr>${cell("LV 470", '<w:gridSpan w:val="2"/>')}${cell("16 A")}</w:tr></w:tbl>`))
+    .toBe("| Model | Volts | Fuse |\n|---|---|---|\n| LV 450 | 230 | 10 A |\n| LV 450 |  | 20 A |\n| LV 470 |  | 16 A |");
+  const item = (text: string, deep: number) => `<w:p><w:pPr><w:numPr><w:ilvl w:val="${deep}"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  expect(docx(item("In winter never:", 0) + item("open the hatch", 1))).toBe("- In winter never:\n  - open the hatch");
+});
+
 test("a Word file's text, without what a tracked change took out", () => {
   const p = (text: string, style = "") => `<w:p>${style && `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>`}<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
   expect(docx(`<w:body>${p("Rules", "Heading1")}${p("Keep ")}<w:p><w:r><w:t>The bar is </w:t></w:r><w:del><w:r><w:delText>open</w:delText></w:r></w:del><w:ins><w:r><w:t>closed &amp; locked</w:t></w:r></w:ins></w:p><w:tbl><w:tr><w:tc>${p("Key")}</w:tc><w:tc>${p("Hook 2")}</w:tc></w:tr></w:tbl></w:body>`))
-    .toBe("# Rules\n\nKeep\n\nThe bar is closed & locked\n\n| Key | Hook 2 |\n|---|---|");
+    .toBe("# Rules\n\nKeep\n\nThe bar is closed & locked\n\n|  |  |\n|---|---|\n| Key | Hook 2 |");
 });
 
 test("bytes in any of the usual ways of writing text", () => {

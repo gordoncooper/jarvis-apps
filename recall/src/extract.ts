@@ -211,11 +211,13 @@ function layout(items: Item[], page: number, edges: Edges): string {
       now.size = Math.max(now.size, item.str.trim() ? size : 0);
     } else if (item.str.trim()) lines.push((now = { text: item.str, x, right: x + item.width, y, size }));
   }
+  const usual = [...lines].map((l) => l.size).sort((a, b) => a - b)[lines.length >> 1];
   const edge = (line: Printed | undefined) => {
     if (!line || line.text.length > 120) return false;
     // The same words at the third page's edge, and every number in them either the same or counting the pages.
     const key = line.text.replace(/\d+/g, "#").trim(), numbers = (line.text.match(/\d+/g) ?? []).map(Number), had = edges.get(key);
-    const same = had?.numbers.every((n, i) => n === numbers[i] || numbers[i] - n === page - had.page), times = same ? had!.times + 1 : 1;
+    // A title set larger, Week 4 after Week 3, only looks like it.
+    const counts = line.size <= usual * 1.14, same = had?.numbers.every((n, i) => n === numbers[i] || (counts && numbers[i] - n === page - had.page)), times = same ? had!.times + 1 : 1;
     if (had || edges.size < 5000) edges.set(key, { page, numbers, times });
     return times > 2;
   };
@@ -225,7 +227,6 @@ function layout(items: Item[], page: number, edges: Edges): string {
     if (top) lines.shift();
   }
   if (!lines.length) return "";
-  const usual = [...lines].map((l) => l.size).sort((a, b) => a - b)[lines.length >> 1];
   const right = [...lines].map((l) => l.right).sort((a, b) => a - b)[Math.floor(lines.length * 0.9)];
   let text = "", before: Printed | null = null;
   for (const line of lines) {
@@ -300,7 +301,9 @@ async function unzip(zip: Uint8Array, { at, packed, method }: Entry): Promise<[s
 
 /** Word's XML as Markdown: headings, lists, tables and text; what a tracked change took out stays out. */
 export function docx(xml: string): string {
-  let text = "", para = "", style = "", list = false, table = 0, gone = 0, keep = false, cells: string[] = [], first = true, span = 1;
+  let text = "", para = "", style = "", list = false, table = 0, gone = 0, keep = false, deep = 0;
+  // A table's rows, a cell that reaches down said again in each; the first is its head if it's marked or printed as one.
+  let cells: string[] = [], above: string[] = [], first = true, span = 1, down = false, bold = new Set<number>(), head = false;
   const tag = /<(\/?)w:([A-Za-z]+)\b([^>]{0,2000})>|<[^>]*>|([^<]+)/g;
   const flush = () => {
     const body = para.replace(/[ \t]+/g, " ").trim();
@@ -308,11 +311,16 @@ export function docx(xml: string): string {
     if (!body) return;
     if (cells.length) { cells.push(`${cells.pop()} ${body.replaceAll("|", "\\|")}`.trim()); return; }
     const level = /^(?:heading|berschrift|titre|t[ií]tulo)\s?([1-6])$/i.exec(style.replace(/^[^a-z]*/i, ""))?.[1] ?? (/^title$/i.test(style) ? "1" : "");
-    text += (list && !level ? "\n- " : "\n\n") + (level ? "#".repeat(Number(level)) + " " : "") + body;
+    text += (list && !level ? `\n${"  ".repeat(deep)}- ` : "\n\n") + (level ? "#".repeat(Number(level)) + " " : "") + body;
   };
   const row = () => {
-    if (cells.some(Boolean)) { text += `\n| ${cells.join(" | ")} |${first ? `\n|${"---|".repeat(cells.length)}` : ""}`; first = false; }
-    cells = [];
+    const line = (some: string[]) => `\n| ${some.join(" | ")} |`;
+    if (cells.some(Boolean)) {
+      const named = head || cells.every((c, i) => !c || bold.has(i)), rule = `\n|${"---|".repeat(cells.length)}`;
+      text += !first ? line(cells) : named ? line(cells) + rule : line(cells.map(() => "")) + rule + line(cells);
+      first = false; above = cells;
+    }
+    cells = []; bold = new Set(); head = false;
   };
   for (let m; (m = tag.exec(xml)) && text.length < MAX_TEXT; ) {
     if (m[4] !== undefined) { if (keep && !gone) para += m[4]; continue; }
@@ -320,16 +328,24 @@ export function docx(xml: string): string {
     if (!name) continue;
     if (name === "t") keep = open && !empty;
     else if (name === "del" || name === "moveFrom") { if (!empty) gone = Math.max(0, gone + (open ? 1 : -1)); }
-    else if (name === "p") { if (!open || empty) flush(); if (open) { style = ""; list = false; } }
+    else if (name === "p") { if (!open || empty) flush(); if (open) { style = ""; list = false; deep = 0; } }
     else if (name === "pStyle") style = /w:val="([^"]*)"/.exec(m[3])?.[1] ?? "";
     else if (name === "numPr") { if (open) list = true; }
+    else if (name === "ilvl") deep = Math.min(8, Number(/w:val="(\d+)"/.exec(m[3])?.[1] ?? 0));
     else if (name === "tab") para += " ";
     else if (name === "br" || name === "cr") para += " ";
-    else if (name === "tbl" && !empty) { table = Math.max(0, table + (open ? 1 : -1)); if (open && table === 1) { text += "\n"; first = true; } }
+    else if (name === "tbl" && !empty) { table = Math.max(0, table + (open ? 1 : -1)); if (open && table === 1) { text += "\n"; first = true; above = []; } }
     // A table inside a cell is that cell's text.
     else if (table !== 1) continue;
     else if (name === "tr") row();
-    else if (name === "tc") { if (open) { cells.push(""); span = 1; } else while (span-- > 1) cells.push(""); }
+    else if (name === "tblHeader") head = true;
+    else if (name === "vMerge") down = !/w:val="restart"/.test(m[3]);
+    else if (name === "b" && cells.length && !/w:val="(?:0|false)"/.test(m[3])) bold.add(cells.length - 1);
+    else if (name === "tc") {
+      if (open) { cells.push(""); span = 1; down = false; continue; }
+      if (down && cells.length && !cells.at(-1)) cells[cells.length - 1] = above[cells.length - 1] ?? "";
+      while (span-- > 1) cells.push("");
+    }
     else if (name === "gridSpan") span = Math.min(40, Number(/w:val="(\d+)"/.exec(m[3])?.[1] ?? 1));
   }
   flush(); row();
