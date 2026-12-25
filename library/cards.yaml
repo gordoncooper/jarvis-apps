@@ -1,0 +1,28 @@
+# What the Library says of the apps here that carry no catalog.yaml yet, since adding one takes a new release of the app.
+# It's read from the apps repository's main branch and ships nowhere. An app's own catalog.yaml wins; drop its lines then.
+atlas:
+  title: Atlas
+  tagline: See your whole cluster in 3D, with every machine, every app and what passes between them.
+  category: The cluster
+gpu-demo:
+  tagline: Shows that your cluster can hand a graphics card to an app. Nothing to open.
+  category: For trying things out
+hello-web:
+  tagline: A plain page that tries out what an app is allowed to reach.
+  category: For trying things out
+hermes:
+  tagline: An assistant that remembers, uses tools and gets on with jobs, thinking with a model you give it.
+  category: Talk & think
+lan-demo:
+  tagline: Answers on your network at a number you pick, to show that it can.
+  category: For trying things out
+llama-cpp:
+  title: llama.cpp
+  tagline: Runs a language model on your own graphics card, for your other apps to use.
+  category: Talk & think
+model-check:
+  tagline: Asks your model one short question and writes down whether it answered.
+  category: For trying things out
+notes:
+  tagline: Plain text notes in the browser, kept on your cluster and backed up.
+  category: Every day

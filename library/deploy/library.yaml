@@ -1,0 +1,176 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: library-config
+data:
+  # The nginx site. The init container fills in the cluster DNS address (__NS__).
+  default.conf.template: |
+    server {
+      listen 8080;
+      server_tokens off;
+      root /www;
+      index index.html;
+      resolver __NS__ valid=10s;
+      gzip on;
+      gzip_types text/css application/javascript image/svg+xml application/json;
+
+      types {
+        text/html              html;
+        text/css               css;
+        application/javascript js mjs;
+        image/svg+xml          svg;
+        font/woff2             woff2;
+        text/plain             txt;
+      }
+
+      location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+      }
+
+      # The one thing the page reads from the cluster, from whatever provides the need.
+      location = /api/cluster {
+        set $upstream http://${need_cluster:=cluster.invalid};
+        rewrite ^ /cluster break;
+        proxy_pass $upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+      }
+
+      # What an apps repository says is only ever text or an image here, and the page talks to GitHub and to itself alone.
+      location / {
+        add_header Cache-Control no-cache;
+        add_header X-Content-Type-Options nosniff;
+        add_header Referrer-Policy no-referrer;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' blob:; connect-src 'self' https://api.github.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: library
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: library
+  template:
+    metadata:
+      labels:
+        app: library
+    spec:
+      priorityClassName: hosted-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Volume bundle is src/, which ci/pack adds in kustomization.yaml.
+        - name: unpack
+          image: docker.io/nginxinc/nginx-unprivileged@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              ns=$(awk '/^nameserver/ {print $2; exit}' /etc/resolv.conf)
+              case "$ns" in *:*) ns="[$ns]" ;; esac
+              sed "s/__NS__/$ns/" /template/default.conf.template > /conf/default.conf
+              cat /bundle/* | tar -x -C /www
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: template
+              mountPath: /template
+              readOnly: true
+            - name: bundle
+              mountPath: /bundle
+              readOnly: true
+            - name: conf
+              mountPath: /conf
+            - name: www
+              mountPath: /www
+      containers:
+        - name: web
+          # nginxinc/nginx-unprivileged 1.31.7-alpine-slim: listens on 8080 as a non-root user.
+          image: docker.io/nginxinc/nginx-unprivileged@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: www
+              mountPath: /www
+              readOnly: true
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: template
+          configMap:
+            name: library-config
+        - name: conf
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: www
+          emptyDir:
+            sizeLimit: 8Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: library
+spec:
+  selector:
+    app: library
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

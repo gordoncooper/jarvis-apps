@@ -44,6 +44,9 @@ jobs:
       - name: Each packed bundle matches its src/
         run: python3 ci/pack --check
 
+      - name: Each app's own tests
+        run: node --test ./*/test/*.test.mjs
+
       - name: This repository's own tests
         run: |
           python3 -m venv .venv
