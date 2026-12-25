@@ -1,10 +1,10 @@
 // Finding: results as you type. A row's height comes from its place, so while you type only words and light change.
 
-import { $, api, chevron, count, edge, form, h, marked, marker, busy, onReturn, onState, past, put, spot, state, stay, tell, to, two, where, why, wide, wrong } from "./core.js";
+import { $, api, chevron, count, edge, form, h, marked, onReturn, onState, past, put, spot, state, stay, tell, to, two, where, why, wide, wrong } from "./core.js";
 
 const KINDS = { notes: ["Notes", "Notes"], files: ["Files", "Files"], page: ["Web", "Web pages"], repo: ["Repos", "Repositories"] };
 const box = $("q"), list = $("list");
-let want = { q: "", kind: "", source: "" }, got = null, rows = [], kinds = {}, kindsOf = "", stop, choosing = false, waiting = false, typed = false, seen = 0, later, said;
+let want = { q: "", kind: "", source: "" }, got = null, rows = [], kinds = {}, kindsOf = "", stop, choosing = false, waiting = false, typed = false, seen = 0, held = 0, later, said;
 
 export function show(p) {
   const next = { q: p.q ?? "", kind: p.kind ?? "", source: p.source ?? "" };
@@ -19,7 +19,9 @@ export const focus = (all) => { box.focus({ preventScroll: true }); if (all) box
 async function run(typing) {
   stop?.abort();
   const mine = (stop = new AbortController());
-  want.q = box.value; typed = typing; choosing = false; seen = past.changed;
+  want.q = box.value; typed = typing; choosing = false; seen = past.changed; held = state?.pieces ?? 0;
+  // A long question gets smaller letters, so it can be read while it's written.
+  box.dataset.long = String([17, 26, 38].filter((n) => want.q.length > n).length);
   $("clear").hidden = !want.q;
   if (!want.q.trim()) { got = null; rows = []; return head(); }
   let first = true;
@@ -34,8 +36,8 @@ async function run(typing) {
   } catch (error) { if (!mine.signal.aborted) { waiting = !error.said; wrong(error); } }
 }
 onReturn(() => { if (waiting) run(typed); });
-// Nothing found yet, and something is still being read: it may turn up.
-onState(() => { if (got?.last && !rows.length && want.q.trim() && document.body.dataset.view === "find" && busy(state)) run(typed); });
+// Nothing found, and since then something was read: it may have turned up.
+onState((s) => { if (got?.last && !rows.length && want.q.trim() && document.body.dataset.view === "find" && s.pieces !== held) run(typed); });
 
 function take(a, first) {
   if (!first && choosing) {
@@ -137,8 +139,6 @@ function passage(r, slot) {
 
 /** The insides of a row. `slot` is how much room it has: 1 the first, 2 the next three, 3 the rest. */
 export function row(r, slot, q, id) {
-  // The server marks nothing in a passage found by its meaning; a word of yours that's in it is still worth its light.
-  if (r.by === "meaning" && r.found.length && !r.marks.length) r = { ...r, marks: marker(q, past.instead).marks(r.text) };
   const deep = (x) => x.at / Math.max(1, r.lines), day = r.by === "meaning";
   const more = r.more.length > 0 && h("div.more", { id, hidden: true }, r.more.map((m) => h("a", { href: to({ doc: `${r.doc}:${m.seq}`, q }) }, h("span.sub", spot({ ...m, type: r.type, title: r.title })), h("span", tidied(m, r.type)))));
   return [
@@ -149,7 +149,7 @@ export function row(r, slot, q, id) {
     more,
   ];
 }
-const lit = (r, slot) => `res band s${slot} ${r.by === "meaning" ? "lm" : `l${r.light}`} ${form(r.type)}`;
+const lit = (r, slot) => `res band s${slot} ${r.by === "meaning" ? "lm " : ""}l${r.light} ${form(r.type)}`;
 
 function fill(i) {
   const r = rows[i], slot = i === 0 ? 1 : i < 4 ? 2 : 3, q = want.q.trim(), key = JSON.stringify([slot, q, r.doc, r.seq, r.light, r.by, r.text, r.marks, r.more.length, r.changed]);

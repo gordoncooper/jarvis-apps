@@ -240,7 +240,7 @@
   "needle": "Setting `raw_days: 0` keeps every sample for ever.",
   "also": [
    {
-    "doc": "repo/server/test/retention.test.ts",
+    "doc": "repo/server/test/retentionCheck.ts",
     "needle": "keeps everything when raw_days is 0, unlike version 2"
    }
   ]
@@ -554,7 +554,7 @@
  {
   "q": "test for protected channels",
   "kind": "code",
-  "doc": "repo/server/test/retention.test.ts",
+  "doc": "repo/server/test/retentionCheck.ts",
   "needle": "never touches a protected channel"
  },
  {

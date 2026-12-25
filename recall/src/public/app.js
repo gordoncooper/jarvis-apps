@@ -1,6 +1,6 @@
 // The frame: which view the address asks for, the keys, and the line that says what's going on.
 
-import { $, calm, go, here, onState, past, poke, state, stay, tell } from "./core.js";
+import { $, api, calm, go, here, onState, past, poke, state, stay, tell, wrong } from "./core.js";
 import * as find from "./find.js";
 import * as ask from "./ask.js";
 import * as add from "./add.js";
@@ -80,11 +80,11 @@ addEventListener("online", poke);
 onState((s) => {
   const n = (x) => x.toLocaleString("en-GB"), repo = s.sources.find((x) => x.state === "reading" && x.total), waiting = s.sources.reduce((sum, x) => sum + (x.waiting || Number(x.state === "waiting" || x.state === "reading")), 0);
   $("doing").textContent = repo ? `reading ${n(repo.done)} of ${n(repo.total)}` : waiting ? `reading ${n(waiting)} more` : s.unlearned > 20 && s.learning ? `learning, ${n(s.unlearned)} to go` : "";
-  const read = () => { try { return localStorage.getItem("recall-read"); } catch { return ""; } };
-  $("notice").hidden = !s.said || read() === s.said;
+  $("notice").hidden = !s.said;
   $("said").textContent = s.said;
-  $("notice").querySelector("button").onclick = () => { try { localStorage.setItem("recall-read", s.said); } catch { /* it's shown again next time */ } $("notice").hidden = true; };
 });
+
+$("notice").querySelector("button").onclick = () => api.seen().then(poke, wrong);
 
 await poke();
 // The first minute: nothing is in here, so the first thing to see is where to put it.

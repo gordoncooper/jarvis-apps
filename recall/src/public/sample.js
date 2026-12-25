@@ -249,7 +249,7 @@ function shown(ask, meaning, last) {
   const { query, instead, found } = search(ask, meaning), groups = new Map(), kinds = {};
   for (const f of found) { if (!groups.has(f.d)) { groups.set(f.d, []); const { kind } = sourceOf(f.d); kinds[kind] = (kinds[kind] ?? 0) + 1; } groups.get(f.d).push(f); }
   const results = [...groups.values()].map(([f, ...rest]) => ({
-    ...seen(f.d), seq: f.p.seq, loc: f.p.loc, at: f.p.at, trail: f.p.trail, ...excerpt(f.p.text, f.by === "meaning" ? [] : f.r.hits, f.d.type === "code"), light: f.lit, by: f.by, found: f.r.found, missing: f.r.missing, how: f.r.how,
+    ...seen(f.d), seq: f.p.seq, loc: f.p.loc, at: f.p.at, trail: f.p.trail, ...excerpt(f.p.text, f.r.hits, f.d.type === "code"), light: f.by === "meaning" ? 3 : f.lit, by: f.by, found: f.r.found, missing: f.r.missing, how: f.r.how,
     more: rest.slice(0, 6).map((m) => ({ seq: m.p.seq, loc: m.p.loc, at: m.p.at, trail: m.p.trail, ...excerpt(m.p.text, m.r.hits, false, 110), by: m.by })),
   }));
   return { q: query.text, results, kinds, instead, meaning, ms: 1, last };
@@ -280,7 +280,7 @@ export default {
     const { found } = search({ q }, true), items = ANSWERS.find(([when]) => when.test(q) && !/flue|when was/i.test(q))?.[1] ?? [];
     const passages = found.slice(0, 8);
     for (const [, quote] of items) if (!passages.some((f) => f.p.text.includes(quote))) for (const d of docs) for (const p of d.all) if (p.text.includes(quote)) passages.push({ d, p });
-    heard({ passages: passages.map(({ d, p }) => ({ ...seen(d), outline: undefined, seq: p.seq, loc: p.loc, trail: p.trail, text: p.text, link: "" })), model: true });
+    heard({ passages: passages.map(({ d, p }) => ({ ...seen(d), seq: p.seq, loc: p.loc, at: p.at, trail: p.trail, text: p.text, link: "" })), model: true });
     await later(500, signal);
     for (const [say, quote] of items) {
       const passage = passages.findIndex((f) => f.p.text.includes(quote));
@@ -317,6 +317,7 @@ export default {
     return { id: d.id, title: d.title, had: false };
   },
   async share(id, shared) { sources.find((s) => s.id === id).shared = shared; version++; },
+  async seen() {},
   async refresh(id) { const s = sources.find((s) => s.id === id); Object.assign(s, { state: "waiting" }); setTimeout(() => Object.assign(s, { state: "ready", checked: Date.now() }), 1500); },
   async removeSource(id) { sources.splice(sources.findIndex((s) => s.id === id), 1); for (let i = docs.length; i--; ) if (docs[i].source === id) docs.splice(i, 1); version++; },
   async removeDoc(id) { docs.splice(docs.indexOf(docOf(id)), 1); version++; },

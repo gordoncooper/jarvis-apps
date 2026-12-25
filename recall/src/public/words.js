@@ -133,7 +133,7 @@ export function indexed(text) {
 const STOP = new Set(("a an and any are as at be been being but by can could did do does doing done for from had has have having he her hers him his how i if in into is it its " +
   "just me my of on or our ours she should so some such than that the their theirs them then there these they this those to too us was we were what when where which who whom whose why will with would you your yours " +
   "about also am im ive id ill dont doesnt didnt isnt wasnt cant couldnt wont wouldnt lets please tell show find give know anyone anything something someone thing things got get gets " +
-  "much many ever again really actually need want like say says said mean means").split(" "));
+  "much many often ever again really actually need want like say says said mean means").split(" "));
 
 /** @typedef {{w: string, s: string, whole: boolean, prefix: boolean, parts: number[], alts: string[], weight: number, idf: number, known: boolean, start: number}} Term */
 /** @typedef {{text: string, terms: Term[], phrases: string[]}} Query */

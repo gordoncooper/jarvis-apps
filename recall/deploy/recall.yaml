@@ -1,0 +1,147 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  # A declared volume; backup: true, so no "backup: none" annotation. 100,000 pieces take under 1 GB, each of the three
+  # hourly copies as much again, and the files dropped in what they are.
+  name: data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recall
+spec:
+  replicas: 1
+  # One process writes the database.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: recall
+  template:
+    metadata:
+      labels:
+        app: recall
+    spec:
+      priorityClassName: hosted-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Volume bundle is src/, which ci/pack adds in kustomization.yaml.
+        - name: unpack
+          image: docker.io/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [sh, -c, 'cat /bundle/* | tar -x -C /app']
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
+          volumeMounts:
+            - name: bundle
+              mountPath: /bundle
+              readOnly: true
+            - name: app
+              mountPath: /app
+      containers:
+        - name: recall
+          # Bun runs the TypeScript as it is, and has SQLite with full-text search built in. No package is fetched.
+          image: docker.io/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [bun, --no-install, /app/server.ts]
+          env:
+            # <service>.<namespace>.svc.cluster.local:<port> of what the env provides, or a name that leads nowhere.
+            - name: RECALL_EMBEDDINGS
+              value: "${need_embeddings:=embeddings.invalid}"
+            - name: RECALL_MODEL
+              value: "${need_model:=model.invalid}"
+            - name: HOME
+              value: /tmp
+            # The root filesystem is read-only, so Bun keeps no cache of what it compiled.
+            - name: BUN_RUNTIME_TRANSPILER_CACHE_PATH
+              value: "0"
+            - name: DO_NOT_TRACK
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: mcp
+              containerPort: 8081
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # Before it answers it checks the database, and goes back to a copy if it came back damaged.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 150
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: app
+          emptyDir:
+            sizeLimit: 16Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: recall
+spec:
+  selector:
+    app: recall
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+    - name: mcp
+      port: 8081
+      targetPort: mcp

@@ -59,13 +59,11 @@ function done({ end, left }, items, passages, mk, status, nearest, q) {
 }
 
 function said({ say, quote, at }, p, q) {
-  const strip = h("div.edge"), set = form(p.type), bare = (s) => (set === "mono" ? s : s.replace(/\*{1,3}|`+/g, ""));
+  const set = form(p.type), bare = (s) => (set === "mono" ? s : s.replace(/\*{1,3}|`+/g, ""));
   // A little of what stands before and after the quote, so it's read in its place.
   const line = p.text.lastIndexOf("\n", at[0]) + 1, s = Math.max(line, at[0] - 90), next = p.text.indexOf("\n", at[1]), e = Math.min(next < 0 ? p.text.length : next, at[1] + 60);
   const before = bare(p.text.slice(s, at[0])).replace(s > line ? /^\S*\s/ : /^[#>|\s-]+/, s > line ? "… " : "");
-  // The outline isn't part of the answer, so it's asked for and fills in.
-  api.doc(p.doc, p.seq, 1).then((d) => strip.replaceChildren(edge(d.outline, 22, [{ at: (d.text[0]?.at ?? 0) / Math.max(1, d.lines), now: true }])), () => {});
-  return h("li.ans.band.l4", h(`p.say${say ? "" : `.own.${set}`}`, say || `“${bare(quote)}”`), strip,
+  return h("li.ans.band.l4", h(`p.say${say ? "" : `.own.${set}`}`, say || `“${bare(quote)}”`), h("div.edge", edge(p.outline, 22, [{ at: p.at / Math.max(1, p.lines), now: true }])),
     h("div.src", h("a", { href: to({ doc: `${p.doc}:${p.seq}`, q }) }, h("b", p.title), h("span", where(p)[0])), h(`blockquote.quote.${set}`, before, h("mark", bare(quote)), bare(p.text.slice(at[1], e)), e === at[1] + 60 && " …")));
 }
 

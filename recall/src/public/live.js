@@ -42,6 +42,7 @@ export default {
   refresh: (id) => send("POST", `source/${id}`, { refresh: true }),
   removeSource: (id) => send("DELETE", `source/${id}`),
   removeDoc: (id) => send("DELETE", `doc/${id}`),
+  seen: () => send("DELETE", "said"),
   /** fetch can't say how far an upload is, so this one is the old way. */
   file: (file, progress) => new Promise((done, fail) => {
     const req = new XMLHttpRequest();

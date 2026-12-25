@@ -1,0 +1,29 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: recall
+spec:
+  network:
+    # https://recall.apps.<dns suffix>: the page.
+    web:
+      - service: recall
+        port: 80
+    # What other apps reach through a need of theirs (provide library recall:mcp): three tools that only read, over
+    # the Model Context Protocol, and only the sources someone shares on the page.
+    ports:
+      - name: mcp
+        service: recall
+        port: 8081
+        protocol: TCP
+    # Both are extras. Without embeddings it finds by words alone; without model there is no Ask.
+    needs: [embeddings, model]
+    egress:
+      # For the repositories and web pages someone adds, once a day each. Notes and files need none.
+      internet: true
+  # 100,000 pieces and the child that reads a file fit in 1Gi. Above the defaults, so the env's entry sets it too.
+  resources:
+    cpu: "2"
+    memory: 1Gi
+  volumes:
+    - name: data
+      backup: true

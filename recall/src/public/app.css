@@ -21,7 +21,10 @@
 .l2 { --bg: var(--l2); --ink: var(--i2); --sub: var(--s2); --lamp: light-dark(#f1ce78, #ccb06d); }
 .l1 { --bg: var(--l1); --ink: var(--i1); --sub: var(--s1); --lamp: light-dark(#e2c582, #ab935c); }
 .l0 { --bg: var(--l0); --ink: var(--i0); --sub: var(--s0); --lamp: light-dark(#d3bc86, #8f7c50); }
-.lm { --bg: light-dark(#dfe6ea, #2c3134); --ink: light-dark(#111c22, #e6ebee); --sub: light-dark(#434e55, #b0b9be); --lamp: light-dark(#f1ce78, #ccb06d); }
+/* Daylight has stops of its own: how near the meaning is, against what this model gives a question and its answer. */
+.lm { --bg: light-dark(#e2ebf0, #333b41); --ink: light-dark(#111c22, #e9eef1); --sub: light-dark(#434e55, #b9c2c7); --lamp: light-dark(#f1ce78, #ccb06d); }
+.lm.l2 { --bg: light-dark(#d3dce1, #262c30); --ink: light-dark(#18242a, #dce1e4); --sub: light-dark(#3e494f, #aab2b7); }
+.lm.l1 { --bg: light-dark(#c4cdd2, #1a1e20); --ink: light-dark(#26333a, #b8bfc2); --sub: light-dark(#39454b, #9aa1a5); --lamp: light-dark(#e2c582, #ab935c); }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html { background: var(--l0); -webkit-text-size-adjust: 100%; scrollbar-color: var(--s0) var(--l0); }
@@ -72,6 +75,7 @@ body[data-view=doc] .notice { display: none; }
 .q { display: flex; align-items: center; gap: 4px; }
 .q input, .q textarea { flex: 1; min-width: 0; border: 0; background: none; outline: 0; resize: none; font-weight: 600; letter-spacing: -.015em; font-size: 30px; line-height: 1.2; min-height: 56px; padding: 9px 0; caret-color: var(--caret); border-radius: 0; appearance: none; }
 .q textarea { field-sizing: content; font-size: 26px; max-height: 40vh; }
+.q input[data-long="1"] { font-size: 23px; } .q input:is([data-long="2"], [data-long="3"]) { font-size: 17.5px; letter-spacing: 0; }
 ::placeholder { color: var(--sub); opacity: 1; font-weight: 400; }
 .q:focus-within { box-shadow: 0 2px 0 var(--ink); }
 .x { width: 44px; height: 44px; display: grid; place-items: center; margin-right: -12px; flex: none; }
@@ -247,7 +251,7 @@ body[data-view=doc] :is(.nav, .home) { display: none; }
   .nav a[aria-current] { background: none; text-decoration: underline 3px; text-underline-offset: 7px; }
   .nav a:hover:not([aria-current]) { text-decoration: underline 1px; text-underline-offset: 7px; }
   .word { inset: auto auto 24px var(--x3); padding: 12px 18px; }
-  .q input { font-size: 44px; min-height: 70px; } .q textarea { font-size: 33px; padding: 15px 0; }
+  .q input, .q input[data-long="1"] { font-size: 44px; min-height: 70px; } .q input[data-long="2"] { font-size: 32px; letter-spacing: -.01em; } .q input[data-long="3"] { font-size: 23px; } .q textarea { font-size: 33px; padding: 15px 0; }
   .kinds { margin: 0; padding: 0; gap: 4px 26px; }
   .aside.grid4 { grid-column: 4; grid-row: 2; padding: 14px 0 0; align-self: start; }
   .from { grid-column: 1; grid-row: 1; display: block; height: auto; padding-block: 17px; }
