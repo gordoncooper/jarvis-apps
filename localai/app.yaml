@@ -32,7 +32,7 @@ spec:
       models: []
       # LocalAI's image and backends come in one build for a CPU and one for an NVIDIA card. A copy whose container
       # asks for nvidia.com/gpu gets cuda13, any other cpu. They belong to one LocalAI release: move every tag and
-      # digest below, and the README's version, together.
+      # digest below, and the README's version, together. Renovate reads the repository beside each image's tag.
       images:
         cpu:
           repository: quay.io/go-skynet/local-ai
@@ -74,8 +74,6 @@ spec:
             type: RuntimeDefault
       controllers:
         localai:
-          # One card and a ReadWriteOnce volume: the old pod stops before the new one starts.
-          strategy: Recreate
           defaultContainerOptions:
             image:
               repository: quay.io/go-skynet/local-ai
@@ -149,8 +147,8 @@ spec:
                 LOCALAI_LOAD_TO_MEMORY: >-
                   {{ $names := list }}{{ range .Values.models }}{{ $names = append $names .name }}{{ end }}{{ join "," $names }}
                 LOCALAI_DISABLE_BACKEND_INSTALL: "true"
-                # Nothing read from upstream's galleries at start.
-                LOCALAI_AUTOLOAD_GALLERIES: "false"
+                # Nothing is read from upstream's libraries, at start or every six hours after.
+                LOCALAI_OFFICIAL_LIBRARIES: "false"
                 # Every answer in sound or pictures leaves a file behind, deleted an hour after. LocalAI deletes none
                 # inside its data folder, the image's default place.
                 LOCALAI_GENERATED_CONTENT_PATH: /tmp/generated
@@ -202,7 +200,6 @@ spec:
                   memory: 8Gi
       service:
         localai:
-          controller: localai
           ports:
             api:
               port: 8080
@@ -221,7 +218,6 @@ spec:
           globalMounts:
             - path: /config
         cache:
-          type: persistentVolumeClaim
           forceRename: cache
           accessMode: ReadWriteOnce
           size: 50Gi

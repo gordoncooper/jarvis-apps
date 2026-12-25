@@ -72,7 +72,7 @@ Parakeet v3 (by NVIDIA, CC BY 4.0) and Qwen3-Embedding 0.6B on the card, Kokoro 
 
 ### Pictures on an 8 GB card
 
-FLUX.2 klein 4B, in four steps. It keeps in the pod's memory what the card isn't using.
+FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what the card isn't using.
 
 ```yaml
   localai-studio:
@@ -236,4 +236,19 @@ Ready means every model is loaded, with one exception: `picture` reads its files
 - **After the first start it downloads nothing,** so you can take the grant `internet` away until you change a model.
 - **Only the API answers.** LocalAI's web page, settings, galleries, add-ons, chats and knowledge base are off, and its models are read-only, which it warns about in its log.
 - **Let in only apps you trust.** One can stop a model, or have this server send requests for it.
-- **What was said or written isn't kept.** An answer in sound or pictures is a file for about an hour, which any app you let in could fetch, and a picture's prompt stays in a log until the pod stops.
+- **What was said or written isn't kept.** An answer in sound or pictures is a file for about an hour, and a picture's prompt stays in a log until the pod stops. Any app you let in could fetch both.
+
+## How fast it is on a CPU
+
+The small entry, on two cores of a busy one-node test env, measured from another pod:
+
+| What | Time |
+| --- | --- |
+| A five-second clip to text | 1.7 s |
+| A sentence of 6 words, or 12, to its first sound | 1.1 s, or 2.5 s |
+| `chat`, a short question | first word after 0.6 s, then 14 words a second |
+| `chat`, a prompt of 1,500 tokens | first word after 20 s |
+| `embeddings`, a question, or 200 words | 0.1 s, or 1.3 s |
+| A restart, until Ready | 33 s |
+
+It uses 2.8 GiB of memory at rest, and 4.4 GiB after a long session.
