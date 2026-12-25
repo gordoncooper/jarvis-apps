@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isPrivate } from "../src/net.ts";
@@ -52,6 +52,43 @@ test("a repository that didn't change costs one small request; one that did cost
   rmSync(copy, { recursive: true });
 }, 60_000);
 
+test("each source is due again within a day and a half, at a minute of its own", async () => {
+  const stand = also(web());
+  const recall = also(await start({ RECALL_TEST_HOSTS: stand.host }));
+  for (const page of ["howto-bleed-radiators.html", "howto-bleed-radiators.html?again"]) await recall.ask("/api/add", { address: `${stand.url}/${page}` });
+  await recall.settle();
+  const db = new Database(join(recall.data, "recall.db"), { readonly: true });
+  const due = (db.query("SELECT next FROM sources WHERE kind = 'page'").all() as { next: number }[]).map((s) => s.next - Date.now());
+  db.close();
+  expect(due.map((ms) => ms > 11.9 * 3600_000 && ms < 36.1 * 3600_000)).toEqual([true, true]);
+  expect(Math.abs(due[0]! - due[1]!)).toBeGreaterThan(60_000);
+}, 30_000);
+
+test("a changed note learns only what changed in it", async () => {
+  const meaning = also(embeddings({ dims: 64 })), recall = also(await start({ RECALL_EMBEDDINGS: meaning.host }));
+  const text = Array.from({ length: 8 }, (_, i) => `# Part ${i}\n\nThe quokka said ${i} things. ${"It went on for long. ".repeat(20)}`);
+  const { id } = await recall.ask("/api/note", { text: text.join("\n\n") });
+  await recall.settle(true);
+  meaning.texts = 0;
+  text[5] = text[5]!.replace("quokka", "wallaby");
+  await recall.ask(`/api/note/${id}`, { text: text.join("\n\n") });
+  await recall.settle(true);
+  expect(meaning.texts).toBe(1);
+  expect((await recall.find("wallaby")).results[0].doc).toBe(id);
+}, 30_000);
+
+test("no address leads to a private network, not even by way of another", async () => {
+  const inside = also(Object.assign(Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("The secret quokka of the house.") }), {}));
+  const outside = also(Object.assign(Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => Response.redirect(`http://127.0.0.1:${inside.port}/`, 302) }), {}));
+  const recall = also(await start({ RECALL_TEST_HOSTS: `127.0.0.1:${outside.port}` }));
+  for (const address of [`http://127.0.0.1:${inside.port}/`, `http://127.0.0.1:${outside.port}/`, "http://localhost/", "http://[::1]/", "http://169.254.169.254/latest"]) {
+    const { id } = await recall.ask("/api/add", { address });
+    const s = (await recall.settle()).sources.find((x: any) => x.id === id);
+    expect([address, s.state, s.problem]).toEqual([address, "failed", "That's an address on a private network. Recall can only read public ones."]);
+  }
+  expect((await recall.find("quokka")).results).toEqual([]);
+}, 30_000);
+
 test("a page that can't be reached again stays as it was, and says so", async () => {
   const pages = mkdtempSync(join(tmpdir(), "recall-pages-"));
   writeFileSync(join(pages, "a.html"), "<title>Quokkas</title><p>They smile a great deal, and nobody knows why they do.");
@@ -74,9 +111,12 @@ test("another model behind the same name is noticed, and everything is learned a
   const restart = async () => { await recall.stop(); meaning.texts = 0; recall = also(await start({ RECALL_EMBEDDINGS: meaning.host }, recall.data)); await Bun.sleep(400); return recall.settle(true); };
   await restart();
   expect(meaning.texts).toBe(1);
-  Object.assign(meaning, { salt: "another", dims: 96 });
-  await restart();
-  expect(meaning.texts).toBeGreaterThan(30);
+  // One that gives as many numbers, and one that gives more.
+  for (const other of [{ salt: "another" }, { salt: "a third", dims: 96 }]) {
+    Object.assign(meaning, other);
+    await restart();
+    expect(meaning.texts).toBeGreaterThan(30);
+  }
   expect((await recall.find("quokka")).meaning).toBe(true);
 }, 60_000);
 
@@ -125,8 +165,10 @@ test("full means full: it says so and goes on finding", async () => {
   await recall.ask("/api/note", { text: "The quokka came first." });
   const { id } = await file(recall, "big.txt", Array.from({ length: 4000 }, (_, i) => `Sentence number ${i} is about nothing at all.`).join("\n"));
   await recall.settle();
-  expect((await recall.ask(`/api/doc/${id}`)).problem).toContain("Recall is full");
+  const { problem, note } = await recall.ask(`/api/doc/${id}`);
+  expect(`${problem}${note}`).toContain("Recall is full");
   expect((await recall.find("quokka")).results).toHaveLength(1);
+  expect((await recall.ask("/api/note", { text: Array.from({ length: 60 }, (_, i) => `# Part ${i}\n\nOf something long. ${"It goes on. ".repeat(20)}`).join("\n\n") })).error).toContain("Recall is full");
 }, 30_000);
 
 test("a damaged library goes back to the newest copy and says so", async () => {
@@ -149,16 +191,33 @@ test("a damaged library goes back to the newest copy and says so", async () => {
   expect((await back.ask("/api/state")).said).toBe("");
 }, 60_000);
 
-test("a database that's empty where it wasn't goes back to a copy too, and trouble that isn't damage touches nothing", async () => {
-  const recall = also(await start({ RECALL_COPY_MS: "200" }));
+test("a database that's empty where it wasn't, or gone, goes back to a copy too", async () => {
+  let recall = also(await start({ RECALL_COPY_MS: "200" }));
   await recall.ask("/api/note", { text: "The quokka was copied in time." });
   await Bun.sleep(2200);
   await recall.stop();
   for (const end of ["-wal", "-shm"]) rmSync(join(recall.data, `recall.db${end}`), { force: true });
   await Bun.write(join(recall.data, "recall.db"), "");
-  const back = also(await start({}, recall.data));
-  expect((await back.find("quokka")).results).toHaveLength(1);
+  recall = also(await start({}, recall.data));
+  expect((await recall.find("quokka")).results).toHaveLength(1);
+  await recall.stop();
+  for (const end of ["", "-wal", "-shm"]) rmSync(join(recall.data, `recall.db${end}`), { force: true });
+  recall = also(await start({}, recall.data));
+  expect((await recall.find("quokka")).results).toHaveLength(1);
+  expect((await recall.ask("/api/state")).said).toStartWith("The library was gone, so this is the copy made");
 }, 30_000);
+
+test("what's removed is out of every copy too, and a copy from a wrong clock stands in nobody's way", async () => {
+  const recall = also(await start({ RECALL_COPY_MS: "200" })), folder = join(recall.data, "copies");
+  const holding = () => readdirSync(folder).filter((f) => f.endsWith(".db") && readFileSync(join(folder, f)).includes("quokka")).length;
+  const { id } = await recall.ask("/api/note", { text: "The quokka is nobody's business." });
+  const until = async (done: () => boolean) => { for (let i = 0; i < 150 && !done(); i++) await Bun.sleep(100); return done(); };
+  expect(await until(() => holding() === 3)).toBe(true);
+  writeFileSync(join(folder, "recall-2099-01-01T00-00-00.db"), "quokka");
+  await recall.ask(`/api/doc/${id}`, undefined, "DELETE");
+  expect(await until(() => holding() === 0)).toBe(true);
+  expect(readdirSync(folder).filter((f) => f.endsWith(".db"))).toHaveLength(3);
+}, 40_000);
 
 test("a source removed while it's being read leaves nothing behind", async () => {
   const stand = also(web());

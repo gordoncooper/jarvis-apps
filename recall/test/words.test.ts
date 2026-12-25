@@ -52,10 +52,10 @@ test("the light says what can be checked, and never more", () => {
 
 test("an excerpt shows the match, marks it, and stays within bounds", () => {
   const text = `${"Nothing to see here. ".repeat(60)}\nThe spare   key hangs\nbehind the door. ${"More of the same. ".repeat(40)}`;
-  const { text: cut, marks } = excerpt(text, why(text, "spare key").hits, false, 200);
+  const { text: cut, marks } = excerpt(text, why(text, "spare key").hits, "text", 200);
   expect(marks.map(([s, e]) => cut.slice(s, e))).toEqual(["spare", "key"]);
   expect(cut.indexOf("spare")).toBeLessThan(120);
   expect(cut.length).toBeLessThanOrEqual(200);
-  const code = "function a() {\n\treturn 1;\n}\n\nfunction flushPending() {\n\treturn 2;\n}\n", shown = excerpt(code, why(code, "flushPending").hits, true);
+  const code = "function a() {\n\treturn 1;\n}\n\nfunction flushPending() {\n\treturn 2;\n}\n", shown = excerpt(code, why(code, "flushPending").hits, "code");
   expect([shown.text.split("\n")[0], shown.line]).toEqual(["function flushPending() {", 4]);
 });

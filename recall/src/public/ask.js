@@ -1,8 +1,8 @@
-// Asking: every sentence stands beside the words it comes from, or it says that it isn't in here.
+// Asking: the library's own sentences that answer it, each in its place, or it says that it isn't in here.
 
-import { $, api, count, edge, form, h, marker, onReturn, put, state, stay, to, where, wrong } from "./core.js";
+import { $, api, count, edge, form, h, marker, onReturn, put, state, stay, to, two, under, where, wrong } from "./core.js";
 import { row } from "./find.js";
-import { excerpt } from "./rank.js";
+import { excerpt, plainly } from "./rank.js";
 
 const box = $("a"), out = $("answer");
 let asked = null, stop, waiting = false;
@@ -17,7 +17,7 @@ export const prefill = (q) => { if (q && !asked) box.value = q; };
 
 const line = (...inside) => h("p.foot.band.l3", { role: "status" }, inside);
 const ready = () => state?.model !== false;
-function intro() { put(out, ready() ? h("p.end", "Ask the way you'd ask someone who had read it all. The answer comes with the words it's taken from.") : line("There's no language model here to word an answer. You'll get the passages that come nearest.")); }
+function intro() { put(out, ready() ? h("p.end", "Ask the way you'd ask someone who had read it all. The answer is what's written in here, word for word.") : line("There's no language model here to pick out an answer. You'll get the passages that come nearest.")); }
 
 async function ask(q) {
   stop?.abort();
@@ -53,24 +53,31 @@ function done({ end, left }, items, passages, mk, status, nearest, q) {
   put(nearest,
     h("div.isnt.band.l0", { role: "status" },
       h("h2", isnt ? "It isn't in here" : ready() ? "No answer came" : "The nearest passages"),
-      h("p", isnt ? (passages.length ? "Nothing you've added answers that. These came nearest." : "Nothing you've added comes near that.") : ready() ? "The model didn't answer. These are the passages it would have read." : "There's no language model here to word an answer, so read them yourself.", " ", kept),
+      h("p", isnt ? (passages.length ? "Nothing you've added answers that. These came nearest." : "Nothing you've added comes near that.") : ready() ? "The model didn't answer. These are the passages it would have read." : "There's no language model here to pick out an answer, so read them yourself.", " ", kept),
       h("div.row", isnt ? h("a.t", { href: to({ add: `${q}\n` }) }, "Know the answer? Write it down") : ready() && h("button.t", { type: "button", onclick: () => ask(q) }, "Ask again"))),
     near(passages, mk));
 }
 
-function said({ say, quote, at }, p, q) {
-  const set = form(p.type), bare = (s) => (set === "mono" ? s : s.replace(/\*{1,3}|`+/g, ""));
-  // A little of what stands before and after the quote, so it's read in its place.
-  const line = p.text.lastIndexOf("\n", at[0]) + 1, s = Math.max(line, at[0] - 90), next = p.text.indexOf("\n", at[1]), e = Math.min(next < 0 ? p.text.length : next, at[1] + 60);
-  const before = bare(p.text.slice(s, at[0])).replace(s > line ? /^\S*\s/ : /^[#>|\s-]+/, s > line ? "… " : "");
-  return h("li.ans.band.l4", h(`p.say${say ? "" : `.own.${set}`}`, say || `“${bare(quote)}”`), h("div.edge", edge(p.outline, 22, [{ at: p.at / Math.max(1, p.lines), now: true }])),
-    h("div.src", h("a", { href: to({ doc: `${p.doc}:${p.seq}`, q }) }, h("b", p.title), h("span", where(p)[0])), h(`blockquote.quote.${set}`, before, h("mark", bare(quote)), bare(p.text.slice(at[1], e)), e === at[1] + 60 && " …")));
+function said({ at: [from, end], lead }, p, q) {
+  // What stands before and after it in the paragraph, dimmer, so it's read in its place. A line of a list has what it hangs on.
+  const piece = (s, e) => plainly(p.text, p.type, s, e), listed = /^\s*(?:[-*+•–|]|\d{1,3}[.)])\s/.test(p.text.slice(from, from + 12));
+  let s = 0, e = p.text.length;
+  for (const m of p.text.matchAll(/\n\s*\n/g)) if (m.index < from) s = m.index + m[0].length; else if (m.index >= end) { e = m.index; break; }
+  const hangs = lead.map(([a, b]) => `${piece(a, b)}${p.text[from] === "|" ? ": " : " "}`).join("");
+  let before = lead.length ? "" : listed ? (p.seq && !s ? "…" : "") : piece(s, from), after = listed ? "" : piece(end, e);
+  if (before.length > 160) before = `… ${before.slice(before.indexOf(" ", before.length - 150) + 1)}`;
+  if (after.length > 160) after = `${after.slice(0, after.lastIndexOf(" ", 150))} …`;
+  return h("li.ans.band.l4",
+    h(`p.say.${form(p.type)}`, before && h("span", before.trimEnd(), " "), h("mark", hangs, piece(from, end)), after && h("span", " ", after)),
+    h("div.edge", edge(p.outline, 22, [{ at: p.at / Math.max(1, p.lines), now: true }])),
+    h("p.at", under(p)),
+    h("div.src", h("a", { href: to({ doc: `${p.doc}:${p.seq}`, q }) }, h("b", p.title), h("span", two(where(p))))));
 }
 
 function near(passages, mk) {
   const docs = new Set();
   return h("ol", passages.filter((p) => !docs.has(p.doc) && docs.add(p.doc)).slice(0, 4).map((p) => {
-    const r = mk.read(p), one = { ...p, ...r, ...excerpt(p.text, r.hits, p.type === "code", 240), more: [], light: 0, by: r.found.length ? "words" : "meaning" };
+    const r = mk.read(p), one = { ...p, ...r, ...excerpt(p.text, r.hits, p.type, 240), more: [], light: 0, by: r.found.length ? "words" : "meaning" };
     return h("li", { class: `res band l0 s3 ${form(p.type)}` }, row(one, 3, mk.query.text));
   }));
 }

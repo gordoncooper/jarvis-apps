@@ -41,3 +41,5 @@ export const COPIES = 3;
 
 /** Something to tell the person as it is. */
 export class Unreadable extends Error {}
+export const NO_ROOM = "There's no room left on Recall's disk.";
+export const noRoom = (error: unknown) => /^(?:ENOSPC|EDQUOT|SQLITE_FULL)$/.test(String((error as { code?: string } | null)?.code));

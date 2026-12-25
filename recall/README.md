@@ -6,7 +6,7 @@ One private place to find anything you've written, saved or pointed it at, for y
 
 - **Takes in** notes you write there; files you drop in (text, Markdown, HTML, PDF, Word); public GitHub repositories, or one folder of one; web pages by address. It looks at each repository and page again once a day, and one that didn't change costs a single request.
 - **Finds** as you type. A new text is found by its words at once, and by its meaning soon after, once the env's `embeddings` has read it. Each result shows the passage, where it's from and why it's there, and opens at the spot. How well it matches is how much light it gets, so a weak search looks weak.
-- **Ask** gives an answer in which every sentence stands beside the one it was taken from, or says that it isn't in here.
+- **Ask** answers with sentences from the library itself, word for word and each in its place, or says that it isn't in here.
 - **Says what it couldn't read:** a scan with no text, a locked PDF, a file cut short because it's huge.
 
 ## What an env provides
@@ -42,9 +42,9 @@ Each source has a switch under **Sources**. Repositories and pages, which are pu
 
 - **There's no login.** Whoever can open the page on your network can read and change what's in it.
 - **It holds 200,000 pieces** of about 200 words, and says so when it's full. 100,000 fit in the 1Gi it asks for.
-- **What it's fed is only text.** A child process with its own memory and time limit reads each file, so a broken one costs itself. Nothing in a text is run or followed. A paragraph that plainly gives orders to an AI is found like any other, but Ask leaves it out, and says so. It won't recognise every way of putting that, which is why the next line holds whatever the model does.
-- **Ask shows the source's own sentence,** or one made of that sentence's words and numbers alone. Where either says "not", it's always the source's own. Words put in another order can still mislead, so the source stands beside every sentence.
-- **Backups:** `data` holds the database, the files as you dropped them, and an hourly copy of the database, three kept. A database that comes back damaged is set aside, never deleted, for the newest whole copy, and the page says so. What you remove is out of the copies within three hours.
+- **What it's fed is only text.** A child process with its own memory and time limit reads each file, so a broken one costs itself. Nothing in a text is run or followed. A paragraph that plainly gives orders to an AI is found like any other, but Ask leaves it out, and says so.
+- **In Ask the model only picks sentences;** none of its own words are shown. So it can't make anything up, but it can pick one that doesn't answer the question, and it doesn't add up or compare for you.
+- **Backups:** `data` holds the database, the files as you dropped them, and an hourly copy of the database, three kept. A database that comes back damaged is set aside, never deleted, for the newest whole copy, and the page says so. What you remove is out of the copies after three more of them.
 - **Not read:** other office files (save them as PDF), pictures of text, pages that only a script fills, private repositories, PDF and Word files inside a repository.
 - On storage that's a network share SQLite's write-ahead log may not work; Recall then runs without it, and a search can wait for a write.
 
@@ -54,7 +54,7 @@ Each source has a switch under **Sources**. Repositories and pages, which are pu
 
 ```bash
 RECALL_DATA=/tmp/recall bun recall/src/server.ts     # http://127.0.0.1:8080
-bun test ./recall/test/                              # what CI runs
+bun test ./recall/test/                              # its tests, about a minute
 bun recall/test/score.ts [host:port of embeddings]   # how well it finds, on the made-up library
 bun recall/test/hostile-run.ts                       # every broken and hostile file, while someone searches
 bun recall/test/scale.ts <folder of .tar.gz>         # 100,000 pieces: time and memory

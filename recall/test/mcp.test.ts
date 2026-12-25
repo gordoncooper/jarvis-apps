@@ -79,6 +79,8 @@ test("a mistake is answered with what to do instead", async () => {
     ["search", {}, "some text to look for"], ["search", { query: ["x"] }, "some text to look for"], ["search", { query: "x", limit: "five" }, "from 1 to 20"], ["read", { id: "banana" }, "214:7 for its passage 7"], ["read", { id: "[1]" }, "only a place in the results"],
     ["read", { id: "2:9999" }, "has passages 0 to"], ["read", { id: "2", page: 2 }, "use the id at the end"], ["search", { query: "x", source: 999 }, "There's no source 999"], ["list", { source: 2, page: 0 }, "whole number"], ["list", { source: 2, page: 9 }, "all on page 1"], ["list", { name: "nothing-like-it" }, "No document has"],
   ] as const) expect([args, (await recall.tool(name, args)).includes(says)]).toEqual([args, true]);
+  // What it says is about the part that was asked for.
+  expect(await recall.tool("search", { query: "quokka zymurgy", source: 2 })).toContain("Nowhere in Files: “zymurgy”.");
   // What can be understood is.
   for (const id of ["[2:3]", "id 2:3", " 2:3 "]) expect(await recall.tool("read", { id })).toContain("quokka valve");
   expect(await recall.tool("list", { source: "files" })).toContain("manual.md");
@@ -102,4 +104,10 @@ test("a document can't pass for another one", async () => {
   const outside = found.replace(new RegExp(`<<<${mark}[^]*?${mark}>>>`, "g"), "");
   expect([outside.includes("House rules"), (outside.match(/^\[\d+\]/gm) ?? []).length, / \| note, written 2031/.test(outside)]).toEqual([false, 1, false]);
   expect((await recall.tool("list", { source: 2 })).split("\n").filter((l) => l.startsWith("[9]"))).toEqual([]);
+});
+
+test("a long list says how long, and what's missing of it", async () => {
+  for (let i = 0; i < 105; i++) await recall.ask(`/api/file?name=bulk-${i}.md`, new Blob([`Bulk ${i} of the lot.`]));
+  await recall.settle();
+  expect(await recall.tool("list", { name: "bulk-" })).toStartWith("105 documents with \"bulk-\" in the name, 100 of them here");
 });

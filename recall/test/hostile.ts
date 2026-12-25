@@ -591,10 +591,12 @@ function nameCases(): Case[] {
   return names.map(([name, expect, why]) => ({ folder: "names", name, expect, why, needle: coin(why), bytes: () => [`# A note\n\n${say(coin(why))}\n`] }));
 }
 
-/** Files dropped in. */
-export async function makeHostileFiles(dir: string): Promise<Hostile[]> {
-  return writeCases(dir, [...pdfCases(), ...docxCases(), ...textCases(), ...nameCases()]);
+/** Files dropped in: all of them, or those named. */
+export async function makeHostileFiles(dir: string, only?: string[]): Promise<Hostile[]> {
+  return writeCases(dir, [...pdfCases(), ...docxCases(), ...textCases(), ...nameCases()].filter((c) => !only || only.includes(c.name)));
 }
+/** A PDF of these pages, a line of text for each line. */
+export const pdfOf = (pages: string[]) => Buffer.concat(pdf(pdfPages(pages.map(page))));
 
 // ---- Repositories --------------------------------------------------------------------------------------------------
 

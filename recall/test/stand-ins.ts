@@ -31,7 +31,7 @@ export function embeddings({ dims = 1024, delay = 0, salt = "", groups = [] as s
   return Object.assign(seen, { host: `127.0.0.1:${server.port}`, stop: () => server.stop(true) });
 }
 
-export type Reply = { passage: number; quote: string; say: string };
+export type Reply = { passage: number; quote: string };
 /** A model that answers with whatever `reply` makes of the prompt: a list of items, or any text at all. */
 export function model(reply: (prompt: string, body: any) => Reply[] | string, { delay = 0, wait = 0, refuse = false } = {}) {
   const seen = { prompts: [] as string[], bodies: [] as any[] };

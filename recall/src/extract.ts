@@ -135,7 +135,7 @@ async function page(path: string, url: string, mime: string, packed: string): Pr
   if (start.includes("%PDF-")) return pdf(bytes, name);
   const kind = mime.split(";")[0].trim().toLowerCase();
   const charset = /charset=["']?([\w-]+)/i.exec(mime)?.[1] ?? "";
-  if (/^(image|audio|video|font)\//.test(kind) || (/^application\//.test(kind) && !/(xhtml|xml|json|javascript|yaml|markdown)/.test(kind))) throw new Unreadable(`That address gives a file (${kind}), not a page.`);
+  if (/^(image|audio|video|font)\//.test(kind) || (/^application\//.test(kind) && !/(xhtml|xml|json|javascript|yaml|markdown)/.test(kind))) throw new Unreadable(`That address gives a file${/^[a-z]+\/[\w.+-]{1,80}$/.test(kind) ? ` (${kind})` : ""}, not a page.`);
   const html = /html/.test(kind) || (!/^text\/(plain|markdown)/.test(kind) && /<(?:!doctype html|html|head|body)\b/i.test(start));
   await plain(bytes, name, html ? "html" : typeOf(name) ?? "text", bytes.length, charset || (html ? /<meta[^>]+charset=["']?([\w-]+)/i.exec(start)?.[1] ?? "" : ""), "", cut ? "The page is damaged or very long, so only the first part was read." : "");
 }
@@ -158,6 +158,7 @@ async function upTo(stream: AsyncIterable<Uint8Array> & { destroy(): unknown }, 
 
 async function pdf(data: Uint8Array, name: string): Promise<void> {
   const { getDocument } = await import("./vendor/pdfjs/pdfjs.mjs" as string);
+  const about = { hash: Bun.hash(data).toString(36), bytes: data.length }; // the reader takes the bytes away
   let book;
   try {
     book = await getDocument({ data, isEvalSupported: false, useSystemFonts: true, disableFontFace: true, verbosity: 0 }).promise;
@@ -165,16 +166,16 @@ async function pdf(data: Uint8Array, name: string): Promise<void> {
     if ((error as Error).name === "PasswordException") throw new Unreadable("It's locked with a password. Save a copy without one and drop it in again.");
     throw new Unreadable("It's damaged, and nothing in it can be read.");
   }
-  await say({ doc: { key: name, title: base(name), type: "pdf", hash: "", bytes: data.length } });
+  await say({ doc: { key: name, title: base(name), type: "pdf", ...about } });
   const doc = new Doc("pdf");
-  const empty: number[] = [], broken: number[] = [], edges = new Map<string, number>();
+  const empty: number[] = [], broken: number[] = [], edges: Edges = new Map();
   let n = 0;
   for (n = 1; n <= book.numPages && !doc.full; n++) {
     let text = "";
     try {
       const page = await book.getPage(n);
       const content = await page.getTextContent();
-      text = clean(layout(content.items, edges));
+      text = clean(layout(content.items, n, edges));
       page.cleanup();
     } catch { broken.push(n); continue; }
     if (!/[\p{L}\p{N}]/u.test(text)) empty.push(n);
@@ -191,10 +192,11 @@ async function pdf(data: Uint8Array, name: string): Promise<void> {
 }
 
 type Item = { str: string; transform: number[]; width: number; height: number };
+type Edges = Map<string, { page: number; numbers: number[]; times: number }>;
 type Printed = { text: string; x: number; right: number; y: number; size: number };
 
 /** A page's words as lines and paragraphs, as they stand on it. `edges` learns the headers and footers to leave out. */
-function layout(items: Item[], edges: Map<string, number>): string {
+function layout(items: Item[], page: number, edges: Edges): string {
   const lines: Printed[] = [];
   let now: Printed | null = null;
   for (const item of items) {
@@ -211,9 +213,11 @@ function layout(items: Item[], edges: Map<string, number>): string {
   }
   const edge = (line: Printed | undefined) => {
     if (!line || line.text.length > 120) return false;
-    const key = line.text.replace(/\d+/g, "#").trim();
-    if (edges.size < 5000) edges.set(key, (edges.get(key) ?? 0) + 1);
-    return (edges.get(key) ?? 0) > 2;
+    // The same words at the third page's edge, and every number in them either the same or counting the pages.
+    const key = line.text.replace(/\d+/g, "#").trim(), numbers = (line.text.match(/\d+/g) ?? []).map(Number), had = edges.get(key);
+    const same = had?.numbers.every((n, i) => n === numbers[i] || numbers[i] - n === page - had.page), times = same ? had!.times + 1 : 1;
+    if (had || edges.size < 5000) edges.set(key, { page, numbers, times });
+    return times > 2;
   };
   if (lines.length > 3) {
     const foot = edge(lines.at(-1)), top = edge(lines[0]);
@@ -258,7 +262,7 @@ async function word(zip: Uint8Array, name: string): Promise<void> {
   }
   text = clean(text);
   mustRead(text);
-  await say({ doc: { key: name, title: titleOf(text, "word", base(name)), type: "word", hash: "", bytes: zip.length } });
+  await say({ doc: { key: name, title: titleOf(text, "word", base(name)), type: "word", hash: Bun.hash(zip).toString(36), bytes: zip.length } });
   const doc = new Doc("word");
   await doc.add(text);
   await doc.end(cut || doc.full ? "Only the first part was read: it's very long." : "");
@@ -296,15 +300,19 @@ async function unzip(zip: Uint8Array, { at, packed, method }: Entry): Promise<[s
 
 /** Word's XML as Markdown: headings, lists, tables and text; what a tracked change took out stays out. */
 export function docx(xml: string): string {
-  let text = "", para = "", style = "", list = false, cell = 0, table = 0, gone = 0, keep = false;
+  let text = "", para = "", style = "", list = false, table = 0, gone = 0, keep = false, cells: string[] = [], first = true, span = 1;
   const tag = /<(\/?)w:([A-Za-z]+)\b([^>]{0,2000})>|<[^>]*>|([^<]+)/g;
   const flush = () => {
     const body = para.replace(/[ \t]+/g, " ").trim();
     para = "";
     if (!body) return;
-    if (table) { text += (cell++ ? " | " : "\n") + body; return; }
+    if (cells.length) { cells.push(`${cells.pop()} ${body.replaceAll("|", "\\|")}`.trim()); return; }
     const level = /^(?:heading|berschrift|titre|t[ií]tulo)\s?([1-6])$/i.exec(style.replace(/^[^a-z]*/i, ""))?.[1] ?? (/^title$/i.test(style) ? "1" : "");
     text += (list && !level ? "\n- " : "\n\n") + (level ? "#".repeat(Number(level)) + " " : "") + body;
+  };
+  const row = () => {
+    if (cells.some(Boolean)) { text += `\n| ${cells.join(" | ")} |${first ? `\n|${"---|".repeat(cells.length)}` : ""}`; first = false; }
+    cells = [];
   };
   for (let m; (m = tag.exec(xml)) && text.length < MAX_TEXT; ) {
     if (m[4] !== undefined) { if (keep && !gone) para += m[4]; continue; }
@@ -317,10 +325,14 @@ export function docx(xml: string): string {
     else if (name === "numPr") { if (open) list = true; }
     else if (name === "tab") para += " ";
     else if (name === "br" || name === "cr") para += " ";
-    else if (name === "tr") { if (open) cell = 0; }
-    else if (name === "tbl" && !empty) { table = Math.max(0, table + (open ? 1 : -1)); if (open) text += "\n"; }
+    else if (name === "tbl" && !empty) { table = Math.max(0, table + (open ? 1 : -1)); if (open && table === 1) { text += "\n"; first = true; } }
+    // A table inside a cell is that cell's text.
+    else if (table !== 1) continue;
+    else if (name === "tr") row();
+    else if (name === "tc") { if (open) { cells.push(""); span = 1; } else while (span-- > 1) cells.push(""); }
+    else if (name === "gridSpan") span = Math.min(40, Number(/w:val="(\d+)"/.exec(m[3])?.[1] ?? 1));
   }
-  flush();
+  flush(); row();
   return text.replace(/&(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-f]{1,6});/gi, (e) => ({ "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": '"', "&apos;": "'" })[e.toLowerCase()] ?? point(e)).trim();
 }
 function point(entity: string): string {

@@ -149,9 +149,6 @@ const STOP = new Set(("a an and any are as at be been being but by can could did
   "about also am im ive id ill dont doesnt didnt isnt wasnt cant couldnt wont wouldnt lets please tell show find give know anyone anything something someone thing things got get gets " +
   "much many often ever again really actually need want like say says said mean means").split(" "));
 
-/** @param {string} word lower case */
-export const isStop = (word) => STOP.has(word);
-
 /** @typedef {{w: string, s: string, whole: boolean, prefix: boolean, parts: number[], alts: string[], weight: number, idf: number, known: boolean, start: number, raw: string}} Term */
 /** @typedef {{text: string, terms: Term[], phrases: string[]}} Query */
 
@@ -167,6 +164,8 @@ export function parse(text, typing = false) {
   eachWord(text, (w, start, end, whole) => {
     // Half a word while it's typed; and a single character of a script without spaces begins longer ones.
     const last = (typing && end === text.length) || (w.length === 1 && HAS_UNSPACED.test(w));
+    const before = terms.at(-1);
+    if (whole && before?.whole && before.w === `v${w}`) { before.alts.push(w); return; }
     /** @type {number[]} */
     const parts = [];
     if (whole) terms.forEach((t, i) => { if (t.start >= start && !t.whole) parts.push(i); });

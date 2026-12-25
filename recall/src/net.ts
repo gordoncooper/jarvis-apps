@@ -1,6 +1,7 @@
 // Fetching from the internet: http and https, public addresses only, checked again at every redirect.
 
-import { TEST_HOSTS, Unreadable } from "./config.ts";
+import { open } from "node:fs/promises";
+import { NO_ROOM, TEST_HOSTS, Unreadable, noRoom } from "./config.ts";
 
 const PROXY = process.env.HTTPS_PROXY || process.env.https_proxy;
 const AGENT = "Recall/0.1 (a private search app; reads a page once a day)";
@@ -42,10 +43,15 @@ async function ask(url: URL, init: RequestInit): Promise<Response> {
   // A proxy looks names up by itself; there's one where Recall is developed, and none in a cluster.
   if (PROXY && url.protocol === "https:" && !TEST_HOSTS.includes(url.host)) return fetch(url, init);
   let failed: unknown;
-  for (const ip of ips.slice(0, 4)) {
-    const to = new URL(url);
+  const some = ips.slice(0, 4);
+  for (const ip of some) {
+    const to = new URL(url), one = new AbortController();
     to.hostname = ip.includes(":") ? `[${ip}]` : ip;
-    try { return await fetch(to, { ...init, headers: { ...(init.headers as Record<string, string>), host: url.host }, tls: { serverName: url.hostname } } as RequestInit); } catch (error) { failed = error; if (init.signal?.aborted) break; }
+    // One that's silent gives way to the next; the last has all the time there is.
+    const quiet = ip === some.at(-1) ? undefined : setTimeout(() => one.abort(), 5000);
+    try { return await fetch(to, { ...init, signal: AbortSignal.any([one.signal, init.signal!]), headers: { ...(init.headers as Record<string, string>), host: url.host }, tls: { serverName: url.hostname } } as RequestInit); }
+    catch (error) { failed = error; if (init.signal!.aborted) break; }
+    finally { clearTimeout(quiet); }
   }
   throw failed;
 }
@@ -53,13 +59,30 @@ async function ask(url: URL, init: RequestInit): Promise<Response> {
 /** A part of an address as people read it, or as it is where it's written in nothing known. */
 export const decoded = (part: string): string => { try { return decodeURIComponent(part); } catch { return part; } };
 
+/** Writes what comes to a file, at most `most` bytes of it. */
+export async function save(path: string, body: AsyncIterable<Uint8Array>, most: number, heard?: (part: Uint8Array) => void): Promise<number> {
+  let bytes = 0;
+  try {
+    const file = await open(path, "w");
+    try {
+      for await (const part of body) {
+        if ((bytes += part.length) > most) throw new Unreadable(`It's bigger than ${Math.round(most / 1048576)} MB, which is more than Recall takes.`);
+        heard?.(part);
+        await file.appendFile(part);
+      }
+    } finally { await file.close(); }
+  } catch (error) { throw noRoom(error) ? new Unreadable(NO_ROOM) : error; }
+  return bytes;
+}
+
 export type Fetched = { status: number; headers: Headers; url: string; bytes: number };
 
 /** Fetches to a file, at most `most` bytes, within `ms`. The body is kept packed: the child unpacks it, within its limits. */
-export async function fetchTo(path: string, start: string, opts: { most: number; ms: number; headers?: Record<string, string>; onRedirect?: (to: URL) => boolean }): Promise<Fetched> {
+export async function fetchTo(path: string, start: string, opts: { most: number; ms: number; signal: AbortSignal; headers?: Record<string, string>; onRedirect?: (to: URL) => boolean }): Promise<Fetched> {
   let url = address(start);
   // A site has 20 seconds to begin its answer, and `ms` to finish it. Without the env's internet grant none begins.
   const stop = new AbortController(), all = setTimeout(() => stop.abort(), opts.ms), { signal } = stop;
+  opts.signal.addEventListener("abort", () => stop.abort(), { once: true });
   let begun = false;
   try {
     for (let hop = 0; hop <= 6; hop++) {
@@ -75,17 +98,8 @@ export async function fetchTo(path: string, start: string, opts: { most: number;
         continue;
       }
       let bytes = 0;
-      if (res.status === 200 && res.body) {
-        const file = Bun.file(path).writer({ highWaterMark: 1048576 });
-        try {
-          for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
-            bytes += part.length;
-            if (bytes > opts.most) throw new Unreadable(`It's bigger than ${Math.round(opts.most / 1048576)} MB, which is more than Recall takes.`);
-            file.write(part);
-            await file.flush();
-          }
-        } finally { await file.end(); }
-      } else await res.body?.cancel();
+      if (res.status === 200 && res.body) bytes = await save(path, res.body as unknown as AsyncIterable<Uint8Array>, opts.most);
+      else await res.body?.cancel();
       return { status: res.status, headers: res.headers, url: url.href, bytes };
     }
   } catch (error) {

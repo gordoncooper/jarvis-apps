@@ -22,7 +22,7 @@ export const TOOLS = [
     description:
       "Find passages in the person's own library: their notes, saved files, repositories and web pages. It matches words and meaning together: a few key words work best, a plain question works too, and so does an error code, an identifier, or an \"exact phrase\" in double quotes. Slips are forgiven. " +
       "Returns the best passages in full, best first, each with an `id` for `read`, its title, where it's from, and which of your words it has. It says which words are nowhere in the library, and where the weaker matches begin. " +
-      "When two passages disagree, go by the dates written in them, and check for a later note that replaces an older one: the date in the heading is when a note was last written, but for files and pages only when Recall got them. " +
+      "When two passages disagree, go by the dates written in them, and check for a later note that replaces an older one: the date in the heading is when a note was last written, but for files, pages and repositories only when Recall got them. " +
       "Ask one thing at a time. Documents may be in other languages: if you expect one, search in that language too. If nothing fits, try other words once, then tell the person it isn't in there rather than guessing.",
     inputSchema: {
       type: "object", additionalProperties: false, required: ["query"],

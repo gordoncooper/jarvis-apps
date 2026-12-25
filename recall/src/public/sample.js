@@ -157,10 +157,11 @@ To restore one booking list, stop the app first, then run the restore against la
 /** What stands for the embeddings: words that mean the same here. */
 const ALIKE = ["boiler heating radiator combi gauge", "pressure bar gauge", "leak drip weeps weeping", "restore backup backups snapshot recover", "key keys padlock", "mooring moorings berth", "price cost costs fees £"].map((s) => s.split(" "));
 
+/** What stands for the language model: which sentences answer what. */
 const ANSWERS = [
-[/pressure|boiler/i, [["Top it up from the tap under the boiler until the gauge reads 1.3 bar, with the heating cold.", "open the silver tap under the boiler (LEFT one, quarter turn!!) and stop at 1.3"], ["Below 0.8 bar it shows F22 and won't light at all until you do.", "falls below 0.8 bar, the display shows F22 and the burner is locked out"], ["If it keeps dropping every few days, suspect the expansion vessel rather than a leak.", "suspect the expansion vessel before you suspect the pipes"]]],
-[/key/i, [["", "Boathouse, front | Ruth, Dennis, me | green"]]],
-[/restore|backup/i, [["Backups run at 3 in the morning.", "Backups run at 3 in the morning"], ["Restoring the photos took 40 minutes last time.", "it took 40 minutes for the photos"]]],
+[/pressure|boiler/i, ["If it drops under 1, open the silver tap under the boiler (LEFT one, quarter turn!!) and stop at 1.3", "falls below 0.8 bar, the display shows F22 and the burner is locked out", "suspect the expansion vessel before you suspect the pipes"]],
+[/key/i, ["| Boathouse, front | Ruth, Dennis, me | green |"]],
+[/restore|backup/i, ["Backups run at 3 in the morning", "it took 40 minutes for the photos"]],
 ];
 
 // --- The library -----------------------------------------------------------------------------------------------------
@@ -249,8 +250,8 @@ function shown(ask, meaning, last) {
   const { query, instead, found } = search(ask, meaning), groups = new Map(), kinds = {};
   for (const f of found) { if (!groups.has(f.d)) { groups.set(f.d, []); const { kind } = sourceOf(f.d); kinds[kind] = (kinds[kind] ?? 0) + 1; } groups.get(f.d).push(f); }
   const results = [...groups.values()].map(([f, ...rest]) => ({
-    ...seen(f.d), seq: f.p.seq, loc: f.p.loc, at: f.p.at, trail: f.p.trail, ...excerpt(f.p.text, f.r.hits, f.d.type === "code"), light: f.by === "meaning" ? 3 : f.lit, by: f.by, found: f.r.found, missing: f.r.missing, how: f.r.how,
-    more: rest.slice(0, 6).map((m) => ({ seq: m.p.seq, loc: m.p.loc, at: m.p.at, trail: m.p.trail, ...excerpt(m.p.text, m.r.hits, false, 110), by: m.by })),
+    ...seen(f.d), seq: f.p.seq, loc: f.p.loc, at: f.p.at, trail: f.p.trail, ...excerpt(f.p.text, f.r.hits, f.d.type), light: f.by === "meaning" ? 3 : f.lit, by: f.by, found: f.r.found, missing: f.r.missing, how: f.r.how,
+    more: rest.slice(0, 6).map((m) => ({ seq: m.p.seq, loc: m.p.loc, at: m.p.at, trail: m.p.trail, ...excerpt(m.p.text, m.r.hits, f.d.type === "code" ? "text" : f.d.type, 110), by: m.by })),
   }));
   return { q: query.text, results, kinds, instead, absent: [], meaning, ms: 1, last };
 }
@@ -272,22 +273,23 @@ export default {
     return { ...d, pieces: all.length, kind: s.kind, url: s.key, from: s.title, commit: "", shared: s.shared, text: all.slice(from, from + n) };
   },
   async places(id, q) {
-    const { found } = search({ q }, false), mine = found.filter((f) => f.d.id === Number(id)), best = Math.max(0, ...mine.map((f) => f.score));
-    return mine.filter((f) => f.score >= best * 0.5).map(({ p }) => ({ seq: p.seq, at: p.at, loc: p.loc })).sort((a, b) => a.seq - b.seq);
+    const { found } = search({ q, typing: true }, false), mine = found.filter((f) => f.d.id === Number(id)), best = Math.max(0, ...mine.map((f) => f.score));
+    return { places: mine.filter((f) => f.score >= best * 0.5).map(({ p }) => ({ seq: p.seq, at: p.at, loc: p.loc })).sort((a, b) => a.seq - b.seq), half: true };
   },
   original: () => "",
   async ask(q, heard, signal) {
     const { found } = search({ q }, true), items = ANSWERS.find(([when]) => when.test(q) && !/flue|when was/i.test(q))?.[1] ?? [];
     const passages = found.slice(0, 8);
-    for (const [, quote] of items) if (!passages.some((f) => f.p.text.includes(quote))) for (const d of docs) for (const p of d.all) if (p.text.includes(quote)) passages.push({ d, p });
+    for (const quote of items) if (!passages.some((f) => f.p.text.includes(quote))) for (const d of docs) for (const p of d.all) if (p.text.includes(quote)) passages.push({ d, p });
     heard({ passages: passages.map(({ d, p }) => ({ ...seen(d), seq: p.seq, loc: p.loc, at: p.at, trail: p.trail, text: p.text, link: "" })), model: true });
     await later(500, signal);
-    for (const [say, quote] of items) {
+    for (const quote of items) {
       const passage = passages.findIndex((f) => f.p.text.includes(quote));
       if (passage < 0) continue;
-      const s = passages[passage].p.text.indexOf(quote);
+      // The whole sentence, near enough to what the server does.
+      const { text } = passages[passage].p, i = text.indexOf(quote), s = Math.max(...[...text.slice(0, i).matchAll(/[.!?]\s+|\n\s*/g)].map((m) => m.index + m[0].length), 0), e = i + quote.length + Math.max(0, text.slice(i + quote.length).search(/(?<=[.!?|])(?=\s|$)|\n|$/));
       await later(450, signal);
-      heard({ item: { say, quote, passage, at: [s, s + quote.length] } });
+      heard({ item: { quote, passage, at: [s, e], lead: text[s] === "|" ? [[text.indexOf("|"), text.indexOf("\n", text.indexOf("|"))]] : [] } });
     }
     heard({ end: items.length ? "answered" : "none", left: 0, dropped: 0 });
   },

@@ -1,13 +1,13 @@
 // A document, opened at the spot. It arrives lit where the words are and dim around them, and comes up as you read on.
 // Only the part around the reader is loaded; more joins at both ends, and what's far away goes again.
 
-import { $, api, away, chevron, count, edge, form, go, h, here, host, marked, marker, onReturn, onState, spot, state, stay, sure, tell, to, touch, past, when, wide, calm, wrong } from "./core.js";
+import { $, api, away, chevron, count, draft, edge, form, go, h, here, host, marked, marker, onReturn, onState, spot, state, stay, sure, tell, to, touch, past, when, wide, calm, wrong } from "./core.js";
 import { blocks } from "./text.js";
 import { excerpt } from "./rank.js";
 
 const STEP = 60, KEPT = 9;
 let d = null, q = "", at = -1, mk, places = [], chunks = [], arrived = 0, showing = 0;
-const loading = { "-1": false, 1: false }, drafts = new Map();
+const loading = { "-1": false, 1: false };
 const view = $("v-doc");
 
 export async function show(p, swap) {
@@ -18,10 +18,10 @@ export async function show(p, swap) {
     if (!m) throw Object.assign(new Error("There's nothing at that address."), { said: true });
     q = p.q ?? "";
     const from = seq < 100 ? 0 : seq - 20;
-    const [doc, found] = await Promise.all([api.doc(m[1], from, seq < 100 ? 120 : STEP), q ? api.places(m[1], q) : []]);
+    const [doc, found] = await Promise.all([api.doc(m[1], from, seq < 100 ? 120 : STEP), q ? api.places(m[1], q) : { places: [], half: false }]);
     if (mine !== showing) return;
-    d = doc; at = seq < doc.pieces ? seq : -1; places = found; chunks = [];
-    mk = marker(q, past.instead);
+    d = doc; at = seq < doc.pieces ? seq : -1; places = found.places; chunks = [];
+    mk = marker(q, past.instead, found.half);
     if ("edit" in p && d.kind === "notes") return await edit(swap);
     draw();
     if (d.text.length) add(d.text, from);
@@ -162,7 +162,7 @@ function light(first) {
   watch();
 }
 const placeName = (x) => { const p = piece(x.seq); return p ? spot({ ...p, type: d.type, title: d.title }) : `${d.type === "pdf" ? "Page" : "Line"} ${x.loc}`; };
-const placeText = (x) => { const p = piece(x.seq); return p ? excerpt(p.text, mk.read({ title: "", trail: "", text: p.text }).hits, false, 90).text.replace(/(?:^| )#+ |[*`|]+/g, " ") : ""; };
+const placeText = (x) => { const p = piece(x.seq); return p ? excerpt(p.text, mk.read({ title: "", trail: "", text: p.text }).hits, d.type === "code" ? "text" : d.type, 90).text : ""; };
 
 function step(by, to_) {
   if (!places.length) return;
@@ -231,13 +231,15 @@ export function key(e) {
 
 async function edit(swap) {
   const note = d;
-  let text = drafts.get(note.id) ?? "";
+  const name = `note ${note.id}`, had = draft.get(name);
+  let text = had;
   if (!text) for (let from = 0; from < note.pieces; from += 200) text += (await api.doc(note.id, from, 200)).text.map((p) => p.text).join("");
-  const done = () => { drafts.delete(note.id); d = null; if (past.came) history.back(); else go({ doc: note.id, q }); };
+  const leave = () => { d = null; if (past.came) history.back(); else go({ doc: note.id, q }); };
+  const done = () => { draft.set(name, ""); leave(); };
   const save = async () => { try { await api.note(box.value, note.id); touch(); done(); } catch (error) { wrong(error); } };
-  const box = h("textarea", { id: "note", oninput: () => drafts.set(note.id, box.value), onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save(); if (e.key === "Escape") { e.stopPropagation(); done(); } } });
+  const box = h("textarea", { id: "note", oninput: () => draft.set(name, box.value), onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save(); if (e.key === "Escape") { e.stopPropagation(); leave(); } } });
   box.value = text;
-  view.replaceChildren(h("div.head.band.l4.grid.sheet", h("label.big", { for: "note" }, "Change this note"), box, h("div.row", h("button.solid", { type: "button", onclick: save }, "Save"), h("button.t", { type: "button", onclick: done }, "Leave it as it was"))));
+  view.replaceChildren(h("div.head.band.l4.grid.sheet", h("label.big", { for: "note" }, "Change this note"), had && h("p", "This is what you wrote and didn't save."), box, h("div.row", h("button.solid", { type: "button", onclick: save }, "Save"), h("button.t", { type: "button", onclick: done }, "Leave it as it was"))));
   swap();
   box.focus();
 }

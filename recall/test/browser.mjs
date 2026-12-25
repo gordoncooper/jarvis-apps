@@ -41,6 +41,7 @@ await step("the first minute: write one thing, and it's found by the first lette
   await shot(phone, "first-minute");
   await phone.locator("#paste").fill("Spare key\nThe spare key for the boathouse is under the second cleat on the slipway.");
   await phone.getByRole("button", { name: "Keep this note" }).click();
+  await phone.locator("#q").waitFor();
   await phone.locator("#q").pressSequentially("boath");
   await first(phone).getByText("second cleat").waitFor();
   if ((await first(phone).locator("mark").first().innerText()) !== "boathouse") throw new Error("the word isn't marked");
@@ -89,17 +90,17 @@ await step("by meaning, with none of the words", async () => {
   await wide.locator("#list li.lm", { hasText: "Pip" }).first().waitFor();
 });
 const night = await open(full.url, { ...PHONE, colorScheme: "dark" });
-await step("Ask: a sentence beside its source; one that adds something gives way to the source's words", async () => {
+await step("Ask: the library's own sentence in its place, and nothing the model made up", async () => {
   await night.getByRole("link", { name: "Ask" }).click();
   await night.locator("#a").fill("How many tucks does nylon need?");
   await night.getByRole("button", { name: "Ask" }).click();
-  await sees(night, "Nylon and polyester need five.");
+  await night.locator(".ans mark", { hasText: "Nylon and polyester are slippery and need five." }).waitFor();
   await sees(night, /comes from/);
+  if (await night.getByText("licence").count()) throw new Error("it shows what's in no passage");
   await shot(night, "ask");
   await night.locator("#a").fill("What are the adult subs for the 2026 season?");
   await night.getByRole("button", { name: "Ask" }).click();
-  await sees(night, /“Agreed adult £92, family £150, junior £20, no increase/);
-  if (await night.getByText("£192").count()) throw new Error("it shows a sum that's in no passage");
+  await night.locator(".ans mark", { hasText: "Agreed adult £92, family £150, junior £20, no increase for juniors." }).waitFor();
 });
 await step("Ask: it isn't in here", async () => {
   await night.locator("#a").fill("What were the adult subs in 2024?");

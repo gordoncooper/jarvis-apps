@@ -7,7 +7,7 @@ import { Meanings, dot } from "./meaning.ts";
 import { get, ofKey, open, type Database } from "./store.ts";
 
 /** `shared` keeps to what other apps may see. */
-export type Ask = { q: string; typing?: boolean; near?: Float32Array | null; kind?: string; source?: number; shared?: boolean; most?: number; flat?: boolean };
+export type Ask = { q: string; typing?: boolean; near?: Float32Array | null; kind?: string; source?: number; shared?: boolean; most?: number };
 export type Passage = {
   piece: number; doc: number; seq: number; loc: number; at: number; trail: string; text: string;
   title: string; key: string; type: string; source: number; kind: string; from: string; url: string; sha: string; changed: number; lines: number; outline: string; pieces: number;
@@ -78,14 +78,14 @@ export class Finder {
         // Nowhere as it stands: as the beginning of another word, else as a slip. Looking for slips takes time, so only for the first few.
         if (!t.prefix && t.w.length > 2 && (n = begin(t.w))) t.prefix = true;
         else if (looked++ < 4) {
-          t.alts = this.nearest(t.w, (w) => !src || often({ w, s: w }) > 0);
+          t.alts = this.nearest(t.w, src ? (w) => often({ w, s: w }) : null);
           if (t.alts.length) { instead.push([t.raw, t.alts[0]]); n = t.alts.reduce((sum, w) => sum + often({ w, s: w }), 0); }
         }
       }
       t.known = n > 0;
       t.idf = Math.log(1 + (total - Math.min(n, total) + 0.5) / (n + 0.5));
-      // A joined word that is somewhere says it all; one that is nowhere leaves it to its parts.
-      if (t.whole) { if (n) for (const part of t.parts) q.terms[part].weight = 0.3; else t.weight = 0; }
+      // A joined word that is nowhere leaves it to its parts.
+      if (t.whole && t.parts.length && !n) t.weight = 0;
     }
     for (const t of q.terms) if (!t.known && t.weight === 1) absent.push(t.raw);
     // A word that's nowhere can't tell one passage from another, so it counts for no more than one that can.
@@ -102,8 +102,8 @@ export class Finder {
     return this.count;
   }
 
-  /** Words one or two slips away from `w`, the most used first. */
-  private nearest(w: string, allowed: (w: string) => boolean): string[] {
+  /** Words one or two slips away from `w`, the most used first, as `often` counts them where only some sources may count. */
+  private nearest(w: string, often: ((w: string) => number) | null): string[] {
     if (w.length < 4 || w.length > 24 || !/^(?:\p{Script=Latin}+|\p{Script=Cyrillic}+|\p{Script=Greek}+|\p{Script=Arabic}+|\p{Script=Hebrew}+)$/u.test(w)) return [];
     const most = w.length > 7 ? 2 : 1;
     const found: [string, number, number][] = [];
@@ -115,9 +115,12 @@ export class Finder {
         if (slips <= most) found.push([term, slips, doc]);
       }
     }
-    found.sort((a, b) => a[1] - b[1] || b[2] - a[2]);
-    const seen = found.slice(0, 200).filter((f) => allowed(f[0]));
-    return seen.filter((f) => f[1] === seen[0][1]).slice(0, 3).map((f) => f[0]);
+    for (const slips of [1, 2]) {
+      let some = found.filter((f) => f[1] === slips);
+      if (often) some = some.slice(0, 200).map(([term]): [string, number, number] => [term, slips, often(term)]).filter((f) => f[2]);
+      if (some.length) return some.sort((a, b) => b[2] - a[2]).slice(0, 3).map((f) => f[0]);
+    }
+    return [];
   }
 
   /** The passages for a query, best first, each with why. */
@@ -182,29 +185,32 @@ export class Finder {
     const kinds: Record<string, number> = {};
     for (const [, kind] of new Map((ask.kind ? this.find({ ...ask, kind: undefined }).found : found).map((f) => [f.doc, f.kind]))) kinds[kind] = (kinds[kind] ?? 0) + 1;
     const results = [...docs.values()].slice(0, ask.most ?? 24).map(([best, ...rest]): Shown => {
-      const cut = excerpt(best.text, best.read.hits, best.type === "code");
+      const cut = excerpt(best.text, best.read.hits, best.type);
       return {
         doc: best.doc, seq: best.seq, loc: best.loc, at: best.at, trail: best.trail, title: best.title, key: best.key, type: best.type, kind: best.kind, source: best.source, from: best.from, url: link(best, cut.line),
         changed: best.changed, lines: best.lines, outline: best.outline, pieces: best.pieces, text: cut.text, marks: cut.marks, line: cut.line, light: best.light, by: best.by, found: best.read.found, missing: best.read.missing, how: best.read.how,
-        more: rest.filter((r) => r.score > best.score * 0.45).slice(0, 6).map((r) => { const c = excerpt(r.text, r.read.hits, false, 110); return { seq: r.seq, loc: r.loc, at: r.at, trail: r.trail, text: c.text, marks: c.marks, by: r.by }; }),
+        more: rest.filter((r) => r.score > best.score * 0.45).slice(0, 6).map((r) => { const c = excerpt(r.text, r.read.hits, r.type === "code" ? "text" : r.type, 110); return { seq: r.seq, loc: r.loc, at: r.at, trail: r.trail, text: c.text, marks: c.marks, by: r.by }; }),
       };
     });
     return { q: query.text, results, kinds, instead, absent, meaning, ms: Math.round((performance.now() - start) * 10) / 10 };
   }
 
-  /** Where in one document the query is found, from its start to its end. */
-  places({ doc, q: text }: { doc: number; q: string }): { seq: number; at: number; loc: number }[] {
+  /** Where in one document the query is found, from its start to its end, and whether its last word is only half of the one meant. */
+  places({ doc, q: text }: { doc: number; q: string }): { places: { seq: number; at: number; loc: number }[]; half: boolean } {
     const { db } = this;
-    const q = parse(text);
+    const q = parse(text), last = q.terms.findLast((t) => !t.whole), typed = parse(text, true).terms.findLast((t) => !t.whole)?.prefix;
     this.weigh(q, null);
     const ends = db.query("SELECT min(id) AS a, max(id) AS b FROM pieces WHERE doc = ?").get(doc) as { a: number; b: number };
-    const any = q.terms.filter((t) => t.weight > 0).flatMap((t) => [t.w, "~" + t.s, t.s, ...t.alts]).map((w) => `"${w.replaceAll('"', '""')}"`).join(" OR ");
-    if (!any || !ends.a) return [];
-    const match = matcher(q);
-    const rows = db.query("SELECT p.seq, p.at, p.loc, p.trail, p.text FROM words w JOIN pieces p ON p.id = w.rowid WHERE w.words MATCH ? AND w.rowid BETWEEN ? AND ? AND p.doc = ? LIMIT 2000").all(`body : (${any})`, ends.a, ends.b, doc) as { seq: number; at: number; loc: number; trail: string; text: string }[];
+    if (!ends.a) return { places: [], half: false };
+    const within = (what: string, most: number) => db.query("SELECT p.seq, p.at, p.loc, p.trail, p.text FROM words w JOIN pieces p ON p.id = w.rowid WHERE w.words MATCH ? AND w.rowid BETWEEN ? AND ? AND p.doc = ? LIMIT ?").all(what, ends.a, ends.b, doc, most) as { seq: number; at: number; loc: number; trail: string; text: string }[];
+    const ways = (t: Term) => [...[t.w, "~" + t.s, t.s, ...t.alts].map(quoted), ...(t.prefix ? [`${quoted(t.w)}*`] : [])].join(" OR ");
+    if (last && typed && !within(`{title trail body} : (${ways(last)})`, 1).length) last.prefix = true;
+    const half = Boolean(last?.prefix), any = q.terms.filter((t) => t.weight > 0).map(ways).join(" OR ");
+    if (!any) return { places: [], half };
+    const match = matcher(q), rows = within(`body : (${any})`, 5000);
     const scored = rows.map((r) => ({ r, score: read({ title: "", trail: r.trail, text: r.text }, q, match).score }));
     const best = Math.max(0, ...scored.map((s) => s.score));
-    return scored.filter((s) => s.score >= best * 0.5).sort((a, b) => b.score - a.score).slice(0, 60).map(({ r }) => ({ seq: r.seq, at: r.at, loc: r.loc })).sort((a, b) => a.seq - b.seq);
+    return { places: scored.filter((s) => s.score >= best * 0.5).sort((a, b) => b.score - a.score).slice(0, 200).map(({ r }) => ({ seq: r.seq, at: r.at, loc: r.loc })).sort((a, b) => a.seq - b.seq), half };
   }
 
   /** Full passages, at most `most`, and at most three of one document. */
@@ -264,10 +270,8 @@ if (!Bun.isMainThread) {
       else if (op === "learned") for (const [piece, source, v] of args as [number, number, Float16Array][]) finder.meanings.add(piece, source, v);
       else if (op === "dropped") for (const piece of args as number[]) finder.meanings.drop(piece);
       else if (op === "forget") finder.meanings.clear();
-      else if (op === "size") answer = finder.meanings.size;
       if (id) self.postMessage({ id, answer });
     } catch (error) { if (id) self.postMessage({ id, error: String((error as Error).stack ?? error) }); else throw error; }
   };
   await load(finder, db);
-  self.postMessage({ event: "loaded" });
 }

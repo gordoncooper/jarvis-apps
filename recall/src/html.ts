@@ -3,34 +3,39 @@
 const RAW = new Set(["script", "style", "noscript", "template", "textarea", "title", "iframe", "xmp", "noembed", "noframes"]);
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const BLOCK = new Set(["p", "div", "section", "article", "main", "header", "footer", "aside", "nav", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tfoot", "tr", "pre", "blockquote", "figure", "figcaption", "form", "fieldset", "details", "summary", "address", "hr", "body"]);
-const SKIP = new Set(["nav", "footer", "form", "button", "select", "dialog", "svg", "math", "object", "canvas", "audio", "video", "menu"]);
+const SKIP = new Set(["nav", "footer", "button", "select", "dialog", "svg", "math", "object", "canvas", "audio", "video", "menu"]);
 const ENDS: Record<string, string[]> = { li: ["li"], dt: ["dt", "dd"], dd: ["dt", "dd"], tr: ["tr", "td", "th"], td: ["td", "th"], th: ["td", "th"], option: ["option"], p: ["p"] };
 const CLUTTER = /(?:^|[\s_-])(?:cookies?|consent|gdpr|breadcrumbs?|sidebar|share|sharing|social|newsletter|subscribe|related|promo|advert|ads|banner|pagination|skip-link|toolbar|popup|modal)(?:$|[\s_-])/i;
 const ASIDE = /note|tip|warning|caution|admonition|callout|info/i;
 const DEEP = 2000;
 
 type Open = { name: string; skip: boolean; aside: boolean; main: boolean; pre: boolean };
-type Block = { text: string; links: number; main: boolean; aside: boolean };
+type Block = { text: string; links: number; main: boolean; aside: boolean; table: number };
+const CELL = "\u0001"; // begins one, until its row is whole
 
 export function readHtml(html: string): { title: string; text: string } {
   const stack: Open[] = [{ name: "", skip: false, aside: false, main: false, pre: false }];
   const blocks: Block[] = [];
-  let title = "", h1 = "", text = "", links = 0, inLink = 0, prefix = "", tooDeep = 0, cells = 0;
+  let title = "", h1 = "", text = "", links = 0, inLink = 0, prefix = "", tooDeep = 0, inRow = false, tables = 0;
   const top = () => stack[stack.length - 1];
 
   const flush = () => {
     const { main, aside, pre } = top();
+    const cells = inRow ? text.split(CELL).slice(1).map((c) => c.replace(/\s+/g, " ").trim()) : [];
+    inRow = false;
+    if (cells.filter(Boolean).length > 1) { blocks.push({ text: `| ${cells.map((c) => c.replaceAll("|", "\\|")).join(" | ")} |`, links, main, aside, table: tables }); text = ""; links = 0; return; }
+    text = text.replaceAll(CELL, " ");
     const body = pre ? text.replace(/^\n+|\s+$/g, "") : text.replace(/[ \t\n\r\f]+/g, " ").trim();
     if (body) {
       if (prefix === "# " && !h1) h1 = body;
-      blocks.push({ text: pre ? "```\n" + body + "\n```" : prefix + body, links, main, aside });
+      blocks.push({ text: pre ? "```\n" + body + "\n```" : prefix + body, links, main, aside, table: 0 });
       prefix = "";
     }
     text = ""; links = 0;
   };
   const close = (to: number) => {
     while (stack.length > to) {
-      if (BLOCK.has(top().name)) flush();
+      if (BLOCK.has(top().name)) { if (inRow && top().name !== "tr") text += " "; else flush(); }
       stack.pop();
     }
   };
@@ -81,12 +86,16 @@ export function readHtml(html: string): { title: string; text: string } {
     if (name === "br") { text += top().pre ? "\n" : " "; continue; }
     if (name === "hr") { flush(); continue; }
     if (VOID.has(name)) continue;
-    if (BLOCK.has(name) && name !== "td") flush();
-    if (/^h[1-6]$/.test(name)) prefix = "#".repeat(Number(name[1])) + " ";
+    // What stands in a cell stays in its row, unless it's a table made to lay out a page.
+    if (inRow && text.length < 2000 && /^(?:p|div|ul|ol|li|dl|dt|dd|pre|address|blockquote|figure|figcaption)$/.test(name)) text += " ";
+    else if (BLOCK.has(name)) flush();
+    if (inRow && name !== "td" && name !== "th") { /* no line of its own, so no mark either */ }
+    else if (/^h[1-6]$/.test(name)) prefix = "#".repeat(Number(name[1])) + " ";
     else if (name === "li") prefix = "- ";
-    else if (name === "tr") cells = 0;
-    else if (name === "td" || name === "th") { if (cells++) text += " | "; }
-    else if (name === "a" && !/\/>$/.test(html.slice(end - 2, end))) inLink++;
+    else if (name === "table") tables++;
+    else if (name === "tr") inRow = true;
+    else if (name === "td" || name === "th") text += inRow ? CELL : " ";
+    if (name === "a" && !/\/>$/.test(html.slice(end - 2, end))) inLink++;
     if (html[end - 2] === "/" && !BLOCK.has(name)) continue;
     if (stack.length >= DEEP) { tooDeep++; continue; }
     const up = top();
@@ -106,7 +115,8 @@ export function readHtml(html: string): { title: string; text: string } {
   let out = "";
   kept.forEach((b, i) => {
     const list = /^- /.test(b.text) && /^- /.test(kept[i - 1]?.text ?? "");
-    out += (i ? (list ? "\n" : "\n\n") : "") + b.text;
+    const row = b.table > 0 && b.table === kept[i - 1]?.table;
+    out += (i ? (list || row ? "\n" : "\n\n") : "") + b.text + (b.table && !row ? `\n|${"---|".repeat(b.text.split(/(?<!\\)\|/).length - 2)}` : "");
   });
   if (h1 && (!title || fits(title, h1))) title = h1;
   return { title: title || h1, text: out };

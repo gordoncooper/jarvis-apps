@@ -36,8 +36,11 @@ async function run(typing) {
   } catch (error) { if (!mine.signal.aborted) { waiting = !error.said; wrong(error); } }
 }
 onReturn(() => { if (waiting) run(typed); });
-// Nothing found, and since then something was read: it may have turned up.
-onState((s) => { if (got?.last && !rows.length && want.q.trim() && document.body.dataset.view === "find" && s.pieces !== held) run(typed); });
+// Something was read since: it may hold what's looked for. Rows someone is choosing from stay, and they can ask for more.
+onState((s) => {
+  if (!got?.last || !want.q.trim() || document.body.dataset.view !== "find" || s.pieces === held) return;
+  if (rows.length && choosing) head(); else run(typed);
+});
 
 function take(a, first) {
   if (!first && choosing) {
@@ -66,6 +69,7 @@ function head() {
   put($("aside"),
     only && h("p", `Only in ${only.title}. `, h("button.t", { type: "button", onclick: () => { want.source = ""; address(); run(false); } }, "Look everywhere")),
     got?.instead.length > 0 && h("p", got.instead.slice(0, 3).map(([typed, near]) => `“${typed}” isn't in here, so this is “${near}”. `)),
+    got?.last && choosing && state && state.pieces !== held && h("p", "More has been read since. ", h("button.t", { type: "button", onclick: () => run(false) }, "Look again")),
     got?.last && !typed && got.absent.length > 0 && rows.length > 0 && h("p", `${got.absent.slice(0, 3).map((w) => `“${w}”`).join(", ")} ${got.absent.length > 1 ? "are" : "is"} nowhere in here.`));
   foot();
 }
@@ -87,7 +91,7 @@ function foot() {
     put($("end"), h("p", s?.docs ? `${count(s.docs, "document")} from ${count(n, "source")}. Type any word you remember.` : "There's nothing in here yet."), s && !s.docs && h("p", h("a.t", { href: "#add" }, "Put one thing in")));
   } else if (got) {
     const all = Object.values(got.kinds).reduce((a, b) => a + b, 0);
-    put($("end"), h("p", all > rows.length ? `These are the best ${rows.length} of ${count(all, "document")}. Another word would narrow it down.` : "That's all of it. Nothing dimmer is worth showing."),
+    put($("end"), h("p", all > rows.length ? `These are the best ${rows.length} of ${count(all, "document")}. Another word would narrow it down.` : reading.length ? "That's all of it so far. Something is still being read." : "That's all of it. Nothing dimmer is worth showing."),
       h("p.keys", [["↑", "↓"], "move", ["Enter"], "open", ["M"], "more places", ["/"], "back to the search"].map((k, i, all) => (Array.isArray(k) ? h("span", k.map((x) => h("kbd", x)), all[i + 1]) : null))));
   }
   clearTimeout(said);
@@ -97,29 +101,18 @@ onState(() => { if (!want.q.trim()) foot(); });
 
 // --- A row -------------------------------------------------------------------------------------------------------------
 
-/** The same passage without Markdown's own marks, and starting where its first lit word can be seen. */
-function tidy(r, room) {
-  let { text, marks } = r;
-  const cut = (s, e, put = "") => {
-    text = text.slice(0, s) + put + text.slice(e);
-    const move = (i) => (i <= s ? i : i >= e ? i - (e - s) + put.length : s);
-    marks = marks.map(([a, b]) => [move(a), move(b)]).filter(([a, b]) => b > a);
-  };
-  if (r.type === "pdf") for (const m of [...text.matchAll(/(?:^|(?<= ))## /g)].reverse()) cut(m.index, m.index + 3);
-  if (/markdown|html|word/.test(r.type)) for (const m of [...text.matchAll(/(?:^|(?<= ))(?:#{1,6}|>|[-*]) |(?:^|(?<= ))\|[\s|:-]*|\*{2,3}|(?<!\w)[_*](?=\w)|(?<=[\w.,)])[_*](?!\w)|`+(?:\w+(?= ))?|!?\[(?=[^\][]{1,200}\]\()|(?<=\[[^\][]{1,200})\]\([^\s)]{0,300}\)/g)].reverse()) cut(m.index, m.index + m[0].length, m[0][0] === "|" && m.index ? "· " : "");
-  const at = marks[0]?.[1] ?? 0;
-  if (at > room) {
-    const space = text.lastIndexOf(" ", marks[0][0] - 24), from = space > marks[0][0] - 60 && space > 0 ? space + 1 : Math.max(0, marks[0][0] - 24);
-    cut(0, from, "… ");
-  }
-  return { text: text.toWellFormed(), marks };
+/** The same passage starting where its first lit word can be seen. */
+function near({ text, marks }, room) {
+  if ((marks[0]?.[1] ?? 0) <= room) return { text, marks };
+  const space = text.lastIndexOf(" ", marks[0][0] - 24), from = space > marks[0][0] - 60 && space > 0 ? space + 1 : Math.max(0, marks[0][0] - 24);
+  return { text: `… ${text.slice(from).toWellFormed()}`, marks: marks.map(([s, e]) => [s - from + 2, e - from + 2]) };
 }
 
-const tidied = (m, type) => { const { text, marks } = tidy({ ...m, type }, 60); return marked(text, marks); };
+const short = (m) => { const { text, marks } = near(m, 60); return marked(text, marks); };
 
 function passage(r, slot) {
   if (r.type !== "code") {
-    const { text, marks } = tidy(r, (wide.matches ? [0, 190, 230, 150] : [0, 110, 100, 60])[slot]), last = r.trail.split(" › ").pop();
+    const { text, marks } = near(r, (wide.matches ? [0, 190, 230, 150] : [0, 110, 100, 60])[slot]), last = r.trail.split(" › ").pop();
     const head = [r.title, last].find((t) => t && text.startsWith(`${t} `) && !marks.some(([s, e]) => s < t.length && e > t.length))?.length ?? 0;
     const part = (s, e) => marked(text.slice(s, e), marks.filter(([a]) => a >= s && a < e).map(([a, b]) => [a - s, b - s]));
     // The title stands beside it already, so it's said again only where it holds more of the words than what follows.
@@ -141,7 +134,7 @@ function passage(r, slot) {
 /** The insides of a row. `slot` is how much room it has: 1 the first, 2 the next three, 3 the rest. */
 export function row(r, slot, q, id) {
   const deep = (x) => x.at / Math.max(1, r.lines), day = r.by === "meaning";
-  const more = r.more.length > 0 && h("div.more", { id, hidden: true }, r.more.map((m) => h("a", { href: to({ doc: `${r.doc}:${m.seq}`, q }) }, h("span.sub", spot({ ...m, type: r.type, title: r.title })), h("span", tidied(m, r.type)))));
+  const more = r.more.length > 0 && h("div.more", { id, hidden: true }, r.more.map((m) => h("a", { href: to({ doc: `${r.doc}:${m.seq}`, q }) }, h("span.sub", spot({ ...m, type: r.type, title: r.title })), h("span", short(m)))));
   return [
     h("div.edge", r.outline && r.at >= 0 && edge(r.outline, [0, 26, 20, 11][slot], [...r.more.map((m) => ({ at: deep(m), day: m.by === "meaning" })), { at: deep(r), now: true, day }])),
     h("div.from", h("h3", { title: r.title.length > 40 && r.title }, h("a", { href: to({ doc: `${r.doc}:${r.seq}`, q }) }, r.title)), h("p", two(where(r)))),

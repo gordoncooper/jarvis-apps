@@ -1,10 +1,12 @@
 // Adding: one box that says what it makes of what it's given, and files from anywhere on the page.
 
-import { $, api, count, go, h, here, onState, state, tell, to, touch, wrong } from "./core.js";
+import { $, api, count, draft, go, h, here, onState, state, tell, to, touch, wrong } from "./core.js";
 
 const box = $("paste"), what = $("what"), rows = $("rows");
 let asNote = false, sending = false, given = "", looked = "note";
 const added = []; // the latest first: { name, words, link, id, source, done }
+
+box.value = draft.get("add");
 
 const EXAMPLES = ["The stopcock is behind the washing machine, quarter turn to the right.", "Spare boathouse key: with Ruth at number 9, green tag.", "Van tyres 2.9 bar front, 3.4 back. Low sidelights are W5W."];
 
@@ -33,6 +35,7 @@ const kinds = {
 };
 function draw() {
   const text = box.value, first = state && !state.docs, looks = guess(text);
+  draft.set("add", text);
   if (looks !== looked) { looked = looks; asNote = false; }
   const kind = asNote ? "note" : looks;
   $("add-title").textContent = first ? "Put one thing in" : "Add something";
@@ -60,6 +63,7 @@ async function send() {
     box.value = ""; asNote = false;
     list({ name: title, words: kind === "note" ? "A note. You can find it already." : had ? "It was in here already, so it's being looked at again." : "Being read.", link: kind === "note" ? { doc: id } : { docs: id }, source: kind === "note" ? 0 : id, done: kind === "note" });
     await touch();
+    if (!("add" in here())) return; // they've gone somewhere else meanwhile
     if (first && kind === "note") { tell("It's in. Type any word of it."); go({ q: "" }); } else go(kind === "note" ? { doc: id } : { docs: id });
   } catch (error) { wrong(error); } finally { sending = false; draw(); }
 }
@@ -102,7 +106,7 @@ export async function files(all) {
         Object.assign(it, { id, name: title, link: { doc: id }, done: had });
         line(it, had ? "It was in here already." : "Being read.");
         await touch();
-        if (one) go({ doc: id });
+        if (one && "add" in here()) go({ doc: id });
       } catch (error) { it.done = true; line(it, error.said ? error.message : "Recall didn't answer, so this one isn't in. Add it again."); if (!error.said) wrong(error); }
     }
   };

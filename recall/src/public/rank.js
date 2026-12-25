@@ -59,11 +59,18 @@ export function read(piece, q, match) {
   above(piece.title, 0.72);
   if (piece.path) above(piece.path, 0.6);
 
-  let got = 0, all = 0, covered = 0;
+  // LV 450 or min_bar stands for its parts, which then weigh little, unless all of them are here and only it isn't.
+  const weight = q.terms.map((t) => t.weight), parts = new Set();
+  q.terms.forEach((t, i) => {
+    if (!t.whole || !t.parts.length || !t.weight) return;
+    if (!best[i] && !head[i] && t.parts.every((part) => best[part] || head[part])) weight[i] = 0;
+    else for (const part of t.parts) { weight[part] = 0.3; parts.add(part); }
+  });
+  let got = 0, all = 0, covered = 0, inBody = 0;
   /** @type {string[]} */ const found = [];
   /** @type {string[]} */ const missing = [];
   for (let i = 0; i < n; i++) {
-    const t = q.terms[i], worth = t.idf * t.weight;
+    const t = q.terms[i], worth = t.idf * weight[i];
     if (!worth) continue;
     all += worth;
     const often = count[i] ? 0.8 + (0.2 * count[i]) / (count[i] + 1 + words / 300) : 0;
@@ -71,16 +78,14 @@ export function read(piece, q, match) {
     got += worth * Math.min(1.1, Math.max(body, head[i]) + (body && head[i] ? 0.14 : 0));
     const seen = body > 0 || head[i] > 0;
     if (seen) covered += worth;
-    // A joined word that is somewhere in the library stands for its parts, which then weigh little.
-    if (t.weight === 1) (seen ? found : missing).push(t.raw);
+    if (!parts.has(i)) { (seen ? found : missing).push(t.raw); if (body) inBody++; }
   }
   if (!all) return { score: 0, cover: 0, hits, found, missing, how: "none", phrase: false };
   const cover = covered / all;
-  // Where they stand is asked of the terms that count, not of the parts of a word that was found whole.
-  const main = q.terms.reduce((sum, t) => sum + (t.weight === 1 ? 1 : 0), 0), near = window(hits.filter((h) => q.terms[h.t].weight === 1), n);
+  // Where they stand is asked of single words, so 18mm and 18 mm are as close as each other.
+  const single = q.terms.map((t) => !t.parts.length), main = single.filter(Boolean).length, near = window(hits.filter((h) => single[h.t]), n);
   const flat = q.phrases.length || n > 1 ? squash(piece.text) : "";
   const phrase = q.phrases.length ? q.phrases.every((p) => flat.includes(p)) : n > 1 && flat.includes(squash(q.text));
-  const inBody = best.reduce((sum, b, i) => sum + (b > 0 && q.terms[i].weight === 1 ? 1 : 0), 0);
   let score = (got / all) * (0.55 + 0.45 * cover);
   if (near.terms > 1) score += 0.16 * cover * (near.terms / Math.max(near.terms, near.width)) * (near.terms / main);
   if (phrase) score += 0.12;
@@ -125,12 +130,77 @@ export function light(r) {
   return r.cover >= 0.3 ? 1 : 0;
 }
 
+const LETTER = String.raw`[\p{L}\p{N}]`, RUN = String.raw`(?:[^*_\n]|\n(?!\s*\n))`;
+const INLINE = [
+  /(?<!`)(`+)(?!`)((?:[^\n]|\n(?!\s*\n))+?)(?<!`)\1(?!`)/g,
+  /()\\(?=[*_`#[\]|<>~\\-])/g,
+  /(!?\[)([^\][]{1,300})(\]\([^\s)]{0,400}(?: "[^"\n]{0,200}")?\))/g,
+  // Twice, for one in the other.
+  ...[1, 2].flatMap(() => [new RegExp(String.raw`(?<!${LETTER}|[\\*])(\*{1,3})(?![\s*])(${RUN}*?)(?<![\s\\])\1(?!${LETTER}|\*)`, "gu"), new RegExp(String.raw`(?<!${LETTER}|[\\_])(_{1,3})(?![\s_])(${RUN}*?)(?<![\s\\])\1(?!${LETTER}|_)`, "gu")]),
+];
+
+/** Markdown's own marks in a text, which are for a machine: from, to, and what stands there instead. @param {string} text @param {string} type @returns {[number, number, string][]} */
+function marksOf(text, type) {
+  /** @type {[number, number, string][]} */
+  const cuts = [];
+  if (type === "pdf") for (const m of text.matchAll(/^#{1,6} /gm)) cuts.push([m.index, m.index + m[0].length, ""]);
+  if (!/^(?:markdown|html|word)$/.test(type)) return cuts;
+  // What's been dealt with is blanked out, letter for letter, so nothing is looked at twice.
+  let left = "", fence = "";
+  for (const { 0: line, index: at } of text.matchAll(/[^\n]*(?:\n|$)/g)) {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1][0];
+    /** @param {number} from @param {number} to @param {string} [put] */
+    const cut = (from, to, put = "") => { if (to > from) cuts.push([at + from, at + to, put]); };
+    const end = line.trimEnd().length;
+    let from = 0;
+    if (mark && (!fence || fence === mark)) { fence = fence ? "" : mark; cut(0, end); from = line.length; }
+    else if (fence || (/^\s*(?:(?:[-*_=]\s*){3,}|\|[\s|:-]*-[\s|:-]*)$/.test(line))) { if (!fence) cut(0, end); from = line.length; }
+    else {
+      const lead = /^\s*(?:>\s?)*(?:#{1,6}\s+|([-*+]\s+(?:\[[ xX]\]\s+)?|\|[\s|]*))?/.exec(line);
+      if (lead?.[0].trim()) cut(0, (from = lead[0].length), lead[1] ? "· " : "");
+      if (lead?.[1]?.[0] === "|") for (const m of line.slice(from).matchAll(/(?<!\\)\|[\s|]*/g)) cut(from + m.index, from + m.index + m[0].length, from + m.index + m[0].length < line.length ? "· " : "");
+    }
+    left += " ".repeat(Math.min(from, end)) + line.slice(Math.min(from, end));
+  }
+  INLINE.forEach((mark, i) => {
+    left = left.replace(mark, (all, ...rest) => {
+      const at = Number(rest.find((x) => typeof x === "number")), before = i === 1 ? 1 : rest[0].length, inner = i === 1 ? "" : rest[1], after = all.length - before - inner.length;
+      cuts.push([at, at + before, ""]);
+      if (after) cuts.push([at + before + inner.length, at + all.length, ""]);
+      return "\u0001".repeat(before) + (i ? inner : "\u0001".repeat(inner.length)) + "\u0001".repeat(after);
+    });
+  });
+  return cuts.sort((a, b) => a[0] - b[0]);
+}
+
 /**
- * The part of a passage worth showing, and where its marks are. Code keeps its lines, prose becomes one line.
- * @param {string} text @param {Hit[]} hits @param {boolean} code @param {number} [most]
+ * A stretch of a text as it reads: without Markdown's marks and in one line, but code as it is. `to[i]` is where each
+ * letter went, -1 for one that's left out. Ends past `most`.
+ * @param {string} text @param {string} type @param {number} from @param {number} end @param {number} most
+ */
+function reading(text, type, from, end, most) {
+  const cuts = marksOf(text, type), code = type === "code", to = new Int32Array(text.length + 1).fill(-1);
+  let out = "", c = 0, i = from;
+  while (i < end && (out.length <= most || (code && text[i - 1] !== "\n"))) {
+    while (c < cuts.length && cuts[c][1] <= i) c++;
+    if (c < cuts.length && cuts[c][0] <= i) { if (cuts[c][2] && out) out = `${out.trimEnd()} ${cuts[c][2]}`; i = cuts[c][1]; continue; }
+    if (code || /\S/.test(text[i])) { to[i] = out.length; out += text[i]; }
+    else if (out && !out.endsWith(" ")) out += " ";
+    i++;
+  }
+  return { out, to, all: i >= end };
+}
+
+/** The same without the way there: from `from` to `end`. @param {string} text @param {string} type @param {number} from @param {number} end */
+export const plainly = (text, type, from, end) => reading(text, type, from, end, Infinity).out;
+
+/**
+ * The part of a passage worth showing, and where its marks are. Code keeps its lines, anything else becomes one line.
+ * @param {string} text @param {Hit[]} hits @param {string} type @param {number} [most]
  * @returns {{text: string, marks: [number, number][], line: number}}
  */
-export function excerpt(text, hits, code, most = 340) {
+export function excerpt(text, hits, type, most = 340) {
+  const code = type === "code";
   let from = 0;
   if (hits.length) {
     // The stretch of `most` characters that holds the most different terms, then the best matches.
@@ -144,23 +214,15 @@ export function excerpt(text, hits, code, most = 340) {
     }
   } else from = text.search(/\S/);
   from = start(text, Math.max(0, from), code);
-  let to = Math.min(text.length, from + most);
-  if (to < text.length) to = code ? Math.max(text.lastIndexOf("\n", to), from + 40) : Math.max(text.lastIndexOf(" ", to), from + most - 40);
+  const { out, to, all } = reading(text, type, from, text.length, most);
+  // Too long ends between two words.
+  const space = out.lastIndexOf(" ", most), end = all && out.length <= most ? out.length : code ? out.length : space > most - 40 ? space : most;
   /** @type {[number, number][]} */
   const marks = [];
-  let out = "", line = 0;
+  for (const [s, e] of join(hits)) if (to[s] >= 0 && to[e - 1] >= to[s] && to[e - 1] < end) marks.push([to[s], to[e - 1] + 1]);
+  let line = 0;
   for (let i = 0; i < from; i++) if (text[i] === "\n") line++;
-  const spans = join(hits.filter((h) => h.s >= from && h.e <= to));
-  let next = 0, open = -1;
-  for (let i = from; i < to; i++) {
-    if (next < spans.length && i === spans[next][0]) open = out.length;
-    const ch = text[i];
-    if (code) out += ch;
-    else if (/\s/.test(ch)) { if (out && !out.endsWith(" ")) out += " "; }
-    else out += ch;
-    if (next < spans.length && i + 1 === spans[next][1]) { marks.push([open, out.length]); next++; }
-  }
-  return { text: code ? out.replace(/\s+$/, "") : out, marks, line };
+  return { text: out.slice(0, end).trimEnd(), marks, line };
 }
 
 /** Back from a hit to where reading can start: its line in code, its sentence, or a few words before. @param {string} text @param {number} at @param {boolean} code */

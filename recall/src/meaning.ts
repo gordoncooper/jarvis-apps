@@ -14,7 +14,6 @@ export class Meanings {
 
   clear(): void { this.dims = 0; this.n = 0; this.blocks = []; this.pieces = new Int32Array(0); this.sources = new Int32Array(0); this.scales = new Float32Array(0); this.rows.clear(); this.free = []; }
   get size(): number { return this.rows.size; }
-  has(piece: number): boolean { return this.rows.has(piece); }
 
   add(piece: number, source: number, v: Float16Array): void {
     if (!this.dims) this.dims = v.length;

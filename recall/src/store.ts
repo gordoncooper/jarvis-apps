@@ -2,7 +2,7 @@
 // so a restart carries on where it stopped.
 
 import { Database } from "bun:sqlite";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DATA } from "./config.ts";
 
@@ -69,7 +69,8 @@ function damaged(path: string): boolean {
     const db = new Database(path, { readwrite: true });
     try { return (db.query("PRAGMA quick_check(1)").get() as { quick_check: string }).quick_check !== "ok"; } finally { db.close(); }
   } catch (error) {
-    if (/CORRUPT|NOTADB/.test(String((error as { code?: string }).code))) return true;
+    // SQLITE_ERROR is a schema that can't be read.
+    if (/CORRUPT|NOTADB|^SQLITE_ERROR$/.test(String((error as { code?: string }).code))) return true;
     throw error;
   }
 }
@@ -78,18 +79,26 @@ function damaged(path: string): boolean {
 export function prepare(): void {
   for (const folder of [DATA, FILES, PARTS, COPIED]) mkdirSync(folder, { recursive: true });
   for (const name of readdirSync(PARTS)) rmSync(join(PARTS, name), { force: true, recursive: true });
+  const there = existsSync(LIVE);
   let said = "";
-  if (existsSync(LIVE) && damaged(LIVE)) {
+  if (there ? damaged(LIVE) : copies().length) {
     const copy = copies().find((name) => !damaged(join(COPIED, name))), aside = `recall.db.damaged-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}`;
-    // The copy is whole on this disk before the damaged one moves, so a stop or a full disk in between loses nothing.
-    if (copy) copyFileSync(join(COPIED, copy), join(PARTS, "back"));
-    if (copy || statSync(LIVE).size) {
+    const kept = there && statSync(LIVE).size ? ` The damaged one is kept as ${aside}.` : "";
+    if (copy) {
+      // The copy is whole on this disk, and knows what it is, before anything moves. Then one rename puts it in place, so
+      // wherever this is stopped, the next start finds either the damaged one or the copy.
+      const back = join(PARTS, "back");
+      copyFileSync(join(COPIED, copy), back);
+      const db = new Database(back, { readwrite: true });
+      set(db, "said", `The library was ${there ? "damaged" : "gone"}, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. Anything added after that has to be added again.${kept}`);
+      db.close();
+      if (kept) try { linkSync(LIVE, join(DATA, aside)); } catch { renameSync(LIVE, join(DATA, aside)); } // not every disk has links
+      for (const end of ["-wal", "-shm"]) if (existsSync(LIVE + end)) renameSync(LIVE + end, join(DATA, aside + end));
+      renameSync(back, LIVE);
+    } else if (kept) {
       for (const end of ["", "-wal", "-shm"]) if (existsSync(LIVE + end)) renameSync(LIVE + end, join(DATA, aside + end));
-      said = copy
-        ? `The library was damaged, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. Anything added after that has to be added again. The damaged one is kept as ${aside}.`
-        : `The library was damaged and there was no copy to go back to, so it starts empty. The damaged one is kept as ${aside}.`;
+      said = `The library was damaged and there was no copy to go back to, so it starts empty.${kept}`;
     }
-    if (copy) renameSync(join(PARTS, "back"), LIVE);
   }
   const db = open(16);
   db.transaction(() => {
@@ -102,8 +111,13 @@ export function prepare(): void {
   db.close();
 }
 
-/** The hourly copies, newest first. */
-export const copies = () => readdirSync(COPIED).filter((name) => /^recall-.*\.db$/.test(name)).sort().reverse();
+/** When a copy was begun, which its name says, or 0 where that's still to come: the clock was wrong then. */
+export function begun(copy: string): number {
+  const at = Date.parse(copy.slice(7, 26).replace(/T(\d\d)-(\d\d)-(\d\d)/, "T$1:$2:$3") + "Z");
+  return at > Date.now() + 300_000 ? 0 : at || 0;
+}
+/** The hourly copies, newest first, and last the ones from a wrong clock. */
+export const copies = () => readdirSync(COPIED).filter((name) => /^recall-.*\.db$/.test(name)).sort().reverse().sort((a, b) => Number(!begun(a)) - Number(!begun(b)));
 
 export function get<T>(db: Database, key: string): T | undefined {
   return (db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: T } | null)?.value;

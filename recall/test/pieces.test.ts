@@ -47,13 +47,13 @@ test("a page's words, without what's around them", () => {
     <main><h1>Fixing a leak</h1><p>Turn it off&nbsp;first &amp; wait.<p>Then<br>tighten <b>the</b> nut.<ul><li>Spanner<li>Tape</ul>
     <table><tr><th>Size<th>Price<tr><td>15 mm<td>2.40</table><pre>if (a &lt; b) {\n  go();\n}</pre><p hidden>Secret</p><script>track("x")</script><!-- not this --></main><footer>All rights reserved</footer>`);
   expect(title).toBe("Fixing a leak");
-  expect(text).toBe("# Fixing a leak\n\nTurn it off first & wait.\n\nThen tighten the nut.\n\n- Spanner\n- Tape\n\nSize | Price\n\n15 mm | 2.40\n\n```\nif (a < b) {\n  go();\n}\n```");
+  expect(text).toBe("# Fixing a leak\n\nTurn it off first & wait.\n\nThen tighten the nut.\n\n- Spanner\n- Tape\n\n| Size | Price |\n|---|---|\n| 15 mm | 2.40 |\n\n```\nif (a < b) {\n  go();\n}\n```");
 });
 
 test("a Word file's text, without what a tracked change took out", () => {
   const p = (text: string, style = "") => `<w:p>${style && `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>`}<w:r><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
   expect(docx(`<w:body>${p("Rules", "Heading1")}${p("Keep ")}<w:p><w:r><w:t>The bar is </w:t></w:r><w:del><w:r><w:delText>open</w:delText></w:r></w:del><w:ins><w:r><w:t>closed &amp; locked</w:t></w:r></w:ins></w:p><w:tbl><w:tr><w:tc>${p("Key")}</w:tc><w:tc>${p("Hook 2")}</w:tc></w:tr></w:tbl></w:body>`))
-    .toBe("# Rules\n\nKeep\n\nThe bar is closed & locked\n\nKey | Hook 2");
+    .toBe("# Rules\n\nKeep\n\nThe bar is closed & locked\n\n| Key | Hook 2 |\n|---|---|");
 });
 
 test("bytes in any of the usual ways of writing text", () => {

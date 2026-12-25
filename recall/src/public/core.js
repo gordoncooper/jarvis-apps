@@ -112,9 +112,12 @@ export function why(r) {
   return `${n === 2 ? "Both" : `All ${n}`} words ${{ together: "together", sentence: "in one sentence" }[r.how] ?? "in one passage"}`;
 }
 
-/** Marks for a query in any text: the same words the search would find. `instead` are the words it used for ones it didn't have. */
-export function marker(q, instead = []) {
-  const query = parse(q);
+/**
+ * Marks for a query in any text: the same words the search would find. `instead` are the words it used for ones it
+ * didn't have; `half` says that the last word was only the beginning of one.
+ */
+export function marker(q, instead = [], half = false) {
+  const query = parse(q, half);
   for (const [typed, near] of instead) for (const t of query.terms) if (t.w === typed) t.alts = [near];
   const match = matcher(query);
   return {
@@ -123,6 +126,12 @@ export function marker(q, instead = []) {
     read: (piece) => read(piece, query, match),
   };
 }
+
+/** Words written and not yet sent, kept over a reload of this tab. */
+export const draft = {
+  get(name) { try { return sessionStorage.getItem(name) ?? ""; } catch { return ""; } },
+  set(name, text) { try { if (text) sessionStorage.setItem(name, text); else sessionStorage.removeItem(name); } catch { /* a browser that keeps nothing */ } },
+};
 
 // --- The address -----------------------------------------------------------------------------------------------------
 

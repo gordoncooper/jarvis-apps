@@ -59,6 +59,24 @@ test("it says why: the words found and missing, where they are, and what matched
   expect([meaning, results[0].title, results[0].by, results[0].found]).toEqual([true, "Boathouse", "meaning", []]);
 });
 
+test("meaning has a say in the order, and where in a document the words are", async () => {
+  const ids = [(await recall.ask("/api/note", { text: "Key of the piano\n\nThe key sticks." })).id, (await recall.ask("/api/note", { text: "Shed\n\nIts key hangs there." })).id];
+  await recall.settle(true);
+  const first = async (q: string) => (await recall.find(q)).results.map((r: any) => r.doc).find((d: number) => ids.includes(d));
+  expect([await first("key"), await first("hut key")]).toEqual(ids);
+  const { id } = await recall.ask("/api/note", { text: Array.from({ length: 9 }, (_, i) => `## Part ${i}\n\n${i % 4 ? "Nothing." : "The kubelet stops."} ${"Filler goes here. ".repeat(15)}`).join("\n\n") });
+  const at = async (q: string) => { const { places, half } = await recall.ask(`/api/doc/${id}/places?q=${q}`); return [places.map((p: any) => p.seq), half]; };
+  expect([await at("kubelet"), await at("kubel"), await at("kubelet+stops"), await at("zymurgy")]).toEqual([[[0, 4, 8], false], [[0, 4, 8], true], [[0, 4, 8], false], [[], true]]);
+  for (const each of [...ids, id]) await recall.ask(`/api/doc/${each}`, undefined, "DELETE");
+});
+
+test("another app's search gets its turn, however much the page asks", async () => {
+  const order: string[] = [], page = Array.from({ length: 40 }, (_, i) => recall.find(`boiler ${i}`).then(() => order.push("page")));
+  await Bun.sleep(5);
+  await Promise.all([...page, recall.tool("search", { query: "boiler" }).then(() => order.push("app"))]);
+  expect(order.indexOf("app")).toBeLessThan(30);
+});
+
 test("what isn't in here gives nothing", async () => { expect(await titles("zymurgy xylophone")).toEqual([]); });
 
 test("only one kind, with the count of every kind", async () => {
