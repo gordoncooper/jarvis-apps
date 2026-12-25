@@ -63,24 +63,64 @@ function codeLines(text) {
   return out;
 }
 
-const markup = (job, own) => html`<a class="btn ply back" href="#/">${icon.back}Arcade</a>
-  <div class="top"><header class="status"><h1 aria-live="polite"></h1><p></p></header>
-    <div class="clock" role="timer" aria-label="Time so far">${FACE}<b></b><span></span></div>${own && html`<button type="button" class="link
-    stop">Stop it</button>`}</div>
-  <div class="floor"></div>
-  <ol class="paints" aria-hidden="true">${[...Array(9)].map(() => html`<li>${TIN}</li>`)}</ol>
-  <blockquote class="ticket"><p>${job.request}</p><footer>for ${job.maker}</footer></blockquote>
-  <div class="invite"><p>It carries on without you, and a sign tells you when it's done.</p><a class="btn ply" href="#/">Go and play</a></div>
-  <div class="wall"><section class="people"><h2>Who's in it</h2><ul></ul></section><section class="noises"><h2>Noises</h2><ul></ul></section>
-    <section class="scenery"><h2>Backdrop</h2><div class="roll"></div></section></div>
-  <div class="plank"><pre aria-hidden="true"></pre><div class="tape"><div class="blade" aria-hidden="true">${[...Array(41)].map((_, i) =>
-  html`<i>${i * 10 || ''}</i>`)}</div><b></b></div></div>
-  ${own && html`<section class="kickplate" aria-label="Paint the kick plate"></section>`}<figure class="ruler"></figure>`;
+const markup = (job, own) =>
+  html`<a class="btn ply back" href="#/">${icon.back}Arcade</a>
+    <div class="top">
+      <header class="status">
+        <h1 aria-live="polite"></h1>
+        <p></p>
+      </header>
+      <div class="clock" role="timer" aria-label="Time so far">${FACE}<b></b><span></span></div>
+      ${
+        own &&
+        html`<button
+          type="button"
+          class="link
+    stop"
+        >
+          Stop it
+        </button>`
+      }
+    </div>
+    <div class="floor"></div>
+    <ol class="paints" aria-hidden="true">
+      ${[...Array(9)].map(() => html`<li>${TIN}</li>`)}
+    </ol>
+    <blockquote class="ticket">
+      <p>${job.request}</p>
+      <footer>for ${job.maker}</footer>
+    </blockquote>
+    <div class="invite">
+      <p>It carries on without you, and a sign tells you when it's done.</p>
+      <a class="btn ply" href="#/">Go and play</a>
+    </div>
+    <div class="wall">
+      <section class="people">
+        <h2>Who's in it</h2>
+        <ul></ul>
+      </section>
+      <section class="noises">
+        <h2>Noises</h2>
+        <ul></ul>
+      </section>
+      <section class="scenery">
+        <h2>Backdrop</h2>
+        <div class="roll"></div>
+      </section>
+    </div>
+    <div class="plank">
+      <pre aria-hidden="true"></pre>
+      <div class="tape">
+        <div class="blade" aria-hidden="true">${[...Array(41)].map((_, i) => html`<i>${i * 10 || ''}</i>`)}</div>
+        <b></b>
+      </div>
+    </div>
+    ${own && html`<section class="kickplate" aria-label="Paint the kick plate"></section>`}
+    <figure class="ruler"></figure>`;
 
 /* ---------- what to say ---------- */
 function words(job, { quiet, lines, falling }) {
-  const p = lastProblem(job),
-    who = job.lane ? `The computer is busy with something else. ${plural(job.lane, 'thing')} before this.` : '';
+  const p = lastProblem(job);
   const reading = job.reading !== null && job.reading !== undefined && `Reading the house rules first: ${Math.round(job.reading * 100)}%.`;
   if (falling) return ['It fell over', wrong(p)];
   if (job.note === 'away')
@@ -88,16 +128,16 @@ function words(job, { quiet, lines, falling }) {
       'Biscuit is out',
       'The computer that writes the games is not answering. Your place is kept, and he starts by himself when it is back.',
     ];
-  const hush = quiet && (who || 'Biscuit has gone quiet. He does that when he thinks hard.');
+  const hush = quiet && 'Biscuit has gone quiet. He does that when he thinks hard.';
   switch (job.state) {
     case 'queued':
       return job.place > 1
         ? [`Number ${job.place} in line`, job.place === 2 ? 'Biscuit is busy with the one in front.' : `${job.place - 1} games go first.`]
         : ['Your turn', 'Clearing the bench.'];
     case 'thinking':
-      return ['Drawing it up', reading || hush || who || 'Choosing a name, some paint and the controls.'];
+      return ['Drawing it up', reading || hush || 'Choosing a name, some paint and the controls.'];
     case 'writing':
-      return ['Writing the game', reading || hush || (lines ? `${plural(lines, 'line')} so far.` : who || 'Sharpening his pencil.')];
+      return ['Writing the game', reading || hush || (lines ? `${plural(lines, 'line')} so far.` : 'Sharpening his pencil.')];
     case 'trying':
       return [
         'Biscuit is trying it',
@@ -206,8 +246,11 @@ export const build = {
       const pal = painted ? tidy(specOfJob(job, state.byId, told)?.colors) : BARE,
         label = job.plan?.cast?.find((c) => c.sprite === n)?.what || n,
         old = $$('.people li').find((li) => li.dataset.who === n);
-      const li = make(html`<li data-who="${n}"${painted ? '' : raw(' class="bare"')}>
-        <svg viewBox="-62 -62 124 124" aria-hidden="true">${raw(figure(n, pal, { cutout: has(n) }))}</svg><span>${label}</span></li>`);
+      const li = make(
+        html`<li data-who="${n}" ${painted ? '' : raw(' class="bare"')}>
+          <svg viewBox="-62 -62 124 124" aria-hidden="true">${raw(figure(n, pal, { cutout: has(n) }))}</svg><span>${label}</span>
+        </li>`,
+      );
       if (old) old.replaceWith(li);
       else $('.people ul').append(li);
     }
@@ -485,8 +528,11 @@ export const build = {
           if (e.status !== 404) return later(3000, fetchAll);
           put(
             el,
-            html`<a class="btn ply back" href="#/">${icon.back}Arcade</a><div class="empty"><h1>That build isn't here any more</h1><a class="btn"
-              href="#/make">Make a game</a></div>`,
+            html`<a class="btn ply back" href="#/">${icon.back}Arcade</a>
+              <div class="empty">
+                <h1>That build isn't here any more</h1>
+                <a class="btn" href="#/make">Make a game</a>
+              </div>`,
           );
         });
     if (job) update(null);

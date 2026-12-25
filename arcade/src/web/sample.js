@@ -4,6 +4,7 @@
 //   &build=quiet | away | failed    start with a build frozen in that state
 //   &games=60                       fill the room, to see that a full one is no slower
 import { palettes } from '/sprites.js';
+import { me } from './api.js';
 import { byImportance, readCode } from './draw/cast.js';
 
 const query = new URLSearchParams(location.search),
@@ -231,7 +232,7 @@ const newJob = (o) => ({
   request: o.request || 'Mend it',
   parent: o.parent ?? null,
   maker: o.maker,
-  device: o.device ?? localStorage.getItem('arcade.device'),
+  device: o.device ?? me.shown,
   state: 'queued',
   mends: 0,
   made: Date.now(),
@@ -245,7 +246,6 @@ const newJob = (o) => ({
   note: null,
   place: 2,
   line: 3,
-  lane: null,
   heard: null,
   reading: null,
   lines: 0,

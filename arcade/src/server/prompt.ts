@@ -7,34 +7,102 @@ import { inspect, type Problem, type Settings } from "./inspect.ts";
 import type { Message } from "./model.ts";
 
 const list = (names: string[]) => names.join(", ");
-const SYSTEM = `You make small arcade games for a family. People describe a game and play what you write a few minutes later, on a phone, so it has to work the first time and be fun at once.\n\n` +
-  GUIDE.replace("{{sprites}}", list(lists.sprites)).replace("{{effects}}", list(lists.effects)).replace("{{palettes}}", list(lists.palettes)).replace("{{backdrops}}", list(lists.backdrops)).replace("{{moods}}", list(lists.moods));
+const SYSTEM =
+  `You make small arcade games for a family. People describe a game and play what you write a few minutes later, on a phone, so it has to work the first time and be fun at once.\n\n` +
+  GUIDE.replace("{{sprites}}", list(lists.sprites))
+    .replace("{{effects}}", list(lists.effects))
+    .replace("{{palettes}}", list(lists.palettes))
+    .replace("{{backdrops}}", list(lists.backdrops))
+    .replace("{{moods}}", list(lists.moods));
 
 /** The games that ship, which are also what the model is shown. The first line of each says what it teaches. */
 export type House = { id: string; code: string; teaches: string; settings: Settings };
 const DIR = join(import.meta.dir, "../games");
-export const house: House[] = readdirSync(DIR).filter((f) => f.endsWith(".js")).sort().map((f) => {
-  const code = readFileSync(join(DIR, f), "utf8"), seen = inspect(code);
-  if (seen.problems.length) throw new Error(`games/${f}: ${seen.problems[0].message}`);
-  return { id: f.slice(0, -3), code, teaches: code.match(/^\/\/ (.*)/)?.[1] ?? "", settings: seen.settings };
-});
+export const house: House[] = readdirSync(DIR)
+  .filter((f) => f.endsWith(".js"))
+  .sort()
+  .map((f) => {
+    const code = readFileSync(join(DIR, f), "utf8"),
+      seen = inspect(code);
+    if (seen.problems.length) throw new Error(`games/${f}: ${seen.problems[0].message}`);
+    return { id: f.slice(0, -3), code, teaches: code.match(/^\/\/ (.*)/)?.[1] ?? "", settings: seen.settings };
+  });
 
 /** A rough count that errs high: code runs to about three characters a token. */
 export const tokens = (text: string) => Math.ceil(text.length / 3.1);
 export const weigh = (m: Message[]) => m.reduce((n, x) => n + tokens(x.content) + 8, 0);
 
-const str = (description: string, max = 200) => ({ type: "string", description, maxLength: max }), one = (names: string[]) => ({ type: "string", enum: names });
+const str = (description: string, max = 200) => ({ type: "string", description, maxLength: max }),
+  one = (names: string[]) => ({ type: "string", enum: names });
 export const PLAN = {
-  type: "object", additionalProperties: false,
+  type: "object",
+  additionalProperties: false,
   properties: {
-    title: str("up to 24 letters", 28), how: str("one short line telling the player what to do", 90), view: one(lists.views), controls: one(lists.controls), button: str("the button's name for 'stick', or empty", 10),
-    colors: one(lists.palettes), backdrop: one(lists.backdrops), music: one(lists.moods), look: one(lists.looks),
-    cast: { type: "array", minItems: 1, maxItems: 8, items: { type: "object", additionalProperties: false, properties: { what: str("who or what it is", 24), sprite: str("a ready sprite's name, or empty to draw it with shape()", 20), job: one(["hero", "foe", "prize", "friend", "thing"]) }, required: ["what", "sprite", "job"] } },
-    goal: str("what the player is trying to do"), points: str("what gives points, and how many"), danger: str("what ends the game"), harder: str("how it gets harder"), twist: str("the one idea that makes this game its own"),
+    title: str("up to 24 letters", 28),
+    how: str("one short line telling the player what to do", 90),
+    view: one(lists.views),
+    controls: one(lists.controls),
+    button: str("the button's name for 'stick', or empty", 10),
+    colors: one(lists.palettes),
+    backdrop: one(lists.backdrops),
+    music: one(lists.moods),
+    look: one(lists.looks),
+    cast: {
+      type: "array",
+      minItems: 1,
+      maxItems: 8,
+      items: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          what: str("who or what it is", 24),
+          sprite: str("a ready sprite's name, or empty to draw it with shape()", 20),
+          job: one(["hero", "foe", "prize", "friend", "thing"]),
+        },
+        required: ["what", "sprite", "job"],
+      },
+    },
+    goal: str("what the player is trying to do"),
+    points: str("what gives points, and how many"),
+    danger: str("what ends the game"),
+    harder: str("how it gets harder"),
+    twist: str("the one idea that makes this game its own"),
   },
-  required: ["title", "how", "view", "controls", "button", "colors", "backdrop", "music", "look", "cast", "goal", "points", "danger", "harder", "twist"],
+  required: [
+    "title",
+    "how",
+    "view",
+    "controls",
+    "button",
+    "colors",
+    "backdrop",
+    "music",
+    "look",
+    "cast",
+    "goal",
+    "points",
+    "danger",
+    "harder",
+    "twist",
+  ],
 };
-export type Plan = { title: string; how: string; view: string; controls: string; button: string; colors: string; backdrop: string; music: string; look: string; cast: { what: string; sprite: string; job: string }[]; goal: string; points: string; danger: string; harder: string; twist: string };
+export type Plan = {
+  title: string;
+  how: string;
+  view: string;
+  controls: string;
+  button: string;
+  colors: string;
+  backdrop: string;
+  music: string;
+  look: string;
+  cast: { what: string; sprite: string; job: string }[];
+  goal: string;
+  points: string;
+  danger: string;
+  harder: string;
+  twist: string;
+};
 
 const PLANNING = `Reply with JSON only, with these keys: title, how, view, controls, button, colors, backdrop, music, look, cast (a list of { what, sprite, job }), goal, points, danger, harder, twist.
 - One mechanic a child understands in five seconds, with one twist. Small and finished beats big.
@@ -57,35 +125,71 @@ const show = (h: House) => `Here is a finished game from this arcade. ${h.teache
 /** The shipped games nearest to this one: same controls first, then the same view and looks. */
 const nearest = (p: Pick<Plan, "controls" | "view" | "backdrop">): House[] => {
   const kin: Record<string, string> = { tap: "steer", steer: "tap", drag: "point", point: "swipe", swipe: "point", stick: "steer" };
-  const rate = (h: House) => (h.settings.controls === p.controls ? 6 : h.settings.controls === kin[p.controls] ? 3 : 0) + (h.settings.view === p.view ? 1 : 0) - h.code.length / 20000;
+  const rate = (h: House) =>
+    (h.settings.controls === p.controls ? 6 : h.settings.controls === kin[p.controls] ? 3 : 0) +
+    (h.settings.view === p.view ? 1 : 0) -
+    h.code.length / 20000;
   return [...house].sort((a, b) => rate(b) - rate(a));
 };
-const spell = (p: Plan) => `The plan:\n- title: ${p.title}\n- how: ${p.how}\n- view: '${p.view}', controls: '${p.controls}'${p.button ? `, button: '${p.button}'` : ""}, colors: '${p.colors}', backdrop: '${p.backdrop}', music: '${p.music}'${p.look && p.look !== "flat" ? `, look: '${p.look}'` : ""}
+const spell = (
+  p: Plan,
+) => `The plan:\n- title: ${p.title}\n- how: ${p.how}\n- view: '${p.view}', controls: '${p.controls}'${p.button ? `, button: '${p.button}'` : ""}, colors: '${p.colors}', backdrop: '${p.backdrop}', music: '${p.music}'${p.look && p.look !== "flat" ? `, look: '${p.look}'` : ""}
 - on the screen: ${p.cast.map((c) => `${c.what} (${c.job}, ${c.sprite ? `sprite '${c.sprite}'` : "draw it with shape()"})`).join("; ")}
 - goal: ${p.goal}\n- points: ${p.points}\n- danger: ${p.danger}\n- harder: ${p.harder}\n- twist: ${p.twist}`;
 const quote = (s: string) => `"""${s.replaceAll('"""', "'''")}"""`;
 
 const sys: Message = { role: "system", content: SYSTEM };
-export const askPlan = (request: string): Message[] => [sys, { role: "user", content: `Someone in the family asked for this game:\n${quote(request)}\n\nBefore writing it, plan it. ${PLANNING}` }];
-export const askChangedPlan = (request: string, code: string): Message[] => [sys, { role: "user", content: `This game is on the shelf:\n\`\`\`js\n${code.trim()}\n\`\`\`\n\nSomeone wants a new one made from it, changed like this:\n${quote(request)}\n\nBefore writing it, plan the new game. Keep everything they didn't mention. Give it a title of its own that shows what changed. ${PLANNING}` }];
+export const askPlan = (request: string): Message[] => [
+  sys,
+  { role: "user", content: `Someone in the family asked for this game:\n${quote(request)}\n\nBefore writing it, plan it. ${PLANNING}` },
+];
+export const askChangedPlan = (request: string, code: string): Message[] => [
+  sys,
+  {
+    role: "user",
+    content: `This game is on the shelf:\n\`\`\`js\n${code.trim()}\n\`\`\`\n\nSomeone wants a new one made from it, changed like this:\n${quote(request)}\n\nBefore writing it, plan the new game. Keep everything they didn't mention. Give it a title of its own that shows what changed. ${PLANNING}`,
+  },
+];
+
+/** Tokens kept free for the answer when choosing how many finished games to show. */
+const ROOM_TO_WRITE = 7000;
 
 /** Write it. As many finished games go along as fit beside the answer. */
-export function askGame(request: string, plan: Plan, room: number, parent?: string): Message[] {
+export function askGame(request: string, plan: Plan, room: number, parent?: string, last?: string): Message[] {
   const tail = parent
     ? `Here is the game to change:\n\`\`\`js\n${parent.trim()}\n\`\`\`\n\nThe change asked for:\n${quote(request)}\n\n${spell(plan)}\n\nKeep what works and what they didn't mention: the same feel, the same code where it still fits. ${RULES}`
     : `Someone in the family asked for this game:\n${quote(request)}\n\n${spell(plan)}\n\n${RULES}`;
+  const again = last ? `\n\nYour last try had to be thrown away: ${last}` : "";
   const shown: string[] = [];
-  for (const h of nearest(plan)) { if (shown.length >= (parent ? 1 : 2)) break; const next = [...shown, show(h)]; if (tokens(SYSTEM) + tokens(next.join("\n\n")) + tokens(tail) + 7000 > room) continue; shown.push(show(h)); }
-  return [sys, { role: "user", content: [...shown, tail].join("\n\n") }];
+  for (const h of nearest(plan)) {
+    if (shown.length >= (parent ? 1 : 2)) break;
+    const next = [...shown, show(h)];
+    if (tokens(SYSTEM) + tokens(next.join("\n\n")) + tokens(tail) + ROOM_TO_WRITE > room) continue;
+    shown.push(show(h));
+  }
+  return [sys, { role: "user", content: [...shown, tail + again].join("\n\n") }];
 }
 
-const around = (code: string, line?: number | null) => { if (!line) return ""; const ls = code.split("\n"), a = Math.max(0, line - 4); return `\n${ls.slice(a, line + 3).map((l, i) => `${a + i + 1 === line ? ">" : " "} ${a + i + 1}: ${l}`).join("\n")}\n`; };
-export const describe = (p: Problem) => `${p.message}${p.line ? ` (line ${p.line}${p.at ? `, after ${p.at} seconds of play` : ""})` : p.at ? ` (after ${p.at} seconds of play)` : ""}`;
+const around = (code: string, line?: number | null) => {
+  if (!line) return "";
+  const ls = code.split("\n"),
+    a = Math.max(0, line - 4);
+  return `\n${ls
+    .slice(a, line + 3)
+    .map((l, i) => `${a + i + 1 === line ? ">" : " "} ${a + i + 1}: ${l}`)
+    .join("\n")}\n`;
+};
+export const describe = (p: Problem) =>
+  `${p.message}${p.line ? ` (line ${p.line}${p.at ? `, after ${p.at} seconds of play` : ""})` : p.at ? ` (after ${p.at} seconds of play)` : ""}`;
+
+/** Troubles that mean there is no file worth mending. */
+export const starts = ["cut", "empty", "long", "model"];
 
 /** Say what went wrong and where; a small fix may come back as small as it is. */
-export function askMend(code: string, problems: Problem[], round: number): Message[] {
-  const cut = problems.some((p) => p.kind === "cut" || p.kind === "empty" || p.kind === "long");
-  const how = cut || round >= 3 ? "Write the whole file again, corrected, in one ```js block and nothing else."
+export function askMend(code: string, problems: Problem[], round: number, plan?: Plan | null): Message[] {
+  const whole = round >= 3 || problems.some((p) => starts.includes(p.kind));
+  const how = whole
+    ? "Write the whole file again, corrected, in one ```js block and nothing else."
     : `Find the cause, and check the rest of the file for the same mistake. Reply with only the changes, each one like this, copying the old lines exactly:
 <<<<<<< OLD
 the lines as they are now
@@ -93,15 +197,28 @@ the lines as they are now
 the lines as they should be
 >>>>>>> NEW
 If most of the file has to change, send the whole file in one \`\`\`js block instead.`;
-  return [sys, { role: "user", content: `This game was tried out by a robot that plays with random input, and it failed:\n\`\`\`js\n${code.trim()}\n\`\`\`\n\nWhat went wrong:\n${problems.map((p) => `- ${describe(p)}${around(code, p.line)}`).join("\n")}\n\n${how}` }];
+  return [
+    sys,
+    {
+      role: "user",
+      content: `This game was tried out by a robot that plays with random input, and it failed:\n\`\`\`js\n${code.trim()}\n\`\`\`\n\nWhat went wrong:\n${problems.map((p) => `- ${describe(p)}${around(code, p.line)}`).join("\n")}\n\n${whole && plan ? spell(plan) + "\n\n" : ""}${how}`,
+    },
+  ];
 }
 
 /** Lay the model's changes over the file. Null when one doesn't fit. */
 export function applyEdits(code: string, reply: string): string | null {
-  const edits = [...reply.replace(/\r/g, "").matchAll(/<{5,}[^\n]*\n([\s\S]*?)\n?={5,}[^\n]*\n([\s\S]*?)\n?>{5,}/g)]; if (!edits.length) return null;
-  let lines = code.split("\n"); const key = (l: string) => l.trim().replace(/\s+/g, " ").replace(/;$/, "");
+  const edits = [...reply.replace(/\r/g, "").matchAll(/<{5,}[^\n]*\n([\s\S]*?)\n?={5,}[^\n]*\n([\s\S]*?)\n?>{5,}/g)];
+  if (!edits.length) return null;
+  let lines = code.split("\n");
+  const key = (l: string) => l.trim().replace(/\s+/g, " ").replace(/;$/, "");
   for (const [, was, now] of edits) {
-    const old = was.replace(/^\n+|\s+$/g, "").split("\n").map((l) => l.replace(/^\s*>?\s*\d+: /, "")), find = old.map(key), hits: number[] = [];
+    const old = was
+        .replace(/^\n+|\s+$/g, "")
+        .split("\n")
+        .map((l) => l.replace(/^\s*>?\s*\d+: /, "")),
+      find = old.map(key),
+      hits: number[] = [];
     if (!find.some(Boolean)) return null;
     for (let i = 0; i + find.length <= lines.length; i++) if (find.every((l, k) => key(lines[i + k]) === l)) hits.push(i);
     if (hits.length !== 1) return null;
@@ -112,13 +229,42 @@ export function applyEdits(code: string, reply: string): string | null {
 
 /** Read a plan leniently: whatever is missing or odd gets a sensible value. */
 export function readPlan(text: string, request: string, near: (w: string, l: string[]) => string | null): Plan {
-  let raw: any = {}; const t = text.replace(/<think>[\s\S]*?<\/think>/g, ""), a = t.indexOf("{"), b = t.lastIndexOf("}"); try { raw = JSON.parse(t.slice(a, b + 1)); } catch {}
-  if (!raw || typeof raw !== "object") raw = {}; const s = (v: unknown, n: number, or = "") => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : or) || or, o = (v: unknown, l: string[], or: string) => (typeof v === "string" && near(v, l)) || or;
-  const words = request.replace(/[^\p{L}\p{N} ']/gu, " ").split(/\s+/).filter((w) => !/^(a|an|the|that|who|which|of|on|in|to|and|with|is|are|game|where|you)$/i.test(w)).slice(0, 3).join(" ").slice(0, 24);
+  let raw: any = {};
+  const t = text.replace(/<think>[\s\S]*?<\/think>/g, ""),
+    a = t.indexOf("{"),
+    b = t.lastIndexOf("}");
+  try {
+    raw = JSON.parse(t.slice(a, b + 1));
+  } catch {}
+  if (!raw || typeof raw !== "object") raw = {};
+  const s = (v: unknown, n: number, or = "") => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : or) || or,
+    o = (v: unknown, l: string[], or: string) => (typeof v === "string" && near(v, l)) || or;
+  const words = request
+    .replace(/[^\p{L}\p{N} ']/gu, " ")
+    .split(/\s+/)
+    .filter((w) => !/^(a|an|the|that|who|which|of|on|in|to|and|with|is|are|game|where|you)$/i.test(w))
+    .slice(0, 3)
+    .join(" ")
+    .slice(0, 24);
   return {
-    title: s(raw.title, 28, words ? words[0].toUpperCase() + words.slice(1) : "Untitled"), how: s(raw.how, 90), view: o(raw.view, lists.views, "tall"), controls: o(raw.controls, lists.controls, "tap"), button: s(raw.button, 10),
-    colors: o(raw.colors, lists.palettes, "dusk"), backdrop: o(raw.backdrop, lists.backdrops, "stars"), music: o(raw.music, lists.moods, "bouncy"), look: o(raw.look, lists.looks, "flat"),
-    cast: (Array.isArray(raw.cast) ? raw.cast : []).slice(0, 8).map((c: any) => ({ what: s(c?.what, 24, "someone"), sprite: o(c?.sprite, lists.sprites, ""), job: o(c?.job, ["hero", "foe", "prize", "friend", "thing"], "thing") })),
-    goal: s(raw.goal, 200, request), points: s(raw.points, 200, "1 point for each success"), danger: s(raw.danger, 200, "touching something bad"), harder: s(raw.harder, 200, "everything speeds up"), twist: s(raw.twist, 200, "your choice"),
+    title: s(raw.title, 28, words ? words[0].toUpperCase() + words.slice(1) : "Untitled"),
+    how: s(raw.how, 90),
+    view: o(raw.view, lists.views, "tall"),
+    controls: o(raw.controls, lists.controls, "tap"),
+    button: s(raw.button, 10),
+    colors: o(raw.colors, lists.palettes, "dusk"),
+    backdrop: o(raw.backdrop, lists.backdrops, "stars"),
+    music: o(raw.music, lists.moods, "bouncy"),
+    look: o(raw.look, lists.looks, "flat"),
+    cast: (Array.isArray(raw.cast) ? raw.cast : []).slice(0, 8).map((c: any) => ({
+      what: s(c?.what, 24, "someone"),
+      sprite: o(c?.sprite, lists.sprites, ""),
+      job: o(c?.job, ["hero", "foe", "prize", "friend", "thing"], "thing"),
+    })),
+    goal: s(raw.goal, 200, request),
+    points: s(raw.points, 200, "1 point for each success"),
+    danger: s(raw.danger, 200, "touching something bad"),
+    harder: s(raw.harder, 200, "everything speeds up"),
+    twist: s(raw.twist, 200, "your choice"),
   };
 }

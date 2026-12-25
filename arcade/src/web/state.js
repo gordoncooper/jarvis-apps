@@ -33,7 +33,7 @@ const tell = (type, data) => {
 
 export const now = () => Date.now() + state.ahead;
 export const live = (j) => !['ready', 'failed', 'stopped'].includes(j.state);
-export const mine = (j) => j.device === me.device;
+export const mine = (j) => j.device === me.shown;
 /** Nothing heard for a while from a model that should be talking. */
 const QUIET = 8000;
 export const isQuiet = (j) => ['thinking', 'writing', 'mending'].includes(j.state) && now() - Math.max(j.heard ?? 0, j.stage) > QUIET;
@@ -82,11 +82,16 @@ export function hear(job) {
   offer(job);
 }
 /** A build on the way, my own first, then the one nearest its end. Finished ones of mine count until looked at. */
-const seen = new Set(JSON.parse(localStorage.getItem('arcade.seen') ?? '[]'));
+const seen = new Set();
+try {
+  for (const id of JSON.parse(localStorage.getItem('arcade.seen') ?? '[]')) seen.add(id);
+} catch {} // no storage, or not ours: nothing has been looked at
 export const look = (id) => {
   if (!seen.has(id)) {
     seen.add(id);
-    localStorage.setItem('arcade.seen', JSON.stringify([...seen].slice(-60)));
+    try {
+      localStorage.setItem('arcade.seen', JSON.stringify([...seen].slice(-60)));
+    } catch {}
     tell('job', { job: state.jobs.get(id), was: null });
   }
 };

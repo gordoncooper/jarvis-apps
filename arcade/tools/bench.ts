@@ -11,11 +11,20 @@ window.open_=(file,mode,more)=>new Promise((done)=>{document.querySelector('ifra
 </script><body></body>`;
 
 Bun.serve({
-  port: Number(process.argv[2] ?? 8099), idleTimeout: 120,
+  port: Number(process.argv[2] ?? 8099),
+  idleTimeout: 120,
   fetch(req) {
-    const url = new URL(req.url), path = url.searchParams.get("file");
-    if (url.pathname === "/check") { const { problems, settings } = inspect(readFileSync(path!, "utf8")); return Response.json({ problems, settings }); }
-    if (url.pathname === "/play/") { const own = url.searchParams.get("pilot"), seen = inspect(readFileSync(path!, "utf8") + (own ? "\n" + readFileSync(own, "utf8") : "")); return page({ title: seen.settings.title, view: seen.settings.view, code: seen.guarded, kit: KIT }); }
+    const url = new URL(req.url),
+      path = url.searchParams.get("file");
+    if (url.pathname === "/check") {
+      const { problems, settings } = inspect(readFileSync(path!, "utf8"));
+      return Response.json({ problems, settings });
+    }
+    if (url.pathname === "/play/") {
+      const own = url.searchParams.get("pilot"),
+        seen = inspect(readFileSync(path!, "utf8") + (own ? "\n" + readFileSync(own, "utf8") : ""));
+      return page({ title: seen.settings.title, view: seen.settings.view, code: seen.guarded, kit: KIT });
+    }
     return new Response(SHELL, { headers: { "content-type": "text/html" } });
   },
 });
