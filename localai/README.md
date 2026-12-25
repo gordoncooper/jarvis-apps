@@ -199,7 +199,7 @@ In that app's entry, grant one of the `needs` its file names: `provide <need> lo
 | `speak` | `POST /v1/audio/speech` | WAV, or `mp3`, `opus` or `flac` by `response_format`. No sound comes until the whole text is spoken, even with `stream: true`, so send a sentence at a time |
 | `embeddings` | `POST /v1/embeddings` | Up to 2048 tokens each, 1024 numbers back |
 | `picture` | `POST /v1/images/generations` | Ask for `response_format: b64_json` |
-| `chat` | `POST /v1/chat/completions` | |
+| `chat` | `POST /v1/chat/completions` | `/v1/models` lists all of a copy's models in no fixed order. For an app that takes the first, run `chat` in a copy of its own |
 
 Keep these names when you put another model behind one, and no app that calls it needs a change.
 
