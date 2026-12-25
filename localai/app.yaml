@@ -1,0 +1,237 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: localai
+spec:
+  network:
+    # No web entry: the API has no key, so only an app the env grants (provide <need> localai:api) reaches it.
+    ports:
+      - name: api
+        service: localai
+        port: 8080
+        protocol: TCP
+    egress:
+      # Backends and models are downloaded once, into the cache volume.
+      internet: true
+  # Any card. A copy uses it only when the env's values ask for nvidia.com/gpu.
+  gpu: {}
+  # The one pod, at the limits below.
+  resources:
+    cpu: "4"
+    memory: 8Gi
+  volumes:
+    # Downloads only, all of them pinned: nothing here is worth a backup.
+    - name: cache
+      backup: false
+  chart:
+    url: oci://ghcr.io/bjw-s-labs/helm/app-template
+    version: 5.3.0
+    digest: sha256:0e13b145656490310ada364d8eb708e5f4f6384c7deb60d3f5f0fa56950ff63a
+    values:
+      # What this copy runs: LocalAI model configs, picked by the env. README.md has ready lists.
+      models: []
+      # LocalAI's image and backends come in one build for a CPU and one for an NVIDIA card. A copy whose container
+      # asks for nvidia.com/gpu gets cuda13, any other cpu. All are the same LocalAI release, and move together.
+      images:
+        cpu:
+          repository: quay.io/go-skynet/local-ai
+          tag: v5.3.1@sha256:f0f8ec6b36a5987277f6c063210f9d52dc08bc8896f124254b8fff00b7885c42
+        cuda13:
+          repository: quay.io/go-skynet/local-ai
+          tag: v5.3.1-gpu-nvidia-cuda-13@sha256:54212eb6179defde90050880ce2219e3db61a53fd3c002e7ff699fbc77c49c6c
+      # The backends a model may name, as tags of quay.io/go-skynet/local-ai-backends. One with no cuda13 build runs
+      # on the CPU beside a card.
+      backends:
+        kokoros:
+          cpu: v5.3.1-cpu-kokoros@sha256:22f5f6badea747d2312c11f8b3fbf5692a24cfb519c1217e6941e32223769871
+        llama-cpp:
+          cpu: v5.3.1-cpu-llama-cpp@sha256:7db85f5971df04f8f81f2f1dc5dea21648e25b2436d9c0fcdad95b1f942dc39e
+          cuda13: v5.3.1-gpu-nvidia-cuda-13-llama-cpp@sha256:2159b89d6073e3d7a7e061f033d50980bc701ab551929fb94ba4287b4d38b99e
+        parakeet-cpp:
+          cpu: v5.3.1-cpu-parakeet-cpp@sha256:65f6b189d60cf227c6920cbfbe9ebd27dca80f4e492e267ec78386d0d43a5ef3
+          cuda13: v5.3.1-gpu-nvidia-cuda-13-parakeet-cpp@sha256:b17a4530f3652af346e3c77c30bd9c9501fb2f2a261052ed59068016b89b7c6a
+        stablediffusion-ggml:
+          cpu: v5.3.1-cpu-stablediffusion-ggml@sha256:2ba3d444584458e20d79d5e2cae30f1b6eb8af842dd7fbac5be0857e62c5a77e
+          cuda13: v5.3.1-gpu-nvidia-cuda-13-stablediffusion-ggml@sha256:171f1cdecbca3754e699a97b067ab2aae7ef596af8c2c92e1ef6ae6d5bcc017f
+      global:
+        # Pods run as the namespace's default account; a hosted app ships no ServiceAccount.
+        createDefaultServiceAccount: false
+        templateEvaluation:
+          # A model's prompt template is LocalAI's to read, not Helm's.
+          excludePaths:
+            - [models]
+      defaultPodOptions:
+        # LocalAI may take 41 s to stop: 20 s for requests in flight, then its backends.
+        terminationGracePeriodSeconds: 60
+        securityContext:
+          runAsNonRoot: true
+          # The image's own user.
+          runAsUser: 10001
+          runAsGroup: 10001
+          fsGroup: 10001
+          seccompProfile:
+            type: RuntimeDefault
+      controllers:
+        localai:
+          # One card and a ReadWriteOnce volume: the old pod stops before the new one starts.
+          strategy: Recreate
+          defaultContainerOptions:
+            image:
+              repository: quay.io/go-skynet/local-ai
+              tag: >-
+                {{ index .Values.images (ternary "cuda13" "cpu" (hasKey .Values.controllers.localai.containers.localai.resources.limits "nvidia.com/gpu")) "tag" }}
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+          initContainers:
+            # Brings what the models name into the cache, each at its pin, and stops the pod on one it can't. LocalAI
+            # itself follows backend tags that move, and starts even when a model file fails its checksum.
+            downloads:
+              env:
+                # <backend> <tag>
+                BACKENDS: |-
+                  {{- $build := ternary "cuda13" "cpu" (hasKey .Values.controllers.localai.containers.localai.resources.limits "nvidia.com/gpu") }}
+                  {{- $names := list }}
+                  {{- range .Values.models }}{{ $names = append $names (required (printf "model %s: no backend" .name) .backend) }}{{ end }}
+                  {{- range $names | uniq }}
+                  {{- $pin := required (printf "backend %s: no pin under backends" .) (index $.Values.backends .) }}
+                  {{ . }} {{ index $pin $build | default $pin.cpu }}
+                  {{- end }}
+                # <sha256> <uri> <file>
+                FILES: |-
+                  {{- range $model := .Values.models }}
+                  {{- range .download_files }}
+                  {{ required (printf "model %s: no sha256 for %s" $model.name .filename) .sha256 }} {{ .uri }} {{ .filename }}
+                  {{- end }}
+                  {{- end }}
+              command: [/bin/sh, -ec]
+              args:
+                - |
+                  echo "$BACKENDS" | while read -r name tag; do
+                    [ -n "$name" ] || continue
+                    ref=oci://quay.io/go-skynet/local-ai-backends:$tag
+                    grep -qsF "$ref" "/backends/$name/metadata.json" || /local-ai backends install "$ref" "$name"
+                  done
+                  echo "$FILES" | while read -r sha uri file; do
+                    [ -n "$file" ] || continue
+                    file=/models/$file
+                    echo "$sha  $file" | sha256sum --check --status 2>/dev/null && continue
+                    echo "Downloading $uri"
+                    mkdir -p "$(dirname "$file")"
+                    # A download cut short goes on where it stopped when the container restarts.
+                    curl -fsSL -C - --speed-limit 1 --speed-time 60 -o "$file.partial" "$uri"
+                    if ! echo "$sha  $file.partial" | sha256sum --check --status; then
+                      echo "$uri is not the file pinned as $sha: $(sha256sum "$file.partial")" >&2
+                      rm "$file.partial"
+                      exit 1
+                    fi
+                    mv "$file.partial" "$file"
+                  done
+              resources:
+                requests:
+                  cpu: 100m
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+          containers:
+            localai:
+              env:
+                LOCALAI_MODELS_CONFIG_FILE: /config/models.yaml
+                # Every model is loaded before the port opens, and one that can't load stops the pod.
+                LOCALAI_LOAD_TO_MEMORY: >-
+                  {{ $names := list }}{{ range .Values.models }}{{ $names = append $names .name }}{{ end }}{{ join "," $names }}
+                LOCALAI_DISABLE_BACKEND_INSTALL: "true"
+                # Nothing read from upstream's galleries at start.
+                LOCALAI_AUTOLOAD_GALLERIES: "false"
+                # Every answer in sound or pictures leaves a file behind, deleted an hour after. LocalAI deletes none
+                # inside its data folder, the image's default place.
+                LOCALAI_GENERATED_CONTENT_PATH: /tmp/generated
+                LOCALAI_RECLAIM_OUTPUTS_ENABLED: "true"
+                LOCALAI_RECLAIM_OUTPUTS_TTL: 1h
+                # Long prompts stay off the node's disk.
+                LOCALAI_PROMPT_CACHE_DISK: "false"
+                # In MB. The default, 15, is eight minutes of 16 kHz WAV.
+                LOCALAI_UPLOAD_LIMIT: "100"
+                # Only the API is served.
+                LOCALAI_DISABLE_WEBUI: "true"
+                LOCALAI_DISABLE_GALLERY_ENDPOINT: "true"
+                LOCALAI_DISABLE_RUNTIME_SETTINGS: "true"
+                LOCALAI_ADDONS_ENABLED: "false"
+                LOCALAI_DISABLE_CHATS: "true"
+                LOCALAI_DISABLE_COLLECTIONS: "true"
+                LOCALAI_DISABLE_MCP: "true"
+              probes:
+                # The port opens once every model is loaded: up to half an hour.
+                startup:
+                  enabled: true
+                  custom: true
+                  spec:
+                    httpGet: {path: /readyz, port: 8080}
+                    periodSeconds: 10
+                    timeoutSeconds: 5
+                    failureThreshold: 180
+                readiness:
+                  enabled: true
+                  custom: true
+                  spec:
+                    httpGet: {path: /readyz, port: 8080}
+                    periodSeconds: 10
+                    timeoutSeconds: 5
+                liveness:
+                  enabled: true
+                  custom: true
+                  spec:
+                    httpGet: {path: /healthz, port: 8080}
+                    periodSeconds: 30
+                    timeoutSeconds: 5
+              resources:
+                # The memory request follows the limit.
+                requests:
+                  cpu: "1"
+                limits:
+                  cpu: "4"
+                  memory: 8Gi
+      service:
+        localai:
+          controller: localai
+          ports:
+            api:
+              port: 8080
+      configMaps:
+        models:
+          data:
+            # Without download_files: they're here already, checked.
+            models.yaml: |-
+              {{- range .Values.models }}
+              - {{ omit . "download_files" | toYaml | nindent 2 | trim }}
+              {{- else }}[]{{ end }}
+      persistence:
+        models:
+          type: configMap
+          identifier: models
+          globalMounts:
+            - path: /config
+        cache:
+          type: persistentVolumeClaim
+          forceRename: cache
+          accessMode: ReadWriteOnce
+          size: 50Gi
+          annotations:
+            backup: none
+          globalMounts:
+            - path: /models
+              subPath: models
+            - path: /backends
+              subPath: backends
+        # What it writes while it runs, gone with the pod.
+        scratch:
+          type: emptyDir
+          globalMounts:
+            - path: /tmp
+              subPath: tmp
+            - path: /data
+              subPath: data
+            - path: /configuration
+              subPath: configuration
