@@ -10,11 +10,11 @@
 //     n       how many findings it folds together
 // A: data/analyze.js; alerts: telemetry's { <device key>: [{ sev, t }] }; lab: the store's joined layout.
 
-/** A pod's workload: the Deployment, StatefulSet, DaemonSet or Job it belongs to, or the pod itself. */
+/** A pod's workload: the Deployment, StatefulSet, DaemonSet, CronJob or Job it belongs to, or the pod itself. */
 export function workloadOf(p) {
   const o = p.owner;
   if (!o) return p.name;
-  return o.kind === 'ReplicaSet' ? o.name.replace(/-[a-z0-9]{8,10}$/, '') : o.name;
+  return o.kind === 'ReplicaSet' ? o.name.replace(/-[a-z0-9]{8,10}$/, '') : o.kind === 'Job' ? o.name.replace(/-\d{8}$/, '') : o.name;      // a CronJob names a run by its minute
 }
 const CRASH = /CrashLoop|OOMKilled|Error|BackOff/;
 
@@ -31,7 +31,7 @@ export function incidents(A, alerts = {}, lab = null) {
     if (r.flux) return fluxRoot(r);
     if (r.kind === 'Pod') return r.node && !r.node.ready ? r.node.id : wlKey(r);
     if (r.kind === 'Service') {
-      const down = r.eps.length && !r.eps.some((e) => e.ready) ? r.backs[0] : null;
+      const down = r.eps.length && !r.eps.some((e) => e.ready) ? r.backs.find((p) => !p.ready && !p.done) : null;
       return down ? rootOf(down.id, depth + 1) : empty(r) && !A.nsMap[r.ns].pods.length ? A.nsMap[r.ns].id : id;      // nothing runs in the whole namespace
     }
     const behind = r.backs ?? r.targets ?? (r.kind === 'APIService' && r.svc ? [r] : []);
@@ -55,7 +55,7 @@ export function incidents(A, alerts = {}, lab = null) {
   }
   /** What has not been checked comes down to the workload that does the checking, when that is what is down:
       its name ends the one that signs the object's status (managedFields). */
-  const checker = (i) => { const p = A.pods.find((x) => !x.ready && x.phase !== 'Succeeded' && i.id === `flux:${x.ns}` && `-${i.by}`.endsWith(`-${workloadOf(x)}`)); return p ? rootOf(p.id) : i.of; };
+  const checker = (i) => { const p = A.pods.find((x) => !x.ready && !x.done && i.id === `flux:${x.ns}` && `-${i.by}`.endsWith(`-${workloadOf(x)}`)); return p ? rootOf(p.id) : i.of; };
 
   const groups = new Map();
   for (const i of A.issues) {
@@ -64,7 +64,7 @@ export function incidents(A, alerts = {}, lab = null) {
     groups.get(key).push(i);
   }
   const uniq = (xs) => [...new Map(xs.map((x) => [x.id, x])).values()];
-  const eventsOf = (ids) => A.events.filter((e) => ids.has(`${e.obj.kind?.toLowerCase()}:${e.obj.namespace}/${e.obj.name}`));
+  const eventsOf = (ids) => A.events.filter((e) => ids.has(e.on?.id));
   const out = [];
   for (const [key, iss] of groups) {
     const sev = iss.some((i) => i.sev === 'bad') ? 'bad' : iss.some((i) => i.sev === 'warn') ? 'warn' : 'info';
@@ -76,30 +76,31 @@ export function incidents(A, alerts = {}, lab = null) {
     const rest = hit.filter((r) => !/Route$|^Ingress/.test(r.kind)).map((r) => ({ id: r.id, t: `${r.kind.replace(/^(\w+)WebhookConfiguration$/, '$1 webhook')} ${r.name}` }));
 
     if (key.startsWith('wl:')) {
-      const all = A.pods.filter((p) => wlKey(p) === key), sick = all.filter((p) => !p.ready && p.phase !== 'Succeeded');
-      const p = sick[0] || all.find((x) => ids.has(x.id)) || all[0], name = workloadOf(p);
+      const all = A.pods.filter((p) => wlKey(p) === key), sick = all.filter((p) => !p.ready && !p.done);
+      const p = sick[0] || all.find((x) => x.loop) || all.find((x) => ids.has(x.id)) || all[0], name = workloadOf(p);
       const evs = eventsOf(new Set([...ids, ...all.map((x) => x.id)])).sort((a, b) => b.count - a.count), ev = evs[0];
-      const crash = CRASH.test(p.reason || '') || evs.some((e) => CRASH.test(e.reason));
+      const crash = p.loop || CRASH.test(p.reason || '') || evs.some((e) => CRASH.test(e.reason));
       const lost = sick.length && sick.every((x) => !x.nodeName), unfit = lost && sick.some((x) => x.unfit);      // the scheduler said so
-      const title = !sick.length ? `${name} keeps restarting` : unfit ? `${name} fits on no machine` : lost ? `${name} has no machine yet` : sick.length < all.length ? `${name} is degraded` : `${name} is down`;
+      const title = !sick.length ? (p.loop ? `${name} keeps restarting` : `${name}: ${ev.reason}`) : unfit ? `${name} fits on no machine` : lost ? `${name} has no machine yet` : sick.every((x) => x.phase === 'Failed') ? `${name} failed` : sick.length < all.length ? `${name} is degraded` : `${name} is down`;
       const bits = [];
       if (sick.length && all.length > 1) bits.push(`${all.length - sick.length} of ${all.length} pods ready`);
       if (p.reason) bits.push(p.reason);
-      if (ev) bits.push(ev.msg + (ev.count > 1 ? ` (×${ev.count})` : ''));
-      else if (p.restarts) bits.push(`${p.restarts} restarts`);
+      if (!sick.length && p.loop) bits.push(p.loop);
+      if (ev) bits.push(ev.msg);
+      else if (sick.length && p.restarts) bits.push(p.restarts === 1 ? '1 restart' : `${p.restarts} restarts`);
       else if (!p.node && sick.length) bits.push('Not scheduled yet');
       out.push({ ...base, id: p.id, title, why: bits.join(' · '), where: p.ns + (p.node ? ` on ${p.node.short}` : ''), node: p.node?.id ?? null, impact: [...hosts, ...rest], ids: [...new Set([...ids, ...sick.map((x) => x.id)])],
         cmd: crash ? `kubectl -n ${p.ns} logs ${p.name} --previous` : `kubectl -n ${p.ns} describe pod ${p.name}` });
       continue;
     }
     const r = A.R[key];
-    if (r?.kind === 'Node') {
+    if (r?.kind === 'Node' && (!r.ready || r.netUn)) {
       const gone = r.pods.filter((p) => !p.svclb && !p.ready);
       out.push({ ...base, id: r.id, title: r.ready ? `${r.short} has no network` : `${r.short} is not Ready`, why: gone.length ? `${gone.length} ${gone.length === 1 ? 'pod' : 'pods'} on it not ready` : '', where: r.ip, node: r.id,
         impact: [...hosts, ...rest, ...gone.map((p) => ({ id: p.id, t: p.name }))], cmd: `kubectl describe node ${r.name}` });
       continue;
     }
-    if (r?.kind === 'App') {      // Jarvis: what its file asks for against what it was granted, worst first
+    if (r?.kind === 'App' && r.find.some((f) => f.sev !== 'info')) {      // Jarvis: what its file asks for against what it was granted, worst first
       const all = r.find.filter((f) => f.sev !== 'info').sort((a, b) => (a.sev === 'bad' ? 0 : 1) - (b.sev === 'bad' ? 0 : 1));
       out.push({ ...base, id: r.id, title: `${r.name}: grant mismatch`, why: all[0].t + (all.length > 1 ? ` · and ${all.length - 1} more` : ''), where: r.ns, node: null, cmd: `kubectl -n ${r.ns} get apps.hosting.jarvis.io ${r.name} -o yaml` });
       continue;
@@ -113,8 +114,8 @@ export function incidents(A, alerts = {}, lab = null) {
         where: r?.kind === 'Namespace' ? '' : r?.ns ?? key.slice(4).split('/')[0], node: null, impact: named });
       continue;
     }
-    if (r?.flux) {
-      const mine = iss.find((i) => i.of === key), more = iss.length - 1;
+    if (r?.flux && r.bad) {
+      const mine = iss.find((i) => i.of === key), more = new Set(iss.map((i) => i.of)).size - 1;
       out.push({ ...base, id: mine.id, title: `Flux ${r.kind} ${r.name} is not Ready`, why: [up(r.msg.replace(/[.\s]+$/, '')), more ? `${more} more ${more === 1 ? 'waits' : 'wait'} on it` : ''].filter(Boolean).join('. '), where: r.ns, node: null });
       continue;
     }
