@@ -1,0 +1,232 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: hermes
+spec:
+  network:
+    # Hermes's Webapp, at https://hermes.apps.<dns suffix>, or a copy's own name.
+    web:
+      - service: hermes
+        port: 9120
+    # An OpenAI-compatible model server, such as llama-cpp:api.
+    needs:
+      - model
+    egress:
+      # Web search, chat platforms and plugins; the env decides.
+      internet: true
+  # The 3Gi pod and its 256Mi snapshot sidecar. An env that runs a bigger copy sets its own.
+  resources:
+    cpu: "3"
+    memory: 4Gi
+  volumes:
+    # HERMES_HOME: conversations, memory, skills, logins and the user's own settings.
+    - name: hermes
+      backup: true
+    # Clones, worktrees and caches: anything Git or a download can bring back.
+    - name: work
+      backup: false
+  # Upstream's community chart, pinned by digest. The chart and the image move together.
+  chart:
+    url: oci://ghcr.io/jyje/hermes-agent-helm/hermes-agent
+    version: 1.36.0
+    digest: sha256:3091c342b9680129492da90cc109bb34f07ce6b87d338be39c20769e865ccf8b
+    values:
+      fullnameOverride: hermes
+      image:
+        repository: nousresearch/hermes-agent
+        tag: v1.1.0@sha256:33935c28e77a282086c6e976adb9887221b846fa7f8ef775a93b8b5d47f0c84e
+      # What Git decides. The chart alone copies this into the volume once, on its first start; the
+      # hermes-managed ConfigMap below lays it over the volume's own settings at every start, and
+      # Hermes refuses to change it. All but `model`, which is only a new volume's first choice.
+      config:
+        model:
+          provider: model
+          default: local # the env's values name the model it serves
+        providers:
+          model:
+            base_url: http://${need_model:=model.invalid}/v1
+        terminal:
+          cwd: /opt/data/workspace
+      webapp:
+        enabled: true
+        publicUrl: https://${app_host}
+        # Ready means the Webapp answers, so with no login sealed the pod runs but isn't Ready.
+        readinessProbe:
+          enabled: true
+      service:
+        enabled: true
+      # The chart's default is a placeholder OpenAI key, which Hermes would take for a real one.
+      env:
+        OPENAI_API_KEY: ""
+      # Optional and sealed by the env: the Webapp's login (HERMES_DASHBOARD_BASIC_AUTH_USERNAME,
+      # _PASSWORD and _SECRET), and a chat platform's token.
+      extraEnvFrom:
+        - secretRef:
+            name: hermes-credentials
+            optional: true
+      extraEnv:
+        # Not /etc/hermes, Hermes's default: the image keeps its Chromium path there.
+        - name: HERMES_MANAGED_DIR
+          value: /etc/hermes-managed
+        # Caches stay out of the backed-up volume.
+        - name: XDG_CACHE_HOME
+          value: /work/.cache
+        - name: npm_config_cache
+          value: /work/.cache/npm
+        # Time for the gateway to stop and close its databases.
+        - name: S6_KILL_GRACETIME
+          value: "20000"
+      terminationGracePeriodSeconds: 35
+      extraResources:
+        - |
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: hermes-managed
+          data:
+            config.yaml: |
+              {{- omit (include "hermes-agent.effectiveConfig" . | fromYaml) "model" | toYaml | nindent 4 }}
+        - apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata:
+            name: work
+            annotations:
+              backup: none
+          spec:
+            accessModes: [ReadWriteOnce]
+            resources:
+              requests:
+                storage: 20Gi
+      serviceAccount:
+        create: false
+      persistence:
+        # local-path makes a volume's root world-writable, so the home is a private folder in it.
+        subPath: hermes-home
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 10000
+        runAsGroup: 10000
+        fsGroup: 10000
+        seccompProfile:
+          type: RuntimeDefault
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      extraVolumes:
+        - name: run # s6-overlay needs a sticky /run, which only a memory volume gives
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: tmp # on disk, so builds and the browser don't spend the pod's memory
+          emptyDir:
+            sizeLimit: 10Gi
+        - name: managed
+          configMap:
+            name: hermes-managed
+        - name: work
+          persistentVolumeClaim:
+            claimName: work
+      extraVolumeMounts:
+        - name: run
+          mountPath: /run
+        - name: tmp
+          mountPath: /tmp
+        - name: managed
+          mountPath: /etc/hermes-managed
+          readOnly: true
+        - name: work
+          mountPath: /work
+      # The image's start-up hook switches user even when it already is that user, which fails
+      # without root, so it skips this: matching a plugin's Python packages to a new image.
+      extraInitContainers:
+        - name: refresh-deps
+          image: nousresearch/hermes-agent:v1.1.0@sha256:33935c28e77a282086c6e976adb9887221b846fa7f8ef775a93b8b5d47f0c84e
+          command:
+            - /opt/hermes/.venv/bin/python
+            - -c
+            - |
+              from pathlib import Path
+              try:
+                  from hermes_cli.runtime_state import collect_generations
+                  from pm.environments import install_state_dir
+                  from pm.recovery import refresh_dependencies
+                  from pm.runtime import collect_runtime_generations
+                  root = Path("/opt/hermes")
+                  print("[refresh-deps] dependency environment:", refresh_dependencies(root))
+                  removed = collect_generations(root, min_age_seconds=0) + collect_runtime_generations(install_state_dir(root) / "pm-runtime")
+                  print("[refresh-deps] collected", len(removed), "unused dependency generations")
+              except Exception as exc:
+                  print("[refresh-deps] skipped:", exc)
+          env:
+            - name: HERMES_HOME
+              value: /opt/data
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
+              subPath: hermes-home
+            - name: tmp
+              mountPath: /tmp
+      # A backup copies files while Hermes writes, and a live database can restore corrupt. So a safe
+      # copy goes beside them every hour, keeping three; snapshots made by hand are left alone.
+      extraContainers:
+        - name: state-snapshot
+          image: nousresearch/hermes-agent:v1.1.0@sha256:33935c28e77a282086c6e976adb9887221b846fa7f8ef775a93b8b5d47f0c84e
+          command:
+            - /bin/sh
+            - -c
+            - |
+              trap 'kill 0; exit 0' TERM INT
+              sleep 60 &
+              wait
+              while true; do
+                /opt/hermes/bin/hermes backup --quick --label hourly || true
+                ls -1d /opt/data/state-snapshots/*-hourly* | sort | head -n -3 | xargs -r rm -rf
+                sleep 3600 &
+                wait
+              done
+          env:
+            - name: HERMES_HOME
+              value: /opt/data
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 256Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
+              subPath: hermes-home
+            - name: tmp
+              mountPath: /tmp
+      resources:
+        requests:
+          cpu: 100m
+          memory: 3Gi
+        limits:
+          cpu: "2"
+          memory: 3Gi
