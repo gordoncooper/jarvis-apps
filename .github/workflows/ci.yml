@@ -13,6 +13,8 @@ env:
   PYYAML_VERSION: "6.0.3"
   # The pytest jarvis pins (requirements-dev.txt there).
   PYTEST_VERSION: "9.2.0"
+  # The Bun an app's server runs on (README.md, "An app with code of its own").
+  BUN_VERSION: "1.5.0"
 
 jobs:
   ci:
@@ -44,8 +46,16 @@ jobs:
       - name: Each packed bundle matches its src/
         run: python3 ci/pack --check
 
+      # One process per app, so none stops another's; a test/ with no test file in it fails too.
       - name: Each app's own tests
-        run: node --test ./*/test/*.test.mjs
+        run: |
+          npm install --global --silent "bun@${BUN_VERSION}"
+          failed=0
+          for tests in ./*/test/; do
+            echo "${tests}"
+            bun test "${tests}" || failed=1
+          done
+          exit "${failed}"
 
       - name: This repository's own tests
         run: |

@@ -54,7 +54,7 @@ apps:
 
 ```bash
 python3 -m http.server -d library/src 8000     # http://127.0.0.1:8000/?source=sample
-node --test library/test/*.test.mjs            # what CI runs
+bun test ./library/test/                       # what CI runs
 node library/test/browser.mjs /tmp/shots       # the main flow in a headless browser; needs Playwright
 ci/pack library                                # then commit deploy/
 ```
