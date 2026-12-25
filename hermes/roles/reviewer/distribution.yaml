@@ -1,0 +1,4 @@
+name: reviewer
+version: 0.1.0
+description: Checks a finished pull request against its card, then approves it or sends it back.
+hermes_requires: ">=1.1.0"
