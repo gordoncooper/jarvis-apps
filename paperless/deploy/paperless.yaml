@@ -130,9 +130,6 @@ spec:
             # Documents come in through the page and the API. With no scan folder to watch, its watcher stays off.
             - name: PAPERLESS_CONSUMER_DISABLE
               value: "true"
-            # With no way to the internet the check could only fail, and unset, Paperless asks each user about it.
-            - name: PAPERLESS_ENABLE_UPDATE_CHECK
-              value: "false"
             # AI is on where the env provides a model, and searches by meaning where it provides embeddings. The image reads a
             # setting from the file its _FILE names, if there is one: model-missing says "false", and the empty
             # embeddings-missing unsets its setting.

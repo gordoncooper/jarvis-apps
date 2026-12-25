@@ -2,7 +2,7 @@
 
 Every bill, manual and warranty scanned once, then found by any word in it: [Paperless-ngx](https://docs.paperless-ngx.com), unchanged from upstream.
 
-- **It can't reach the internet, and doesn't ask to.** So it can't send your documents out, and nothing typed into its settings, a paid service's address and key included, can cost you anything.
+- **It reaches the model you grant it and nothing else,** never the internet. So nothing typed into its settings, a paid service's address and key included, can send your documents out or cost you anything.
 - **It can use your own model** to suggest a title, a sender and tags, and to answer "when does the dishwasher warranty end?". Without one, scanning, reading, search and its own suggestions work as ever.
 
 ## Turn it on
@@ -34,7 +34,7 @@ jarvis encrypt --env <env> --folder app-paperless --name paperless-credentials <
 | `PAPERLESS_SECRET_KEY` | Signs sessions and the queue. Make it with `openssl rand -hex 32`. If it changes, everyone signs in again and uploads still waiting are dropped |
 | `PAPERLESS_ADMIN_USER`, `PAPERLESS_ADMIN_PASSWORD` | The first login, made on the first start. After that they do nothing: change the password in Paperless |
 | `PAPERLESS_OCR_LANGUAGE` | Optional. What your paper is written in: `eng`, `deu`, `fra`, `ita` or `spa`, or several, as in `deu+eng`. Other languages would have to be installed as root, so they aren't possible here |
-| `PAPERLESS_TIME_ZONE`, and any other [Paperless setting](https://docs.paperless-ngx.com/configuration/) | Optional, but for the ones `deploy/paperless.yaml` sets |
+| `PAPERLESS_TIME_ZONE`, and any other [Paperless setting](https://docs.paperless-ngx.com/configuration/) | Optional, but for the ones under `env` in `deploy/paperless.yaml` |
 
 **2. List the app** in `envs/<env>/values/apps.yaml`:
 
@@ -78,23 +78,30 @@ Add either or both under the app's `grants`, naming apps your env lists:
   kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-paperless exec -it deployment/paperless -c paperless -- python3 manage.py changepassword <name>
   ```
 
-- **Changing the Secret:** sealing replaces all of it, so open it, change it, and seal it again with `--force`. Once it's pushed and applied, delete the pod to restart it.
+- **Changing the Secret:** sealing replaces all of it, so open it, change it, and seal it again with `--force`. Push it, and once it's applied, restart Paperless.
 
   ```bash
+  umask 077
   SOPS_AGE_KEY_FILE=<age_key_file> "$(mise -C ~/.cache/jarvis/core/<tag>-<commit> which sops)" -d envs/<env>/secrets/app-paperless/paperless-credentials.sops.yaml > <file>
+  kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-paperless rollout restart deployment/paperless
   ```
 
 ## Its data
 
 `data` holds the documents, the database and its hourly copies, and is backed up. `work` holds uploads that wait to be read, and isn't.
 
-**A restart loses nothing.** Paperless first finishes the documents it is reading, for up to five minutes, and the rest wait. After a power cut, the waiting ones are read within about an hour. The one or two it was reading may have to be uploaded again, and so may any from the last minute.
+**A restart loses nothing but a very long scan.** Paperless first finishes the documents it is reading, for up to five minutes, and the rest wait. One that needs longer has to be uploaded again. After a power cut, the waiting ones are read within about an hour. The one or two it was reading may have to be uploaded again, and so may any from the last minute.
 
-**A backup can catch the database half written.** So `db-copy`, beside Paperless, makes a safe copy every hour, checked by SQLite, and keeps three. When Paperless starts on a broken database, `db-check` starts it from the newest copy instead, keeps the broken one as `db.sqlite3.broken`, and says so in its log.
+**A backup can catch the database half written.** So `db-copy`, beside Paperless, makes a safe copy every hour, checked by SQLite, and keeps three. When Paperless starts on a broken database, `db-check` starts it from the newest copy instead, keeps the broken one as `db.sqlite3.broken`, and says so in its log. It leaves a copy alone that is over two hours older than the database, since going back would lose more than that. To use the newest copy anyway:
+
+```bash
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-paperless exec deployment/paperless -c db-copy -- touch /usr/src/paperless/data/db-copies/use-newest
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-paperless rollout restart deployment/paperless
+```
 
 ### Restore a backup
 
-1. `jarvis restore --env <env> --namespace app-paperless` ([more](https://github.com/gordoncooper/jarvis/blob/main/docs/backups.md#restore-one-namespace)).
+1. `jarvis restore --env <env> --namespace app-paperless --as-of <time, such as 2026-12-24T18:00:00+01:00>`. On a cluster that was rebuilt, leave out `--as-of` ([more](https://github.com/gordoncooper/jarvis/blob/main/docs/backups.md#restore-one-namespace)).
 2. See whether `db-check` stepped in, before anything restarts:
 
    ```bash
@@ -116,7 +123,7 @@ A newer Paperless changes the database, and an older one may not read it. So tak
 
 1. Download what you added since that backup: the restore removes it.
 2. Set the old `version`, render, commit, push, and run `jarvis up --env <env>`. The old version has to be in place first, or the new one changes the restored database again.
-3. `jarvis restore --env <env> --namespace app-paperless --as-of <time before the upgrade, such as 2026-12-24T18:00:00+01:00>`
+3. `jarvis restore --env <env> --namespace app-paperless --as-of <time before the upgrade>`
 
 ## Limits
 

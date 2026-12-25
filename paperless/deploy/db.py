@@ -3,7 +3,8 @@
 A backup copies files while Paperless writes, so the database in it can be broken; a finished copy beside it can't.
 
   db.py copy    next to Paperless: every hour, a copy that has passed SQLite's own check, keeping three
-  db.py check   before Paperless starts: a database that is broken or gone gives way to the newest copy
+  db.py check   before Paperless starts: a database that is broken or gone gives way to the newest copy, and so does a
+                sound one when someone asked for that (README.md)
 """
 
 import os
@@ -18,6 +19,7 @@ from pathlib import Path
 DB = Path("/usr/src/paperless/data/db.sqlite3")
 WAL, SHM = Path(f"{DB}-wal"), Path(f"{DB}-shm")
 COPIES = DB.parent / "db-copies"
+ASKED = COPIES / "use-newest"
 KEEP = 3
 HOUR = 3600
 # These say nothing about what is in the file: it is in use, or the disk is full or failing.
@@ -49,7 +51,7 @@ def sound(path, first=""):
     except UnicodeDecodeError:
         return False  # its error quoted the damage
     except sqlite3.DatabaseError as error:
-        if error.sqlite_errorcode & 0xFF in NOT_ITS_FAULT:
+        if getattr(error, "sqlite_errorcode", 0) & 0xFF in NOT_ITS_FAULT:
             raise
         return False
 
@@ -111,19 +113,21 @@ def put_back(good):
 def check():
     gone = not DB.exists() or not DB.stat().st_size
     last = max((written(part) for part in (DB, WAL) if part.exists()), default=0)  # before opening it changes that
-    if sound(DB):
+    asked = ASKED.exists() and copies()
+    if sound(DB) and not asked:
         return
     good = next((each for each in copies() if sound(each)), None)
-    if good is None:
-        say("no database and no copy: a first start" if gone else "the database is broken, and there is no good copy")
-    elif gone or last - written(good) < 2 * HOUR:
+    # The copies stop when a database breaks in use, so going back to an old one would drop all that came after.
+    if good and (gone or asked or last - written(good) < 2 * HOUR):
         put_back(good)
-        say(f"the database was {'gone' if gone else 'broken'}: started from {good.name}")
+        ASKED.unlink(missing_ok=True)
+        say(f"started from {good.name}: the database was broken or gone, or someone asked for it")
+    elif gone:
+        say("no database and no copy: a first start")
     elif sound(DB, first="REINDEX"):
         say("the database had a broken index, and it is mended")
     else:
-        # The copies stopped when it broke, so going back to one would drop all that came after.
-        say(f"the database is broken, and {good.name} is too old to use unasked. To start from it, delete db.sqlite3")
+        say(f"the database is broken, and {f'{good.name} is too old to use unasked' if good else 'there is no good copy'}")
 
 
 if __name__ == "__main__":
