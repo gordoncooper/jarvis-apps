@@ -53,7 +53,10 @@ const reply = async (answer: Response) => {
 };
 
 export function createVoice(address: string) {
+  let pace = 0.4;
   return {
+    // Seconds of work for a second of speech, lately.
+    get pace() { return pace; },
     async listen(pcm: Int16Array, signal: AbortSignal): Promise<string> {
       const form = new FormData();
       form.set("file", new Blob([wav(pcm, 16000) as BlobPart], { type: "audio/wav" }), "said.wav");
@@ -64,11 +67,14 @@ export function createVoice(address: string) {
       return (text ?? "").trim();
     },
     async speak(text: string, signal: AbortSignal): Promise<Sound> {
+      const began = performance.now();
       const answer = await reply(await fetch(`${address}/v1/audio/speech`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
         body: JSON.stringify({ model: "speak", input: text, response_format: "wav" }),
       }));
-      return trim(unwav(new Uint8Array(await answer.arrayBuffer())));
+      const sound = trim(unwav(new Uint8Array(await answer.arrayBuffer())));
+      pace = pace * 0.7 + 0.3 * Math.min(2, (performance.now() - began) / 1000 / Math.max(0.3, sound.pcm.length / sound.rate));
+      return sound;
     },
     async up(): Promise<boolean> {
       try { return (await fetch(`${address}/v1/models`, { signal: AbortSignal.timeout(3000) })).ok; } catch { return false; }

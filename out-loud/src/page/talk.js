@@ -159,7 +159,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
 
 // Two words or more, nearly all of them words Jarvis has just said, in that order.
 export function isEcho(text, said) {
-  const words = list => list.toLowerCase().replace(/[^\p{L}\p{N}' ]/gu, '').split(/\s+/).filter(Boolean);
+  const words = list => list.toLowerCase().replace(/['\u2019]s\b/g, ' is').replace(/[^\p{L}\p{N}' ]/gu, '').split(/\s+/).filter(Boolean);
   const heard = words(text), own = words((said?.parts ?? []).filter(part => part.done > 0).map(part => part.text).join(' '));
   let at = 0, same = 0;
   for (const word of heard) { const found = own.indexOf(word, at); if (found >= 0) { same++; at = found + 1; } }

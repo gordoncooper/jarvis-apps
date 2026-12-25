@@ -43,7 +43,7 @@ export function recognise(pcm: Int16Array): string {
     let best = { score: 0, at: 0, from: 0, count: 0, clip: known[0] };
     for (const clip of known) for (let at = -20; at < rows.length - 8; at++) {
       const start = Math.max(0, -at), from = Math.max(0, at), count = Math.min(clip.rows.length - start, rows.length - from);
-      if (count < Math.min(14, clip.rows.length * 0.8) || !free[from] || !free[from + count - 1]) continue;
+      if (count < Math.min(14, clip.rows.length * 0.8) || free.subarray(from, from + count).includes(0)) continue;
       const score = alike(rows, from, clip.rows, start, count) * Math.min(1, 0.75 + count / 200);
       if (score > best.score) best = { score, at: from, from: start, count, clip };
     }

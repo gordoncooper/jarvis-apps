@@ -31,20 +31,27 @@ function wordEnd(text: string, words: number, most: number): number {
   return 0;
 }
 
-export function createPieces(emit: (piece: string) => void) {
-  let text = "", first = true;
+// `pace` is how long the voice works on a second of speech. A piece no longer than what's being said meanwhile leaves
+// no gap: with a slow voice they start short and grow, with a quick one they're whole sentences from the second on.
+const TAIL = 14;
+export function createPieces(emit: (piece: string) => void, pace = 0.4) {
+  let text = "", said = 0, opening = 0;
   const cut = (end: number) => {
     const piece = text.slice(0, end).trim();
     text = text.slice(end);
-    if (/[\p{L}\p{N}]/u.test(piece)) { first = false; emit(piece); }
+    if (!/[\p{L}\p{N}]/u.test(piece)) return;
+    said += piece.length; opening ||= piece.length;
+    emit(piece);
   };
   return {
     push(more: string) {
       text += more;
       for (;;) {
-        const end = sentenceEnd(text);
-        const clause = first ? clauseEnd(text, 9) || wordEnd(text, 4, 9) : text.length > 140 ? clauseEnd(text, 50) || wordEnd(text, 14, 24) : 0;
-        const at = end && clause ? Math.min(end, clause) : end || clause;
+        const end = sentenceEnd(text), most = said ? Math.min(150, Math.max(30, (said - pace * (said - opening)) / pace)) : 0;
+        let at = end;
+        if (!said) { const clause = clauseEnd(text, 9) || wordEnd(text, 3, 9); at = end && clause ? Math.min(end, clause) : end || clause; }
+        // A word or two too long is better than a word or two left over.
+        else if ((end || text.length) > most + TAIL) { at = clauseEnd(text, 16) || wordEnd(text, 5, Math.max(6, most / 5)); if (end && end - at < TAIL) at = end; }
         if (!at) return;
         cut(at);
       }

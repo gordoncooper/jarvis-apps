@@ -164,7 +164,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
       whole.to[CREST] = 0.5; whole.to[WRAP] = 0.65;
     },
     // An ear trumpet: wrapped more than once round, so that one edge folds over the other, its mouth to you and its
-    // throat dark. It leans in, and never closes to a flat fan, which would look like a well-known petrol sign.
+    // throat dark. It leans in, and never opens to a flat fan: from across a room that reads as a badge, not as an ear.
     hearing() {
       for (let j = 0; j < RINGS; j++) {
         wide.to[j] = SHUT + foot(UP[j], 0.24) + 0.06 * ease(0.1, 0.4, UP[j]) + 0.10 * ease(0.4, 0.6, UP[j]) + 0.86 * flare(UP[j], 0.36, 1.7);

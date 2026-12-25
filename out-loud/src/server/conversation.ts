@@ -111,7 +111,7 @@ export function createConversation({ voice, model, tools, send, waits = { still:
         send({ t: "piece", id, n, text }, sound);
         if (n === 0) send({ t: "timing", id, ...timing, sound: since() });
       });
-    });
+    }, voice?.pace);
     // The answer may be that this wasn't for it. That is one word in brackets, so look before anything is said.
     const write = (text: string) => {
       if (passed === null) {
@@ -154,7 +154,7 @@ export function createConversation({ voice, model, tools, send, waits = { still:
         }
       }
       if (passed === null && lead) { passed = false; pieces.push(lead); }
-      if (passed) { forget(id); send({ t: "pass", id }); return; }
+      if (passed) { send({ t: "pass", id }); does.drop({ id }); return; }
       pieces.end();
       if (!count) line(id, "again");
     } catch (error) {
