@@ -1,0 +1,96 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: switchboard
+spec:
+  replicas: 1
+  # Two at once would be two queues, each giving out every slot.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: switchboard
+  template:
+    metadata:
+      labels:
+        app: switchboard
+    spec:
+      priorityClassName: hosted-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: switchboard
+          # oven/bun 1.5.0-slim: runs server.ts as it is.
+          image: docker.io/oven/bun@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: ["bun", "/app/server.ts"]
+          env:
+            - name: MODEL
+              value: "${need_model:=model.invalid}"
+          ports:
+            - name: page
+              containerPort: 8080
+            - name: chat
+              containerPort: 8081
+            - name: background
+              containerPort: 8082
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # Its own health, not the model's: with the model down it still runs, and says so.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: page
+            periodSeconds: 1
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: page
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: page
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 512Mi
+            # With no CPU limit of its own it gets the namespace's 100m, which stops it for up to 90 ms
+            # of each 100 once that's used up. The memory is for calls in line: they wait with their images.
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: app
+          configMap:
+            name: switchboard
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: switchboard
+spec:
+  selector:
+    app: switchboard
+  ports:
+    - name: page
+      port: 80
+      targetPort: page
+    - name: chat
+      port: 8081
+      targetPort: chat
+    - name: background
+      port: 8082
+      targetPort: background

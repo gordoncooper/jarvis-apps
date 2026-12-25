@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Switchboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23c9a45c'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%230b2426'/%3E%3Cpath d='M16 16v16' stroke='%23ff7355' stroke-width='6'/%3E%3C/svg%3E">
+<style>
+/* The board of a 1950s telephone exchange: petrol enamel, brass jacks, ivory name strips, and a
+   braided cord from each call to the line it's on. Coral cords are chats, blue ones background jobs. */
+@font-face { font-family: Jost; src: url(jost.woff2) format("woff2"); font-weight: 100 900; }
+:root {
+  color-scheme: dark;
+  --enamel: #174b50; --recess: #0e3539; --edge: #2c6a6f; --deep: #071d1f;
+  --ivory: #f5edda; --strip: #ece1c6; --ink: #1d1b16; --soft: #bcd3cf; --brass: #cfa95e;
+  --chat: #ff7355; --background: #8ed2ec; --lit: #fff2bd;
+}
+* { box-sizing: border-box; min-width: 0; margin: 0; }
+html { background: #113d41; }
+body {
+  min-height: 100vh; color: var(--ivory); font: 400 17px/1.4 Jost, "Century Gothic", Futura, system-ui, sans-serif;
+  background: radial-gradient(120% 70% at 50% 0, #1f5d62, var(--enamel) 60%, #113d41) fixed; font-variant-numeric: tabular-nums;
+}
+main { position: relative; max-width: 1180px; margin: auto; padding: 20px clamp(16px, 4vw, 48px) 48px; }
+header { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; justify-content: space-between; }
+h1 { font-size: 21px; font-weight: 600; padding: 2px 14px 3px; border-radius: 4px; color: var(--ink); background: var(--brass); box-shadow: inset 0 1px #ffe9b8, 0 1px 2px #0008; }
+#model { display: flex; gap: 10px; align-items: center; color: var(--soft); overflow-wrap: anywhere; }
+.lamp { flex: none; width: 15px; height: 15px; border-radius: 50%; background: #55706d; box-shadow: 0 0 0 3px var(--deep), 0 0 0 4px var(--brass); }
+.ready .lamp { background: #a8f0b4; } .down .lamp { background: #ff4a36; box-shadow: 0 0 0 3px var(--deep), 0 0 0 4px var(--brass), 0 0 16px 6px #ff4a3688; }
+.loading .lamp, .waiting .lamp { background: var(--lit); box-shadow: 0 0 0 3px var(--deep), 0 0 0 4px var(--brass), 0 0 14px 5px #fff2bd77; animation: blink 1.6s ease-in-out infinite; }
+@keyframes blink { 50% { background: #a89b68; box-shadow: 0 0 0 3px var(--deep), 0 0 0 4px var(--brass); } }
+
+.top { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px 48px; align-items: center; margin: clamp(20px, 4vw, 44px) 0 clamp(20px, 3vw, 36px); }
+#now { font-size: clamp(28px, 4.6vw, 50px); font-weight: 500; line-height: 1.08; text-wrap: balance; }
+#meter { width: 100%; display: block; }
+#needle { transform-origin: 130px 126px; transition: transform 0.9s cubic-bezier(0.3, 1.5, 0.5, 1); }
+
+#lines { list-style: none; padding: 16px 12px 26px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px clamp(12px, 5vw, 64px); border: 1px solid var(--edge); border-radius: 10px; box-shadow: inset 0 3px 10px #0007;
+  --screw: radial-gradient(circle 5px, #7d6230 0 1px, var(--brass) 1.5px 4px, #0000 5px); background: var(--screw) 8px 8px / 16px 16px no-repeat, var(--screw) calc(100% - 8px) 8px / 16px 16px no-repeat,
+  var(--screw) 8px calc(100% - 8px) / 16px 16px no-repeat, var(--screw) calc(100% - 8px) calc(100% - 8px) / 16px 16px no-repeat, var(--recess); }
+#lines li { width: 104px; text-align: center; line-height: 1.2; }
+#lines small { display: block; font-size: 14px; color: var(--soft); }
+.jack { display: block; width: clamp(48px, 5vw, 60px); aspect-ratio: 1; margin: 12px auto 0; border-radius: 50%; background: radial-gradient(circle, #020a0b 0 32%, #7d6230 33% 38%, #f3d894 44%, var(--brass) 56%, #8b6c34 69%); box-shadow: 0 2px 4px #0009; }
+.kept .jack { outline: 3px dashed var(--chat); outline-offset: 4px; }
+
+.lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; margin-top: 84px; }
+.lane { display: grid; grid-template-rows: auto 1fr auto; padding-left: 46px; }
+.chat { --cord: var(--chat); } .background { --cord: var(--background); }
+h2 { display: flex; align-items: baseline; gap: 12px; font-size: 27px; font-weight: 600; line-height: 1.1; color: var(--cord); }
+h2 small { font-size: 16px; font-weight: 400; color: var(--soft); }
+.calls { list-style: none; padding: 14px 0 28px; display: grid; gap: 12px; align-content: start; }
+.call { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 12px; align-items: center; padding: 9px 14px 10px 12px; color: var(--ink); background: linear-gradient(#fbf5e6, var(--strip)); border-radius: 3px; box-shadow: 0 2px 5px #0007; }
+.call b { font-weight: 600; font-size: 19px; line-height: 1.2; overflow-wrap: anywhere; }
+.call .time { font-size: 27px; font-weight: 500; line-height: 1; }
+.call p { grid-column: 2 / -1; font-size: 16px; line-height: 1.3; }
+.call .from { color: #5b5443; font-size: 15px; }
+.eyelet { width: 17px; height: 17px; border-radius: 50%; background: radial-gradient(circle, var(--deep) 0 34%, var(--cord) 40%); box-shadow: 0 0 0 1px #0006; }
+.waiting { background: none; color: var(--ivory); box-shadow: inset 0 0 0 1px var(--edge); }
+.waiting .from { color: var(--soft); } .waiting .lamp { width: 13px; height: 13px; margin: 0 2px; }
+.none { color: var(--soft); padding: 4px 0; }
+
+.use { display: flex; flex-wrap: wrap; gap: 14px 22px; padding-top: 16px; border-top: 1px solid var(--edge); }
+.use dt { font-size: 15px; color: var(--soft); }
+.use dd { display: flex; gap: 2px; margin-top: 3px; }
+.use dd i { font-style: normal; font-size: 21px; line-height: 27px; padding: 0 5px; border-radius: 2px; background: linear-gradient(#000, #2c2c2a 48%, #111 52%, #000); }
+.use dd span { padding: 0 2px; line-height: 27px; }
+footer { margin-top: 28px; font-size: 15px; color: var(--soft); padding-left: 46px; }
+#cords { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 5px 4px #0007); }
+#cords path { fill: none; stroke-linecap: round; }
+
+@media (max-width: 760px) {
+  .top { grid-template-columns: minmax(0, 1fr); } #meter { max-width: 230px; margin: auto; }
+  .lanes { grid-template-columns: minmax(0, 1fr); gap: 34px; margin-top: 72px; } .lane, footer { padding-left: 38px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Switchboard</h1><p id="model"><i class="lamp"></i><span>Looking for the model</span></p></header>
+  <div class="top">
+    <p id="now" role="status">Connecting</p>
+    <svg id="meter" viewBox="0 0 260 176" aria-hidden="true">
+      <path d="M8 138a122 122 0 0 1 244 0z" fill="#f5edda" stroke="#cfa95e" stroke-width="5"/>
+      <g id="scale" font-size="16" fill="#1d1b16" text-anchor="middle"></g>
+      <g id="needle"><path d="M130 124V26" stroke="#d1351b" stroke-width="3.5" stroke-linecap="round"/></g>
+      <circle cx="130" cy="126" r="9" fill="#1d1b16"/>
+      <text id="rate" x="130" y="166" font-size="21" font-weight="500" fill="#f5edda" text-anchor="middle"></text>
+    </svg>
+  </div>
+  <ul id="lines" aria-label="Lines"></ul>
+  <div class="lanes">
+    <section class="lane chat"><h2>Chat <small>goes first</small></h2><ol class="calls"></ol><dl class="use"></dl></section>
+    <section class="lane background"><h2>Background <small>gives way to chats</small></h2><ol class="calls"></ol><dl class="use"></dl></section>
+  </div>
+  <footer id="since"></footer>
+  <svg id="cords" aria-hidden="true"></svg>
+</main>
+<script type="module">
+const $ = (query) => document.querySelector(query);
+const LANES = ["chat", "background"];
+const html = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const n = (count, one) => `${count === 1 ? "a" : count} ${one}${count === 1 ? "" : "s"}`;
+const Say = (text) => text[0].toUpperCase() + text.slice(1);
+const clock = (ms) => {
+  const s = Math.max(0, Math.round(ms / 1000)), two = (x) => String(x).padStart(2, "0");
+  return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+};
+const rate = (call, now) => (call.tokens > 1 && now > call.firstToken ? ((call.tokens - 1) * 1000) / (now - call.firstToken) : 0);
+
+// In words
+
+function sentence({ model, running, waiting, slots }) {
+  if (model.state === "down") return "The model can't be reached.";
+  if (model.state === "loading") return "The model is loading.";
+  const chats = running.filter((call) => call.lane === "chat").length;
+  const on = [chats && n(chats, "chat"), running.length - chats && n(running.length - chats, "background job")].filter(Boolean);
+  const inLine = [waiting.chat.length && n(waiting.chat.length, "chat"), waiting.background.length && n(waiting.background.length, "background job")].filter(Boolean);
+  const count = waiting.chat.length + waiting.background.length, waits = count === 1 ? "waits" : "wait";
+  if (!on.length && !count) return "All quiet.";
+  // "2 more wait" when they're the same kind as the one being answered
+  const same = on.length === 1 && inLine.length === 1 && (chats > 0) === waiting.chat.length > 0;
+  const line = same ? `${count === 1 ? "One" : count} more ${waits}.` : inLine.length ? `${Say(inLine.join(" and "))} ${waits}.` : "";
+  return `${on.length ? `Answering ${on.join(" and ")}.` : ""} ${line}`.trim();
+}
+
+function why(call, place, state) {
+  const { running, waiting, kept } = state;
+  const chats = running.some((other) => other.lane === "chat") || waiting.chat.length;
+  const reason = call.lane === "chat" ? "Every line is on another chat." : chats ? "Chats go first." : kept ? "A line is kept a moment for the next chat." : "Every line is taken.";
+  const again = call.gaveWay ? ` Gave way ${["", "once", "twice"][call.gaveWay] ?? `${call.gaveWay} times`}, and will run again.` : "";
+  return `${place ? `Number ${place + 1} in line.` : `Next in line. ${reason}`}${again}`;
+}
+
+function doing(call, now) {
+  if (!call.streams) return call.lane === "chat" ? "Working. This caller gets its answer in one piece." : "Working. Its answer is held until it's whole.";
+  if (!call.tokens) return "Reading the prompt.";
+  const speed = rate(call, now).toFixed(0);
+  return `${call.tokens.toLocaleString()} tokens${speed > 0 ? `, ${speed} a second` : ""}.${call.lane === "chat" ? "" : " Held until it's whole."}`;
+}
+
+function who(call) {
+  const size = call.bytes < 1e6 ? `${Math.ceil(call.bytes / 1000)} KB` : `${(call.bytes / 1e6).toFixed(1)} MB`;
+  const what = call.path.endsWith("/chat/completions") ? "" : ` to ${call.path}`;
+  return `${size}${what} from ${call.address.replace("::ffff:", "")}`;
+}
+
+// The board
+
+const onLine = []; // which call each line shows: a call keeps its line for as long as it runs
+
+function card(call, place, state) {
+  const { now } = state, on = call.started > 0;
+  return `<li class="call ${on ? "on" : "waiting"}" data-id="${call.id}" style="view-transition-name: call-${call.id}">
+    <i class="${on ? "eyelet" : "lamp"}"></i><b>${html(call.client || "A caller with no name").replace("/", "/<wbr>")}</b><span class="time">${clock(now - (on ? call.started : call.arrived))}</span>
+    <p>${on ? doing(call, now) : why(call, place, state)}</p><p class="from">${html(who(call))}</p></li>`;
+}
+
+function used({ answered, hungUp, gaveWay, tokens, busyMs }, lane, { running, now }) {
+  const ms = running.filter((call) => call.lane === lane).reduce((sum, call) => sum + now - call.started, busyMs);
+  const reels = (count, places) => [...String(count).padStart(places, "0")].map((digit) => `<i>${digit}</i>`).join("");
+  const time = `${reels(Math.floor(ms / 3600000), 2)}<span>h</span>${reels(Math.floor(ms / 60000) % 60, 2)}<span>m</span>`;
+  const rows = [["Answered", reels(answered, 4)], ["Tokens", reels(tokens, 7)], ["Time on a line", time]];
+  if (lane === "background") rows.push(["Gave way", reels(gaveWay, 4)]);
+  rows.push(["Hung up", reels(hungUp, 3)]);
+  return rows.map(([name, value]) => `<div><dt>${name}</dt><dd>${value}</dd></div>`).join("");
+}
+
+function set(element, markup) {
+  if (element.shown !== markup) element.innerHTML = element.shown = markup;
+}
+
+function draw(state) {
+  const { model, slots, kept, running, waiting, use, since, now } = state;
+  for (let i = 0; i < onLine.length; i++) if (!running.some((call) => call.id === onLine[i])) onLine[i] = 0;
+  for (const call of running) if (!onLine.includes(call.id)) onLine[(onLine.findIndex((id) => !id) + 1 || onLine.length + 1) - 1] = call.id;
+  onLine.length = Math.max(slots, onLine.findLastIndex((id) => id) + 1);
+
+  $("#model").className = model.state;
+  const name = html(model.name.split("/").pop());
+  set($("#model span"), { ready: `${name || "The model"} is ready`, loading: "Callers are told to try again soon", down: "Callers are told so, and Switchboard keeps looking" }[model.state]);
+  set($("#now"), sentence(state));
+
+  const free = [...onLine.keys()].filter((i) => !onLine[i]);
+  set($("#lines"), [...onLine].map((id, i) => {
+    const isKept = free.indexOf(i) >= 0 && free.indexOf(i) < kept;
+    return `<li class="${isKept ? "kept" : ""}">Line ${i + 1}<small>${id ? "in use" : isKept ? "kept for a chat" : "free"}</small><i class="jack"></i></li>`;
+  }).join(""));
+
+  for (const lane of LANES) {
+    const calls = [...running.filter((call) => call.lane === lane).map((call) => card(call, 0, state)), ...waiting[lane].map((call, place) => card(call, place, state))];
+    set($(`.${lane} .calls`), calls.join("") || `<li class="none">Nobody on this lane.</li>`);
+    set($(`.${lane} .use`), used(use[lane], lane, state));
+  }
+  set($("#since"), `Counted since Switchboard started, ${new Date(since).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" })}.`);
+
+  const speed = running.reduce((sum, call) => sum + rate(call, now), 0);
+  const full = [40, 100, 200, 400, 1000, 4000].find((top) => speed <= top) ?? 20000;
+  $("#rate").textContent = `${speed.toFixed(0)} tokens a second`;
+  $("#needle").style.transform = `rotate(${-80 + 160 * Math.min(1, speed / full)}deg)`;
+  set($("#scale"), [0, 1, 2, 3, 4].map((step) => {
+    const turn = ((-80 + 40 * step) * Math.PI) / 180, at = (r) => `${(130 + r * Math.sin(turn)).toFixed(1)} ${(126 - r * Math.cos(turn)).toFixed(1)}`;
+    const [x, y] = at(76).split(" ");
+    return `<path d="M${at(94)}L${at(106)}" stroke="#1d1b16" stroke-width="2.5"/><text x="${x}" y="${+y + 5}">${(full * step) / 4}</text>`;
+  }).join(""));
+  cords();
+}
+
+// A cord hangs from its line's jack, down the edge of its lane, to its call.
+function cords() {
+  const board = $("main").getBoundingClientRect();
+  const jacks = document.querySelectorAll(".jack");
+  set($("#cords"), onLine.map((id, i) => {
+    const end = id && document.querySelector(`[data-id="${id}"] .eyelet`);
+    if (!end) return "";
+    const from = jacks[i].getBoundingClientRect(), to = end.getBoundingClientRect(), lane = end.closest(".lane");
+    const left = lane.getBoundingClientRect().left - board.left;
+    const x = from.left - board.left + from.width / 2, y = from.top - board.top + from.height / 2;
+    const down = left + 8 + (i % 3) * 10, ex = to.left - board.left + to.width / 2, ey = to.top - board.top + to.height / 2;
+    const color = lane.classList.contains("chat") ? ["#b8432b", "#ff7355", "#ffc0ae"] : ["#3f87a3", "#8ed2ec", "#e2f6ff"];
+    const top = $(".lanes").getBoundingClientRect().top - board.top;
+    const path = `M${x} ${y + 26}C${x} ${y + 100} ${down} ${top - 70} ${down} ${top}V${ey - 18}Q${down} ${ey} ${ex} ${ey}`;
+    return `<path d="${path}" stroke="${color[0]}" stroke-width="9"/><path d="${path}" stroke="${color[1]}" stroke-width="7"/><path d="${path}" stroke="${color[2]}" stroke-width="7" stroke-dasharray="2 7" stroke-linecap="butt"/>
+      <rect x="${x - 6}" y="${y - 7}" width="12" height="8" fill="#e8d3a0"/><rect x="${x - 9}" y="${y}" width="18" height="30" rx="5" fill="#15130f"/><rect x="${x - 6}" y="${y + 4}" width="3" height="21" rx="1.5" fill="#fff3"/>`;
+  }).join(""));
+}
+
+let shape = "";
+function show(state) {
+  const { slots, kept, running, waiting } = state;
+  const next = JSON.stringify([slots, kept, ...[running, waiting.chat, waiting.background].map((calls) => calls.map((call) => call.id))]);
+  const moved = shape && shape !== next;
+  shape = next;
+  if (moved && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(() => draw(state));
+  else draw(state);
+}
+addEventListener("resize", cords);
+document.fonts.ready.then(cords);
+
+// A busy day with nothing behind it: ?source=sample runs the queue's rules on made-up callers.
+
+function sample() {
+  const slots = 2, since = Date.now() - 9.4 * 3600000;
+  const use = { chat: { answered: 412, hungUp: 9, gaveWay: 0, tokens: 186240, busyMs: 6420000 }, background: { answered: 1287, hungUp: 3, gaveWay: 64, tokens: 1904416, busyMs: 41250000 } };
+  const running = [], waiting = { chat: [], background: [] }, keptUntil = [];
+  let id = 1700, nextChat = 0, nextJob = 0;
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  const add = (lane, now, more = {}) => waiting[lane].push({
+    id: ++id, lane, arrived: now, started: 0, firstToken: 0, tokens: 0, gaveWay: 0, path: "/v1/chat/completions", streams: Math.random() < 0.85,
+    client: pick(lane === "chat" ? ["my-chat/2.1", "OpenAI/JS", "my-kitchen-tablet/1.0"] : ["my-jobs/1.4", "OpenAI/Python", "my-diary/0.9"]),
+    address: `10.0.${lane === "chat" ? 1 : 2}.${pick([14, 23, 31])}`, bytes: Math.random() * 90000 + 2000, need: lane === "chat" ? 150 + Math.random() * 450 : 700 + Math.random() * 1500, speed: 34 + Math.random() * 9, ...more,
+  });
+  const start = Date.now();
+  add("background", start - 74000, { client: "my-jobs/1.4", streams: true, bytes: 84200, need: 2600 });
+  add("chat", start - 11000, { client: "my-chat/2.1", streams: true, bytes: 18400, need: 800 });
+  add("background", start - 52000, { client: "my-diary/0.9", gaveWay: 2, streams: true });
+  add("background", start - 31000, { client: "OpenAI/Python", path: "/v1/completions", bytes: 2310000 });
+  for (const [lane, ago] of [["background", 42000], ["chat", 9500]]) {
+    const call = waiting[lane].shift();
+    running.push(Object.assign(call, { started: start - ago, firstToken: start - ago + 1500, tokens: Math.round(((ago - 1500) / 1000) * call.speed) }));
+  }
+  nextChat = start + 7000, nextJob = start + 16000;
+  return () => {
+    const now = Date.now();
+    if (now > nextChat) add("chat", now), (nextChat = now + 5000 + Math.random() * 14000);
+    if (now > nextJob && waiting.background.length < 4) add("background", now), (nextJob = now + 12000 + Math.random() * 14000);
+    for (const call of [...running]) {
+      const age = now - call.started - 1200;
+      if (age > 0) call.firstToken ||= now, (call.tokens = call.streams ? Math.round((age / 1000) * call.speed) : 0);
+      if ((age / 1000) * call.speed < call.need) continue;
+      running.splice(running.indexOf(call), 1);
+      use[call.lane].answered++, (use[call.lane].tokens += Math.round(call.need)), (use[call.lane].busyMs += now - call.started);
+      if (call.lane === "chat") keptUntil.push(now + 5000);
+    }
+    while (keptUntil[0] < now) keptUntil.shift();
+    for (;;) {
+      const lane = waiting.chat.length ? "chat" : "background";
+      if (!waiting[lane].length) break;
+      if (running.length + (lane === "chat" ? 0 : keptUntil.length) < slots) {
+        if (lane === "chat") keptUntil.shift();
+        running.push(Object.assign(waiting[lane].shift(), { started: now }));
+        continue;
+      }
+      const job = lane === "chat" && running.findLast((call) => call.lane === "background");
+      if (!job) break;
+      running.splice(running.indexOf(job), 1);
+      use.background.gaveWay++, (use.background.busyMs += now - job.started);
+      waiting.background.unshift(Object.assign(job, { started: 0, firstToken: 0, tokens: 0, gaveWay: job.gaveWay + 1 }));
+    }
+    return structuredClone({ now, since, model: { state: "ready", name: "my-model" }, slots, kept: keptUntil.length, running, waiting, use });
+  };
+}
+
+const read = new URLSearchParams(location.search).get("source") === "sample" ? sample() : () => fetch("state").then((res) => res.json());
+
+for (;;) {
+  if (!document.hidden)
+    try {
+      show(await read());
+    } catch {
+      set($("#now"), "Switchboard isn't answering this page.");
+      set($("#model span"), "What's below is the last it said");
+      $("#model").className = "down";
+    }
+  await new Promise((go) => setTimeout(go, 1000));
+}
+</script>
+</body>
+</html>

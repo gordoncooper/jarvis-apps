@@ -1,0 +1,65 @@
+# switchboard
+
+One queue in front of your cluster's language model, so a person chatting never waits behind a background job. `llama-server` has slots but no priority: whoever asks first is answered first. Switchboard stands between it and your apps, answers chats first, and has a background job step aside when a chat finds every slot taken.
+
+![The board: two lines in use, a chat's cord and a background job's, and two jobs in line](board.webp)
+
+## Put it in, and take it out
+
+An app's lane is the port the env provides it. No app changes, and none has to say who it is:
+
+```yaml
+apps:
+  llama-cpp:
+    version: v0.1.1
+    # as before
+  switchboard:
+    version: v0.1.0
+    grants:
+      - provide model llama-cpp:api
+  my-chat:
+    grants:
+      - provide model switchboard:chat          # goes first
+  my-jobs:
+    grants:
+      - provide model switchboard:background    # gives way to chats
+```
+
+To take it out again, an app's one line goes back to `provide model llama-cpp:api`.
+
+`https://switchboard.apps.<dns suffix>` shows who is on the line, who waits and why. A line is one of the model server's slots.
+
+## The rules
+
+1. As many calls run at once as the model server has slots (`total_slots` from its `/props`, else one).
+2. A free slot goes to the first in line, and the chat line goes first.
+3. When a chat finds every slot taken, the newest background job gives way: it is stopped, goes back to the front of its line, and later runs again from its start.
+4. A slot that a chat leaves is kept for the next chat for five seconds, so a chat that calls tools doesn't stop a background job at every step.
+5. A caller that hangs up stops its call.
+
+Only what takes a slot waits. `/v1/models`, `/props`, `/health` and the rest go straight through.
+
+## What a caller notices
+
+- **On `chat`, nothing.** The answer passes through as it comes: tool calls, reasoning, images, errors.
+- **On `background`, the answer comes all at once,** when it's whole. Until then a streaming caller gets a comment line every 15 seconds, as `llama-server` sends while it reads a long prompt. A caller that gives up when no token has come for some time needs that time set above its longest wait.
+- **The model loading or refusing** reaches the caller as the model's own answer. If a background caller has had its first comment by then, it comes as an `error` event. With no model to reach, Switchboard answers 503 in the same shape.
+- **Switchboard restarting** loses the queue and nothing else: each caller's connection drops, and it asks again.
+
+## Limits
+
+- A background job needs a gap as long as itself. On a day of constant chats a long one starts over many times; the page counts them.
+- `llama-server` looks for a closed connection once a second and between batches, so a chat that makes a job give way can wait about that long. A streaming job stops at once.
+- A call counts as one slot, even one that asks for several answers (`n`, or a list of prompts) and takes a slot for each. `llama-server` finishes embeddings and reranking even after their caller has gone, so a chat waits for those.
+- An API key set on `llama-server` closes `/props` to Switchboard, which then runs one call at a time.
+- No WebSocket (`/v1/realtime`). `X-Conversation-Id` isn't passed on: with it, `llama-server` keeps a call's slot after its connection closes.
+- No login. The page shows each caller's name for itself, its address and the size of what it sent, never what was asked or answered.
+
+## Developing
+
+`deploy/server.ts` and `deploy/page.html` ship as they are. Open `deploy/page.html?source=sample` for a busy day with nothing behind it.
+
+```bash
+bun test switchboard                       # the queue, against a stand-in model
+bun switchboard/test/page.ts /tmp/shots    # the page in a headless browser; needs Playwright
+```
