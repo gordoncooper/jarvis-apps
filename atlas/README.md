@@ -5,7 +5,7 @@
 ## Behaviour
 
 - **Web:** Serves the prebuilt Atlas UI at `https://atlas.apps.<dns suffix>` with self-hosted fonts and meshopt-compressed 3D models (`app.tar.gz` + `models.tar.gz`, including `drop-ins/catalog.json` for extensible drop-in hardware models such as `minipc-1`, `switch-8x2g5`, `switch-8p`, and future contributor models like `minipc-2`).
-- **What needs attention:** The status at the top opens it; Floor and Network mark it where it is. Symptoms are folded into their cause, so a pod that fails its probe is one line with the hostnames and Services it takes down and the `kubectl` command to run first. An app whose grants and app file differ is there too: a grant its file does not ask for, or a need, a GPU or a `risky` item it asks for and does not have. So is silence: Flux Kustomizations nobody has checked for three of their own intervals. What someone paused is not a problem; Health lists it.
+- **What needs attention:** The status at the top opens it; Floor and Network mark it where it is. Symptoms are folded into their cause, so a pod that fails its probe is one line with the hostnames and Services it takes down and the `kubectl` command to run first. An app whose grants and app file differ is there too: a grant its file does not ask for, or a need, a GPU or a `risky` item it asks for and does not have. So is silence: Flux Kustomizations nobody has checked for three of their own intervals. What someone paused is not a problem; Health lists it. Nor is what is over: a Warning event whose object is gone, finished or Ready since, or that has not come again for half an hour, and restarts that stopped more than an hour ago (a pod's card keeps the count and when the last one was).
 - **What each lens lists:** On Network, the lines under a lens's description are what it can list, with counts: DNS has its zones, ports and hostnames, Exposure its published ports. A line opens that list beside the world; so does the lens's number key, pressed again.
 - **If this goes offline:** A node, app, Service or pod that is fine says in one line what would stop without it. Open it for the names: what stops, which apps lose something they need, and what another copy carries on, lit up in the world. It does not guess whether an app copes, or whether something would start again elsewhere.
 - **What it says about a cluster:** Every name, path and finding is read from the cluster's own objects: owners, endpoints, routes, addresses, policies, webhook targets, and what Jarvis apps declare. Nothing explains how a product behaves, and nothing is found by a product's name except k3s's own `coredns` ConfigMap (the DNS zones), so it holds for whatever a cluster runs. Where no object says something, Atlas says nothing.
@@ -26,7 +26,7 @@ Enable `cluster-read` under `features` in `values/switches.yaml`, then add `atla
 ```yaml
 apps:
   atlas:
-    version: v0.5.0
+    version: v0.5.1
     grants:
       - provide cluster cluster-read:http
 ```
