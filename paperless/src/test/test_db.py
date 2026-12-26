@@ -1,6 +1,6 @@
 """db.py on a made-up database: what it does for each way one can break, and after a start that was cut off anywhere.
 
-pytest paperless/test, with Python 3.12 or later on Linux.
+pytest paperless/src/test, with Python 3.12 or later on Linux.
 """
 
 import os
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parents[1] / "deploy" / "db.py"
+SCRIPT = Path(__file__).parents[2] / "deploy" / "db.py"
 OLD, YOUNG = 100, 0.5  # hours
 
 
