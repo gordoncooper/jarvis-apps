@@ -1,0 +1,237 @@
+// The page: starts everything with one tap, shows the words, and offers typing, holding and reading to whoever needs it.
+import { createEar } from './ear.js';
+import { LINES } from './lines.js';
+import { createLink } from './link.js';
+import { createSample } from './sample.js';
+import { createStage } from './stage.js';
+import { createTalk } from './talk.js';
+
+const $ = id => document.getElementById(id), body = document.body, query = new URLSearchParams(location.search);
+const sampling = query.get('source') === 'sample';
+const LINGER = 9000;                              // how long the last words stay
+
+// Small choices, for this device only.
+const keep = { get(key) { try { return localStorage.getItem(key); } catch { return null; } }, set(key, value) { try { localStorage.setItem(key, value); } catch { /* not kept, then */ } } };
+let captions = keep.get('captions') !== 'off', silent = keep.get('sound') === 'off', mode = keep.get('mode') ?? 'open';
+$('caption').checked = captions;
+
+let audio = null, talk = null, ear = null, sample = null, needs = null, lost = 0;
+let canHear = false, granted = false;              // whether there's a microphone now, and whether there has been one
+// Before the tap there is only the figure, resting.
+const still = { state: 'asleep', user: 0, voice: 0 };
+const stage = createStage($('figure'), () => talk?.now ?? still);
+const recording = async name => (await fetch(`sound/${name}.mp3`)).arrayBuffer();
+const fetched = Object.keys(LINES).map(name => [name, recording(name).catch(() => null)]);
+
+// ---- starting
+
+async function start() {
+  body.dataset.started = 'yes';
+  audio = new (window.AudioContext ?? window.webkitAudioContext)({ latencyHint: 'interactive' });
+  void audio.resume();                            // inside the tap, or a phone stays silent
+  const clips = {};
+  await Promise.all(fetched.map(async ([name, early]) => { try { clips[name] = await audio.decodeAudioData(await early ?? await recording(name)); } catch { /* shown, then, not said */ } }));
+  if (sampling) sample = await createSample({ audio, onMessage: receive });
+  const link = sample ?? createLink(receive, online);
+  talk = createTalk({ audio, link, clips, doze: Number(query.get('doze')) * 1000 || undefined });
+  if (sampling) mode = 'open';                    // nobody holds anything in a recording
+  talk.quieten(silent); setMode(mode, false); settle();
+  setInterval(() => talk.tick(), 100);
+  stayAwake();
+  if (sample) { talk.line(true); sample.start(talk); } else link.start(talk.greeting);
+  for (let attempt = 0; !ear; attempt++) {
+    try { ear = await createEar(audio, talk.bus, frame => talk.frame(frame), () => { if (!document.hidden) void listen(); }, attempt); } catch (error) {
+      // Its own files didn't come: that's the line, not the microphone.
+      console.warn('no ear yet:', error.message ?? error.type); await sleep(2000);
+    }
+  }
+  if (sample) { sample.person.connect(audio.destination); ear.from(sample.person); canHear = true; settle(); } else await listen();
+  // It says it's listening once that's true, unless they've already begun. What's missing is said by receive().
+  while (!needs) await sleep(50);
+  if (needs.model === 'ok' && !talk.now.deaf && !talk.log.some(({ asked }) => asked)) talk.hello();
+  if (sample) void sample.play();
+}
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// Opens the microphone, at the start and whenever it was lost.
+async function listen() {
+  const before = canHear;
+  if (navigator.audioSession) navigator.audioSession.type = 'play-and-record';
+  try {
+    const clean = await ear.open();
+    canHear = granted = true;
+    if (document.hidden) ear.close();
+    if (!clean && mode === 'open') { setMode('hold', false); talk.say('echo'); }
+  } catch (error) {
+    console.warn('no microphone:', error.name);
+    canHear = false;
+    if ((before || !granted) && !(needs && needs.voice !== 'ok')) talk.say('nomic');
+    // One that was unplugged, or that another app holds, may come back.
+    if (granted) setTimeout(() => { if (!canHear && !document.hidden) void listen(); }, 5000);
+  }
+  settle();
+}
+function receive(message) {
+  talk.receive(message);
+  if (message.t !== 'needs') return;
+  const before = needs; needs = message.needs;
+  settle();
+  // An answer on its way finds out for itself what's missing, and a page nobody sees says nothing.
+  if (document.hidden || talk.now.floor !== 'free') return;
+  const worse = key => needs[key] !== 'ok' && before?.[key] !== needs[key];
+  if (worse('voice')) talk.say('neither'); else if (worse('model')) talk.say(needs.model === 'waking' ? 'waking' : 'nomodel');
+}
+function online(up) {
+  talk.line(up);
+  clearTimeout(lost);
+  const say = () => { if (talk.now.floor === 'sounding') lost = setTimeout(say, 500); else if (!document.hidden) talk.say('lost'); };
+  if (!up) lost = setTimeout(say, 2500);
+}
+// It listens only while there's a microphone, somewhere to send what it hears, and someone looking.
+function settle() {
+  talk.deafen(!canHear || document.hidden || Boolean(needs && needs.voice !== 'ok'));
+  $('mic').hidden = !canHear;
+}
+
+async function stayAwake() { try { await navigator.wakeLock?.request('screen'); } catch { /* it dims, then */ } }
+document.addEventListener('visibilitychange', () => {
+  if (!talk) return;
+  settle();
+  if (document.hidden) { if (!sample) { talk.hush(); ear?.close(); } return; }
+  void audio.resume(); void stayAwake(); talk.wake();
+  if (granted && !sample) void listen();
+});
+
+// ---- touching, holding, typing
+
+let pressed = 0, finger = null;
+const holds = () => talk && canHear;
+const tapped = () => { if (talk.now.asleep) talk.wake(); else if (talk.now.floor !== 'free' && !sample) talk.hush(); };
+$('touch').addEventListener('pointerdown', event => {
+  if (!talk || pressed) return;
+  // After a call or a lock the first touch only brings the sound back.
+  if (audio.state !== 'running') { void audio.resume(); return; }
+  finger = event.pointerId; $('touch').setPointerCapture(finger);
+  pressed = performance.now();
+  // Held, it listens for as long as it's held. A tap is something else, unless holding is how one talks here.
+  if (holds() && talk.now.mode === 'hold') talk.press(); else setTimeout(() => { if (pressed && holds() && performance.now() - pressed > 240) talk.press(); }, 250);
+});
+const letGo = event => {
+  if (!pressed || (event.pointerId ?? finger) !== finger) return;
+  const tap = performance.now() - pressed < 240; pressed = 0;
+  talk.release();
+  if (tap) tapped();
+};
+for (const end of ['pointerup', 'pointercancel']) $('touch').addEventListener(end, letGo);
+$('touch').addEventListener('contextmenu', event => event.preventDefault());
+// The first tap, and later the ones that are no touch: Enter, or a screen reader's.
+$('touch').addEventListener('click', event => { if (!audio) { void start(); return; } void audio.resume(); if (talk && !event.detail) tapped(); });
+addEventListener('keydown', event => {
+  if (!talk || event.target.matches('input, dialog *') || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.code === 'Space') { if (event.target.matches('button:not(#touch)')) return; event.preventDefault(); if (audio.state !== 'running') void audio.resume(); else if (!event.repeat && holds()) talk.press(); }
+  else if (event.key === 'Escape') { if ($('type').hidden) talk.hush(); else type(false); }
+  else if (event.key.length === 1 && !event.repeat) type(true);
+});
+addEventListener('keyup', event => { if (event.code === 'Space') talk?.release(); });
+addEventListener('blur', event => { if (event.target === window) { letGo({}); talk?.release(); } });
+
+function type(open) {
+  $('type').hidden = !open; body.classList.toggle('typing', open); $('typing').setAttribute('aria-expanded', open);
+  if (open) $('line').focus(); else { $('line').blur(); $('touch').focus({ preventScroll: true }); }
+}
+$('typing').addEventListener('click', () => type(true));
+$('line').addEventListener('keydown', event => { if (event.key === 'Escape') type(false); });
+$('line').addEventListener('blur', () => setTimeout(() => { if (!$('line').value && !$('type').contains(document.activeElement)) type(false); }, 150));
+$('type').addEventListener('submit', event => {
+  event.preventDefault();
+  const text = $('line').value.trim();
+  if (text) { $('line').value = ''; void audio.resume(); talk.type(text); }
+});
+
+function setMode(how, remember = true) {
+  mode = how; talk?.mode(how); if (remember) keep.set('mode', how);
+  $('mic').textContent = how === 'open' ? 'Listening' : 'Hold to talk'; $('mic').setAttribute('aria-pressed', how === 'open');
+}
+function setSound(off, remember = true) {
+  silent = off; talk?.quieten(off); if (remember) keep.set('sound', off ? 'off' : 'on');
+  $('sound').setAttribute('aria-pressed', !off);
+}
+// The button that says "Hold to talk" can be held too. A tap on it changes the way of talking.
+let heldAt = 0;
+$('mic').addEventListener('pointerdown', event => { heldAt = 0; if (mode !== 'hold' || !holds()) return; heldAt = performance.now(); $('mic').setPointerCapture(event.pointerId); void audio.resume(); talk.press(); });
+for (const end of ['pointerup', 'pointercancel']) $('mic').addEventListener(end, () => { if (heldAt) talk.release(); });
+$('mic').addEventListener('contextmenu', event => event.preventDefault());
+$('mic').addEventListener('click', () => { if (heldAt && performance.now() - heldAt > 240) return; setMode(mode === 'open' ? 'hold' : 'open'); $('touch').focus({ preventScroll: true }); });
+$('sound').addEventListener('click', () => setSound(!silent));
+setMode(mode, false); setSound(silent, false);
+
+$('read').addEventListener('click', () => { list(); $('log').showModal(); $('lines').scrollTop = 1e6; });
+$('close').addEventListener('click', () => $('log').close());
+$('caption').addEventListener('change', event => { captions = event.target.checked; keep.set('captions', captions ? 'on' : 'off'); });
+function list() {
+  const row = (kind, text) => { const li = document.createElement('li'); li.className = kind; li.textContent = text; return li; };
+  $('lines').replaceChildren(...talk.log.flatMap(({ asked, answer }) => [asked && row('asked', asked), answer && row('answer', answer)].filter(Boolean)));
+}
+
+// ---- the words
+
+// The stretch of an answer that's on screen: a sentence or so, whichever is being said.
+function stretch(parts) {
+  let group = [], length = 0;
+  for (const part of parts) {
+    if (length && length + part.text.length > 100) { if (group.some(each => each.done < 1)) break; group = []; length = 0; }
+    group.push(part); length += part.text.length;
+  }
+  return group;
+}
+let shown = '', question = '', until = 0, unheard = false, aloud = { id: 0, parts: 0 };
+function words() {
+  const now = talk.now, said = talk.said, t = performance.now();
+  if (now.mode !== mode) setMode(now.mode, false);   // it found that it hears itself
+  body.dataset.state = now.state;
+  if (said?.parts.length) {
+    const group = stretch(said.parts), text = group.map(part => part.text).join(' ');
+    if (text !== shown) { shown = text; $('answer').replaceChildren(...text.split(/\s+/).flatMap(word => { const span = document.createElement('span'); span.textContent = word; return [span, ' ']; })); }
+    let index = 0;
+    const spans = $('answer').children;
+    for (const part of group) { const count = part.text.split(/\s+/).length, upTo = part.done >= 1 ? count : Math.ceil(part.done * count); for (let i = 0; i < count; i++, index++) spans[index]?.classList.toggle('said', i < upTo); }
+    until = t + LINGER; unheard = said.parts.some(part => !part.sound);
+    // A screen reader reads each piece as it's added, if it comes without a sound of its own.
+    if (aloud.id !== said.id) { aloud = { id: said.id, parts: 0 }; $('aloud').replaceChildren(); }
+    for (; aloud.parts < said.parts.length; aloud.parts++) if (silent || !said.parts[aloud.parts].sound) $('aloud').append(Object.assign(document.createElement('p'), { textContent: said.parts[aloud.parts].text }));
+  } else if (now.state === 'hearing' || now.state === 'thinking') { if (shown) { shown = ''; $('answer').textContent = ''; } until = t + LINGER; }
+  if (question !== talk.heard.text) { question = talk.heard.text; $('asked').textContent = question.length > 60 ? `\u2026${question.slice(-60).replace(/^\S*/, '')}` : question; }
+  // What can't be heard is shown, whether or not they want to read along.
+  const gone = t > until || !(captions || silent || unheard);
+  $('asked').classList.toggle('gone', gone); $('answer').classList.toggle('gone', gone);
+  hint(gone);
+}
+function hint(room = true) {
+  const now = talk?.now;
+  let text = '';
+  if (!talk) text = audio ? 'One moment' : 'Tap to start';
+  else if (audio.state !== 'running') text = 'Tap to go on';
+  else if (!now.online) text = talk.waiting ? 'Looking for home, then I\u2019ll ask' : 'Looking for home\u2026';
+  else if (room && now.state === 'trouble') text = needs?.model === 'waking' ? LINES.waking : LINES.nomodel;
+  else if (room && now.state === 'ready') text = !canHear || now.deaf ? 'Type to me' : now.mode === 'hold' ? 'Hold me while you talk' : talk.log.some(({ asked }) => asked) ? '' : 'Go ahead, I\u2019m listening';
+  else if (now.state === 'asleep') text = now.mode === 'hold' || now.deaf ? 'Tap me' : 'Say \u201cJarvis\u201d, or tap me';
+  if ($('hint').textContent !== text) $('hint').textContent = text;
+}
+let moved = 0;
+for (const event of ['pointermove', 'pointerdown', 'keydown', 'focusin']) addEventListener(event, () => { moved = performance.now(); }, { passive: true });
+(function show() {
+  requestAnimationFrame(show);
+  if (talk) words(); else hint();
+  body.classList.toggle('still', performance.now() - moved > 8000);
+})();
+body.dataset.started = 'no';
+
+if (query.has('timings')) {
+  $('timings').hidden = false;
+  setInterval(() => {
+    if (!talk) return;
+    const costs = [...stage.costs].sort((a, b) => a - b);
+    $('timings').textContent = ['heard you stop to first sound, ms', ...talk.timings.slice(-6).map(({ gap, over, words: text, first, piece, sound }) => `${gap}  (turn over ${over ?? '-'}, words ${text ?? '-'}, model ${first ?? '-'}, first piece ${piece ?? '-'}, voice ${sound ?? '-'})`), `figure ${costs[costs.length >> 1]?.toFixed(1)} ms, ${Math.round(stage.scale * 100)}% size`].join('\n');
+  }, 500);
+}
+if (query.has('timings') || sampling) window.jarvis = { get talk() { return talk; }, stage };

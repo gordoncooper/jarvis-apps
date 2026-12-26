@@ -1,0 +1,49 @@
+import { expect, test } from "bun:test";
+import { describe as tell, shape } from "../src/server/cluster.ts";
+import { say } from "../src/server/say.ts";
+import { CLUSTER } from "./standin.ts";
+
+const { cluster, stats } = CLUSTER;
+const ill = (name: string, waiting: string, restarts = 0) => ({
+  kind: "Pod", metadata: { namespace: `app-${name}`, name: `${name}-0`, creationTimestamp: "2026-01-01T00:00:00Z" }, spec: { nodeName: "node4" },
+  status: { phase: "Running", startTime: "2026-01-01T00:00:00Z", conditions: [{ type: "Ready", status: "False" }], containerStatuses: [{ restartCount: restarts, state: { waiting: { reason: waiting } } }] },
+});
+
+test("the whole home in a few lines", () => {
+  const text = tell(shape(cluster.items), stats);
+  expect(text).toContain("5 machines, all up."); expect(text).toContain("node3 processor 61%, memory 38%, disk 48% full");
+  expect(text).toContain("node2 (RTX 4070, 12 GB) used by model"); expect(text).toContain("node4 (RTX 3060, 12 GB) free");
+  expect(text).toContain("Nothing is failing."); expect(text).toContain("Most processor: backups 3.9 cores"); expect(text.length).toBeLessThan(900);
+});
+test("one machine, or one app, by whatever name it's heard", () => {
+  const all = shape(cluster.items);
+  expect(tell(all, stats, "Node 3")).toStartWith("node3: processor 61%"); expect(tell(all, stats, "node-two")).toStartWith("node2: "); expect(tell(all, stats, "toaster")).toContain("Nothing here is called toaster.");
+  expect(tell(all, stats, "notes")).toStartWith("notes: running, on node1."); expect(tell(all, stats, "core dns")).toStartWith("coredns: running");
+});
+test("machines go by their first name, whatever their whole one is", () => {
+  const long = (name: string) => `${name}.home.lan`, items = cluster.items.map((it: any) => it.spec?.nodeName ? { ...it, spec: { ...it.spec, nodeName: long(it.spec.nodeName) } } : it.kind === "ResourceClaim" ? { ...it, status: { allocation: { devices: { results: [{ pool: long("node2") }] } } } } : it);
+  const all = { ...stats, nodes: Object.fromEntries(Object.entries(stats.nodes).map(([name, node]) => [long(name), node])) };
+  expect(tell(shape(items), all)).toBe(tell(shape(cluster.items), stats)); expect(tell(shape(items), all, "node five")).toBe(tell(shape(cluster.items), stats, "node5")); expect(tell(shape(items), all, "node2.home.lan")).toContain("Graphics card: node2 (RTX 4070, 12 GB) used by model");
+  const twins = tell(shape([]), { nodes: { "web.one.lan": stats.nodes.node1, "web.two.lan": stats.nodes.node2, "10.0.0.7": stats.nodes.node3 } }); expect(twins).toContain("web.one.lan"); expect(twins).toContain("10.0.0.7");
+});
+test("a word for all of it is no name", () => { for (const about of ["all", "machines", "the cluster", "GPUs", "Everything", "node"]) expect(tell(shape(cluster.items), stats, about)).toStartWith("5 machines, all up."); });
+test("a close name is the shortest that fits, and never another app's trouble", () => {
+  const text = tell(shape([...cluster.items, ill("homepage", "CrashLoopBackOff"), { ...ill("home-assistant", ""), status: { phase: "Running", conditions: [{ type: "Ready", status: "True" }] } }]), stats, "home assistant");
+  expect(text).toStartWith("home-assistant: running");
+});
+test("what's wrong comes in words", () => {
+  const down = { ...stats, nodes: { ...stats.nodes, node5: { ready: false, cores: 8, memBytes: 32e9 } } };
+  const text = tell(shape([...cluster.items, ill("photos", "CrashLoopBackOff", 12), ill("mail", "ImagePullBackOff")]), down);
+  expect(text).toContain("1 down: node5"); expect(text).toContain("photos keeps crashing, 12 restarts on node4"); expect(text).toContain("mail can't fetch its image"); expect(text).not.toContain("Nothing is failing");
+});
+test("nothing a pod is configured with gets out", () => {
+  const secretive = { ...ill("safe", "CrashLoopBackOff"), spec: { nodeName: "node1", containers: [{ env: [{ name: "PASSWORD", value: "hunter2" }] }] } };
+  expect(JSON.stringify(shape([secretive]))).not.toContain("hunter2");
+});
+test("a big cluster is still a few lines", () => {
+  const nodes = Object.fromEntries(Array.from({ length: 60 }, (_, n) => [`node${n}`, { ready: true, cores: 8, memBytes: 1, cpuUsageNanoCores: n * 1e8 }]));
+  const text = tell(shape(Array.from({ length: 80 }, (_, n) => ill(`app${n}`, "CrashLoopBackOff"))), { nodes, pods: {} });
+  expect(text.length).toBeLessThan(700); expect(text).toContain("and 76 more");
+});
+test("an empty snapshot isn't an error", () => { expect(tell(shape([]), {})).toContain("0 machines"); });
+test("every line of it can be said", () => { expect(say(tell(shape(cluster.items), stats))).not.toMatch(/[%\d/]/); });

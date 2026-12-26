@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jarvis</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#141d1a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="font/atkinson.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="page.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<div id="figure"></div>
+<button id="touch" type="button" aria-describedby="hint"><span class="unseen">Talk to Jarvis</span></button>
+<div id="foot">
+<section id="words">
+  <p id="asked" aria-hidden="true"></p>
+  <p id="answer" aria-hidden="true"></p>
+  <p id="hint">One moment</p>
+  <div id="aloud" class="unseen" aria-live="polite"></div>
+</section>
+<nav id="tools" aria-label="Ways to talk">
+  <button id="mic" type="button"></button>
+  <button id="sound" type="button">Voice</button>
+  <button id="typing" type="button" aria-expanded="false" aria-controls="type">Type</button>
+  <button id="read" type="button">Read back</button>
+</nav>
+</div>
+<form id="type" hidden>
+  <label class="unseen" for="line">Type to Jarvis</label>
+  <input id="line" type="text" autocomplete="off" enterkeyhint="send" placeholder="Type to Jarvis" maxlength="2000">
+  <button>Send</button>
+</form>
+<dialog id="log" aria-labelledby="log-title">
+  <header><h1 id="log-title">What was said</h1><button id="close" type="button">Close</button></header>
+  <label id="captions"><input id="caption" type="checkbox" checked> Show the words as they’re said</label>
+  <ol id="lines"></ol>
+  <p id="kept">Kept only on this page, until you close it.</p>
+</dialog>
+<pre id="timings" hidden></pre>
+</body>
+</html>

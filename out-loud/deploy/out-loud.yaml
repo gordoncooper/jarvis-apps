@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: out-loud
+spec:
+  replicas: 1
+  # Two at once would pass the app's cap. A page that loses its line finds the new pod by itself.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: out-loud
+  template:
+    metadata:
+      labels:
+        app: out-loud
+    spec:
+      priorityClassName: hosted-app
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: unpack
+          image: docker.io/oven/bun@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [sh, -c, "cat /bundle/* | tar -x -C /app"]
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
+          volumeMounts:
+            - name: bundle
+              mountPath: /bundle
+              readOnly: true
+            - name: app
+              mountPath: /app
+      containers:
+        - name: out-loud
+          # oven/bun 1.5.0-slim: runs server.ts as it is.
+          image: docker.io/oven/bun@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [bun, /app/server.ts]
+          env:
+            - name: MODEL
+              value: "${need_model:=model.invalid}"
+            - name: VOICE
+              value: "${need_voice:=voice.invalid}"
+            - name: CLUSTER
+              value: "${need_cluster:=cluster.invalid}"
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext: *locked
+          # Its own health, not its needs': with one of them down it still runs, and says so.
+          startupProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 1
+            failureThreshold: 30
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 50m
+              memory: 384Mi
+            # With no CPU limit of its own it would get the namespace's 100m, and stall in the middle of a word.
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: app
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: out-loud
+spec:
+  selector:
+    app: out-loud
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
