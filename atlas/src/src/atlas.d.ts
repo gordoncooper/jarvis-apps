@@ -3,13 +3,13 @@
 export const VERSION: string;
 export type Elevation = 'hardware' | 'floor' | 'network';
 export type Mode = 'cpu' | 'temp' | 'mem' | 'net' | 'power' | 'disk';
-export type Lens = 'combined' | 'exposure' | 'reach' | 'egress' | 'dns' | 'control' | 'health' | 'jarvis';
+export type Lens = 'combined' | 'exposure' | 'reach' | 'egress' | 'dns' | 'control' | 'health' | 'jarvis' | 'storage';
 export type Preset = 'none' | 'risk' | 'openings' | 'inside' | 'platform' | 'all';
 export type ColorBy = 'kind' | 'health' | 'policy' | 'maker';
 /** Network layers (each a kind of path). */
 export type Layer =
   | 'in' | 'lb' | 'np' | 'host' | 'web' | 'back'          // into the cluster
-  | 'reach' | 'dnsq'                                       // inside
+  | 'reach' | 'dnsq' | 'vol'                               // inside
   | 'open' | 'net' | 'lan' | 'pull' | 'fwd'                               // out of the cluster
   | 'ctl' | 'hook' | 'mesh' | 'phys';                      // platform
 export const ELEVATIONS: Elevation[];
