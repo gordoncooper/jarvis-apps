@@ -1,0 +1,16 @@
+{
+  "turns": [
+    { "clip": "machines", "after": 1200, "say": "Morning, Jarvis. How are the machines doing?", "heard": "Morning, Jarvis. How are the machines doing?",
+      "tool": true, "answer": ["All five are up,", "and nothing's waiting on you.", "The busiest is node three, at about sixty percent,", "mostly from last night's backups."] },
+    { "clip": "cards", "into": 3, "after": 1500, "say": "Hang on, which ones have a graphics card?", "heard": "Hang on, which ones have a graphics card?",
+      "answer": ["Two of them,", "node two and node four.", "Both cards are free."] },
+    { "clip": "egg", "after": 1500, "say": "How long do I boil an egg", "heard": "How long do I boil an egg" },
+    { "clip": "runny", "after": 650, "say": "if I want it runny?", "heard": "How long do I boil an egg if I want it runny?",
+      "answer": ["About six minutes,", "from when the water's properly boiling.", "Then put it straight into cold water, or it keeps cooking.", "Take a minute off if it's a small one."] },
+    { "clip": "mmhm", "into": 1, "after": 900, "say": "Mm-hmm.", "heard": "Mm-hmm.", "kind": "nod" },
+    { "clip": "percent", "after": 1700, "say": "What's eighteen percent of sixty-four?", "heard": "What's 18% of 64?",
+      "answer": ["About eleven and a half."] },
+    { "clip": "thanks", "after": 1500, "say": "Thanks, that's all.", "heard": "Thanks, that's all.", "kind": "bye", "answer": [] }
+  ],
+  "typed": { "clip": "typed", "answer": ["This is only the sample, so I just know these few lines.", "At home I'd have answered that."] }
+}
