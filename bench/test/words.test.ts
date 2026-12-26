@@ -1,7 +1,7 @@
 // What the page says: names, values, verdicts, your own checks, and the sample.
 import { describe, expect, test } from 'bun:test';
 import { compare, outward, seconds, TYPICAL_WORDS, type RunData, type Tally } from '../src/shared/compare';
-import { changes, namesOf, repoOf, sameModel, shortName, valuesFor } from '../src/shared/names';
+import { changes, namesOf, onlyNamed, repoOf, sameModel, shortName, valuesFor } from '../src/shared/names';
 import { found, ownCheck, readOwn } from '../src/shared/own';
 import type { ModelFacts } from '../src/shared/types';
 import { TASKS } from '../src/tasks';
@@ -39,6 +39,12 @@ test('what makes a model another one, and what doesn’t', () => {
   expect(sameModel(was, { ...was, id: 'x/B-9B' })).toBe(false);
 });
 
+test('a server that says nothing but the name', () => {
+  expect(onlyNamed({ id: 'chat' })).toBe(true);
+  expect(onlyNamed({ id: 'chat', context: 8192 })).toBe(false);
+  expect(onlyNamed({ id: 'x/A-9B:Q4_K_M', router: true })).toBe(false); // it says more once it has loaded it
+});
+
 test('values that llama-cpp takes, from the id or from where the cache put the file', () => {
   expect(repoOf(model('someone/Heron-9B-GGUF:Q4_K_M'))).toBe('someone/Heron-9B-GGUF:Q4_K_M');
   expect(repoOf(model('heron', { path: '/models/models--someone--Heron-9B-GGUF/snapshots/abc123/Heron-9B-Q4_K_M.gguf' }))).toBe('someone/Heron-9B-GGUF:Q4_K_M');
@@ -46,6 +52,10 @@ test('values that llama-cpp takes, from the id or from where the cache put the f
   const cached = (file: string) => ({ build: 'v1', path: `/models/models--someone--Heron-9B-GGUF/snapshots/abc123/${file}` });
   expect(repoOf(model('someone/Heron-9B-GGUF', cached('Heron-9B-Q6_K.gguf')))).toBe('someone/Heron-9B-GGUF:Q6_K');
   expect(repoOf(model('someone/Heron-9B-GGUF', cached('Heron-9B-Q6_K-00001-of-00002.gguf')))).toBe('someone/Heron-9B-GGUF:Q6_K');
+  // An alias may look like a repository and be over another one's file, or over a file from nowhere we know.
+  expect(repoOf(model('openai/gpt-oss-20b', cached('Heron-9B-Q6_K.gguf')))).toBe('someone/Heron-9B-GGUF:Q6_K');
+  expect(repoOf(model('openai/gpt-oss-20b', { build: 'v1', path: '/models/mine.gguf' }))).toBeNull();
+  expect(repoOf(model('someone/Heron-9B-GGUF:Q4_K_M', { build: 'v1', path: '/cache/llama.cpp/someone_Heron-9B-GGUF_heron-q4.gguf' }))).toBe('someone/Heron-9B-GGUF:Q4_K_M');
   expect(repoOf(model('heron.gguf', { path: '/models/heron.gguf' }))).toBeNull();
   expect(repoOf(model('someone/Heron-9B'))).toBeNull(); // as another server names it: not a repository llama.cpp reads
   expect(valuesFor(model('a/b:Q4', { context: 8192, slots: 2, build: 'v1.2.0' }))).toEndWith('LLAMA_ARG_HF_REPO: a/b:Q4\n            LLAMA_ARG_CTX_SIZE: "8192"');

@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, s
 import { join } from 'node:path';
 import type { OwnTask } from '../shared/own';
 import type { SeatName } from '../shared/state';
-import type { ModelFacts, ToolCall } from '../shared/types';
+import type { ModelFacts, Size, ToolCall } from '../shared/types';
 
 export interface RunRow { id: number; seat: SeatName; where: string; model: ModelFacts; started: number; ended: number | null }
 export interface AnswerRow {
@@ -129,6 +129,11 @@ export class Store {
   spent(run: number): { answer: number | null; speed: number | null } {
     return this.db.query(`select (select avg(ms) from answers where run = ?1 and fail is null) answer,
       (select 2 * avg(ms) from timings where run = ?1 and clock in ('felt', 'server')) speed`).get(run) as { answer: number | null; speed: number | null };
+  }
+  /** What this run's server has answered, soonest first: questions, and the lengths it was timed at. */
+  quickest(run: number): { hashes: string[]; sizes: Size[] } {
+    const all = <T>(sql: string) => this.db.query(sql).values(run).map((r) => r[0] as T);
+    return { hashes: all('select hash from answers where run = ? and fail is null order by ms'), sizes: all("select size from timings where run = ? and clock in ('felt', 'server') order by ms") };
   }
   addAnswer(a: AnswerRow) {
     this.write('insert or replace into answers values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',

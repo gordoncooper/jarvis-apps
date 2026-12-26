@@ -32,13 +32,13 @@ const heldUp = (s: Said) => s.crowded || queued(s) > Math.max(300, 0.25 * (s.ser
  * server's own clock is used instead; without one, the pace stays unknown (0).
  */
 export function pace(s: Said): Pick<TimingRow, 'first' | 'thinking' | 'pace' | 'words' | 'clock'> {
-  const n = words(s.text).length;
-  if (s.held) {
+  const n = words(s.text).length, rate = (Math.max(1, n - 1) * 1000) / Math.max(1, s.at.last - s.at.word);
+  // Faster than any card, and than the server says it wrote: they came all at once, however short the answer.
+  if (s.held || (s.server && rate > BURST && rate > (3000 * n) / Math.max(1, s.server.answerMs))) {
     const { promptMs, answerMs } = s.server!, thought = s.thinking.length / Math.max(1, s.thinking.length + s.text.length);
     const saying = answerMs * (1 - thought);
     return { first: (promptMs + answerMs * thought) / 1000, thinking: (answerMs * thought) / 1000, pace: n / Math.max(0.001, saying / 1000), words: n, clock: 'server' };
   }
-  const rate = (Math.max(1, n - 1) * 1000) / Math.max(1, s.at.last - s.at.word);
   return { first: s.at.word / 1000, thinking: (s.at.word - s.at.sign) / 1000, pace: !s.server && rate > BURST ? 0 : rate, words: n, clock: 'felt' };
 }
 

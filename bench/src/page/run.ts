@@ -1,5 +1,6 @@
 // Before there's a result: starting, what it's doing now, and stopping.
 import { plural } from '../shared/compare';
+import { list } from '../shared/names';
 import type { JobInfo, SeatName, StartWish, State } from '../shared/state';
 import { KIND_NAMES } from '../shared/types';
 import { choose, h, put } from './dom';
@@ -60,11 +61,7 @@ export function running(act: { stop: () => Promise<unknown>; resume: () => Promi
 
 const NEEDS = `bench:
   grants:
-    - provide baseline llama-cpp:api
-    - provide candidate llama-cpp-two:api
-# A second model server, on a card of its own:
-llama-cpp-two:
-  app: llama-cpp`;
+    - provide baseline llama-cpp:api`;
 
 /** What was chosen, kept while the page looks again. */
 const chosen: StartWish = { passes: 3, again: false };
@@ -78,7 +75,7 @@ export function start(s: State, go: (w: StartWish) => Promise<unknown>): HTMLEle
   // A server that holds several offers another for the second seat, so that there's something to compare.
   if (seats.length === 2 && chosen.baseline === chosen.candidate) chosen.candidate = (s.seats.candidate.models.find((m) => m.id !== chosen.baseline) ?? model('candidate')).id;
   const picked = () => seats.map(model).filter((m, i, all) => all.findIndex((o) => o.id === m.id) === i || s.seats.baseline.models.length === 1);
-  const button = h('div.slot'), after = h('p.small');
+  const button = h('div.slot'), after = h('p.small'), why = h('div');
   const draw = () => {
     const all = picked(), n = all.reduce((t, m) => t + (chosen.again ? m.asks.all : m.asks.left)[chosen.passes]!, 0), whole = all.reduce((t, m) => t + m.asks.all[chosen.passes]!, 0);
     const [x, y] = all.map((m) => m.name), label = !n ? 'Nothing left to ask' : !y ? `Measure ${x}` : x === y ? `Compare the two ${x}s` : `Compare ${y} with ${x}`;
@@ -90,10 +87,16 @@ export function start(s: State, go: (w: StartWish) => Promise<unknown>): HTMLEle
     });
     if (!n) el.querySelector('button')!.disabled = true;
     put(button, el);
+    put(why, named());
     const each = chosen.passes === 1 ? 'ten minutes' : 'half an hour';
     after.textContent = !n ? 'Every question has been asked. Tick “from scratch” to go again, or put another model on the server.'
       : n < whole / 4 ? `${plural(n, 'question')} to ask: only what’s new.`
         : `${plural(n, 'question')} in all: ${chosen.passes === 1 ? 'each once' : 'each three times'}, a few for you to judge, and some to time. About ${each} a model, and longer for one that thinks before it answers. You can close this page.`;
+  };
+  /** Why a start can't add to a kept run, where that's so. */
+  const named = () => {
+    const only = list(picked().filter((m) => m.onlyNamed).map((m) => `“${m.name}”`));
+    return only && h('p.small', `All that’s known of ${only} is the name, so Bench can’t tell when another model is put behind it. Each start is a new run, and the model has to stay put until it’s done.`);
   };
   const chooser = (n: SeatName) => s.seats[n].models.length > 1 && h('label.pickmodel', h('span.field', n === 'baseline' ? 'The one you run' : 'The newcomer'),
     h('select', { onchange: (e: Event) => { chosen[n] = (e.target as HTMLSelectElement).value; draw(); } }, s.seats[n].models.map((m) => h('option', { value: m.id, selected: m.id === chosen[n] }, m.name))));
@@ -104,11 +107,12 @@ export function start(s: State, go: (w: StartWish) => Promise<unknown>): HTMLEle
     ? !measured || fresh
       ? h('p.b', `Bench asks ${seats.length > 1 ? 'both models' : 'the model'} ${s.tasks} everyday questions, marks the answers and times them, then tells you which to run.` +
         (seats.length > 1 ? '' : s.seats[seats[0]!].models.length > 1 ? ' One at a time: choose another afterwards and press this again. Every run is kept.'
-          : ' Only one model is within reach, so put another on the server afterwards and press this again: every run is kept.'))
-      : h('p.b', 'Everything is kept, so this asks only what’s new: a model that changed, a task you added, or more goes at each question.')
+          : ' Then put another model on the same server and press this again. Every run is kept, and the two are compared.'))
+      : h('p.b', seats.every((n) => model(n).onlyNamed) ? 'Every run is kept, and any two can be compared.'
+        : 'Everything is kept, so this asks only what’s new: a model that changed, a task you added, or more goes at each question.')
     : h('p.b', waiting ? 'The model server is still loading its model. This page looks again by itself.' : silent
       ? 'The model server doesn’t answer. Look at the app that serves it: this page tries again by itself.'
-      : 'No model server is within reach. In your env’s values/apps.yaml, give Bench the one you run, and the newcomer too if it has a server of its own:');
+      : 'No model server is within reach. In your env’s values/apps.yaml, give Bench the one you run. It’s enough: measure, put another model on it, and measure again. A newcomer with a server of its own can come in beside it, as candidate.');
   if (seats.length) draw();
   const host = h('div.rig'), first = !measured && seats.length > 0;
   if (first) {
@@ -123,7 +127,8 @@ export function start(s: State, go: (w: StartWish) => Promise<unknown>): HTMLEle
     h('div.right', seats.length ? [
       seats.map(chooser),
       h('div', h('span.field', 'Ask each question'), choose<'3' | '1'>('Ask each question', [['3', 'Three times'], ['1', 'Once']], String(chosen.passes) as '3' | '1', (v) => { chosen.passes = Number(v); draw(); })),
-      measured && h('label.tick', h('input', { type: 'checkbox', checked: chosen.again, onchange: (e: Event) => { chosen.again = (e.target as HTMLInputElement).checked; draw(); } }), h('span', 'From scratch, beside what’s kept')),
-      button, after] : !waiting && !silent && h('pre', NEEDS))),
+      measured && !seats.every((n) => model(n).onlyNamed) && h('label.tick', h('input', { type: 'checkbox', checked: chosen.again, onchange: (e: Event) => { chosen.again = (e.target as HTMLInputElement).checked; draw(); } }), h('span', 'From scratch, beside what’s kept')),
+      button, after, why] : !waiting && !silent && [h('pre', NEEDS),
+        h('p.small', 'Where Switchboard runs, make that ', h('code', 'provide baseline switchboard:background'), ', so that chats go first.')])),
     first && [host, h('div.plate')]);
 }

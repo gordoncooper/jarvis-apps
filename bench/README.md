@@ -13,12 +13,12 @@ Is this language model better than the one you run, on your cards and your tasks
 - **Times what you'd feel.** Seconds to the first word and words a second after it, for a new question and for a follow-up, with one line, a page and ten pages pasted in. You can play both at their real pace.
 - **Lets you judge blind.** Sixteen requests with no right answer, two answers each, and no names until you've been through them all. Your picks are counted apart from the marks.
 - **Takes your own tasks,** up to 40. Paste a prompt and what a right answer holds, and try the check on an answer you type. Only what's new is asked.
-- **Is polite.** One question at a time. It waits while someone else is using the server, stops at once, and carries on from the next question, after a new pod too. A server that gives no answer three times in a row stops the run rather than count against the model.
+- **Is polite.** One question at a time. It waits while someone else is using the server, stops at once, and carries on from the next question, after a new pod too. A server that gives no answer three times in a row is asked something it answered before; if that fails too, the run stops rather than count it against the model.
 - **Keeps every run,** so a model you put on the server today compares with last week's.
 
 ## Example env entry
 
-Two servers, the one you run and the newcomer:
+One model server is enough. Measure the model you run, put another one in `llama-cpp`'s values, and measure again: every run is kept, and the two are compared.
 
 ```yaml
 apps:
@@ -26,14 +26,16 @@ apps:
     version: v0.1.0
     grants:
       - provide baseline llama-cpp:api
-      - provide candidate llama-cpp-two:api
 ```
 
-`llama-cpp-two` is a second entry with `app: llama-cpp`, its own grants (its own card among them) and its own `values`. Give Bench the model servers themselves, not a queue in front of them, such as `switchboard`: what it times is the server.
+Where Switchboard runs, make it `provide baseline switchboard:background`. A run takes half an hour or more, and straight to the server every chat waits behind the question being asked. In the background lane chats go first, and a question that was stopped for one is asked again. The times are then the server's own, which the page says.
 
-One server is enough: provide only `baseline`, measure, change the model in `llama-cpp`'s values, and measure again. It asks for no GPU of its own.
+**A newcomer beside it,** on a server of its own, is a second line. Straight to that server is right, since nobody else waits for it. It can be:
 
-`/?source=sample` shows the whole page with made-up models and no server.
+- **a second `llama-cpp`,** `provide candidate llama-cpp-two:api`: an entry of that name with `app: llama-cpp`, its own grants and its own `values`. It needs a second card of 16 GB.
+- **a small model in LocalAI,** `provide candidate localai-chat:api`: a copy of its own with one model, `chat`, on a smaller card or a CPU. LocalAI gives only that name, whatever is behind it, so each start is a new run and nothing is added to a kept one.
+
+Bench asks for no GPU of its own. `/?source=sample` shows the whole page with made-up models and no server.
 
 ## How it decides
 
@@ -65,7 +67,7 @@ One server is enough: provide only `baseline`, measure, change the model in `lla
 - Some models' own templates refuse part of what Bench sends. Gemma 2's takes no earlier tool call, so it gets the five questions that hold one wrong, and the page says its server refused them.
 - The questions are in English, about a British sort of home life.
 - There is no login: anyone who can open the page can start and stop runs, and read your own tasks.
-- Any OpenAI-compatible server works. Without llama.cpp's timings Bench can't tell a queue from a slow card, and has no values to paste.
+- Any OpenAI-compatible server works. One that gives only a name can't be told apart from another model behind the same name, so leave it alone until a run is done. Without llama.cpp's timings Bench can't tell a queue from a slow card, and has no values to paste.
 
 ## Data
 
@@ -73,15 +75,19 @@ SQLite on the volume `data` (`backup: true`), a megabyte or two a run, and an ho
 
 ## Developing
 
-`src/` is what ships: Bun runs the TypeScript as it is, and builds the page in memory at the start. There are no packages. Images are drawn in `tools/pictures/`.
+`src/` is what ships: Bun runs the TypeScript as it is, and builds the page in memory at the start. It has no packages; the ones in `package.json` are for checking it.
 
 ```bash
 cd bench
 bun test                                    # checks, statistics, and the worker against stand-ins
+npm install && npx tsc                      # the types
 node test/browser.mjs /tmp/shots            # the main flow in a headless browser; needs Playwright
+node test/axe.mjs                           # accessibility, in each state of the sample; needs Playwright
 bun test/standin.ts '{"port": 9001}' &      # a stand-in for llama-server, with a skill and a speed you choose
 BENCH_DATA=/tmp/bench BENCH_BASELINE=127.0.0.1:9001 bun src/server.ts
 ../ci/pack bench                            # then commit deploy/
 ```
 
-**To add a question,** write it in `src/tasks/<kind>.ts` with a check from `src/shared/checks.ts`, and in `test/answers/<kind>.ts` the answers that try to fool it: right ones that look odd, and wrong ones that look right. A question whose words change is a new question. A check that changes marks the old answers again.
+What made the rest: `tools/pictures/` the images in the questions, `tools/textures.py` the page's three textures, `tools/fonts.sh` its fonts, `tools/picture.mjs` the picture above, and `tools/calibrate.ts` the numbers under How it decides.
+
+**To add a question,** read `tools/writing-questions.md`, then write it in `src/tasks/<kind>.ts` with a check from `src/shared/checks.ts`, and in `test/answers/<kind>.ts` the answers that try to fool it: right ones that look odd, and wrong ones that look right. A question whose words change is a new question. A check that changes marks the old answers again.

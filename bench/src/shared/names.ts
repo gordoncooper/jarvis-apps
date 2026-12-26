@@ -47,16 +47,27 @@ export function changes(from: ModelFacts, to: ModelFacts): string[] {
 /** Whether two looks saw the same model, run the same way. */
 export const sameModel = (a: ModelFacts, b: ModelFacts) => a.id === b.id && !changes(a, b).length;
 
+/** Whether a server gave nothing but the name, which stays when another model is put behind it. A router says more once it has loaded one. */
+export const onlyNamed = (m: ModelFacts) => !m.router && !(m.bytes || m.params || m.quant || m.context || m.path || m.build || m.sampling || m.template);
+
 /** What llama-server's cache calls a file it fetched: owner, repository, file. */
 const CACHED = /models--([\w.-]+?)--([\w.-]+)\/snapshots\/[^/]+\/(?:.*\/)?([^/]+)\.gguf$/i;
-/** owner/repository:quant, as llama-server's -hf takes it: from the model's id, or from where its cache put the file. */
+/**
+ * owner/repository:quant, as llama-server's -hf takes it. Where its cache put the file comes first: an alias can look like
+ * a repository and be over another one's file.
+ */
 export function repoOf(m: ModelFacts): string | null {
-  const [, owner, repo, file] = m.path?.match(CACHED) ?? [], quant = file?.replace(/-\d{5}-of-\d{5}$/, '').match(QUANT)?.[0].slice(1);
+  const [, owner, name, file] = m.path?.match(CACHED) ?? [];
+  if (owner) {
+    // Without a quant the server would fetch its usual one, which may not be the file that was measured.
+    const repo = `${owner}/${name}`, quant = file!.replace(/-\d{5}-of-\d{5}$/, '').match(QUANT)?.[0].slice(1);
+    return quant ? `${repo}:${quant}` : m.id.startsWith(`${repo}:`) ? m.id : repo;
+  }
+  if (!/^[\w.-]+\/[\w.-]+(?::[\w.-]+)?$/.test(m.id) || /^\.|\.gguf$/i.test(m.id)) return null;
+  // Older servers keep it as owner_repository_file.gguf. Any other file is one the id says nothing about.
+  if (m.path && !m.path.includes(m.id.split(':')[0]!.replace('/', '_'))) return null;
   // Other servers name models owner/name too, after repositories that llama.cpp can't read.
-  const named = /^[\w.-]+\/[\w.-]+(?::[\w.-]+)?$/.test(m.id) && !/^\.|\.gguf$/i.test(m.id) && (m.build || /gguf/i.test(m.id));
-  // Without a quant the server would fetch its usual one, which may not be the file that was measured.
-  if (named) return m.id.includes(':') || !quant ? m.id : `${m.id}:${quant}`;
-  return owner ? `${owner}/${repo}${quant ? `:${quant}` : ''}` : null;
+  return m.build || /gguf/i.test(m.id) ? m.id : null;
 }
 
 /** The sampling that llama-server takes from its environment. */

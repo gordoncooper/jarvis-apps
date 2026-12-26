@@ -25,8 +25,10 @@ export interface Nature {
   /** Something in between holds each answer until it's whole, as a queue in front of the server may. */
   holds: boolean;
   state: 'ready' | 'loading' | 'failing' | 'refusing';
-  /** Tasks it fails every time, by id. */
-  fails: string[];
+  /** Tasks it fails every time, by id, or everything but a hello. */
+  fails: string[] | 'all';
+  /** The longest answer it lets anyone ask for, in tokens. */
+  mostAsked: number;
   /** How many chats it fails before it finds its feet. */
   stumbles: number;
   /** Milliseconds before it answers anything but a chat. */
@@ -45,7 +47,7 @@ export interface Nature {
 }
 const USUAL: Nature = {
   name: 'someone/Heron-9B-GGUF:Q4_K_M', skill: 1, reads: 200_000, writes: 20_000, thinks: 0, wobble: 0.04, context: 32768, slots: 1,
-  vision: true, remembers: true, holds: false, state: 'ready', fails: [], stumbles: 0, dawdles: 0, preamble: 6, tags: false, temperature: 0.8, bare: false, models: [], adds: '',
+  vision: true, remembers: true, holds: false, state: 'ready', fails: [], mostAsked: Infinity, stumbles: 0, dawdles: 0, preamble: 6, tags: false, temperature: 0.8, bare: false, models: [], adds: '',
 };
 
 /** The same number between 0 and 1 for the same words. */
@@ -64,7 +66,7 @@ const PROSE = ('You can, and it keeps well if you are quick about it. Cool it wi
 export function standIn(nature: Partial<Nature> = {}, port = 0) {
   const is: Nature = { ...USUAL, ...nature };
   const seen: { messages: Msg[]; at: number }[] = [];
-  let memory = '', free = Promise.resolve(), working = 0, most = 0, hangUps = 0, others = 0;
+  let memory = '', free = Promise.resolve(), working = 0, most = 0, hangUps = 0, others = 0, turnedAway = 0;
 
   const say = (task: Task | undefined, seed: number, prompt: string): { text: string; calls: { name: string; args: unknown }[] } => {
     if (!task) return { text: PROSE.join(' ') + is.adds, calls: [] };
@@ -75,6 +77,7 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
   };
   const wait = (until: number) => new Promise((ok) => setTimeout(ok, Math.max(0, until - performance.now())));
   const error = (code: number, type: string, message: string) => Response.json({ error: { code, type, message } }, { status: code });
+  const turnAway: typeof error = (...why) => { turnedAway++; return error(...why); };
   const architecture = (sees: boolean) => ({ input_modalities: sees ? ['text', 'image'] : ['text'], output_modalities: ['text'] });
   // A router can't tell what a model it hasn't fetched yet can see.
   const model = (id = is.name) => (is.bare ? { id, object: 'model' } : is.models.length && id !== is.name ? { id, object: 'model', status: { value: 'unloaded' }, architecture: architecture(false) } : {
@@ -92,6 +95,7 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
   async function chat(req: Request): Promise<Response> {
     const q = (await req.json()) as { model: string; messages: Msg[]; seed: number; max_tokens: number; tools?: unknown[] };
     if (is.models.includes(q.model) && q.model !== is.name) { is.name = q.model; memory = ''; }
+    if (q.max_tokens > is.mostAsked) return turnAway(400, 'invalid_request_error', `max_tokens is over ${is.mostAsked}`);
     if (is.state === 'loading') return error(503, 'unavailable_error', 'Loading model');
     if (is.state === 'failing' || is.stumbles-- > 0) return error(500, 'server_error', 'something broke');
     if (is.state === 'refusing') return error(422, 'invalid_request_error', 'stream_options: extra fields not permitted');
@@ -99,7 +103,7 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
     const said = flat(q.messages as never), prompt = '#'.repeat(4 * is.preamble) + said, all = tokens(prompt) + tokens(JSON.stringify(q.tools ?? ''));
     if (all >= is.context) return error(400, 'exceed_context_size_error', `request (${all} tokens) exceeds the available context size (${is.context} tokens), try increasing it`);
     const task = BY_PROMPT.get(said);
-    if (task && is.fails.includes(task.id)) return error(500, 'server_error', 'The model produced output that does not match the expected format');
+    if (is.fails === 'all' ? q.max_tokens > 8 : task && is.fails.includes(task.id)) return turnAway(500, 'server_error', 'The model produced output that does not match the expected format');
     const { text, calls } = say(task, q.seed, said);
     const key = `${is.name}/${prompt.length}/${q.seed}/${seen.length}`, slow = (k: string) => Math.exp(is.wobble * bell(`${key}/${k}`));
     const thinks = Array.isArray(is.thinks) ? Math.round(is.thinks[0] + chance(`${key}/thinks`) * (is.thinks[1] - is.thinks[0])) : is.thinks;
@@ -121,8 +125,10 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
           memory = `${prompt}\nassistant:${'hm '.repeat(thinks)}${text}\n`;
           const began = performance.now(), promptMs = (1000 * read * slow('read')) / is.reads;
           await wait(began + promptMs);
-          const every = (1000 * slow('write')) / is.writes, limit = q.max_tokens / 1.3;
-          const thought = Array.from({ length: thinks }, (_, i) => `hm${i % 7} `), words = text.split(/(?<=\s)/);
+          // A quick one sends several words at a time, as a fast server's packets do.
+          const bunch = Math.max(1, Math.round(is.writes / 2500)), every = (1000 * bunch * slow('write')) / is.writes, limit = q.max_tokens / 1.3 / bunch;
+          const bunched = (all: string[]) => Array.from({ length: Math.ceil(all.length / bunch) }, (_, i) => all.slice(i * bunch, (i + 1) * bunch).join(''));
+          const thought = bunched(Array.from({ length: thinks }, (_, i) => `hm${i % 7} `)), words = bunched(text.split(/(?<=\s)/));
           const parts = [...(is.tags ? ['<think>\n', ...thought, '\n</think>\n\n'].map((t) => ({ content: t })) : thought.map((t) => ({ reasoning_content: t }))), ...words.map((t) => ({ content: t })),
             ...calls.map((c, index) => ({ tool_calls: [{ index, id: `call_${index}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } }] }))].slice(0, limit);
           const wrote = performance.now(), chunks: unknown[] = [{ choices: [{ index: 0, delta: { role: 'assistant', content: null } }] }];
@@ -138,7 +144,7 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
           for (const c of is.holds ? chunks : []) put(c);
           const full = parts.length < thought.length + words.length + calls.length;
           put({ choices: [{ index: 0, delta: {}, finish_reason: full ? 'length' : calls.length ? 'tool_calls' : 'stop' }] });
-          const n = Math.round(parts.length * 1.3);
+          const n = Math.round(parts.length * bunch * 1.3);
           if (is.bare) put({ choices: [], usage: { prompt_tokens: all, completion_tokens: n } });
           else put({
             choices: [], usage: { prompt_tokens: all, completion_tokens: n, prompt_tokens_details: { cached_tokens: cached } },
@@ -163,7 +169,8 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
       if (is.bare) return error(404, 'not_found_error', 'File Not Found');
       if (pathname === '/props') return Response.json({
         default_generation_settings: { n_ctx: is.context, params: { temperature: is.temperature, top_k: 40, top_p: 0.95, min_p: 0.05 } }, total_slots: is.slots,
-        model_path: '/models/some.gguf', modalities: { vision: is.vision, audio: false }, chat_template: '{{ messages }}', build_info: 'stand-in',
+        // Where llama-server's cache puts what it fetches.
+        model_path: is.name.replace(/^(.+)\/(.+?)(-GGUF)?:(.+)$/, '/models/models--$1--$2$3/snapshots/0a1b2c/$2-$4.gguf'), modalities: { vision: is.vision, audio: false }, chat_template: '{{ messages }}', build_info: 'stand-in',
       });
       if (pathname === '/slots') return Response.json(Array.from({ length: is.slots }, (_, id) => ({ id, is_processing: id < working + others })));
       return error(404, 'not_found_error', 'File Not Found');
@@ -178,6 +185,8 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
     /** The most questions it ever worked on at once, and callers who hung up before the end. */
     get most() { return most; },
     get hangUps() { return hangUps; },
+    /** Questions it wouldn't answer, by its nature. */
+    get turnedAway() { return turnedAway; },
     get working() { return working; },
     stop: () => web.stop(true),
   };

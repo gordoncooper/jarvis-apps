@@ -1,4 +1,4 @@
-// Words for the sample's made-up models. The real checks mark them (test/sample.test.ts says which should be right).
+// Words for the sample's made-up models. The real checks mark them (test/words.test.ts says which should be right).
 
 type Said = { text?: string; calls?: [string, unknown][] };
 /** By task: three goes each, a's and b's. */

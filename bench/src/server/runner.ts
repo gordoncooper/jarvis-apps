@@ -113,8 +113,8 @@ export class Runner {
           if (!(e instanceof NoAnswer)) throw e;
           if (e.why === 'again' && tries < TRIES) { await this.sleep(this.pause); continue; }
           if (e.why === 'again' || e.why === 'refused') streak.push(step);
-          // Three in a row is about the server, unless it still answers a hello: then it's about those three.
-          if (streak.length >= TRIES && !(await this.answers(run))) return this.giveUp(job, run, streak, e.message);
+          // Three in a row is about the server, unless it still answers a question it answered before: then it's about those three.
+          if (streak.length >= TRIES && !(await this.stillAnswers(run))) return this.giveUp(job, run, streak, e.message);
           if (streak.length >= TRIES) streak.length = 0;
           // What the server refused stays refused. What it failed on is left unasked, for the next start.
           if (e.why === 'again') unanswered++;
@@ -181,9 +181,13 @@ export class Runner {
   }
 
   private hello = (run: RunRow) => this.ask(run, { messages: newChat('short', crypto.randomUUID()), most: 8, seed: 1 });
-  /** Whether the server answers anything at all. */
-  private async answers(run: RunRow): Promise<boolean> {
-    try { return !!(await this.hello(run)); } catch (e) {
+  /** Whether the server can still do what it did: the question it answered soonest in this run is asked again. A hello proves too little. */
+  private async stillAnswers(run: RunRow): Promise<boolean> {
+    const { hashes, sizes } = this.store.quickest(run.id);
+    let known: Awaited<ReturnType<Runner['question']>> = sizes[0] ? { messages: newChat(sizes[0], crypto.randomUUID()) } : null;
+    for (const hash of hashes) { const q = await this.question(hash); if (q) { known = q; break; } }
+    if (!known) return false;
+    try { return !!(await this.ask(run, { ...known, most: MOST, seed: 1 })); } catch (e) {
       this.stopper.signal.throwIfAborted();
       if (e instanceof NoAnswer) return false;
       throw e;
@@ -202,6 +206,14 @@ export class Runner {
     return this.pictures.get(name)!;
   }
 
+  /** What a question sends, if it's still one of ours. */
+  private async question(hash: string): Promise<Pick<Question, 'messages' | 'tools' | 'image'> | null> {
+    const task = askedWith(this.store.own()).find((t) => t.hash === hash)?.task;
+    if (task) return { messages: task.messages, tools: task.tools, image: task.image ? await this.picture(task.image) : undefined };
+    const taste = TASTED.find((t) => t.hash === hash);
+    return taste ? { messages: taste.request.messages } : null;
+  }
+
   private async take(run: RunRow, step: Step, tries: number) {
     if (step.what === 'speed') {
       let n = 0;
@@ -212,11 +224,9 @@ export class Runner {
       }));
       return;
     }
-    const task = step.what === 'task' ? askedWith(this.store.own()).find((t) => t.hash === step.hash)?.task : undefined;
-    const messages = task?.messages ?? TASTED.find((t) => t.hash === step.hash)?.request.messages;
-    if (!messages) return; // one of your own, removed since the run began
-    const image = task?.image ? await this.picture(task.image) : undefined;
-    const said = await this.ask(run, { messages, tools: task?.tools, image, most: MOST, seed: step.pass + 1000 * (tries - 1) }); // an answer the server choked on would only come out the same
+    const question = await this.question(step.hash);
+    if (!question) return; // one of your own, removed since the run began
+    const said = await this.ask(run, { ...question, most: MOST, seed: step.pass + 1000 * (tries - 1) }); // an answer the server choked on would only come out the same
     this.store.addAnswer({
       run: run.id, hash: step.hash, pass: step.pass, text: said.text, calls: said.calls, end: said.end, thought: said.thinking.length, fail: null,
       ms: said.at.done, tokens: said.tokens ?? null, at: Date.now(),

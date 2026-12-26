@@ -1,7 +1,7 @@
 // What the page asks for, put together from what's kept.
 import { clip } from '../shared/checks';
 import { compare, type Comparison, type RunData, type Tally } from '../shared/compare';
-import { changes, list, namesOf, sameModel, shortName } from '../shared/names';
+import { changes, list, namesOf, onlyNamed, sameModel, shortName } from '../shared/names';
 import { MOST_OWN, readOwn } from '../shared/own';
 import type { Blind, Detail, Go, JobInfo, Line, PickName, Seat, SeatName, StartWish, State } from '../shared/state';
 import { SIZES, type Mark, type ModelFacts, type Msg, type Size } from '../shared/types';
@@ -54,11 +54,12 @@ export class Bench {
         state: held.states[name], ...(name === 'candidate' && held.twin ? { twin: true } : {}),
         models: held[name].map((model, i) => {
           const kept = this.kept(runs, name, model), one = { seat: name, where: this.where[name]!, model };
-          return { id: model.id, name: labels.get(i)!, measured: !!kept && this.store.tally(kept.id).answered > 0, asks: { left: this.count(kept ?? { ...one, id: -1 }, tasks), all: this.count({ ...one, id: -1 }, tasks) } };
+          return { id: model.id, name: labels.get(i)!, measured: !!kept && this.store.tally(kept.id).answered > 0, onlyNamed: onlyNamed(model), asks: { left: this.count(kept && !onlyNamed(model) ? kept : { ...one, id: -1 }, tasks), all: this.count({ ...one, id: -1 }, tasks) } };
         }),
       };
     };
-    const labels = namesOf(runs), now = (r: RunRow) => SEATS.find((s) => r.where === this.where[s] && held[s].length === 1 && sameModel(r.model, held[s][0]!)) ?? null;
+    const labels = namesOf(runs), now = (r: RunRow) => SEATS.find((s) => r.where === this.where[s] && held[s].length === 1 && sameModel(r.model, held[s][0]!) &&
+      (!onlyNamed(r.model) || r === this.kept(runs, s, r.model))) ?? null;
     return {
       seats: { baseline: seat('baseline'), candidate: seat('candidate') },
       runs: runs.map((r) => ({ id: r.id, name: labels.get(r.id)!, model: r.model, started: r.started, now: now(r), ...this.store.tally(r.id) })),
@@ -135,7 +136,8 @@ export class Bench {
     for (const seat of SEATS) {
       const model = held[seat].find((m) => m.id === w[seat]) ?? held[seat][0];
       if (!model || out.some((o) => o.where === this.where[seat] && o.model.id === model.id)) continue;
-      const kept = w.again ? undefined : this.kept(runs, seat, model, out[0]?.id);
+      // With only a name to go by, a kept run may be another model's.
+      const kept = w.again || onlyNamed(model) ? undefined : this.kept(runs, seat, model, out[0]?.id);
       out.push(kept ? { ...kept, seat } : { id: -1 - out.length, seat, where: this.where[seat]!, model });
     }
     return out;

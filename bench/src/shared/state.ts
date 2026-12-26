@@ -9,7 +9,7 @@ export interface Asks { left: Record<number, number>; all: Record<number, number
 export interface Seat {
   /** off: the env provides no server here. */
   state: 'off' | 'silent' | 'loading' | 'ready';
-  models: { id: string; name: string; asks: Asks; measured: boolean }[];
+  models: { id: string; name: string; asks: Asks; measured: boolean; /** Its server says nothing else about it, so each start is a new run. */ onlyNamed?: boolean }[];
   /** Both seats lead to the one model one server holds. */
   twin?: boolean;
 }
