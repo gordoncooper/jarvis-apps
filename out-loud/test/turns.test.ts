@@ -200,7 +200,7 @@ describe("a device that hears itself", () => {
     const real = started(); for (let i = 0; i < 12; i++) { real.run(64); real.run(200, { echo: true }); real.run(-100); } expect(real.did()).toContain("leak");
   });
   test("a hold that turns out to be its own voice is let go", () => {
-    const it = started(); it.run(288); it.run(64, { echo: true });
+    const it = started(); it.run(288); it.run(128, { echo: true });
     expect(it.did()).toBe("duck hold open drop carryOn");
   });
 });

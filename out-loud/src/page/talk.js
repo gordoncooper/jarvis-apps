@@ -30,7 +30,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       active(); entry(id).answer ||= text;
       const { speech } = turns.state;
       perform(turns.silent());
-      if (trying === id) { trying = 0; if (leaks >= 5) does.leak(); }
+      if (trying === id) { trying = 0; if (leaks >= 12) does.leak(); }
       // Unless they've thought of something else.
       if (leaving === id) { leaving = 0; if (!speech) talk.sleep(); }
     },

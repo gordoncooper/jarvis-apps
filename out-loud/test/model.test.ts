@@ -1,5 +1,6 @@
 // What comes down the line from the model and the voice, in every shape it comes in.
 import { afterAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { createModel, createUnthink } from "../src/server/model.ts";
 import { createVoice, trim, unwav, wav } from "../src/server/voice.ts";
 import { createEcho, SAME } from "../src/page/echo.js";
@@ -66,4 +67,12 @@ test("a copy of the speaker is an echo, another voice isn't, and neither is anyt
   const own = syllables(0), late = (slice: number) => 0.2 * own(slice - 14), echoed = run(late, own);
   expect(Math.max(...echoed.slice(0, 14))).toBe(0); expect(Math.min(...echoed.slice(50))).toBeGreaterThan(SAME);
   expect(Math.max(...run(syllables(4), own).slice(50))).toBeLessThan(SAME); expect(Math.max(...run(own, () => 0))).toBe(0);
+});
+test("two real voices at once are no echo, however long they go on, and a real echo is soon one", () => {
+  const slices = (name: string) => { const { pcm } = unwav(readFileSync(`${import.meta.dir}/clips/${name}.wav`)); return Array.from({ length: pcm.length >> 7 }, (_, i) => Math.hypot(...pcm.subarray(i * 128, i * 128 + 128)) / Math.sqrt(128) / 32768); };
+  const jarvis = [...slices("answer"), ...Array(30).fill(0)], own = (slice: number) => jarvis[slice % jarvis.length];
+  // How far the frames that look alike ever get ahead of those that don't: 32 of them, a second, is what turns.js asks for.
+  const ahead = (heard: (slice: number) => number) => { const echo = createEcho(); let most = 0, now = 0; for (let n = 0; n < 125 * 40; n += 4) { const mic = [0, 1, 2, 3].map((i) => heard(n + i)), alike = echo.frame(Float32Array.from(mic), Float32Array.from([0, 1, 2, 3], (i) => own(n + i))); if (Math.max(...mic) > 0.02) most = Math.max(most, (now = Math.max(0, now + (alike >= SAME ? 1 : -1)))); } return most; };
+  for (const name of ["news", "long", "tv-letter", "tv-rain", "time"]) { const theirs = [...slices(name), ...Array(44).fill(0.002)]; for (const from of [0, 211]) expect([name, ahead((slice) => theirs[(slice + from) % theirs.length]) < 20]).toEqual([name, true]); }
+  const news = slices("news"); for (const [loud, others] of [[0.6, 0], [0.2, 0], [0.4, 0.3]]) expect(ahead((slice) => Math.hypot(slice < 11 ? 0 : loud * own(slice - 11), others * news[slice % news.length], 0.002))).toBeGreaterThan(100);
 });

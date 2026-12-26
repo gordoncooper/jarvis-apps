@@ -84,7 +84,7 @@ await scene('a nod that takes a second', { clips: ['long', 'right-okay'] }, asyn
 });
 await scene('a television, and a question', { clips: ['time', ...TV] }, async (v, h, m) => {
   const end = await v.say('time'); await sleep(300); await v.tv(350); m.answeredAfter = Math.round(await v.voice(end) - end); assert.ok(m.answeredAfter < 16_000);
-  await v.page.waitForFunction(() => jarvis.talk.log.some(({ answer }) => /^It's \d+:\d\d\.$/.test(answer))); await v.state('asleep', 60_000); m.asksOfTheModel = (await h.log()).filter(({ what }) => what === 'think').length;
+  await v.page.waitForFunction(() => jarvis.talk.log.some(({ answer }) => /^It's \d+:\d\d\.$/.test(answer))); await v.state('asleep', 90_000); m.asksOfTheModel = (await h.log()).filter(({ what }) => what === 'think').length;
 });
 await scene('a television, and a question typed or held', { clips: ['time', ...TV] }, async (v, h, m) => {
   await v.tv(350); await sleep(2500); await v.page.keyboard.press('t'); await v.page.fill('#line', 'What time is it?'); await v.page.keyboard.press('Enter');

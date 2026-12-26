@@ -50,6 +50,7 @@ export const TUNING = {
   chatter: 4000,              // speech over one answer, none of it for Jarvis, that shows it will go on
   first: 1000,                // how long into the answer to a typed or held question others can't cut in yet
   breath: 12_000,               // asleep, or over an answer that goes on, a turn is no longer than this: only a word or two matter
+  own: 96, leak: 1024,        // its own voice, more often than not, before that's believed; and before it says so
   tail: 160,                  // sound still taken in after the button is let go
 };
 
@@ -82,7 +83,6 @@ export function createTurns(tuning = {}) {
     act('open', { id: turn.id, over, asleep, on: turn.on });
     run = gap = 0; ducked = false;
   };
-  const leaked = () => { if (++leaks === 12) act('leak'); return done(); };
   const stop = () => { if (floor !== 'free' || aside) act('stop'); floor = 'free'; last = aside = null; crowded = false; };
   // The answer to a held or typed question is only waiting to be heard: nobody can add to it by talking.
   const closed = () => Boolean(last?.closed) && (floor === 'asked' || now - soundAt < T.first);
@@ -166,8 +166,9 @@ export function createTurns(tuning = {}) {
     // One frame: how likely it is speech, whether it's only Jarvis's own voice coming back, and how loud it is, in dB.
     frame({ p, echo = false, loud = 0 }) {
       now += FRAME_MS;
-      // An echo is alike nearly all the time. Two voices are now and then, by chance.
-      if (floor === 'sounding' && p >= T.on && !echo) leaks = Math.max(0, leaks - 1);
+      if (floor !== 'free' && p >= T.on) leaks = Math.max(0, leaks + (echo ? FRAME_MS : -FRAME_MS));
+      const own = echo && p >= T.on && leaks >= T.own;
+      if (own && leaks >= T.leak && !turn?.held && mode === 'open') { leaks = 0; act('leak'); return done(); }
       if (turn?.held) {
         if (p >= T.on) turn.voiced += FRAME_MS;
         if (turn.tail > 0 && (turn.tail -= FRAME_MS) <= 0) {
@@ -179,7 +180,7 @@ export function createTurns(tuning = {}) {
       if (mode === 'hold') return done();
       if (!turn) {
         const speech = p >= (floor === 'sounding' ? T.onOver : T.on);
-        if (speech && echo) { calm(); return leaked(); }
+        if (speech && own) { calm(); return done(); }
         if (speech) { run += FRAME_MS; gap = 0; } else if (run && (gap += FRAME_MS) > T.gap) calm();
         if (floor === 'sounding' && run >= T.duck && !ducked && !crowded) { ducked = true; act('duck'); }
         lose(p, loud);
@@ -194,7 +195,7 @@ export function createTurns(tuning = {}) {
         }
         return done();
       }
-      if (turn.over && !turn.cut && echo && p >= T.on) { drop(); return leaked(); }
+      if (turn.over && !turn.cut && own) { drop(); return done(); }
       if (p >= T.on) {
         turn.voiced += FRAME_MS; turn.again += FRAME_MS; turn.low = 0;
         if (turn.stage === 'talking') turn.quiet = 0;

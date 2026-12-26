@@ -24,7 +24,7 @@ function features(pcm: Int16Array): Float32Array[] {
 const all = readdirSync(CLIPS).filter((file) => file.endsWith(".wav") && texts[file.slice(0, -4)]).map((file) => ({ name: file.slice(0, -4), text: texts[file.slice(0, -4)], rows: features(unwav(readFileSync(`${CLIPS}/${file}`)).pcm) }));
 
 let known = all;                  // or only those a test uses, which is quicker
-const OTHERS = ["news", "tv-rain", "tv-letter", "tv-football", "shoes", "sister"].map((name) => texts[name]);       // said to nobody, or to somebody else
+const bare = (text: string) => text.toLowerCase().match(/[a-z']+/g) ?? [], THEIRS = new Set(["news", "tv-rain", "tv-letter", "tv-football", "shoes", "sister"].flatMap((name) => bare(texts[name])));       // said to nobody, or to somebody else
 
 function alike(a: Float32Array[], from: number, b: Float32Array[], start: number, count: number): number {
   let both = 0, one = 0, other = 0;
@@ -79,8 +79,8 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
   let answers: (string | { tool: string; args: object })[] = [];
   const reply = (said: string): string | { tool: string; args: object } => {
     if (answers.length) return answers.shift()!;
-    // Words that a slow start or a cut left of a sentence are still that sentence's.
-    if (!said.replace(/^\[.*?\] /, "").split(/(?<=[.?!])\s+/).some((part) => part && !OTHERS.some((other) => other.includes(part)))) return "[pass]";
+    // However it was cut, it's nothing but words of theirs.
+    if (bare(said.replace(/^\[.*?\] /, "")).every((word) => THEIRS.has(word))) return "[pass]";
     if (/machine/i.test(said)) return { tool: "look_at_machines", args: {} };
     if (/time is it/i.test(said)) return `It's ${said.match(/, (\d+:\d\d)/)?.[1] ?? "late"}.`;
     if (/egg/i.test(said)) return "About six minutes, from when the water's properly boiling. Then put it straight into cold water, or it keeps cooking.";

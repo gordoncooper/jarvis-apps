@@ -27,5 +27,6 @@ export function createEcho() {
     },
   };
 }
-// Alike enough that it's the same voice.
-export const SAME = 0.8;
+// Alike enough that it's the same voice. An echo is, in 19 frames of 20. Two people talking at once are too, by chance,
+// in one of 200, and for as long as half a second, so no single frame settles it (see turns.js).
+export const SAME = 0.85;
