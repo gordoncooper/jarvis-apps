@@ -106,7 +106,7 @@ function got(m) {
 function post(v) {
   const fresh = (kind, text) => text && Keep.now(`seen:${kind}`) !== text
   if (U.envelope && U.envelope.kind === 'whisper' && v.note !== U.envelope.text) U.envelope = null
-  if (U.typing || v.at === 'bows' || v.at === 'confessing') return
+  if (U.typing || v.paused || v.at === 'bows' || v.at === 'confessing') return
   const kind = fresh('whisper', v.note) ? 'whisper' : fresh('secret', v.secret) ? 'secret' : ''
   if (!kind || U.envelope && U.envelope.kind === kind) return
   U.envelope = { kind, text: kind === 'whisper' ? v.note : v.secret }

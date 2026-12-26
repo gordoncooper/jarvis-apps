@@ -89,9 +89,12 @@ function build(done) {
   [[0, 0, 1540, 162], [0, 162, 200, 584], [1340, 162, 200, 584], [0, 746, 1540, 334]].forEach(function (q, i, all) { later(function () { L.front.appendChild(merge(parts, q[0], q[1], q[2], q[3], i < all.length - 1)); }); });
   later(function () { var c = T.cloth(); drop = makeDrop(c); footlights(7); done(); });
 }
+/* the safety curtain, and what it says */
+function iron(word, say) { iron.says = [word, say]; if (iron.word) { iron.word.textContent = word; iron.say.textContent = say; } }
+iron.says = ['', ''];
 /* what isn't needed in the first minute */
 function rest() {
-  later(function () { hang(T.iron(), L.iron); el('ironword show', L.iron, 'SAFETY CURTAIN'); el('ironsay print', L.iron, 'Back in a moment.'); });
+  later(function () { hang(T.iron(), L.iron); iron.word = el('ironword show', L.iron, iron.says[0]); iron.say = el('ironsay print', L.iron, iron.says[1]); });
   later(limelight);
   later(function () { ['rose', 'tomato', 'splat'].forEach(function (n) { token(n); }); });
 }
@@ -333,9 +336,9 @@ function bills(cards) {
   var n = cards.length, cols = n <= 3 ? n : n === 4 ? 2 : n <= 6 ? 3 : 4, rows = Math.ceil(n / cols), w = Math.min(460, Math.floor(1150 / cols) - 24), h = rows === 1 ? 270 : 218, art = w + 'x' + h;
   if (!billArt[art]) billArt[art] = T.playbill(0, 0, w, h, { nicks: false, pins: true, ambient: '#d8c4ae', seed: w });
   cards.forEach(function (c, i) {
-    var r = Math.floor(i / cols), inRow = Math.min(cols, n - r * cols), x = 770 + (i % cols - (inRow - 1) / 2) * (w + 24) - w / 2, y = (rows === 1 ? 236 : 186 + r * (h + 20)), b = el('bill off', L.bills), a = copy(billArt[art].c), votes = /^\d+$/.test(c.by);
+    var r = Math.floor(i / cols), inRow = Math.min(cols, n - r * cols), x = 770 + (i % cols - (inRow - 1) / 2) * (w + 24) - w / 2, y = (rows === 1 ? 236 : 186 + r * (h + 20)), b = el('bill off', L.bills), a = copy(billArt[art].c), votes = c.votes;
     b.style.left = x + 'px'; b.style.top = y + 'px'; b.style.width = w + 'px'; b.style.height = h + 'px'; a.style.left = a.style.top = '-34px'; a.className = 'sheet'; a.style.width = (w + 68) + 'px'; a.style.height = (h + 68) + 'px'; b.appendChild(a);
-    b.tilt = ((i * 53 + n * 17) % 7 - 3) * .7; b.style.transform = 'rotate(' + b.tilt + 'deg)'; var t = el('says print', b, votes ? c.text : '“' + c.text + '”'), by = el('by print', b, votes ? (c.by === '1' ? 'one vote' : c.by + ' votes') : c.by); b.text = c.text.toLowerCase();
+    b.tilt = ((i * 53 + n * 17) % 7 - 3) * .7; b.style.transform = 'rotate(' + b.tilt + 'deg)'; var t = el('says print', b, votes ? c.text : '“' + c.text + '”'), by = el('by print', b, votes ? (votes === 1 ? 'one vote' : votes + ' votes') : c.by); b.text = c.text.toLowerCase();
     t.style.width = (w - 56) + 'px'; fit(t, rows === 1 ? 62 : 54, 26, w - 56, h - 104); t.style.top = (30 + Math.max(0, (h - 104 - t.scrollHeight) / 2)) + 'px'; fit(by, 34, 24, w - 56);
     setTimeout(function () { b.classList.remove('off'); Sound.play('pin'); }, 200 + i * 230);
   });
@@ -362,7 +365,7 @@ function fidget() {
 root.House = { kept: function () { return kept.map(function (e) { return e.id + (e.ready ? ' ready' : ' not ready'); }); },
   L: L, el: el, clear: clear, fit: fit, balance: balance, move: move, later: later, still: still, copy: copy, calm: CALM, merge: merge, hang: hang, scale: scale, speed: 0,
   build: build, rest: rest, drop: function () { return drop; }, curtain: curtain, isDown: function () { return dropped; }, title: title,
-  scene: scene, ahead: ahead, showing: function () { return showing; }, onScene: function (f) { onScene = f; }, actor: actor, light: light, line: line, puppet: puppet, place: place,
+  scene: scene, iron: iron, ahead: ahead, showing: function () { return showing; }, onScene: function (f) { onScene = f; }, actor: actor, light: light, line: line, puppet: puppet, place: place,
   clock: clock, gloom: gloom, throwing: thrown, bills: bills, mention: mention, fidget: fidget, files: file, ALL: ALL, lamps: function () { return lamps; }
 };
 })(window);

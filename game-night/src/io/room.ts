@@ -26,8 +26,9 @@ export interface World {
   /** Another table that has this company open. */
   holder(id: string): Room | undefined
 }
-/** How long an idea may wait for the storyteller before the written words are used. */
-export const WAITS = { judge: 14_000, first: 20_000, long: 3 * 3_600_000 }
+/** How long an idea may wait for the storyteller before the written words are used; how long a TV
+ *  plays on with no phone in the room; and how long away makes it another day. */
+export const WAITS = { judge: 14_000, first: 20_000, empty: 5 * 60_000, long: 3 * 3_600_000 }
 
 const id = () => crypto.randomUUID().replace(/-/g, '').slice(0, 12)
 
@@ -36,6 +37,8 @@ export class Room {
   tables = new Map<Screen, string | undefined>()
   phones = new Map<Screen, Phone>()
   quiet = Date.now()
+  /** When a phone was last here. */
+  private lately = Date.now()
   private saved = ''
   private savedAt = 0
   private asking?: { id: string; kind: Job['kind']; stop: AbortController }
@@ -45,11 +48,14 @@ export class Room {
   }
 
   private open(c: Company): Engine {
+    // An evening of a story that isn't on the shelf any more can't go on. The company can.
+    if (c.evening && !this.world.shelf[c.evening.adventure]) c.evening = undefined
     const g = new Engine(c, this.world.shelf)
     for (const p of c.players) p.here = false
     const e = c.evening
     if (e) {
       const gap = Date.now() - e.at
+      if (e.again) return g
       e.at = e.since = Date.now()
       if (gap > WAITS.long) g.previously()
       // The server went away in the middle of something: pick up whatever it was waiting for.
@@ -77,6 +83,9 @@ export class Room {
 
   addTable(s: Screen) { this.tables.set(s, undefined); this.push() }
   addPhone(s: Screen, device: string) {
+    // The TV was left on, and here's somebody again.
+    const e = this.g.c.evening
+    if (e && !e.again && !this.phones.size && Date.now() - e.at > WAITS.long) this.g.previously()
     this.phones.set(s, { device, threw: [] })
     const p = this.g.c.players.find(q => q.token === device)
     if (p) this.g.back(p.id)
@@ -94,7 +103,7 @@ export class Room {
   hear(s: Screen, m: Record<string, unknown>) {
     const phone = this.phones.get(s)
     if (!phone) {
-      if (m.t === 'heard' && this.tables.has(s)) { this.g.c.evening && this.g.heard(Number(m.id), Number(m.n)); this.push() }
+      if (m.t === 'heard' && this.tables.has(s) && !this.empty) { this.g.c.evening && this.g.heard(Number(m.id), Number(m.n)); this.push() }
       return
     }
     const say = (text: string) => s.send(JSON.stringify({ t: 'say', text }))
@@ -148,8 +157,12 @@ export class Room {
 
   // ---------------------------------------------------------------- the clock
 
+  /** The TV is still on, and everybody has gone home. */
+  private get empty() { return !this.phones.size && Date.now() - this.lately > WAITS.empty }
+
   tick() {
-    if (this.g.c.evening && !this.alone) {
+    if (this.phones.size) this.lately = Date.now()
+    if (this.g.c.evening && !this.alone && !this.empty) {
       try { this.g.tick(this.tables.size > 0) } catch (e) { log('room', this.code, (e as Error).stack) }
     }
     this.push()
@@ -176,7 +189,10 @@ export class Room {
     if (v.telling) v.telling.lines = v.telling.lines.map((l, i) => i >= v.telling!.heard && i < v.telling!.heard + 3 ? { ...l, audio: say(l.text) } : l)
     if (v.ask && this.g.stage?.at === 'choosing') Object.assign(v.ask, { audio: say(v.ask.question) })
     if (v.confessing?.question) Object.assign(v.confessing, { audio: say(v.confessing.question) })
-    if (v.scene && this.g.c.evening) Object.assign(v.scene, { picture: studio.picture(this.g.a, v.scene.id.split('/')[1]!) })
+    if (v.scene && this.g.c.evening) {
+      const picture = (id: string) => studio.picture(this.g.a, id.split('/')[1]!)
+      Object.assign(v.scene, { picture: picture(v.scene.id), next: v.scene.next && { id: v.scene.next, picture: picture(v.scene.next) } })
+    }
     return { ...v, code: this.code, extras: { storyteller: model.status(), voice: voice.status(), studio: studio.status() } }
   }
 

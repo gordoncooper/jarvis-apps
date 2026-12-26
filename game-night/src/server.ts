@@ -86,7 +86,7 @@ const server = Bun.serve<Seat>({
     if (pathname === '/ws') {
       // Only our own pages may talk to a game: another site open on a phone here may not.
       const origin = req.headers.get('origin')
-      if (origin && new URL(origin).host !== req.headers.get('host')) return new Response('no', { status: 403 })
+      if (origin && origin.replace(/^https?:\/\//, '') !== req.headers.get('host')) return new Response('no', { status: 403 })
       return server.upgrade(req, { data: { count: 0, since: Date.now() } }) ? undefined : new Response('websocket only', { status: 426 })
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('no', { status: 405 })

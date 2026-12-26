@@ -187,8 +187,9 @@ const SCREEN = {
         : line(host ? `Take a bow. ${host.name}’s phone says what’s next.` : 'Take a bow.'))]
   },
   paused(v) {
-    return [title('We’ve stopped for a bit.', 'now'), line('Nothing’s lost, and nothing’s moving. Put the kettle on.'),
-      low(button('choice go center tall', 'go', () => T.act({ do: 'resume' }, 'resume', w => w.paused), { key: 'resume' }, h('span', { class: 'say' }, 'Carry on')))]
+    const go = low(button('choice go center tall', 'go', () => T.act({ do: 'resume' }, 'resume', w => w.paused), { key: 'resume' }, h('span', { class: 'say' }, 'Carry on')))
+    if (v.again) return [title('Now, where were we?', 'now'), chips(v), line(`${v.adventure}. The narrator remembers. Carry on when everybody’s in. Whoever isn’t here can walk in later.`), go]
+    return [title('We’ve stopped for a bit.', 'now'), line('Nothing’s lost, and nothing’s moving. Put the kettle on.'), go]
   },
   calm(v, U) {
     const one = litOne(v), m = v.me, p = v.prompt
@@ -208,15 +209,14 @@ const SCREEN = {
   },
   foyer(v, U) {
     const s = U.shelf || { adventures: [], tones: [], done: [] }, host = v.me.host ? undefined : v.friends.find(f => f.here), last = s.done[s.done.length - 1]
-    const chips = h('p', { class: 'chips', key: 'chips' }, [v.me, ...v.friends].map(f => h('span', { key: f.id, class: f.here ? '' : 'away' }, icon(`face-${f.role}`, 38), h('b', {}, f === v.me ? 'You' : f.name))))
     if (U.night) return [title('Good night.', 'now'), line(`${v.company || 'The company'} will keep. Same TV, same people, and it carries on from here.`, 'ask'), low(button('choice small center', 'quiet', () => T.set({ night: false }), {}, h('span', { class: 'say' }, 'Not yet. One more')))]
-    if (!v.me.host) return [title(v.company || 'You’re in.'), chips,
+    if (!v.me.host) return [title(v.company || 'You’re in.'), chips(v),
       line(`${host ? host.name : 'Somebody'} is picking tonight’s adventure.`, 'ask'),
       low(h('div', { class: 'shelf', key: 'shelf' }, s.adventures.map(a => h('div', { class: 'book', key: a.id, paper: 'quiet' }, h('span', { class: 'pic', canvas: Cut.poster(a.id, 92, 76) }), h('span', { class: 'say' }, h('b', {}, a.title), h('small', {}, a.played ? `Played. ${a.tagline}` : a.tagline))))),
         line('Anybody else? Point a camera at the TV.', 'why'))]
     const pick = s.adventures.find(a => a.id === (U.pick || {}).adventure) || s.adventures.find(a => !a.played) || s.adventures[0], tone = s.tones.find(t => t.id === (U.pick || {}).tone) || s.tones[0]
     const alone = !v.friends.some(f => f.here)
-    return [title(v.company || 'What’s on tonight?'), chips, last && last.title && line(`Last time: ${last.title}${last.ending ? `. ${last.ending}.` : '.'}`, 'why'),
+    return [title(v.company || 'What’s on tonight?'), chips(v), last && last.title && line(`Last time: ${last.title}${last.ending ? `. ${last.ending}.` : '.'}`, 'why'),
       pick && low(
         h('section', { class: 'poster', key: 'poster', paper: 'plain', 'aria-label': 'Tonight’s adventure' }, h('span', { class: 'pic wide', canvas: Cut.poster(pick.id, U.wide - 28 - 20, 104) }), h('h2', {}, pick.title), h('p', { class: 'tagline' }, pick.tagline), h('p', { class: 'about' }, pick.about, pick.played ? ' You’ve played this one.' : '')),
         s.adventures.length > 1 && h('div', { class: 'thumbs', key: 'thumbs', role: 'group', 'aria-label': 'The shelf' }, s.adventures.map(a => button('thumb', undefined, () => T.set({ pick: { ...U.pick, adventure: a.id } }), { key: a.id, 'aria-pressed': String(a === pick), 'aria-label': a.played ? `${a.title}, played` : a.title }, h('span', { class: 'pic', canvas: Cut.poster(a.id, Math.floor((U.wide - 28 - 16) / 3), 60) }), a.played && h('small', {}, 'Played')))),
@@ -227,6 +227,22 @@ const SCREEN = {
 }
 
 /* ---------------------------------------------------------------- parts of screens */
+
+const chips = v => h('p', { class: 'chips', key: 'chips' }, [v.me, ...v.friends].map(f => h('span', { key: f.id, class: f.here ? '' : 'away' }, icon(`face-${f.role}`, 38), h('b', {}, f === v.me ? 'You' : f.name))))
+/* The way in, for a friend's camera: the TV has better things to show in the middle of a story. */
+let sign = {}
+function way(code) {
+  if (sign.code !== code) {
+    let m
+    try { m = QR.encode(`${location.origin}/${code}`) } catch { return null }
+    const n = m.length + 4, c = document.createElement('canvas'), g = c.getContext('2d')
+    c.width = c.height = n * 8; c.style.width = '168px'
+    g.fillStyle = '#fbf0d6'; g.fillRect(0, 0, c.width, c.width); g.fillStyle = '#240a12'
+    m.forEach((row, y) => row.forEach((on, x) => { if (on) g.fillRect((x + 2) * 8, (y + 2) * 8, 8, 8) }))
+    sign = { code, canvas: c }
+  }
+  return h('span', { class: 'way', canvas: sign.canvas, role: 'img', 'aria-label': 'A code for another phone’s camera' })
+}
 
 function choice(o, n, x) {
   const price = o.hard ? [`Hard: one die fewer.${o.hint ? ` ${o.hint}` : ''}`] : o.hint ? [o.hint] : []
@@ -304,7 +320,8 @@ const SHEET = {
       on && v.at !== 'bows' && (v.paused ? button('choice go', 'go', () => T.act({ do: 'resume' }, 'resume', w => w.paused), { key: 'resume' }, h('span', { class: 'say' }, 'Carry on')) : button('choice', 'plain', () => T.act({ do: 'pause' }, 'pause', w => !w.paused), { key: 'pause' }, h('span', { class: 'say' }, h('b', {}, 'Stop for a bit'), h('small', {}, 'For everybody, until somebody taps Carry on.')))),
       !v.paused && v.can.pass && button('choice', 'plain', () => T.act({ do: 'pass', turn: v.turn }, 'pass'), { key: 'pass' }, h('span', { class: 'say' }, h('b', {}, mine ? 'Not me, this time' : `Move on from ${quiet ? quiet.name : 'whoever it is'}`), h('small', {}, 'The light goes to somebody else.'))),
       !v.paused && v.can.hurry && v.prompt && button('choice', 'plain', () => T.act({ do: 'without', turn: v.turn }, 'without'), { key: 'without' }, h('span', { class: 'say' }, `Go on without ${names(v.prompt.waiting)}`)),
-      U.code && h('p', { class: 'note', key: 'code' }, 'Somebody else wants to play? Point a camera at the TV, or type ', h('b', {}, U.code), ` at ${location.host}/phone.`),
+      U.code && h('div', { class: 'more', key: 'code' }, way(U.code), h('p', { class: 'note' }, h('b', {}, 'Somebody else wants to play?'), ' They point their camera at this.')),
+      U.code && h('p', { class: 'note', key: 'type' }, 'Or they type ', h('b', {}, U.code), ` at ${location.host}/phone`),
       sure(U, 'leave', 'Step out', 'Your part keeps. You can come back.', 'Yes, step out', () => T.leave()),
       v.me.host && on && sure(U, 'stop', 'Stop tonight’s adventure', 'For everybody. The story so far is lost.', 'Yes, stop it for everybody', () => T.stop()),
       v.me.host && !on && v.company && sure(U, 'fresh', 'Start a new company', `${v.company} is kept for another night.`, 'Yes, a new company', () => T.fresh())]

@@ -22,8 +22,8 @@ function dial() {
   };
   ws.onmessage = function (e) {
     if (ws !== socket) return;
-    var m; last = Date.now(); /* half an emoji, where a name was cut to length, arrives as a lone \ud83d */
-    try { m = JSON.parse(String(e.data).replace(/\\ud[89ab][0-9a-f]{2}/g, '')); } catch (x) { return; }
+    var m; last = Date.now();
+    try { m = JSON.parse(e.data); } catch (x) { return; }
     tries = 0; clearTimeout(lostTimer); lostTimer = 0;
     if (lost) { lost = false; on.lost(false); }
     if (m.t === 'view') { keep(m.v.code); on.view(m.v, m.age || 0); } else if (m.t === 'fx') on.fx(m);

@@ -3,7 +3,7 @@
 // has a way onto somebody else's phone.
 import type { Engine } from './engine'
 import { ROLE_CARDS, RULE_CARD, TONES } from './rules'
-import type { Player, Prop } from './state'
+import type { Card, Mark, Player, Prop } from './state'
 import type { Adventure, Face, Role, Way } from './types'
 
 export interface Shelf { id: string; title: string; tagline: string; about: string; played: boolean }
@@ -17,12 +17,14 @@ export interface TableView {
   company?: string
   goat?: string
   paused: boolean
+  /** Opened again another day: the curtain's down until somebody says. */
+  again?: boolean
   cast: Seat[]
   adventure?: { id: string; title: string; tagline: string }
-  scene?: { id: string; place: string }
+  scene?: { id: string; place: string; next?: string }
   act?: { n: number; title: string; goal: string }
   clock?: { name: string; at: number; size: number; label: string }
-  telling?: { id: number; lines: { text: string; model: boolean }[]; heard: number; title?: { over: string; title: string; under?: string }; cards?: { by: string; text: string }[]; marks?: unknown[]; waiting?: string }
+  telling?: { id: number; lines: { text: string; model: boolean }[]; heard: number; title?: { over: string; title: string; under?: string }; cards?: Card[]; marks?: Mark[]; waiting?: { name: string; text: string } }
   ask?: { kind: 'spot' | 'vote' | 'all' | 'ask'; question?: string; who?: { id: string; name: string; role: Role; way: Way }; thinking?: string; waiting: string[]; whispered: string[] }
   helping?: { deed: string; dice: number; prop?: string; helper?: string }
   rolling?: { kind: 'spot' | 'all'; round: number; landed: boolean; rolls: ThrownDice[]; deed?: string; deciding?: string }
@@ -54,7 +56,7 @@ export function tableView(g: Engine): TableView {
   const a = g.a, s = e.stage, b = g.beat()
   const scene = b?.scene ?? a.openingScene
   const v: TableView = {
-    at: s.at, turn: e.turn, since: e.since, company, goat, paused: e.paused, cast,
+    at: s.at, turn: e.turn, since: e.since, company, goat, paused: e.paused, again: e.again, cast,
     adventure: { id: a.id, title: a.title, tagline: a.tagline },
     scene: { id: `${a.id}/${scene}`, place: a.scenes[scene]!.place },
     ...(e.act >= 0 ? {
@@ -62,6 +64,8 @@ export function tableView(g: Engine): TableView {
       clock: { name: a.clock.name, at: e.clock, size: a.clock.size, label: a.clock.steps[e.clock]! },
     } : {}),
   }
+  const next = g.nextScene()
+  if (next) v.scene!.next = `${a.id}/${next}`
   const names = (ids: (Player | undefined)[]) => ids.flatMap(p => p ? [p.name] : [])
   if (s.at === 'telling') {
     v.telling = {
@@ -106,6 +110,7 @@ export interface PhoneView {
   at: TableView['at']
   turn: number
   paused: boolean
+  again?: boolean
   company?: string
   goat?: string
   me: Seat & { way: Way; props: Prop[]; knack: { name: string; line: string; ready: boolean; now: boolean; friends?: { id: string; name: string }[] }; host: boolean }
@@ -152,7 +157,7 @@ export function phoneView(g: Engine, pid: string): PhoneView | undefined {
         : card.knack.when === 'friend' ? s?.at === 'helping' && s.pid !== pid && !s.helper && !s.rope
           : s?.at === 'rolling' && s.landed && s.rolls.some(r => r.pid === pid && !r.settled && r.dice.some(d => d !== 'star')))
   const v: PhoneView = {
-    at: s?.at ?? 'foyer', turn: e?.turn ?? 0, paused: !!e?.paused,
+    at: s?.at ?? 'foyer', turn: e?.turn ?? 0, paused: !!e?.paused, again: e?.again,
     company: g.c.named ? String(g.c.vars.company) : undefined,
     goat: g.c.vars.goat ? String(g.c.vars.goat) : undefined,
     me: {

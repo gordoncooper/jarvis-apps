@@ -49,7 +49,7 @@ h3 { font: 900 1.1875rem/1.2 Besley, Georgia, serif; color: #ffd98f; margin: 20p
 .line { text-align: center; color: #e7c792; overflow-wrap: anywhere; } .line:empty { display: none; }
 .ask { font-size: 1.25rem; margin-bottom: 10px; } .over { color: #d9b985; } .why { font-size: 1.0625rem; margin: 6px 6px; color: #d9bd8c; } .loud { color: #ffd98f; }
 .missed { font-size: 1.25rem; color: #fff0cf; padding: 8px 6px; }
-.note { color: #d9bd8c; font-size: 1.0625rem; }
+.note { color: #d9bd8c; font-size: 1.0625rem; min-width: 0; overflow-wrap: anywhere; } .more { display: flex; align-items: center; gap: 14px; margin: 6px 0; } .way { flex: none; } .way canvas { display: block; border-radius: 3px; } @media (max-width: 350px) { .more { display: block; } .way canvas { margin: 0 auto 8px; } }
 blockquote { position: relative; margin: 4px 0 8px; padding: 13px 18px; font-size: 1.25rem; line-height: 1.2; color: #fff0cf; overflow-wrap: anywhere; }
 blockquote p + p { margin-top: 5px; } blockquote small { display: block; margin-bottom: 4px; color: #6d2a1c; }
 blockquote.mine-only { color: #2b0f13; font-size: 1.375rem; font-weight: 700; }
@@ -80,7 +80,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .row.n1 .prop { flex-direction: row; min-height: 64px; gap: 10px; font-size: 1.1875rem; }
 
 /* the roll */
-.tray { width: 100%; min-height: 148px; flex-direction: column; justify-content: center; padding: 14px 10px; touch-action: none; }
+.tray { width: 100%; min-height: 148px; flex-direction: column; justify-content: center; padding: 14px 10px; touch-action: none; position: sticky; bottom: 0; z-index: 2; }
 .cup { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 8px; }
 .cup.n5 .ic, .cup.n6 .ic, .cup.n7 .ic { zoom: .8; }
 .how { margin-top: 8px; font: 900 1.25rem/1.15 Besley, Georgia, serif; color: #fff3cf; text-align: center; }
@@ -114,13 +114,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .poster { position: relative; padding: 14px; text-align: center; } .poster h2 { margin: 8px 0 2px; } .poster .tagline { color: #ffd98f; } .poster .about { margin-top: 5px; color: #f0dcb4; font-size: 1.0625rem; } .pic { display: block; line-height: 0; } .pic canvas { border-radius: 2px; max-width: 100%; }
 .shelf { display: flex; flex-direction: column; gap: 9px; } .book { position: relative; display: flex; align-items: center; gap: 12px; padding: 9px 12px; } .book .pic { flex: none; } .book .say > * { display: block; } .book small { color: #e7c792; }
 .thumbs { display: flex; gap: 8px; } .thumb { flex: 1 1 0; flex-direction: column; opacity: .62; padding: 0; } .thumb[aria-pressed=true] { opacity: 1; outline: 3px solid #ffcf7c; outline-offset: 1px; border-radius: 3px; } .thumb small { color: #edcf98; }
-.tones { display: flex; gap: 8px; } .tone { flex: 1 1 0; min-height: 50px; justify-content: center; font: 900 1.0625rem/1 Besley, Georgia, serif; }
+.tones { display: flex; gap: 8px; } .tone { flex: 1 1 0; min-width: 0; min-height: 50px; padding: 0 6px; justify-content: center; font: 900 min(1.0625rem, 4.7vw)/1 Besley, Georgia, serif; }
 
 /* the bottom */
 .dock { display: flex; gap: 9px; padding: 6px 0 max(12px, env(safe-area-inset-bottom)); }
 .envelope { flex: 1 1 auto; min-width: 0; min-height: 62px; gap: 10px; padding: 8px 12px; touch-action: none; color: #ffe9b8; } .envelope b, .envelope small { display: block; } .envelope b { font-size: 1.125rem; } .envelope small { color: #eccb98; } .envelope.more { animation: nudge 3.4s ease-in-out infinite; } @keyframes nudge { 0%, 86%, 100% { transform: none; } 90% { transform: rotate(-1.2deg); } 95% { transform: rotate(1.2deg); } }
 .tab { flex: none; width: 68px; min-height: 62px; flex-direction: column; justify-content: center; gap: 2px; font-size: 1.0625rem; color: #edcf98; } .dock > .tab:first-child:nth-last-child(2), .dock > .tab:last-child:nth-child(2) { flex: 1 1 0; }
 
+/* the dock is as wide as the phone, whatever size its owner reads at */
+.dock .envelope { gap: 8px; } .dock .envelope b { font-size: min(1.125rem, 19px); line-height: 1.1; } .dock .envelope small { font-size: min(1em, 16px); } .dock .tab { font-size: min(1.0625rem, 18px); }
+@media (max-width: 340px) { .dock { gap: 6px; } .dock .tab { width: 58px; } .dock .envelope { padding: 8px; } .dock .envelope b { font-size: 16px; } .tokens { gap: 4px; } .tokens .ic { width: 24px !important; height: 24px !important; } }
+
+.chips b { overflow-wrap: anywhere; min-width: 0; } .chips span { min-width: 0; }
 /* pages that slide up */
 #sheet, #letters { position: fixed; inset: 0; z-index: 20; pointer-events: none; max-width: 520px; margin: 0 auto; } #letters { z-index: 40; } #sheet > *, #letters > * { pointer-events: auto; }
 .veil { position: absolute; inset: 0 -100vw; background: #0d070c; opacity: .74; animation: fade .2s; } .veil.soft { opacity: .6; } @keyframes fade { from { opacity: 0; } }

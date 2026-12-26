@@ -34,8 +34,7 @@ function dial() {
     if (ws !== socket) return
     heard = Date.now(); clearTimeout(proof)
     let m
-    /* half an emoji, where a name was cut to length, arrives as a lone \ud83d */
-    try { m = JSON.parse(String(e.data).replace(/\\ud[89a-f][0-9a-f]{2}/g, '')) } catch { return }
+    try { m = JSON.parse(e.data) } catch { return }
     tries = 0; clearTimeout(lostTimer); lostTimer = 0
     if (lost) { lost = false; on.lost(false) }
     if (m.t !== 'pong') on.got(m)

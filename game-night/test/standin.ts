@@ -33,6 +33,7 @@ const RUBBISH = [
 ]
 
 let mode = process.env.MODE ?? 'good'
+const SPEED = Number(process.env.SPEED ?? 1)
 export const seen: { system: string; user: string; schema: unknown }[] = []
 let busy = 0, most = 0
 
@@ -91,8 +92,8 @@ export function standin(port = 0) {
           const send = (s: string) => { if (!gone) try { c.enqueue(new TextEncoder().encode(s)) } catch { gone = true } }
           send(': waiting\n\n')
           if (mode === 'hang') { while (!gone) { await Bun.sleep(500); send(': still here\n\n') } }
-          await Bun.sleep(mode === 'slow' ? 4000 : 500)
-          for (const part of text.match(/[\s\S]{1,7}/g) ?? []) { if (gone) break; send(`data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`); await Bun.sleep(mode === 'slow' ? 250 : mode === 'nonsense' ? 1 : 30) }
+          await Bun.sleep((mode === 'slow' ? 4000 : 500) / SPEED)
+          for (const part of text.match(/[\s\S]{1,7}/g) ?? []) { if (gone) break; send(`data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`); await Bun.sleep((mode === 'slow' ? 250 : mode === 'nonsense' ? 1 : 30) / SPEED) }
           send('data: [DONE]\n\n')
           if (!gone) { gone = true; busy--; c.close() }
         },

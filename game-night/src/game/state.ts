@@ -34,7 +34,8 @@ export interface Player {
 }
 
 export interface Line { text: string; by?: string; from?: 'model' }
-export interface Card { by: string; text: string }
+/** Something the players wrote, or an option and the votes it got. */
+export interface Card { by: string; text: string; votes?: number }
 export interface Mark { who?: string; what: 'heart' | 'encore' | 'clock' | 'item' | 'lost' | 'out' | 'gone' | 'back'; n?: number; name?: string }
 export type Next = { go: 'open' | 'beat' | 'next' | 'confess' | 'bows' | 'prologue' | 'opening' | 'prompt' }
 
@@ -44,7 +45,7 @@ export interface Roll { pid: string; dice: Face[]; again: number; settled: boole
 
 export type Stage =
   | { at: 'foyer' }
-  | { at: 'telling'; id: number; lines: Line[]; heard: number; next: Next; skips: string[]; title?: { over: string; title: string; under?: string }; cards?: Card[]; marks?: Mark[]; wait?: { job: string; since: number; for: string } }
+  | { at: 'telling'; id: number; lines: Line[]; heard: number; next: Next; skips: string[]; title?: { over: string; title: string; under?: string }; cards?: Card[]; marks?: Mark[]; wait?: { job: string; since: number; for: { name: string; text: string } } }
   | { at: 'choosing'; kind: 'spot'; pid: string; options: Option[]; judging?: { job: string; text: string } }
   | { at: 'choosing'; kind: 'vote'; options: Option[]; votes: Record<string, number>; people?: string[] }
   | { at: 'choosing'; kind: 'all'; picks: Record<string, { job: number; prop?: string }> }
@@ -77,6 +78,8 @@ export interface Evening {
   minutes: number
   at: number
   paused: boolean
+  /** Opened again another day, and nobody has tapped Carry on yet. */
+  again?: boolean
   ending?: string
   legends?: Record<string, { title: string; line: string }>
   confessed: Record<string, 'told' | 'kept'>

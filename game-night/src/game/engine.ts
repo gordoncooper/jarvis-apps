@@ -7,7 +7,7 @@ import { legends } from './legends'
 import {
   diceFor, ENCORES, HEARTS, ROLE_CARDS, ROLES, rollBlanksAgain, seeded, stars, throwDice, tierOf, tierOfAll, TONES,
 } from './rules'
-import type { Company, Deed, Evening, Job, Judged, Line, Mark, Next, Option, Player, Stage, Told } from './state'
+import type { Card, Company, Deed, Evening, Job, Judged, Line, Mark, Next, Option, Player, Stage, Told } from './state'
 import { clean, lines, paragraphs, tidyAnswer, type Vars } from './text'
 import type { Adventure, Beat, Choice, Do, Outcome, Role, Say, SpotBeat, Tier, Tone, Way } from './types'
 
@@ -147,23 +147,30 @@ export class Engine {
       flags: [], vars: {}, clock: 0, next: 0, mischief: [], told: [], minutes: 0, at: this.now(), paused: false,
       confessed: {}, tellings: 0, turn: 1, talks: 0, arrivals: [], attempts: [],
     }
+    this.first()
+  }
+  private first() {
     if (this.c.named) return this.opening()
+    this.e.beat = 0
     this.tell(this.said(prologue.text), { go: 'prologue' }, { title: { over: 'Before anything else', title: prologue.title } })
   }
 
-  /** Back after a long time, or after the server went away: say where we were, then go on. */
+  /** Another day: wait until whoever's here tonight says so, tell them where they were, then go on. */
   previously() {
     const e = this.e
-    if (e.paused) e.paused = false
+    e.paused = false
     e.extra = undefined
     this.jobs = []
-    if (e.act < 0) return this.begin(e.adventure, e.tone, e.seed)
-    if (e.stage.at === 'confessing' || e.stage.at === 'bows' || e.ending) return
+    if (e.ending) return
+    e.paused = e.again = true
+    if (e.act < 0) return this.first()
+    // An idea that was rolled for and never told: what it did stands, as written.
+    if (e.pending) { this.apply(e.pending.own.do, this.player(e.pending.pid)); e.pending = undefined }
     const recent = e.told.filter(f => this.a.facts[f]).slice(-3).flatMap(f => this.said(this.a.facts[f]))
     const act = this.a.acts[e.act]!
     this.tell(
       ['Previously.', ...this.said(act.before).filter(p => p !== 'Previously.'), ...recent],
-      e.done ? { go: 'next' } : { go: 'beat' },
+      e.done || !this.beat() ? { go: 'next' } : { go: 'beat' },
       { title: { over: 'Previously', title: this.a.title, under: `Act ${['One', 'Two', 'Three'][e.act]}: ${act.title}` } },
     )
   }
@@ -378,7 +385,7 @@ export class Engine {
     if (a.do === 'leave') return void this.leave(pid)
     if (!e) return 'It hasn’t started yet.'
     if (a.do === 'pause') { e.paused = true; return }
-    if (a.do === 'resume') { e.paused = false; e.since = this.now(); return }
+    if (a.do === 'resume') return this.resume()
     if (e.paused) return 'We’ve stopped for a bit. Tap Carry on.'
     const s = e.stage
     if ('turn' in a && a.turn !== e.turn) return 'Somebody got there first.'
@@ -502,6 +509,16 @@ export class Engine {
     }
   }
 
+  private resume() {
+    const e = this.e
+    e.paused = false
+    e.since = this.now()
+    if (!e.again) return
+    // Whoever didn't come tonight isn't waited for, and can still walk in.
+    e.again = undefined
+    if (this.cast.some(p => p.here)) for (const p of this.cast) if (!p.here) p.left = true
+  }
+
   /** Others may move the light on when its owner has gone quiet. */
   canPass(): boolean {
     const s = this.stage
@@ -569,7 +586,7 @@ export class Engine {
     const best = Math.max(...tally.values())
     const top = [...tally].filter(([, n]) => n === best).map(([i]) => i)
     const won = top.length === 1 ? top[0]! : this.rolling(r => top[Math.floor(r() * top.length)]!)
-    const cards = s.options.filter(o => tally.has(o.i)).map(o => ({ by: `${tally.get(o.i)}`, text: o.say }))
+    const cards = s.options.filter(o => tally.has(o.i)).map(o => ({ by: '', votes: tally.get(o.i)!, text: o.say }))
     const tie = top.length > 1 ? [`It’s a tie. ${this.c.vars.goat || 'The goat'} has the casting vote, and uses it.`] : []
     if (b.people) {
       const id = s.people![won]!
@@ -695,7 +712,7 @@ export class Engine {
     const job = this.job({ kind: 'outcome', pid: p.id, deed: s.deed, tier, prop: s.prop, helper: helper?.name, effects: allowed })
     this.e.pending = { pid: p.id, rope: rope?.id, own: { ...own, do: this.bite(own.do, tier) }, goats: goats.map(g => g.id), allowed }
     this.e.attempts = []
-    this.tell([], { go: 'next' }, { wait: { job, since: this.now(), for: `${p.name}: ${s.deed.own ?? s.deed.say}` } })
+    this.tell([], { go: 'next' }, { wait: { job, since: this.now(), for: { name: p.name, text: s.deed.own ?? s.deed.say } } })
   }
 
   /** What the storyteller may do to somebody: small, from this list, and never the last heart. */
@@ -710,7 +727,7 @@ export class Engine {
 
   // ---------------------------------------------------------------- what comes of it
 
-  private resolve(p: Player | undefined, o: Outcome, more: { cards?: { by: string; text: string }[]; before?: string[]; goats?: Player[]; rope?: Player; marks?: Mark[]; tier?: Tier } = {}) {
+  private resolve(p: Player | undefined, o: Outcome, more: { cards?: Card[]; before?: string[]; goats?: Player[]; rope?: Player; marks?: Mark[]; tier?: Tier } = {}) {
     this.e.done = true
     const marks: Mark[] = more.marks ?? []
     this.apply(this.bite(o.do, more.tier), p, more.rope, marks)
@@ -852,6 +869,16 @@ export class Engine {
     const i = this.ahead(this.e.beat + 1)
     const beat = this.a.acts[this.e.act]!.beats[i]
     return beat && { beat, p: beat.kind === 'spot' ? this.choose(beat) : undefined }
+  }
+
+  /** The next change of scene, so a TV can cut it out before it's wanted. */
+  nextScene(): string | undefined {
+    const e = this.c.evening
+    if (!e || e.ending) return
+    const now = this.beat()?.scene ?? this.a.openingScene
+    const known = this.known()
+    const rest = [...this.a.acts[Math.max(0, e.act)]!.beats.slice(e.act < 0 ? 0 : e.beat + 1).filter(b => holds(b.if, known)), ...(this.a.acts[e.act + 1]?.beats ?? [])]
+    return rest.find(b => b.scene && b.scene !== now)?.scene
   }
 
   // ---------------------------------------------------------------- the end

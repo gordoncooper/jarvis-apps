@@ -18,9 +18,10 @@ export function fill(text: string, vars: Vars): string {
   })
 }
 
-/** What somebody typed, made fit for a screen: one line, no control characters, no markup. */
+/** What somebody typed, made fit for a screen: one line, no control characters, no markup, and never
+ *  half an emoji. */
 export const clean = (text: string, max: number): string =>
-  String(text).normalize('NFC').replace(/[\p{C}<>{}#]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim()
+  [...String(text).normalize('NFC').replace(/[\p{C}<>{}#]/gu, ' ').replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim()
 
 /** An answer is dropped into the middle of a sentence, so it brings no quotes and no full stop. */
 export const tidyAnswer = (text: string): string =>

@@ -84,7 +84,7 @@ var show = { id: -1, opened: 0 }, waitTimer = 0, reader = Reader({
   out: function (t) { if (t.waiting && !waitTimer && !Wait.on()) waitTimer = setTimeout(function () { waitTimer = 0; if (v && v.telling && v.telling.waiting) beginWait(); }, 1000); }
 });
 /* Whose idea it is and what they said goes up; under it, what the shadows are up to. */
-function idea(caption) { var w = (v.telling && v.telling.waiting) || '', m = /^(.{1,24}?): ([\s\S]*)$/.exec(w), said = m ? m[2] : w; playbill({ who: m ? m[1] + ' said' : '', ask: /^[“"]/.test(said) ? said : '“' + said + '”', own: true, foot: caption || '' }); }
+function idea(caption) { var w = (v.telling && v.telling.waiting) || { name: '', text: '' }; playbill({ who: w.name + ' said', ask: /^[“"]/.test(w.text) ? w.text : '“' + w.text + '”', own: true, foot: caption || '' }); }
 function beginWait() { idea(''); Wait.start({ cast: v.cast, goat: v.goat, say: function (c) { if (v.telling && v.telling.waiting) idea(c); } }); }
 function endWait() { clearTimeout(waitTimer); waitTimer = 0; Wait.stop(); }
 
@@ -97,7 +97,7 @@ function telling(age) {
     if (fresh) {
       var only = t.lines.length === 1 && t.lines[0].text.indexOf(t.title.title) >= 0; show.quiet = only ? 0 : -1; show.titled = true;
       H.bills(null); speak(null); H.title(t.title); H.curtain('title', true); if (/^The end/.test(t.title.over)) Sound.play('clap', 1.2, 4); else Sound.play('hush', .3);
-      reader.hold(true); setTimeout(function () { if (show.id === t.id) { reader.hold(false); if (!only) setTimeout(function () { if (show.id === t.id && show.titled) { show.titled = false; H.curtain('title', false); H.title(null); } }, 50); } }, only ? 1100 : 3600);
+      reader.hold(true); setTimeout(function go() { if (show.id !== t.id) return; if (iron) return setTimeout(go, 700); reader.hold(false); if (!only) setTimeout(function () { if (show.id === t.id && show.titled) { show.titled = false; H.curtain('title', false); H.title(null); } }, 50); }, only ? 1100 : 3600);
     } else { H.title(null); H.curtain('title', false); }
     if (t.waiting && !t.lines.length) idea('');
   }
@@ -167,13 +167,25 @@ function lobby() {
   if (foyer.text !== text) { foyer.text = text; speak([text]); }
 }
 function sign() {
-  var d = H.drop().sign; H.clear(d); if (!v.code) return;
-  var url = location.origin + '/' + v.code, m; try { m = QR.encode(url); } catch (e) { m = null; }
+  var d = H.drop().sign, c; H.clear(d); if (!v.code) return;
   if (!sign.art) { var o = { pins: true, nicks: false, ambient: '#eadbc6' }; o.seed = 77; sign.art = T.playbill(0, 0, 428, 476, o).el; o.seed = 78; sign.art2 = T.playbill(464, 0, 654, 306, o).el; }
   d.appendChild(sign.art); d.appendChild(sign.art2);
-  if (m) { var n = m.length, px = Math.floor(720 / (n + 4)), c = P.canvas((n + 4) * px, (n + 4) * px), g = c.getContext('2d'), r, k; g.fillStyle = '#fbf0d6'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#240a12'; for (r = 0; r < n; r++) for (k = 0; k < n; k++) if (m[r][k]) g.fillRect((k + 2) * px, (r + 2) * px, px, px); c.className = 'qr'; d.appendChild(c); }
+  if (c = code()) d.appendChild(c);
   el('print point', d, 'Point your phone at this');
   el('print join', d, 'or type these four letters'); H.fit(el('show code', d, v.code), 164, 90, 600); H.fit(el('print how', d, 'at ' + location.host + '/phone'), 38, 24, 590); document.getElementById('early').textContent = v.code + '\n' + location.host;
+}
+
+function code() {
+  var m; try { m = QR.encode(location.origin + '/' + v.code); } catch (e) { return null; }
+  var n = m.length, px = Math.floor(720 / (n + 4)), c = P.canvas((n + 4) * px, (n + 4) * px), g = c.getContext('2d'), r, k; g.fillStyle = '#fbf0d6'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#240a12';
+  for (r = 0; r < n; r++) for (k = 0; k < n; k++) if (m[r][k]) g.fillRect((k + 2) * px, (r + 2) * px, px, px);
+  c.className = 'qr'; return c;
+}
+/* while everything's stopped, the way in hangs on the iron too */
+function way() {
+  if (way.code === v.code || !v.code) return; way.code = v.code;
+  var d = way.el || (way.el = el('ironway', L.iron)), c = code(); H.clear(d); if (c) d.appendChild(c);
+  el('print', d, 'Somebody new, or back?'); H.fit(el('show', d, v.code), 104, 60, 420); H.fit(el('print', d, 'at ' + location.host + '/phone'), 34, 22, 420);
 }
 
 /* ---------- a view ---------- */
@@ -193,16 +205,16 @@ function render(age) {
   if (v.at !== 'foyer' && v.at !== 'bows') H.line([]);
   if (v.at === 'foyer') { H.scene(null); H.actor('lead', null); }
   else if (v.scene && !(v.telling && v.telling.title && v.telling.lines.length === 1)) H.scene({ id: v.scene.id, picture: v.scene.picture, place: v.act ? v.scene.place : '' });
-  if (v.scene && v.scene.next) H.ahead(typeof v.scene.next === 'string' ? { id: v.scene.next } : v.scene.next);
+  if (v.scene && v.scene.next) H.ahead(v.scene.next);
   crest(v.company || '');
   if (v.telling) newMarks(v.telling); Boxes.set(v.cast, { hold: pending(), whispered: v.ask && v.ask.whispered }); if (!pending() && v.at !== 'bows') tick(false);
   was = v.at; pause(v.paused);
   if (v.at === 'foyer') lobby(); else if (v.at === 'telling') telling(age); else if (v.at === 'choosing') choosing(); else if (v.at === 'helping') helping(); else if (v.at === 'rolling') rolling(age); else if (v.at === 'confessing') confessing(); else if (v.at === 'bows') bows();
-  if (v.paused && !tale.halt) { tale.halt = true; speak(['We’ve stopped for a bit. Anybody’s phone can carry on.']); } else if (!v.paused) tale.halt = false; 
+  if (v.paused && !tale.halt) { tale.halt = true; speak([v.again ? 'Welcome back' + (v.company ? ', ' + v.company : '') + '. Take out your phones.' : 'We’ve stopped for a bit. Anybody’s phone can carry on.']); } else if (!v.paused) tale.halt = false; 
 }
 var crestEl; function crest(name) { if (!crestEl) crestEl = el('crest show', L.front); if (crestEl.textContent === name) return; crestEl.textContent = name; H.fit(crestEl, 21, 11); crestEl.style.opacity = crestEl.scrollWidth > crestEl.clientWidth + 1 ? 0 : 1; }   /* a ribbon that can't hold the name stays plain */
 var iron = false;
-function pause(on) { on = !!on; if (on !== iron) { iron = on; L.iron.classList.toggle('down', on); Sound.play('iron'); if (on) reader.hold(true); else foyer.text = ''; } if (!on && !(show.titled)) reader.hold(false); }
+function pause(on) { on = !!on; if (on) { H.iron(v.again ? 'WHERE WERE WE?' : 'SAFETY CURTAIN', v.again ? 'Everybody in? Any phone can carry on.' : 'Back in a moment.'); way(); } if (on !== iron) { iron = on; L.iron.classList.toggle('down', on); Sound.play('iron'); if (on) reader.hold(true); else foyer.text = ''; } if (!on && !(show.titled)) reader.hold(false); }
 
 /* ---------- sound, a lost line, a long quiet ---------- */
 var askSound, lost;

@@ -5,8 +5,8 @@
 //
 // What it does on purpose: two people tapping at once, a phone locked in the middle of its moment
 // and one that never comes back, somebody late, somebody leaving, the TV reloaded in the middle of
-// the dice, a storyteller that turns to nonsense for an act, and the server stopped and started
-// between two acts. What it checks: nobody gets stuck, no page has an error, nothing a phone was
+// the dice, a storyteller that turns to nonsense for an act, and the server stopped and started,
+// and the whole evening put away in its last act and opened three weeks later on another TV. What it checks: nobody gets stuck, no page has an error, nothing a phone was
 // told in private ever reaches the TV or another phone, and the evening ends in a curtain call.
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
@@ -56,13 +56,17 @@ async function shot(page, name, wait = 0) {
 
 // ---------------------------------------------------------------- the TV
 const tvFrames = []
-const tvContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } })
-const tv = await tvContext.newPage()
-watch(tv, 'TV', tvFrames)
-await tv.goto(base)
+let tv
+async function switchOn() {
+  tv = await (await browser.newContext({ viewport: { width: 1920, height: 1080 } })).newPage()
+  watch(tv, 'TV', tvFrames)
+  await tv.goto(base)
+}
+await switchOn()
 const last = frames => { for (let i = frames.length - 1; i >= 0; i--) { const m = JSON.parse(frames[i]); if (m.t === 'view') return m.v } }
-while (!last(tvFrames)?.code) await sleep(100)
-const code = last(tvFrames).code
+const codeNow = () => last(tvFrames)?.code
+while (!codeNow()) await sleep(100)
+let code = codeNow()
 log('the TV shows', code)
 await shot(tv, 'tv-foyer', 2500)
 
@@ -197,6 +201,30 @@ for (;;) {
   await once('the storyteller talks nonsense for an act', v.act?.n === 2, () => mode('nonsense'))
   await once('one phone never comes back', v.act?.n === 3 && v.at === 'telling', async () => { await mode('good'); phones[2].gone = true; await phones[2].page.close() })
   await once('a look at your own page', v.act?.n === 3 && v.at === 'telling' && done.has('one phone never comes back'), async () => { await phones[0].tap('.tab:has-text("You")'); await shot(phones[0].page, 'phone-me', 500); await phones[0].tap('.foot button') })
+  await once('three weeks later, on another TV', v.act?.n === 3 && v.at === 'choosing' && done.has('a look at your own page'), async () => {
+    const was = [v.act.n, v.clock.at, v.cast.filter(c => c.name !== 'Theo').map(c => `${c.name}${c.hearts}`).sort().join()].join('|'), company = v.company, old = code
+    server.kill('SIGTERM'); await new Promise(f => server.on('exit', f))
+    await new Promise(f => spawn(bun, ['-e', `import { Store } from ${JSON.stringify(join(root, 'src/io/store.ts'))}
+      const s = new Store(${JSON.stringify(data)}); for (const c of s.companies()) { const d = 21 * 86400000; c.at -= d; c.evening.at -= d; c.evening.since -= d; s.save(c) } s.close()`], { stdio: 'inherit' }).on('exit', f))
+    await tv.context().close()
+    tvFrames.push(JSON.stringify({ t: 'gap' })); server = serve(); await up(`${base}/healthz`)
+    await switchOn()
+    while (codeNow() === old) await sleep(50)
+    code = codeNow()
+    const there = phones.filter(p => !p.gone)
+    for (const p of there) { await p.page.close(); await p.open(p.context) }
+    await shot(there[0].page, 'phone-saved', 900)
+    await there[0].tap(`.choice:has-text("${company}")`)
+    await sleep(1200)
+    check(there.every(p => p.v?.again), 'every phone found its company, and the curtain waits')
+    await shot(tv, 'tv-again', 3500); await shot(there[1].page, 'phone-paused-again')
+    await there[1].tap('button:has-text("Carry on")')
+    await sleep(500)
+    const w = last(tvFrames)
+    check(w.telling?.title?.over === 'Previously', 'it says where they were')
+    check([w.act?.n, w.clock?.at, w.cast.map(c => `${c.name}${c.hearts}`).sort().join()].join('|') === was, `three weeks later it was where it was (${was})`)
+    await shot(tv, 'tv-previously', 2200)
+  })
   await Promise.all(phones.map(p => p.live().catch(() => {})))
   await sleep(120)
 }
