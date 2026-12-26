@@ -155,7 +155,7 @@
 .atlas-basalt .layg details[open]{padding-bottom:7px}
 .atlas-basalt .layg>button{position:absolute;right:0;top:0;min-height:30px;font-size:13px;font-feature-settings:"tnum";color:var(--faint)}
 .atlas-basalt .layg>button:hover{color:var(--text)}
-.atlas-basalt .lay{display:flex;align-items:center;gap:11px;min-height:24px;cursor:pointer}
+.atlas-basalt .lay{position:relative;display:flex;align-items:center;gap:11px;min-height:24px;cursor:pointer}
 .atlas-basalt .lay input,.atlas-basalt .sw input{position:absolute;opacity:0;pointer-events:none}
 .atlas-basalt .lay i{flex:none;width:3px;height:13px;border-radius:2px;background:var(--c)}
 .atlas-basalt .lay em{margin-left:auto;font-size:13px;font-feature-settings:"tnum";color:var(--faint)}
@@ -163,7 +163,7 @@
 .atlas-basalt .lay input:not(:checked)~i{background:var(--raise)}
 .atlas-basalt .lay input:not(:checked)~span{color:var(--faint)}
 .atlas-basalt .lay input:focus-visible~span,.atlas-basalt .sw input:focus-visible+i{outline:2px solid var(--sand);outline-offset:3px;border-radius:3px}
-.atlas-basalt .sw{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:32px;padding:5px 0;cursor:pointer}
+.atlas-basalt .sw{position:relative;display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:32px;padding:5px 0;cursor:pointer}
 .atlas-basalt .sw+.sw{border-top:1px solid var(--line)}
 .atlas-basalt .sw i{flex:none;position:relative;width:28px;height:16px;border-radius:8px;background:var(--raise);transition:background .15s}
 .atlas-basalt .sw i::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--faint);transition:transform .15s}

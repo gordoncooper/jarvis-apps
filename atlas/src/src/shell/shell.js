@@ -365,7 +365,7 @@ function renderLeft() {
   if (!W.built) return;
   const f = document.activeElement, key = f?.closest?.('#leftBody,[data-slot]') && ui.contains(f) ? (f.id ? '#' + f.id : ['lens', 'details', 'mode', 'preset', 'group', 'color', 'go'].map((k) => f.dataset[k] != null && `[data-${k}="${CSS.escape(f.dataset[k])}"]`).find(Boolean)) : null;
   placeControls((el, h) => { el.innerHTML = h; el.querySelectorAll('details[data-keep]').forEach((d) => { if (folds.has(d.dataset.keep)) d.open = folds.get(d.dataset.keep); }); });
-  if (key) ui.querySelector(key)?.focus();
+  if (key) ui.querySelector(key)?.focus({ preventScroll: true });      // the same control again, so nothing moves
 }
 /** The controls again after a reading or a selection, changed in place. On Network only the extras hold readings. */
 const refreshLeft = () => { if (W.built) (W.st.alt < 2 ? placeControls : placeExtras)(morph); };
