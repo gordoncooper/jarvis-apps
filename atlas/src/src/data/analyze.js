@@ -81,6 +81,8 @@ export function analyze(items,{at}={}){
  const nodeByName={},nodeByIp={};nodes.forEach(n=>{nodeByName[n.name]=n;if(n.ip)nodeByIp[n.ip]=n;if(n.ext)nodeByIp[n.ext]=n});
  const nsOf=name=>nsMap[name]||(nsMap[name]=put({id:'ns:'+name,kind:'Namespace',name,labels:{'kubernetes.io/metadata.name':name},pods:[],svcs:[],pols:[],routes:[],gws:[],ings:[],vols:[],wks:[],svclb:0,ann:{},certs:[],apps:[],layer:'',fluxN:0,maker:{who:'Other',how:'no Namespace object read'}}));
  B.Namespace.forEach(o=>{const n=nsOf(o.metadata.name);n.labels=Object.assign({'kubernetes.io/metadata.name':o.metadata.name},L(o));n.ann=AN(o);n.maker=maker(o);n.layer=n.labels['jarvis.io/layer']||(n.labels['hosting.jarvis.io/app']?'app':'')});
+ /* the platform is applied from somewhere, and its own namespaces name it: that one is part of it, though nothing labels it */
+ Object.values(nsMap).forEach(n=>{const from=/^(platform|feature)$/.test(n.layer)&&nsMap[n.labels['kustomize.toolkit.fluxcd.io/namespace']];if(from&&!from.layer)from.applies=true});
  B.Pod.forEach(o=>{const m=o.metadata,sp=o.spec||{},st=o.status||{},cs=st.containerStatuses||[],l=L(o),ns=nsOf(m.namespace||'default');
   const svclb=l['svccontroller.k3s.cattle.io/svcname']?{name:l['svccontroller.k3s.cattle.io/svcname'],ns:l['svccontroller.k3s.cattle.io/svcnamespace']||m.namespace}:null;
   const p=put({id:'pod:'+ns.name+'/'+m.name,kind:'Pod',ns:ns.name,name:m.name,born:Date.parse(m.creationTimestamp)||0,node:nodeByName[sp.nodeName]||null,nodeName:sp.nodeName||'',ip:st.podIP||'',hostNet:!!sp.hostNetwork,phase:st.phase||'',

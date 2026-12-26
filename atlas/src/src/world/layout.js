@@ -11,7 +11,7 @@ const CELL = 1.45, COLS = 5, RISE = 2.3, NODE_X = 7, NODE_Z = 7.6;
 const LAYER = { platform: 1, feature: 1, app: 2 };
 /** 0 system, 1 Jarvis platform, 2 hosted apps, 3 the rest: the bands on Network, the pods' colors on the Floor. Kubernetes
  *  keeps names that start with kube- for itself; default is only its own while no pod runs there. */
-export const layerOf = (n) => (/^kube-/.test(n?.name || '') || (n?.name === 'default' && !n.pods?.length) ? 0 : LAYER[n?.layer] ?? 3);
+export const layerOf = (n) => (/^kube-/.test(n?.name || '') || (n?.name === 'default' && !n.pods?.length) ? 0 : LAYER[n?.layer] ?? (n?.applies ? 1 : 3));
 /** A deck's name, without the prefix its band already says. */
 export const deckName = (n) => (n.layer ? n.name.replace(/^(app|platform)-/, '') : n.name);
 export const LAYER_C = [0x9aa8bd, 0xb98cff, 0x46c4f0, 0x6f8dff];
@@ -40,7 +40,7 @@ export function layout(A, { showEmpty = false, hardware = false } = {}) {
   /* namespaces: decks on terraces */
   const show = A.nsList.filter((n) => showEmpty || !n.empty), sysNs = show.filter((n) => layerOf(n) === 0), rest = show.filter((n) => !sysNs.includes(n)), groups = [];
   if (A.detect.jarvis) {
-    const core = rest.filter((n) => n.layer === 'platform' || n.layer === 'feature').sort((a, b) => a.layer.localeCompare(b.layer) * -1 || a.name.localeCompare(b.name)), apps = rest.filter((n) => n.layer === 'app');
+    const core = rest.filter((n) => layerOf(n) === 1).sort((a, b) => a.layer.localeCompare(b.layer) * -1 || a.name.localeCompare(b.name)), apps = rest.filter((n) => n.layer === 'app');
     groups.push(core, apps, rest.filter((n) => !core.includes(n) && !apps.includes(n)));
   } else groups.push(rest);
   show.forEach((n) => {
