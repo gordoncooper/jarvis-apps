@@ -1,0 +1,90 @@
+/* How a build ends. data-end: ready, failed or stopped. Laid out by hand over the workshop's column. */
+.build[data-end] { display: block; padding: 0; overflow: hidden auto; }
+[data-end=ready] { --wall: var(--yolk); --boards: var(--teal); --board-line: var(--teal-light); --skirt: var(--orange); --floor: 30%; }
+[data-end=ready]::before, [data-end=ready]::after { position: absolute; z-index: 1; }
+[data-end=ready] > * { z-index: 2; }
+.rays { position: absolute; left: 0; top: 0; width: 100%; height: 72%; z-index: 0 !important; }
+.said { position: absolute; left: calc(var(--gut) + var(--l)); right: calc(var(--gut) + var(--r)); top: calc(4.25rem + var(--t)); }
+.said h1 { font-size: 3.7rem; } .said .lead { font-size: 1.15rem; margin-top: .3rem; line-height: 1.3; text-wrap: balance; }
+.said .facts { font-size: 1rem; margin-top: .2rem; line-height: 1.25; }
+.reveal { position: absolute; left: 0; right: 0; top: calc(13.2rem + var(--t)); bottom: calc(8.6rem + var(--b)); container-type: size;
+  pointer-events: none; }
+.reveal .mount { --u: min(100cqh / max(300, var(--tall, 300)), 74cqw / var(--wide, 176)); position: absolute; bottom: 0; left: 50%;
+  translate: -36% 0; transform-origin: 50% 100%; }
+.slow .reveal .mount { animation: land .6s .25s var(--pop) backwards; }
+@keyframes land { from { transform: scaleY(.94) scaleX(1.03); } }
+[data-end=ready] .proud { z-index: 1; }
+.proud { position: absolute; left: -3.6rem; bottom: calc(8.2rem + var(--b)); height: min(13.4rem, 27%); width: auto; }
+.heap { position: absolute; right: -1.8rem; bottom: calc(7rem + var(--b)); width: 10.5rem; }
+.whisk { position: absolute; left: 14%; right: 4%; top: 22%; bottom: 17%; background: #F3E6C8;
+  clip-path: polygon(10% 0, 88% 2%, 100% 96%, 84% 100%, 70% 96%, 52% 100%, 34% 96%, 18% 100%, 0 97%);
+  animation: whisk .75s .15s cubic-bezier(.6, 0, .9, .5) forwards; pointer-events: none; }
+@keyframes whisk { 30% { transform: translateY(.8rem) scaleX(1.03); } 100% { transform: translate(70%, -150%) rotate(34deg); visibility: hidden; } }
+[data-end=ready] .curls { z-index: 1; }
+.curls { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.curls svg { position: absolute; width: 1.9rem; height: 1.9rem; transform: rotate(var(--turn)) scale(var(--k)); }
+.slow .curls svg { animation: shower 1.5s calc(.5s + var(--d)) var(--slow) backwards; }
+@keyframes shower { from { opacity: 0; transform: translateY(-40rem) rotate(calc(var(--turn) - 500deg)) scale(var(--k)); } }
+.next { display: flex; gap: .75rem; align-items: center; }
+[data-end=ready] .next { position: absolute; left: calc(var(--gut) + var(--l)); right: calc(var(--gut) + var(--r));
+  bottom: calc(1.7rem + var(--b)); }
+[data-end=ready] .next .btn { padding-inline: .7em; } .next .big { flex: 1; } [data-end=ready] .next .big { font-size: 1.95rem; }
+
+/* it wouldn't stand up, or was put away: words, a scene, and a slip of paper under it */
+[data-end=failed], [data-end=stopped] { --wall: #B9D3CB; --boards: var(--birch); --board-line: var(--birch-line); --skirt: var(--paper);
+  --floor: 52%; }
+.build:is([data-end=failed], [data-end=stopped]) { display: flex; }
+:is([data-end=failed], [data-end=stopped]) .said { position: relative; left: auto; right: auto; top: auto;
+  margin: calc(4.25rem + var(--t)) calc(var(--gut) + var(--r)) 0 calc(var(--gut) + var(--l)); }
+[data-end=failed] .said h1 { font-size: 2.6rem; }
+.scene { position: relative; flex: 1 0 19.5rem; max-height: 30rem; container-type: size; }
+[data-end=stopped] .scene { flex-basis: 15rem; }
+.wreck { position: absolute; right: 1.2rem; bottom: 3.6rem; --u: min(88cqh / 330, 40cqw / var(--wide, 176)); --wide: 176; }
+.wreck .mount { transform: rotate(-11deg); transform-origin: 10% 100%; }
+.broom { position: absolute; left: -1.6rem; bottom: -.9rem; height: 72%; transform: rotate(17deg); transform-origin: 50% 100%; }
+.sorry { position: absolute; left: 0; bottom: 3rem; height: 12.5rem; width: auto; }
+.bits { position: absolute; left: 2.5rem; bottom: .3rem; width: 14rem; }
+[data-end=stopped] .sorry { left: calc(50% - 6.2rem); }
+.slip { margin: .8rem var(--gut) calc(1.3rem + var(--b)); padding: 1.1rem 1.1rem 1.4rem; background: var(--sheet);
+  box-shadow: 0 .4rem 0 var(--shade); border-radius: .25rem .45rem .3rem .4rem; }
+.slip h2 { font-size: 1.45rem; color: var(--red); } .slip p { margin: .15rem 0 .7rem; font-size: 1.05rem; line-height: 1.3;
+  overflow-wrap: anywhere; }
+.slip .exact { margin-top: -.45rem; font-size: .9rem; color: var(--ink-soft); }
+.slip .next { gap: .6rem; } .slip .btn { font-size: 1.3rem; padding-inline: .4em; flex: 1; } .slip .ico { display: none; }
+
+@media (min-width: 1000px) and (min-aspect-ratio: 5/4) and (min-height: 521px) {
+  [data-end=ready] { --floor: 25%; } .rays { height: 76%; }
+  .said { top: 11.9rem; right: auto; width: 42.5rem; } .said h1 { font-size: 11rem; } .said .lead { font-size: 2.2rem; margin-top: 1.25rem; }
+  .said .facts { font-size: 1.55rem; margin-top: 1.1rem; }
+  .reveal { left: 44rem; right: auto; width: 46rem; top: 5rem; bottom: 6.5rem; }
+  .reveal .mount { --u: min(100cqh / max(300, var(--tall, 300)), 92cqw / var(--wide, 176)); translate: -50% 0; }
+  .proud { height: 35rem; left: auto; right: 1rem; bottom: 6.9rem; } .heap { right: 3.6rem; bottom: 3rem; width: 28rem; }
+  .whisk { left: 45rem; right: 35rem; top: 3.6rem; bottom: 5.6rem; } .curls svg { width: 3.75rem; height: 3.75rem; }
+  [data-end=ready] .next { right: auto; bottom: auto; top: 40.6rem; gap: 1.5rem; } .next .big, .slip .btn { flex: none; }
+  [data-end=ready] .next .big { font-size: 2.9rem; } .next .btn { padding-inline: 1em; }
+  [data-end=failed], [data-end=stopped] { --floor: 27%; }
+  :is([data-end=failed], [data-end=stopped]) .said { position: absolute; margin: 0; left: var(--gut); top: 7.6rem; width: 44rem; }
+  [data-end=failed] .said h1, [data-end=stopped] .said h1 { font-size: 6rem; } [data-end] .said .lead { max-width: 21em; }
+  [data-end=failed] .said .lead, [data-end=stopped] .said .lead { font-size: 1.75rem; }
+  .scene { position: static; container-type: normal; max-height: none; }
+  .wreck { left: 72.5rem; right: auto; top: auto; bottom: 9.4rem; --u: .16rem; } .broom { height: 37rem; left: -5.6rem; bottom: -2.5rem; }
+  .sorry { left: 48.7rem; top: auto; bottom: 7rem; height: 29rem; } .bits { left: 62rem; top: auto; bottom: 2.5rem; width: 40rem; }
+  .slip, [data-end=stopped] .slip { position: absolute; left: var(--gut); bottom: 3.6rem; width: 43rem; margin: 0; padding: 1.9rem 2.4rem 2.4rem; }
+  [data-end=stopped] .sorry { left: 62rem; top: auto; }
+  .slip h2 { font-size: 2.2rem; } .slip p { font-size: 1.5rem; margin: .3rem 0 1.1rem; } .slip .exact { font-size: 1.15rem; margin-top: -.8rem; }
+  .slip .btn { font-size: 1.9rem; padding-inline: .8em; } .slip .ico { display: block; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .rays { height: 76%; } [data-end=ready] { --floor: 24%; } .said { top: calc(3.8rem + var(--t)); right: 50%; }
+  .said h1, [data-end=failed] .said h1 { font-size: 2.3rem; } .said .lead { font-size: 1.05rem; }
+  .reveal { left: 48%; top: .6rem; bottom: .8rem; right: 8rem; }
+  .reveal .mount { --u: min(100cqh / max(300, var(--tall, 300)), 96cqw / var(--wide, 176)); translate: -50% 0; }
+  .proud { left: auto; right: -1rem; height: 62%; bottom: .6rem; } .heap { bottom: .2rem; } .whisk { left: 50%; right: 16%; top: 4%; bottom: 4%; }
+  [data-end=ready] .next { right: 50%; bottom: calc(1rem + var(--b)); }
+  :is([data-end=failed], [data-end=stopped]) .said { position: absolute; margin: 0; left: calc(var(--gut) + var(--l));
+    top: calc(3.8rem + var(--t)); right: 51%; }
+  .scene { position: static; container-type: normal; } .wreck, .bits { display: none; }
+  .sorry, [data-end=stopped] .sorry { left: 12%; top: auto; bottom: .4rem; height: 45%; }
+  .slip, [data-end=stopped] .slip { position: absolute; left: 50%; right: 1rem; top: .8rem; bottom: auto; max-height: calc(100% - 1.6rem);
+    margin: 0; overflow: auto; padding: .8rem 1rem; }
+}
