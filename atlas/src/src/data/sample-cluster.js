@@ -126,6 +126,29 @@ export function sampleCluster(){
  I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-photos',name:'photos-0.18a7c2d4e'},type:'Warning',reason:'Unhealthy',message:'Readiness probe failed: HTTP probe failed with statuscode: 503',count:41,involvedObject:{kind:'Pod',namespace:'app-photos',name:'photos-0'}});
  I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-unifi',name:'unifi-0.18a7b9e01'},type:'Warning',reason:'BackOff',message:'Back-off restarting failed container main in pod unifi-0',count:3,lastTimestamp:ago(7),involvedObject:{kind:'Pod',namespace:'app-unifi',name:'unifi-0'}});
  I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-image-gen',name:'image-gen-0.18a7d1f3c'},type:'Warning',reason:'FailedScheduling',message:'0/7 nodes are available: no GPU with 24Gi of memory',count:12,involvedObject:{kind:'Pod',namespace:'app-image-gen',name:'image-gen-0'}});
+ /* what runs the pods, read back from them, and what the apps keep: on the machine they run on, but the photos on a file server */
+ const works=new Map(),HASH='pod-template-hash';
+ P.forEach(p=>{const m=p.metadata,o=m.ownerReferences[0],rs=o.kind==='ReplicaSet'&&/^(.*)-([a-z0-9]+)$/.exec(o.name),kind=rs?'Deployment':o.kind,name=rs?rs[1]:o.name,key=[m.namespace,kind,name].join('/'),labels={...m.labels};
+  if(rs)m.labels[HASH]=rs[2];
+  const w=works.get(key)||works.set(key,{apiVersion:'apps/v1',kind,metadata:{namespace:m.namespace,name},spec:{template:{metadata:{labels},spec:{}}},status:{}}).get(key),st=w.status,ds=kind==='DaemonSet',up=p.status.conditions[0].type==='Ready'&&p.status.conditions[0].status==='True';
+  const [all,ok]=ds?['currentNumberScheduled','numberReady']:['replicas','readyReplicas'];st[all]=(st[all]||0)+1;if(up)st[ok]=(st[ok]||0)+1;if(ds)st.desiredNumberScheduled=st[all];else w.spec.replicas=st[all]});
+ I.push(...works.values());
+ const KEEP={chat:'5Gi',ollama:'200Gi','code-factory':'20Gi',gitea:'50Gi',qdrant:'20Gi',postgres:'40Gi','home-assistant':'10Gi',unifi:'10Gi','node-red':'2Gi','uptime-kuma':'2Gi',adguard:'2Gi',mqtt:'1Gi','image-gen':'100Gi'};
+ const claim=(ns,name,size,node,o={})=>{const pv=node||o.nfs?'pvc-'+[...ns+name].reduce((h,c)=>(h*33^c.charCodeAt(0))>>>0,5381).toString(16).padStart(8,'0'):undefined,cls=o.nfs?'':'local-path',modes=[o.nfs?'ReadWriteMany':'ReadWriteOnce'];
+  I.push({apiVersion:'v1',kind:'PersistentVolumeClaim',metadata:{namespace:ns,name},spec:{accessModes:modes,storageClassName:cls,volumeName:pv,resources:{requests:{storage:size}}},status:pv?{phase:'Bound',accessModes:modes,capacity:{storage:size}}:{phase:'Pending'}});
+  if(pv)volume(pv,size,node,{...o,cls,modes,claimRef:{namespace:ns,name}})};
+ const volume=(name,size,node,o)=>I.push({apiVersion:'v1',kind:'PersistentVolume',metadata:{name},spec:{capacity:{storage:size},accessModes:o.modes,storageClassName:o.cls,persistentVolumeReclaimPolicy:o.keep||'Delete',claimRef:o.claimRef,
+  ...(o.nfs?{nfs:{server:'192.168.60.20',path:o.nfs}}:{local:{path:'/var/lib/rancher/k3s/storage/'+name},nodeAffinity:{required:{nodeSelectorTerms:[{matchExpressions:[{key:'kubernetes.io/hostname',operator:'In',values:[H(node)]}]}]}}})},status:{phase:o.phase||'Bound'}});
+ const uses=(ns,podName,c)=>{(P.find(p=>p.metadata.namespace===ns&&p.metadata.name.startsWith(podName)).spec.volumes||=[]).push({name:'data',persistentVolumeClaim:{claimName:c}})};
+ APP.filter(a=>KEEP[a.id]).forEach(a=>{const ns='app-'+a.id;works.get(ns+'/StatefulSet/'+a.id).spec.volumeClaimTemplates=[{metadata:{name:'data'}}];claim(ns,'data-'+a.id+'-0',KEEP[a.id],a.node);uses(ns,a.id+'-0','data-'+a.id+'-0')});
+ claim('app-photos','library','2Ti','',{nfs:'/photos',keep:'Retain'});uses('app-photos','photos-0','library');
+ claim('platform-backups','restic-apps','1Ti','node-7');uses('platform-backups','restic-apps','restic-apps');
+ /* a build runner scaled to 0, with its cache; a claim nothing uses any more; a volume kept after its claim went */
+ const named=c=>({volumes:[{name:'data',persistentVolumeClaim:{claimName:c}}]}),runner={'app.kubernetes.io/name':'code-factory-runner'};
+ I.push({apiVersion:'apps/v1',kind:'Deployment',metadata:{namespace:'app-code-factory',name:'code-factory-runner'},spec:{replicas:0,template:{metadata:{labels:runner},spec:named('runner-cache')}},status:{}});claim('app-code-factory','runner-cache','30Gi','node-3');
+ claim('app-adguard','data-before-move','2Gi','node-4');
+ volume('pvc-9d41c07e','5Gi','node-2',{cls:'local-path',modes:['ReadWriteOnce'],keep:'Retain',phase:'Released',claimRef:{namespace:'app-wiki',name:'data-wiki-0'}});
+ I.push({apiVersion:'batch/v1',kind:'CronJob',metadata:{namespace:'platform-backups',name:'restic-check'},spec:{schedule:'30 4 * * *',jobTemplate:{spec:{template:{spec:named('restic-apps')}}}},status:{lastScheduleTime:ago(410),lastSuccessfulTime:ago(402)}});
  /* who made what, the way the objects themselves say it */
  const T0='2026-11-20T08:00:00Z',lab=(o,x)=>{o.metadata.labels=Object.assign({},o.metadata.labels,x)},ann=(o,x)=>{o.metadata.annotations=Object.assign({},o.metadata.annotations,x)};
  const KS=(o,k)=>lab(o,{'kustomize.toolkit.fluxcd.io/name':k,'kustomize.toolkit.fluxcd.io/namespace':'flux-system'});
@@ -146,7 +169,8 @@ export function sampleCluster(){
   if(!ns||!ns.startsWith('app-'))return;const id=ns.slice(4),a=AP[id];
   if(k==='HTTPRoute')return KY(o,'app-derive');
   if(k==='NetworkPolicy'){if(n==='app-web')return KY(o,'app-derive');return KS(o,ns+'-wiring')}
-  if(k==='Service'){if(n.startsWith('lan-'))KS(o,ns+'-wiring');else if(a.deploy)KS(o,'app-'+id);else HRl(o,'app-'+id)}});
+  if(k==='PersistentVolumeClaim'){m.managedFields=[{manager:'k3s',operation:'Update',time:T0}];return}
+  if(/^(Service|Deployment|StatefulSet)$/.test(k)){if(n.startsWith('lan-'))KS(o,ns+'-wiring');else if(a.deploy)KS(o,'app-'+id);else HRl(o,'app-'+id)}});
  APP.forEach(a=>I.push({apiVersion:'hosting.jarvis.io/v1alpha1',kind:'App',metadata:{namespace:'app-'+a.id,name:a.id,labels:{'kustomize.toolkit.fluxcd.io/name':'app-'+a.id+'-file','kustomize.toolkit.fluxcd.io/namespace':'flux-system'}},
   spec:{network:{web:a.web.map(([sv,port,e])=>Object.assign(e?{name:e}:{},{service:sv,port})),ports:a.ports.map(([nm,sv,port,tp,pr])=>({name:nm,service:sv,port,protocol:pr})),needs:[...a.pa.map(x=>x[0]),...a.pl.map(x=>x[0]),...(a.unmet||[])],
    egress:Object.assign({},a.net?{internet:true}:{},a.lanall?{lan:true}:{})},risky:a.host?{hostNetwork:true}:undefined,gpu:a.gpu?{memory:a.gpu[0]}:undefined}}));

@@ -27,7 +27,8 @@ const nodes = [...WHOLE, mk.node('a', '192.0.2.1'), mk.node('b', '192.0.2.2'), m
 
 test('a node: what runs only there stops, with its addresses, and who needs it is named', () => {
   const o = offline(A, node('node-6'));
-  assert.deepEqual(names(o, 'stops').sort(), ['mqtt', 'postgres', 'uptime-kuma']);
+  assert.deepEqual(names(o, 'stops').sort(), ['3 volumes', 'mqtt', 'postgres', 'uptime-kuma']);
+  assert.equal(by(o, 'stops', '3 volumes').sub, 'tied to this machine: mqtt, postgres and uptime-kuma can start nowhere else');
   assert.match(by(o, 'stops', 'uptime-kuma').sub, /uptime-kuma\.apps\.lab\.home\.arpa/);
   assert.deepEqual(names(o, 'needs').sort(), ['code-factory', 'gitea', 'node-red', 'photos']);
   assert.equal(by(o, 'needs', 'gitea').sub, 'needs postgres');
