@@ -7,19 +7,22 @@
 //                                       // at: when they were read; without it, the newest heartbeat a node reports
 //
 // A holds records by id (A.R), lists (nodes, nsList, pods, svcs, pols, gws, routes, ings, hooks, apis,
-// zones, events, fx, certs, issuers, japps), findings (pub, sys, reach, openPairs, egress, outIn, cidrs,
+// zones, events, fx, certs, issuers, japps), what was missing from what it was given (part, a sentence), findings (pub, sys, reach, openPairs, egress, outIn, cidrs,
 // ext, issues, st) and what was detected (det, detect). Record ids are prefixed by kind:
 // node:, ns:, pod:, svc:, pol:, gw:, rt:, ir:, ing:, cert:, fx:, app:, hook:, vap:, api:.
 // Everything here is a field some object holds, or what the Kubernetes API itself says that field means. Nothing is found
 // by a product's name or image, and no sentence says how a product behaves: that would have to be kept right for every
-// product and version. Add-ons are read by their API group, k3s and Jarvis by their own labels and annotations (and k3s's
-// coredns ConfigMap, by name), each only when present.
+// product and version. What was not given is not said to be missing or open. Add-ons are read by their API group, k3s and
+// Jarvis by their own labels and annotations (and k3s's coredns ConfigMap, by name), each only when present.
 import { workloadOf } from './incidents.js';
 const PRIV=[['10.0.0.0',8],['172.16.0.0',12],['192.168.0.0',16],['100.64.0.0',10],['169.254.0.0',16],['127.0.0.0',8]];
 const ip2n=ip=>(ip||'').split('.').reduce((a,b)=>a*256+(+b||0),0);
-export function isPrivate(cidr){const[ip,l]=String(cidr).split('/'),len=+l||32;if(len===0)return false;const n=ip2n(ip);return PRIV.some(([b,m])=>len>=m&&Math.floor(n/2**(32-m))===Math.floor(ip2n(b)/2**(32-m)))}
+export function isPrivate(cidr){const[ip,l]=String(cidr).split('/'),len=l===undefined?32:+l;if(len===0)return false;
+ if(ip.includes(':'))return/^(f[cd]|fe[89ab])/i.test(ip)&&len>=7||ip==='::1';const n=ip2n(ip);return PRIV.some(([b,m])=>len>=m&&Math.floor(n/2**(32-m))===Math.floor(ip2n(b)/2**(32-m)))}
 export function selMatch(sel,labels){if(!sel)return true;labels=labels||{};const ml=sel.matchLabels||{};for(const k in ml)if(labels[k]!==ml[k])return false;
  for(const e of sel.matchExpressions||[]){const v=labels[e.key],vs=e.values||[];if(e.operator==='In'&&!vs.includes(v))return false;if(e.operator==='NotIn'&&vs.includes(v))return false;if(e.operator==='Exists'&&v===undefined)return false;if(e.operator==='DoesNotExist'&&v!==undefined)return false}return true}
+/** A label selector, written out. */
+export const selText=s=>[...Object.entries((s||{}).matchLabels||{}).map(([k,v])=>k==='kubernetes.io/metadata.name'?v:k+'='+v),...((s||{}).matchExpressions||[]).map(e=>e.operator==='Exists'?'with label '+e.key:e.operator==='DoesNotExist'?'without label '+e.key:e.key+(e.operator==='In'?' in (':' not in (')+(e.values||[]).join(', ')+')')].join(', ');
 export const pstr=ps=>ps==='any'?'any port':ps.map(p=>(p.port??'any')+(p.endPort?'-'+p.endPort:'')+'/'+(p.protocol||'TCP')+(p.name&&!/^\d/.test(String(p.port))?'':p.name?' ('+p.name+')':'')).join(', ');
 function parseCorefile(txt,src){const out=[];let zone=null,depth=0;
  for(const raw of String(txt||'').split('\n')){const line=raw.replace(/#.*/,'').trim();if(!line)continue;
@@ -49,12 +52,19 @@ export function analyze(items,{at}={}){
  const read=Date.parse(at)||Math.max(0,...items.filter(o=>o&&o.kind==='Node').flatMap(o=>((o.status||{}).conditions||[]).map(c=>Date.parse(c.lastHeartbeatTime)||0))),now=read||Date.now();
  const B={};['Node','Namespace','Pod','Service','EndpointSlice','NetworkPolicy','Ingress','Gateway','HTTPRoute','GRPCRoute','TLSRoute','TCPRoute','UDPRoute','ValidatingWebhookConfiguration','MutatingWebhookConfiguration','APIService','Event','ConfigMap'].forEach(k=>B[k]=[]);
  items.forEach(o=>{if(o&&o.kind&&B[o.kind]&&o.metadata&&o.metadata.name)B[o.kind].push(o)});
+ /* Which part of a cluster this is. Every cluster has Nodes, Namespaces, Pods and, in namespace default, the Service
+    kubernetes with its EndpointSlice; without one of them only a part was given (one namespace, a few kinds). What a part
+    doesn't show is not called missing: a finding needs the objects it rests on. */
+ const own=o=>o.metadata.namespace==='default'&&(o.kind==='Service'?o.metadata.name:(o.metadata.labels||{})['kubernetes.io/service-name'])==='kubernetes';
+ const all=k=>/^(Service|EndpointSlice)$/.test(k)?B[k].some(own):B[k].length>0,unread=['Node','Namespace','Pod','Service','EndpointSlice'].filter(k=>!all(k));
+ const sayKinds=(t,f)=>{const ks=unread.filter(f);return ks.length?t+ks.map(k=>k+'s').join(', ').replace(/, ([^,]*)$/,' or $1'):''};
+ const part=unread.length?'Only part of a cluster was read: '+[sayKinds('no ',k=>!B[k].length),sayKinds('not all ',k=>B[k].length)].filter(Boolean).join(', and ')+'. What is missing here may still exist.':'';
  const L=o=>o.metadata.labels||{},AN=o=>o.metadata.annotations||{},cnd=(cs,t)=>((cs||[]).find(c=>c.type===t)||{}).status;
  const R={},nodes=[],nsMap={},pods=[],svcs=[],pols=[],gws=[],routes=[],ings=[],hooks=[],apis=[],issues=[];
  const put=r=>{R[r.id]=r;return r};
  B.Node.forEach(o=>{const st=o.status||{},ad=st.addresses||[],l=L(o),a=AN(o);nodes.push(put({id:'node:'+o.metadata.name,kind:'Node',name:o.metadata.name,short:o.metadata.name.split('.')[0],
   ip:(ad.find(x=>x.type==='InternalIP')||{}).address||'',ext:(ad.find(x=>x.type==='ExternalIP')||{}).address||'',podCIDR:(o.spec||{}).podCIDR||'',labels:l,ann:a,taints:(o.spec||{}).taints||[],
-  ready:cnd(st.conditions,'Ready')==='True',netUn:cnd(st.conditions,'NetworkUnavailable')==='True',kubelet:((st.daemonEndpoints||{}).kubeletEndpoint||{}).Port,ver:(st.nodeInfo||{}).kubeletVersion||'',
+  ready:cnd(st.conditions,'Ready')==='True',readyRaw:cnd(st.conditions,'Ready')||'not reported',netUn:cnd(st.conditions,'NetworkUnavailable')==='True',kubelet:((st.daemonEndpoints||{}).kubeletEndpoint||{}).Port,ver:(st.nodeInfo||{}).kubeletVersion||'',
   cp:l['node-role.kubernetes.io/control-plane']==='true'||l['node-role.kubernetes.io/master']==='true',etcd:l['node-role.kubernetes.io/etcd']==='true',lbLabel:l['svccontroller.k3s.cattle.io/enablelb'],
   flannel:a['flannel.alpha.coreos.com/backend-type'],maker:maker(o),jroles:Object.keys(l).filter(k=>k.startsWith('node-role.jarvis.io/')&&l[k]==='true').map(k=>k.split('/')[1]).filter(r=>r!=='dedicated'),pods:[],pins:[],gpus:[]}))});
  const shorts={};nodes.forEach(n=>shorts[n.short]=(shorts[n.short]||0)+1);nodes.forEach(n=>{if(shorts[n.short]>1)n.short=n.name});
@@ -73,10 +83,10 @@ export function analyze(items,{at}={}){
  B.Service.forEach(o=>{const m=o.metadata,sp=o.spec||{},ns=nsOf(m.namespace||'default');
   const s=put({id:'svc:'+ns.name+'/'+m.name,kind:'Service',ns:ns.name,name:m.name,type:sp.type||'ClusterIP',cip:sp.clusterIP||'',headless:sp.clusterIP==='None',
    ports:(sp.ports||[]).map(q=>({port:q.port,proto:q.protocol||'TCP',name:q.name,target:q.targetPort??q.port,nodePort:q.nodePort})),sel:sp.selector||null,ann:AN(o),
-   lb:(((o.status||{}).loadBalancer||{}).ingress||[]).map(x=>x.ip||x.hostname).filter(Boolean),eps:[],alloc:sp.allocateLoadBalancerNodePorts,maker:maker(o)});
+   lb:(((o.status||{}).loadBalancer||{}).ingress||[]).map(x=>x.ip||x.hostname).filter(Boolean),eps:[],alloc:sp.allocateLoadBalancerNodePorts,external:sp.externalName||'',maker:maker(o)});
   svcs.push(s);ns.svcs.push(s)});
  const svcBy=(ns,n)=>R['svc:'+ns+'/'+n];
- B.EndpointSlice.forEach(o=>{const s=svcBy(o.metadata.namespace,L(o)['kubernetes.io/service-name']);if(!s)return;
+ B.EndpointSlice.forEach(o=>{const s=svcBy(o.metadata.namespace,L(o)['kubernetes.io/service-name']);if(!s)return;s.sliced=true;
   (o.endpoints||[]).forEach(e=>(e.addresses||[]).forEach(ip=>{const tr=e.targetRef;s.eps.push({ip,ready:!e.conditions||e.conditions.ready!==false,node:e.nodeName||'',pod:tr&&tr.kind==='Pod'?R['pod:'+(tr.namespace||o.metadata.namespace)+'/'+tr.name]:null})}));
   s.slicePorts=(o.ports||[]).map(q=>q.port)});
  svcs.forEach(s=>{if(!s.eps.length&&s.sel)nsOf(s.ns).pods.forEach(p=>{if(selMatch({matchLabels:s.sel},p.labels))s.eps.push({ip:p.ip,ready:p.ready,node:p.nodeName,pod:p,guess:1})});
@@ -88,19 +98,21 @@ export function analyze(items,{at}={}){
   const p=put({id:'pol:'+ns.name+'/'+o.metadata.name,kind:'NetworkPolicy',ns:ns.name,name:o.metadata.name,sel:sp.podSelector||{},types,ing:(sp.ingress||[]).map(r=>rule(r,'from')),eg:(sp.egress||[]).map(r=>rule(r,'to')),ann:AN(o),maker:maker(o)});
   pols.push(p);ns.pols.push(p)});
  B.Ingress.forEach(o=>{const sp=o.spec||{},ns=nsOf(o.metadata.namespace||'default'),backs=[],hosts=[];
-  (sp.rules||[]).forEach(r=>{if(r.host)hosts.push(r.host);((r.http||{}).paths||[]).forEach(pa=>{const s=(pa.backend||{}).service;if(s)backs.push({ns:ns.name,svc:s.name,port:(s.port||{}).number||(s.port||{}).name})})});
+  const to=b=>{const s=(b||{}).service;if(s)backs.push({ns:ns.name,svc:s.name,port:(s.port||{}).number||(s.port||{}).name})};to(sp.defaultBackend);
+  (sp.rules||[]).forEach(r=>{if(r.host)hosts.push(r.host);((r.http||{}).paths||[]).forEach(pa=>to(pa.backend))});
   const g=put({id:'ing:'+ns.name+'/'+o.metadata.name,kind:'Ingress',ns:ns.name,name:o.metadata.name,hosts,backs,lb:(((o.status||{}).loadBalancer||{}).ingress||[]).map(x=>x.ip||x.hostname).filter(Boolean),cls:sp.ingressClassName||'',maker:maker(o)});ings.push(g);ns.ings.push(g)});
  B.Gateway.forEach(o=>{const sp=o.spec||{},ns=nsOf(o.metadata.namespace||'default');
-  const g=put({id:'gw:'+ns.name+'/'+o.metadata.name,kind:'Gateway',ns:ns.name,name:o.metadata.name,cls:sp.gatewayClassName||'',listeners:(sp.listeners||[]).map(l=>({name:l.name,port:l.port,proto:l.protocol,host:l.hostname||'',certs:((l.tls||{}).certificateRefs||[]).map(c=>c.name),from:((l.allowedRoutes||{}).namespaces||{}).from||'Same'})),
+  const g=put({id:'gw:'+ns.name+'/'+o.metadata.name,kind:'Gateway',ns:ns.name,name:o.metadata.name,cls:sp.gatewayClassName||'',listeners:(sp.listeners||[]).map(l=>({name:l.name,port:l.port,proto:l.protocol,host:l.hostname||'',certs:((l.tls||{}).certificateRefs||[]).map(c=>c.name),refs:((l.tls||{}).certificateRefs||[]).map(c=>({ns:c.namespace||ns.name,name:c.name})),from:((l.allowedRoutes||{}).namespaces||{}).from||'Same'})),
    addrs:((o.status||{}).addresses||[]).map(a=>a.value),ok:cnd((o.status||{}).conditions,'Programmed')!=='False',routes:[],maker:maker(o)});gws.push(g);ns.gws.push(g)});
- ['HTTPRoute','GRPCRoute','TLSRoute','TCPRoute','UDPRoute'].forEach(K=>B[K].forEach(o=>{const sp=o.spec||{},ns=nsOf(o.metadata.namespace||'default'),pst=((o.status||{}).parents||[]);
+ ['HTTPRoute','GRPCRoute','TLSRoute','TCPRoute','UDPRoute'].forEach(K=>B[K].forEach(o=>{const sp=o.spec||{},ns=nsOf(o.metadata.namespace||'default'),pst=((o.status||{}).parents||[]),refs=(sp.rules||[]).flatMap(r=>r.backendRefs||[]);
   const rt=put({id:'rt:'+ns.name+'/'+o.metadata.name,kind:K,ns:ns.name,name:o.metadata.name,hosts:sp.hostnames||[],parents:(sp.parentRefs||[]).map(p=>({ns:p.namespace||ns.name,name:p.name,section:p.sectionName})),
-   backs:(sp.rules||[]).flatMap(r=>(r.backendRefs||[]).map(b=>({ns:b.namespace||ns.name,svc:b.name,port:b.port}))),redirect:(sp.rules||[]).some(r=>(r.filters||[]).some(f=>f.type==='RequestRedirect')),
-   accepted:!pst.some(p=>cnd(p.conditions,'Accepted')==='False'),resolved:!pst.some(p=>cnd(p.conditions,'ResolvedRefs')==='False'),maker:maker(o)});
+   backs:refs.filter(b=>(b.kind||'Service')==='Service').map(b=>({ns:b.namespace||ns.name,svc:b.name,port:b.port})),others:refs.filter(b=>(b.kind||'Service')!=='Service').map(b=>b.kind+' '+(b.namespace||ns.name)+'/'+b.name),redirect:!refs.length&&(sp.rules||[]).some(r=>(r.filters||[]).some(f=>f.type==='RequestRedirect')),
+   accepted:!pst.some(p=>cnd(p.conditions,'Accepted')==='False'),resolved:!pst.some(p=>cnd(p.conditions,'ResolvedRefs')==='False'),raw:['Accepted','ResolvedRefs'].map(t=>{const xs=pst.map(p=>cnd(p.conditions,t));return xs.find(x=>x&&x!=='True')||xs.find(Boolean)||'not reported'}),maker:maker(o)});
   routes.push(rt);ns.routes.push(rt);rt.parents.forEach(p=>{const g=R['gw:'+p.ns+'/'+p.name];if(g)g.routes.push(rt)})}));
- ['ValidatingWebhookConfiguration','MutatingWebhookConfiguration'].forEach(K=>B[K].forEach(o=>{const t=(o.webhooks||[]).map(w=>((w.clientConfig||{}).service)).filter(Boolean);
-  hooks.push(put({id:'hook:'+K+'/'+o.metadata.name,kind:K,name:o.metadata.name,targets:[...new Map(t.map(s=>[s.namespace+'/'+s.name+':'+(s.port||443),{ns:s.namespace,svc:s.name,port:s.port||443}])).values()],fail:(o.webhooks||[]).some(w=>w.failurePolicy!=='Ignore'),urls:(o.webhooks||[]).filter(w=>(w.clientConfig||{}).url).length}))}));
- B.APIService.forEach(o=>{const s=(o.spec||{}).service;if(s)apis.push(put({id:'api:'+o.metadata.name,kind:'APIService',name:o.metadata.name,ns:s.namespace,svc:s.name,port:s.port||443,ok:cnd((o.status||{}).conditions,'Available')!=='False'}))});
+ ['ValidatingWebhookConfiguration','MutatingWebhookConfiguration'].forEach(K=>B[K].forEach(o=>{const ws=o.webhooks||[],to=new Map();      // a failurePolicy left out is Fail
+  ws.forEach(w=>{const s=(w.clientConfig||{}).service;if(!s)return;const k=s.namespace+'/'+s.name+':'+(s.port||443),t=to.get(k)||{ns:s.namespace,svc:s.name,port:s.port||443,fail:false};t.fail=t.fail||w.failurePolicy!=='Ignore';to.set(k,t)});
+  hooks.push(put({id:'hook:'+K+'/'+o.metadata.name,kind:K,name:o.metadata.name,targets:[...to.values()],n:ws.length,fail:ws.filter(w=>w.failurePolicy!=='Ignore').length,urls:(o.webhooks||[]).filter(w=>(w.clientConfig||{}).url).length}))}));
+ B.APIService.forEach(o=>{const s=(o.spec||{}).service;if(s&&s.name)apis.push(put({id:'api:'+o.metadata.name,kind:'APIService',name:o.metadata.name,ns:s.namespace||'default',svc:s.name,port:s.port||443,ok:cnd((o.status||{}).conditions,'Available')!=='False',raw:cnd((o.status||{}).conditions,'Available')||'not reported'}))});
  /* the zones cluster DNS forwards, from its Corefile; z.by: the Services in front of the pods that mount that Corefile */
  const zones=[];B.ConfigMap.forEach(o=>{if(o.metadata.namespace!=='kube-system')return;const d=o.data||{};
   if(o.metadata.name==='coredns'&&d.Corefile)zones.push(...parseCorefile(d.Corefile,'ConfigMap kube-system/coredns, Corefile'));
@@ -112,7 +124,7 @@ export function analyze(items,{at}={}){
  const has=(o,re)=>o&&o.metadata&&o.metadata.name&&re.test(o.apiVersion||'');
  items.filter(o=>has(o,/traefik/)&&/^IngressRoute(TCP|UDP)?$/.test(o.kind)).forEach(o=>{const ns=nsOf(o.metadata.namespace||'default'),sp=o.spec||{},hosts=[],backs=[];
   (sp.routes||[]).forEach(r=>{String(r.match||'').replace(/Host(?:SNI)?\(([^)]*)\)/g,(_,x)=>{x.replace(/`([^`]+)`/g,(__,h)=>{if(h!=='*')hosts.push(h)})});(r.services||[]).forEach(v=>{if(!v.kind||v.kind==='Service')backs.push({ns:v.namespace||ns.name,svc:v.name,port:v.port})})});
-  const rt=put({id:'ir:'+ns.name+'/'+o.metadata.name+(o.kind==='IngressRoute'?'':'#'+o.kind),kind:o.kind,ns:ns.name,name:o.metadata.name,hosts,parents:[],backs,redirect:false,accepted:true,resolved:true,entry:sp.entryPoints||[],maker:maker(o)});routes.push(rt);ns.routes.push(rt)});
+  const rt=put({id:'ir:'+ns.name+'/'+o.metadata.name+(o.kind==='IngressRoute'?'':'#'+o.kind),kind:o.kind,ns:ns.name,name:o.metadata.name,hosts,parents:[],backs,redirect:false,accepted:true,resolved:true,group:o.apiVersion.split('/')[0],entry:sp.entryPoints||[],maker:maker(o)});routes.push(rt);ns.routes.push(rt)});
  const fluxOf=o=>{const sp=o.spec||{},st=o.status||{},ns=o.metadata.namespace||'',src=sp.sourceRef||sp.chartRef||((sp.chart||{}).spec||{}).sourceRef,chart=String(st.helmChart||'').split('/');
   return{paused:sp.suspend===true,interval:sp.interval||'',every:dur(sp.interval),checked:Math.max(0,...(st.history||[]).map(h=>Date.parse(h.lastReconciled)||0)),
    by:((o.metadata.managedFields||[]).find(x=>x.subresource==='status')||{}).manager||'',
@@ -121,7 +133,7 @@ export function analyze(items,{at}={}){
   return put({id:'fx:'+o.kind+'/'+(o.metadata.namespace||'')+'/'+o.metadata.name,kind:o.kind,flux:1,ns:o.metadata.namespace||'',name:o.metadata.name,ready:c.status,msg:scrubU(c.message||''),ptype:(o.spec||{}).type||'',...fluxOf(o)})});
  /* What each Flux object waits on: its source, the chart made for it, and what its dependsOn names. Paused (spec.suspend)
     is a choice, not a problem. A finding on one is shown at its namespace's token; of says which object it is about. */
- fx.forEach(f=>{const n=nsOf(f.ns||'flux-system');n.fluxN++;f.bad=f.ready==='False'&&!f.paused;if(f.bad)issues.push({sev:'bad',id:'flux:'+n.name,of:f.id,t:'Flux '+f.kind+' '+f.ns+'/'+f.name+' is not Ready'+(f.msg?': '+f.msg:'')})});
+ fx.forEach(f=>{const n=nsOf(f.ns||'flux-system');n.fluxN++;f.token='flux:'+n.name;f.bad=f.ready==='False'&&!f.paused;if(f.bad)issues.push({sev:'bad',id:'flux:'+n.name,of:f.id,t:'Flux '+f.kind+' '+f.ns+'/'+f.name+' is not Ready'+(f.msg?': '+f.msg:'')})});
  /* Silence: Flux notes when it last checked a Kustomization, and the object says how often it should. Three of its own
     intervals without one, and nobody is checking. One that is not Ready, or is being
     applied right now, says so itself. */
@@ -133,17 +145,22 @@ export function analyze(items,{at}={}){
    ready:cnd(st.conditions,'Ready'),notAfter:st.notAfter||'',renew:st.renewalTime||'',maker:maker(o)});c.days=c.notAfter?Math.round((Date.parse(c.notAfter)-now)/864e5):null;c.late=!!c.renew&&Date.parse(c.renew)<now;ns.certs.push(c);
   if(c.ready==='False')issues.push({sev:'bad',id:c.id,t:'Certificate '+c.ns+'/'+c.name+' is not Ready'});
   else if(c.days!==null&&c.days<0)issues.push({sev:'bad',id:c.id,t:'Certificate '+c.ns+'/'+c.name+' has expired'});
-  else if(c.late)issues.push({sev:'warn',id:c.id,t:'Certificate '+c.ns+'/'+c.name+' expires in '+c.days+' days: its renewal was due '+c.renew.slice(0,10)});return c});
+  else if(c.late)issues.push({sev:'warn',id:c.id,t:'Certificate '+c.ns+'/'+c.name+(c.days===null?': its':' expires in '+c.days+' days: its')+' renewal was due '+c.renew.slice(0,10)});return c});
  const issuers=items.filter(o=>has(o,/cert-manager\.io/)&&/^(Cluster)?Issuer$/.test(o.kind)).map(o=>{const sp=o.spec||{};return{kind:o.kind,name:o.metadata.name,ns:o.metadata.namespace||'',type:sp.acme?'ACME':sp.ca?'CA':sp.selfSigned?'self-signed':sp.vault?'Vault':'other'}});
- gws.forEach(g=>g.listeners.forEach(l=>l.certObjs=l.certs.map(x=>certs.find(c=>c.ns===g.ns&&c.secret===x)).filter(Boolean)));
+ gws.forEach(g=>g.listeners.forEach(l=>l.certObjs=l.refs.map(x=>certs.find(c=>c.ns===x.ns&&c.secret===x.name)).filter(Boolean)));
  const appObjs=items.filter(o=>has(o,/^hosting\.jarvis\.io\//)&&o.kind==='App');
  /* DRA GPUs (ResourceSlice + ResourceClaim) and ValidatingAdmissionPolicies (all optional) */
  const gpuSlices=items.filter(o=>has(o,/^resource\.k8s\.io\//)&&o.kind==='ResourceSlice');
  const gpuClaims=items.filter(o=>has(o,/^resource\.k8s\.io\//)&&o.kind==='ResourceClaim');
+ const some=s=>s&&((s.matchExpressions||[]).length||Object.keys(s.matchLabels||{}).length),groups=xs=>(xs||[]).map(g=>g===''?'core':g);
+ const covers=r=>{const g=r.apiGroups||[],what=(r.resources||[]).map(x=>x==='*/*'?'*':x).join(', ');return(r.operations||[]).map(x=>x==='*'?'any':x).join(', ')+' '+(g.includes('*')?(what==='*'?'anything':what+' in any group'):g.length===1?(g[0]?g[0]+'/':'')+what:groups(g).join(' and ')+': '+what)};
  const binds=items.filter(o=>has(o,/^admissionregistration\.k8s\.io\//)&&o.kind==='ValidatingAdmissionPolicyBinding').map(o=>o.spec||{});
- const admitPolicies=items.filter(o=>has(o,/^admissionregistration\.k8s\.io\//)&&o.kind==='ValidatingAdmissionPolicy').map(o=>{const sp=o.spec||{},mine=binds.filter(b=>b.policyName===o.metadata.name),any=xs=>(xs||[]).map(x=>x==='*'?'any':x);
+ const admitPolicies=items.filter(o=>has(o,/^admissionregistration\.k8s\.io\//)&&o.kind==='ValidatingAdmissionPolicy').map(o=>{const sp=o.spec||{},mine=binds.filter(b=>b.policyName===o.metadata.name),mc=sp.matchConstraints||{};
   return put({id:'vap:'+o.metadata.name,kind:'ValidatingAdmissionPolicy',name:o.metadata.name,fail:sp.failurePolicy!=='Ignore',bound:binds.length?mine.length:null,acts:[...new Set(mine.flatMap(b=>b.validationActions||[]))],
-   covers:((sp.matchConstraints||{}).resourceRules||[]).map(r=>any(r.operations).join(', ')+' '+(r.apiGroups||[]).map(g=>g==='*'?'anything':g).filter(Boolean).map(g=>g==='anything'?g:g+'/').join(', ')+((r.apiGroups||[])[0]==='*'?'':(r.resources||[]).join(', '))),maker:maker(o)})});
+   covers:(mc.resourceRules||[]).map(covers),
+   only:[some(mc.namespaceSelector)?'namespace '+selText(mc.namespaceSelector):'',some(mc.objectSelector)?'object '+selText(mc.objectSelector):'',(mc.excludeResourceRules||[]).length?'not '+mc.excludeResourceRules.map(covers).join('; not '):'',
+    (sp.matchConditions||[]).length?'matchConditions hold: '+sp.matchConditions.map(c=>c.name).join(', '):'',
+    mine.some(b=>{const m=b.matchResources||{};return some(m.namespaceSelector)||some(m.objectSelector)||(m.resourceRules||[]).length||(m.excludeResourceRules||[]).length})?'its binding matches too: it names resources of its own':''].filter(Boolean),maker:maker(o)})});
  gpuSlices.forEach(o=>{const sp=o.spec||{},n=nodeByName[sp.nodeName];if(!n)return;
   (sp.devices||[]).forEach(d=>{const at=d.attributes||{},cp=d.capacity||{};
    if((at.type&&at.type.string==='gpu')||at.productName){
@@ -162,7 +179,7 @@ export function analyze(items,{at}={}){
   if(s.type==='NodePort'||s.type==='LoadBalancer')s.ports.forEach(p=>{if(p.nodePort)nodes.forEach(n=>addPin(n,p.nodePort,p.proto,'np',s.ns+'/'+s.name,s.id))})});
  pods.forEach(p=>{if(p.svclb||!p.node)return;if(p.hostNet)p.ports.forEach(q=>addPin(p.node,q.port,q.proto,'host',p.ns+'/'+p.name,p.id));else p.ports.forEach(q=>{if(q.hostPort)addPin(p.node,q.hostPort,q.proto,'hostport',p.ns+'/'+p.name,p.id)})});
  const apiSvc=R['svc:default/kubernetes'],apiEps=apiSvc?apiSvc.eps:[];
- const sys=[];apiEps.forEach(e=>{const n=nodeByIp[e.ip];if(n){n.api=(apiSvc.slicePorts||[6443])[0]||6443;sys.push({node:n,port:n.api,proto:'TCP',what:'API server'})}});
+ const sys=[];apiEps.forEach(e=>{const n=nodeByIp[e.ip];if(n){n.api=(apiSvc.slicePorts||[])[0]||apiSvc.ports[0]?.target;sys.push({node:n,port:n.api,proto:'TCP',what:'API server'})}});
  nodes.forEach(n=>{if(n.kubelet)sys.push({node:n,port:n.kubelet,proto:'TCP',what:'kubelet'})});
  sys.forEach(s=>(s.node.sys=s.node.sys||[]).push(s));
  /* NetworkPolicy reachability, namespace by namespace */
@@ -191,11 +208,11 @@ export function analyze(items,{at}={}){
   if(!sN)return;const seen={};
   const ports=any?'any':pp.filter(x=>{const k=x.lo+'-'+x.hi+x.pr;if(seen[k])return false;seen[k]=1;return true}).sort((x,y)=>x.lo-y.lo).map(x=>({port:x.lo===x.hi?x.lo:x.lo+'-'+x.hi,protocol:x.pr,name:x.name}));
   reach.push({from:a,to:b,ports,by:[...by],pods:{src:sN,srcT:GA.reduce((t,g)=>t+g.n,0),dst:[...dS].reduce((t,g)=>t+g.n,0),dstT:GB.reduce((t,g)=>t+g.n,0)},dns:ports!=='any'&&ports.every(q=>q.port===53)})}));
- const egress=[],outIn=[];
+ const egress=[],outIn=[];      // outIn: the addresses a policy lets in, which may be outside or, where the pod network matches them, pods
+ nsList.forEach(n=>n.ingPols.forEach(p=>p.ing.forEach(r=>{(r.peers.length?r.peers.filter(x=>x.ip).map(x=>x.ip.cidr):['0.0.0.0/0']).forEach(c=>outIn.push({ns:n,ports:r.ports,cidr:/\/0$/.test(c)?'any address':'addresses in '+c}))})));
  live.forEach(n=>{if(!n.egPols.length){egress.push({ns:n,to:'public',kind:'open',by:['no egress policy']});return}
-  n.egPols.forEach(p=>p.eg.forEach(r=>{if(!r.peers.length)egress.push({ns:n,to:'public',kind:'net',ports:r.ports,by:[n.name+'/'+p.name]});
-   r.peers.filter(x=>x.ip).forEach(x=>{const c=x.ip.cidr,pub=!isPrivate(c);egress.push({ns:n,to:pub?'public':c,kind:pub?'net':'lan',ports:r.ports,by:[n.name+'/'+p.name],except:x.ip.except})})}));
-  n.ingPols.forEach(p=>p.ing.forEach(r=>{if(!r.peers.length||r.peers.some(x=>x.ip))outIn.push({ns:n,ports:r.ports,by:n.name+'/'+p.name,cidr:(r.peers.find(x=>x.ip)||{ip:{cidr:'any source'}}).ip.cidr})}))});
+  n.egPols.forEach(p=>p.eg.forEach(r=>{if(!r.peers.length)egress.push({ns:n,to:'public',kind:'net',any:true,ports:r.ports,by:[n.name+'/'+p.name]});
+   r.peers.filter(x=>x.ip).forEach(x=>{const c=x.ip.cidr,pub=!isPrivate(c);egress.push({ns:n,to:pub?'public':c,kind:pub?'net':'lan',any:/\/0$/.test(c)&&!(x.ip.except||[]).length,ports:r.ports,by:[n.name+'/'+p.name],except:x.ip.except})})}))});
  const cidrs=[...new Set(egress.filter(e=>e.kind==='lan').map(e=>e.to))];
  /* health */
  const st={};const mark=(id,s)=>{const o={ok:0,info:1,warn:2,bad:3};if(!st[id]||o[s]>o[st[id]])st[id]=s};
@@ -204,16 +221,18 @@ export function analyze(items,{at}={}){
  pods.forEach(p=>{p.loop=p.restarts>2&&now-p.again<RESTARTS?p.restarts+' restarts, the last '+mins(p.again):'';if(p.svclb)return;const s=p.done?'ok':!p.ready?'bad':p.loop?'warn':'ok';mark(p.id,s);
   if(!p.ready&&!p.done)issues.push({sev:'bad',id:p.id,t:'Pod '+p.ns+'/'+p.name+' is not ready'+(p.phase&&p.phase!=='Running'?' ('+p.phase+')':'')});
   else if(p.loop)issues.push({sev:'warn',id:p.id,t:'Pod '+p.ns+'/'+p.name+': '+p.loop})});
- svcs.forEach(s=>{if(!s.sel){mark(s.id,'ok');return}const r=s.eps.filter(e=>e.ready).length;
-  if(!s.eps.length){mark(s.id,'warn');issues.push({sev:'warn',id:s.id,t:'Service '+s.ns+'/'+s.name+' selects no pods'})}
+ /* a Service's endpoints are known from its EndpointSlice, or from the pods its selector picks where those were given */
+ const known=s=>!s.sel||s.sliced||s.eps.length>0||B.Pod.length>0&&(all('EndpointSlice')||nsMap[s.ns].pods.length>0),lost=(ns,n)=>!svcBy(ns,n)&&(all('Service')||!!nsMap[ns]?.svcs.length);
+ svcs.forEach(s=>{if(!s.sel){mark(s.id,'ok');return}if(!known(s))return;const r=s.eps.filter(e=>e.ready).length;
+  if(!s.eps.length&&B.Pod.length){mark(s.id,'warn');issues.push({sev:'warn',id:s.id,t:'Service '+s.ns+'/'+s.name+' selects no pods'})}
   else if(!r){mark(s.id,'bad');issues.push({sev:'bad',id:s.id,t:'Service '+s.ns+'/'+s.name+' has no ready endpoints'})}
   else mark(s.id,r<s.eps.length?'warn':'ok');if(s.type==='LoadBalancer'&&!s.lb.length)mark(s.id,'bad')});
  [...routes,...ings].forEach(r=>{let s='ok';if(r.kind!=='Ingress'&&(!r.accepted||!r.resolved)){s='bad';issues.push({sev:'bad',id:r.id,t:r.kind+' '+r.ns+'/'+r.name+(r.accepted?' has a backend it can\'t resolve':' is not accepted')})}
-  r.backs.forEach(b=>{const v=svcBy(b.ns,b.svc);if(!v){s='bad';issues.push({sev:'bad',id:r.id,t:r.kind+' '+r.ns+'/'+r.name+' points at a missing Service '+b.svc})}else if(st[v.id]==='bad'){s='bad';issues.push({sev:'bad',id:r.id,t:(r.hosts[0]||r.name)+' has no ready backend behind '+b.svc})}});mark(r.id,s)});
+  r.backs.forEach(b=>{const v=svcBy(b.ns,b.svc);if(!v){if(!lost(b.ns,b.svc))return;s='bad';issues.push({sev:'bad',id:r.id,t:r.kind+' '+r.ns+'/'+r.name+' points at a missing Service '+b.svc})}else if(st[v.id]==='bad'){s='bad';issues.push({sev:'bad',id:r.id,t:(r.hosts[0]||r.name)+' has no ready backend behind '+b.svc})}});mark(r.id,s)});
  certs.forEach(c=>mark(c.id,c.ready==='False'||(c.days!==null&&c.days<0)?'bad':c.late?'warn':'ok'));
  Object.values(nsMap).forEach(n=>{if(n.fluxN)mark('flux:'+n.name,fx.some(f=>f.ns===n.name&&f.bad)?'bad':late.some(f=>f.ns===n.name)?'warn':'ok')});
  gws.forEach(g=>{mark(g.id,g.addrs.length&&g.ok?'ok':'warn');if(!g.addrs.length)issues.push({sev:'warn',id:g.id,t:'Gateway '+g.ns+'/'+g.name+' has no address'});else if(!g.ok)issues.push({sev:'warn',id:g.id,t:'Gateway '+g.ns+'/'+g.name+' is not Programmed'})});
- hooks.forEach(h=>{let s='ok';h.targets.forEach(t=>{const v=svcBy(t.ns,t.svc);if(!v||!v.eps.some(e=>e.ready)){s=h.fail?'bad':'warn';issues.push({sev:s,id:h.id,t:'Webhook '+h.name+': '+t.ns+'/'+t.svc+' has no ready endpoint'+(h.fail?'. With failurePolicy Fail, the API server refuses what it covers':'')})}});mark(h.id,s)});
+ hooks.forEach(h=>{let s='ok';h.targets.forEach(t=>{const v=svcBy(t.ns,t.svc);if(v?known(v)&&!v.eps.some(e=>e.ready):lost(t.ns,t.svc)){const f=t.fail?'bad':'warn';if(s!=='bad')s=f;issues.push({sev:f,id:h.id,t:'Webhook '+h.name+': '+t.ns+'/'+t.svc+' has no ready endpoint'+(t.fail?'. Where failurePolicy is Fail, the API server refuses what it covers':'')})}});mark(h.id,s)});
  apis.forEach(a=>{mark(a.id,a.ok?'ok':'bad');if(!a.ok)issues.push({sev:'bad',id:a.id,t:'APIService '+a.name+' is not Available'})});
  /* what's installed, and how we know */
  const anyLab=re=>items.some(o=>o&&o.metadata&&Object.keys(o.metadata.labels||{}).some(k=>re.test(k)));
@@ -266,7 +285,7 @@ export function analyze(items,{at}={}){
     paused, or Ready since. */
  const ref=o=>[o.kind,o.namespace||'',o.name].join('/'),kinds=new Set(items.map(o=>o&&o.kind)),held=new Map(items.filter(o=>o&&o.metadata).map(o=>[ref({kind:o.kind,...o.metadata}),o]));
  const inR=new Map(Object.values(R).map(r=>[ref({kind:r.kind,namespace:r.ns,name:r.name}),r]));
- const gone=o=>{const x=held.get(ref(o));return x?o.kind==='Pod'&&!!o.uid&&!!x.metadata.uid&&o.uid!==x.metadata.uid:kinds.has(o.kind)};      // a pod can come back under its name; a kubelet signs its node's events with the name for a uid
+ const gone=o=>{const x=held.get(ref(o));return x?o.kind==='Pod'&&!!o.uid&&!!x.metadata.uid&&o.uid!==x.metadata.uid:kinds.has(o.kind)||!!B[o.kind]};      // a pod can come back under its name; a kubelet signs its node's events with the name for a uid
  const over=e=>{if(e.about.some(gone))return true;
   const x=held.get(ref(e.about[0]))||{},st=x.status||{},c=(st.conditions||[]).find(c=>c.type==='Ready');
   if((e.on||{}).done||(x.spec||{}).suspend===true)return true;
@@ -275,7 +294,7 @@ export function analyze(items,{at}={}){
  const events=B.Event.filter(e=>e.type==='Warning').map(e=>{const s=e.series||{},n=s.count||e.count||1,at=Date.parse(s.lastObservedTime||e.lastTimestamp||e.eventTime||e.firstTimestamp)||0,about=[e.involvedObject||{},e.related].filter(Boolean),r=about.map(o=>inR.get(ref(o))).find(Boolean);
   return{reason:e.reason,msg:scrubU(e.message||'')+(n>1?' (×'+n+')':'')+(at?', '+mins(at):''),count:n,at,about,on:r}}).filter(e=>!over(e));
  events.forEach(e=>{const o=e.about[0],r=e.on;
-  issues.push({sev:'warn',...(!r?{id:'ns:'+(o.namespace||'default')}:r.flux?{id:'flux:'+(r.ns||'flux-system'),of:r.id}:{id:r.id}),t:e.reason+' on '+(o.kind||'')+' '+(o.namespace?o.namespace+'/':'')+(o.name||'')+': '+e.msg})});
+  issues.push({sev:'warn',...(!r?{id:'ns:'+(o.namespace||'default')}:r.flux?{id:'flux:'+(r.ns||'flux-system'),of:r.id}:{id:r.id}),t:(e.reason||'Warning')+' on '+(o.kind||'')+' '+(o.namespace?o.namespace+'/':'')+(o.name||'')+': '+e.msg})});
  const sevO={bad:0,warn:1,info:2};issues.sort((a,b)=>sevO[a.sev]-sevO[b.sev]);
  const seenI=new Set(),iss=issues.filter(i=>{const k=i.sev+i.t;if(seenI.has(k))return false;seenI.add(k);return true});
  nsList.forEach(n=>{const items=[...n.pods.map(p=>p.id),...n.svcs.map(s=>s.id),...n.routes.map(r=>r.id),...n.gws.map(g=>g.id),...n.ings.map(g=>g.id),...n.certs.map(c=>c.id),...n.apps.map(a=>a.id)];items.forEach(i=>{if(st[i])mark(n.id,st[i])});if(!st[n.id])st[n.id]='ok'});
@@ -290,6 +309,6 @@ export function analyze(items,{at}={}){
  const registryOf=i=>{const a=String(i||'').split('/')[0];return i&&i.includes('/')&&(/[.:]/.test(a)||a==='localhost')?a:'docker.io'};      // the image name rule: no registry named is docker.io
  pods.forEach(p=>p.images.filter(Boolean).forEach(i=>{const name=registryOf(i),h=name.replace(/:\d+$/,'');let r=registries.find(x=>x.name===name);
   if(!r)registries.push(r={name,nodes:new Set(),images:new Set(),outside:!(/^[\d.]+$/.test(h)?isPrivate(h):!h.includes('.')||/\.(local|internal|svc|home\.arpa)$/.test(h)||served.has(h))});r.images.add(i);if(p.node)r.nodes.add(p.node)}));
- return{R,nodes,nsList,nsMap,pods,svcs,pols,gws,routes,ings,hooks,apis,zones,events,pub,sys,reach,openPairs,egress,outIn,cidrs,ext,issues:iss,st,apiSvc,svcBy,nodeByIp,
+ return{part,R,nodes,nsList,nsMap,pods,svcs,pols,gws,routes,ings,hooks,apis,zones,events,pub,sys,reach,openPairs,egress,outIn,cidrs,ext,issues:iss,st,apiSvc,svcBy,nodeByIp,
   det,detect,fx,certs,issuers,japps,admitPolicies,doorsOf,registries}}
 

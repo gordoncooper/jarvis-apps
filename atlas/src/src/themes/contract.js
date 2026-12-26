@@ -57,7 +57,7 @@ export const PARTS = {
   themes: { items: [{ id: 'default', t: 'Default', on: true }, { id: 'other', t: 'Other', on: false }] },      // data-settheme="<id>"
   elevations: { items: [{ i: 0, t: 'Hardware', title: 'No layout', on: false, off: true }, { i: 1, t: 'Floor', title: 'The machines', on: true, off: false }] },      // data-alt="<i>"
   crumbs: { items: [{ i: 0, t: 'Combined', title: 'Reset the view' }, { i: 1, t: 'chat', title: 'chat', k: 'Pod', cur: true }] },      // data-crumb="<i>", but not on cur
-  status: { n: 2, t: 'broken', more: '2 at risk', bad: 2, risk: 2 },      // all clear: n and more are ''. bad and risk: the same as two counts
+  status: { n: 2, t: 'broken', more: '2 at risk', bad: 2, risk: 2 },      // nothing wrong: n and more are ''. bad and risk: the same as two counts
   kpis: { items: [{ t: 'Nodes', v: '6', u: '/7', w: 'ready', s: 'bad', go: 'floor', title: 'The machines' }] },      // data-kpi="<go>"
   results: { items: [{ i: 0, t: 'node-3', k: 'node', ent: true, on: true }, { i: 1, t: 'Reset the camera', k: 'R', ent: false, on: false }] },      // data-result="<i>"; none: say so
   found: { items: [{ id: 'det:flux', t: 'Flux', own: false }, { id: 'det:jarvis', t: 'Jarvis', own: true }] },
@@ -106,5 +106,6 @@ export const PARTS = {
   alerts: { items: [{ t: 'Disk 91%', sev: 'warn' }] },
   ports: { items: [{ port: '3', to: 'node-3', link: '2.5G', load: '620 Mb/s', x: 0.12, color: '#3ddc84' }] },
   gpus: { items: [{ t: 'A card', sub: '16 GiB', by: { id: 'pod:a/b', t: 'a/chat-1' } }, { t: 'Another card', sub: '' }] },
-  trace: { items: [{ id: 'pod:a/b', t: 'chat-1', sub: 'on node-3', kind: 'pod', on: true }] },
+  // with: it stands beside the one before it, not after it
+  trace: { items: [{ id: 'svc:a/b', t: 'Service · chat', sub: ':80', kind: 'svc' }, { id: 'pod:a/b', t: 'chat-1', sub: 'on node-3', kind: 'pod', on: true }, { id: 'pod:a/c', t: 'chat-2', sub: 'on node-4', kind: 'pod', with: true, on: false }] },
 };
