@@ -28,6 +28,7 @@ body:not([data-mode="on"]) :is(#cam, #view) { visibility: hidden; }
 .tip { bottom: calc(24px + env(safe-area-inset-bottom)); pointer-events: none; }
 .tip:empty { display: none; }
 .tip a { pointer-events: auto; display: inline-block; margin: -11px 0 -11px 12px; padding: 11px 0; color: #ffb37a; }
+[data-mode=list] .news { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); }
 .news { top: calc(66px + env(safe-area-inset-top)); z-index: 3; background: var(--cream); color: #1c1226; border-radius: 16px; }
 
 .welcome { position: fixed; inset: 0; display: grid; place-content: start center; gap: 12px; padding: 9dvh 24px 0; text-align: center; background: radial-gradient(90% 60% at 50% 108%, #7d1d63 0, #35104f 45%, var(--night) 100%); }

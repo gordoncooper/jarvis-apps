@@ -13,6 +13,8 @@ const HELP = {
   busy: ['The camera didn’t start', () => [h('p', null, 'Another app may be using it. Close that one and try again.')]],
   gpu: ['This browser can’t draw the lamps', () => [h('p', null, 'It has no WebGL 2, or it is turned off. The readings are below.')]],
 };
+/** A long name breaks at its dots. */
+const dots = (name) => name.split('.').flatMap((part, i) => (i ? ['.', h('wbr'), part] : [part]));
 const LEGEND = 'Each blob is a pod. Bigger holds more memory, hotter and higher uses more CPU.';
 
 const swatch = (v) => { const stops = [[0, [92, 33, 219]], [0.38, [237, 33, 128]], [0.7, [255, 102, 26]], [1, [255, 219, 97]]], i = Math.max(1, stops.findIndex(([s]) => s >= v)), [[a, p], [b, q]] = [stops[i - 1], stops[i]], k = (v - a) / (b - a); return `rgb(${p.map((c, j) => Math.round(c + (q[j] - c) * k)).join()})`; };
@@ -64,7 +66,7 @@ export function createUi(root, { sample, look, leave, pick }) {
     if (!n) return;
     const pods = rest ? n.pods.slice(BLOBS - 1) : n.pods;
     const body = p ? pod(n, p) : chosen.key && !rest ? [h('h2', null, chosen.key.split('/')[1]), h('p.sub', null, `${n.name} no longer reports it.`)]
-      : [h('h2', null, n.name), h('p.sub', null, `${state(n)}. ${rest ? `${pods.length} small pods, drawn as one` : `${pods.length} ${pods.length === 1 ? 'pod' : 'pods'}`}`), h('div.pods', null, pods.map((q) => line(n, q)))];
+      : [h('h2', null, dots(n.name)), h('p.sub', null, `${state(n)}. ${rest ? `${pods.length} small pods, drawn as one` : `${pods.length} ${pods.length === 1 ? 'pod' : 'pods'}`}`), h('div.pods', null, pods.map((q) => line(n, q)))];
     renew(sheet, h('button.shut', { onclick: () => choose(null), 'aria-label': 'Close' }, '×'), body);
   }
 
@@ -81,7 +83,7 @@ export function createUi(root, { sample, look, leave, pick }) {
     }
     c.lamp.set(n);
     const many = n.pods.length > 5;
-    renew(c.side, h('h2', null, n.name), h('p.sub', null, state(n)), h(quiet(n) ? 'dl.few.old' : 'dl.few', null,
+    renew(c.side, h('h2', null, dots(n.name)), h('p.sub', null, state(n)), h(quiet(n) ? 'dl.few.old' : 'dl.few', null,
       quiet(n) && fact(n.everHeard ? 'What was last read' : 'Nothing was read', ''),
       fact('CPU', percent(n.cpu)), fact('Memory', `${percent(n.mem)} of ${bytes(n.memBytes)}`), fact('Network in', speed(n.rx)), fact('Network out', speed(n.tx)),
       ...n.gpus.map((g) => fact('GPU', g.taken ? n.pods.find((p) => p.key === g.by)?.app || 'taken' : g.taken === false ? 'free' : 'yes'))),
