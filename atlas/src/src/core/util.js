@@ -3,6 +3,8 @@
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** Escape, and allow line breaks after . / : so long hostnames wrap. */
 export const wb = (v) => esc(v).replace(/([./:])/g, '$1<wbr>');
+/** A list's share of a long reason, cut at a word. The object's card has all of it. */
+export const clip = (t, n = 140) => (t && t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + ' …' : t);
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** A rate in Gb/s, in the unit that says something: [value, unit]. */

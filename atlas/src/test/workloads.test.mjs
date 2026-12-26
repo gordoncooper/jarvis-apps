@@ -6,6 +6,7 @@ import { incidents, workloadOf } from '../src/data/incidents.js';
 import { offline } from '../src/data/offline.js';
 import { createNet, START_LAYERS } from '../src/world/net.js';
 import { layout } from '../src/world/layout.js';
+import { clip } from '../src/core/util.js';
 import { WHOLE } from './whole.mjs';
 
 const T = (min) => new Date(Date.UTC(2027, 0, 1, 12) - min * 6e4).toISOString(), at = T(0);
@@ -114,6 +115,11 @@ test('an event about a workload or its ReplicaSet is told with it, and is over o
   assert.deepEqual(says(read(work('Deployment', 'web', { replicas: 2 }, { replicas: 2, readyReplicas: 2 }), ev('ReplicaSet', 'web-5c8744c4b9'))), []);
   assert.deepEqual(says(read(work('CronJob', 'nightly', {}, { lastSuccessfulTime: T(1) }), ev('Job', 'nightly-29966790'))), []);
   assert.equal(says(read(ev('Deployment', 'web'))).length, 1);      // workloads not read: its event still counts
+});
+
+test('a long reason is cut at a word in the list', () => {
+  assert.equal(clip('Exceeded quota'), 'Exceeded quota'); assert.equal(clip(''), '');
+  assert.equal(clip('one two three', 9), 'one two …'); assert.equal(clip('word '.repeat(60)).length, 141);
 });
 
 test('scaled to 0 behind a webhook the API server insists on is a problem', () => {

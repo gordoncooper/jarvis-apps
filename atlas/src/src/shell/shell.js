@@ -10,7 +10,7 @@
 // what the options allow: keys on window ('global' or 'focus'), the URL hash (hash: true) and window.__atlas
 // (debug: true). destroy() removes every listener, timer, the renderer and the markup.
 import { createStore } from '../core/store.js';
-import { rampCSS, rampGradient, clamp, rate, rateText, STATUS_TEXT, sinceRead } from '../core/util.js';
+import { rampCSS, rampGradient, clamp, rate, rateText, STATUS_TEXT, clip, sinceRead } from '../core/util.js';
 import { morph, drawSparks, copyBeside } from './dom.js';
 import { THEMES, themeOf } from '../themes/index.js';
 import { sampleSource, itemsOf, DUMP_COMMAND } from '../data/source.js';
@@ -551,7 +551,7 @@ function renderRight(soft) {
   if (!panel) { lastRight = ''; return; }
   const replay = store.playT != null ? `Replaying ${fmtAgo(store.metrics.t - store.playT)} ago. The machines, their lights and readings show that moment; the cluster objects are as last read.` : '';
   const h = lens?.length ? theme.parts.details({ t: W.net.lensesNow().find((l) => l.id === W.st.lens).t, replay, sections: lens }, html)
-    : theme.parts.findings({ replay, incidents: store.incidents, clear: ['Nothing is broken in what was read.', W.A?.part].filter(Boolean).join(' ') }, html);
+    : theme.parts.findings({ replay, incidents: store.incidents.map((x) => ({ ...x, why: clip(x.why) })), clear: ['Nothing is broken in what was read.', W.A?.part].filter(Boolean).join(' ') }, html);
   if (h === lastRight) return;
   const key = lens ? W.st.lens : panel;
   if (soft && lastRight) morph(body, h);
