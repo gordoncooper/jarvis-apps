@@ -14,7 +14,8 @@ const HOLD = 0.7, FADE = 0.6;            // seconds a lost code stays, then seco
 // machine on: a step of more than half the way there, SAFE, is taken for a shorter one. PUSH is how much longer than the
 // last a step can be, over seconds squared: a hand gets going at up to 15 m/s²
 const TRUST = 0.25, DOUBT = 0.25, SAFE = 0.6, PUSH = 170;
-const LOCKED = 0.5, AGAIN = 0.65;        // how well a code must fit to stay locked, and to be locked again
+const APART = 1.28;                      // widths: no two codes hang closer, for their paper
+const LOCKED = 0.5, AGAIN = 0.65;        // how well a code must fit to stay locked, and to be locked again or place others
 const SMEAR = 0.12;                      // of the way a code went since the last picture: a shutter open for about half of it
 const MOVES = 90;                        // pictures a reading may be old
 const ONE = [1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -23,18 +24,43 @@ export function createTracker() {
   const tags = new Map();
   const known = new Map();                  // every machine's pattern, by text
   let W = 0, H_ = 0, frame = 0, sure = true, past = [];  // past: for each picture { by, at: where every locked code was }
+  // the shelf stands as it did since picture `base`. Where every code was lost at once, `gap`, it may be another view or a
+  // box was moved, until two codes are found standing to each other as before
+  let base = 0, gap = 0;
 
-  /** The way from picture `f` to this one: a code locked in both knows it exactly, else what the whole picture did. */
-  function since(f) {
-    const then = past[past.length - 1 - (frame - f)];
-    if (!then) return null;
-    for (const [key, Q] of then.at) { const t = tags.get(key); if (t?.state === 'locked') return mul(t.H, inverse(Q)); }
-    return past.slice(past.length - (frame - f)).reduce((a, p) => mul(p.by, a), ONE);
+  const picture = (f) => past[past.length - 1 - (frame - f)];
+  /**
+   * How the view went from picture `f` to this one, by the code that is in both and was nearest to (x, y) there. That is
+   * exact, even if it was lost between, while nothing on the shelf is moved and no code hangs twice. One that fits badly
+   * lies a little askew, which is much a few boxes away. `but` one, if asked.
+   */
+  function way(f, x, y, but) {
+    const { at } = picture(frame);
+    let best = null, least = Infinity;
+    for (const [key, Q] of picture(f).at) if (key !== but && at.has(key) && tags.get(key)?.fit > AGAIN) { const [a, b] = apply(Q, 0, 0), d = Math.hypot(a - x, b - y); if (d < least) { least = d; best = mul(at.get(key), inverse(Q)); } }
+    return best;
   }
+  /** From picture `f` to this one by any code, else by what the whole picture did. */
+  function since(f) {
+    if (!picture(f)) return null;
+    return way(f, W / 2, H_ / 2) || past.slice(past.length - (frame - f)).reduce((a, p) => mul(p.by, a), ONE);
+  }
+  /**
+   * Where t hangs, by the codes seen now: { H, f }, from the last picture `f` before `from` that had it and one of them, not
+   * step by step.
+   */
+  function seat(t, from = frame) {
+    for (let f = from - 1; picture(f); f--) {
+      const Q = picture(f).at.get(t.key), m = Q && way(f, ...apply(Q, 0, 0), t.key);
+      if (m) return { H: one(mul(m, Q)), f };
+    }
+    return null;
+  }
+  const one = (H) => H.map((v) => v / H[8]);
 
   /** What the reader found in picture `at`: [{ text, corners, n, dark }]. */
   function found(list, at) {
-    const by = since(at), then = past[past.length - 1 - (frame - at)];
+    const by = since(at), then = picture(at);
     if (!by) return;
     list = list.filter((f) => fromCorners(f.corners));
     know(list);
@@ -55,7 +81,7 @@ export function createTracker() {
   /** A new picture, `by` from the last one: which patches of it to read, { x, y, side } in its pixels. */
   function plan(w, h, by, ok = true) {
     sure = ok;
-    if (w !== W || h !== H_) { tags.clear(); past = []; W = w; H_ = h; }
+    if (w !== W || h !== H_) { tags.clear(); past = []; base = gap = 0; W = w; H_ = h; }
     frame++;
     past.push({ by, at: new Map() });
     if (past.length > MOVES) past.shift();
@@ -63,7 +89,7 @@ export function createTracker() {
     for (const t of tags.values()) {
       if (t.rough) t.rough = mul(by, t.rough);
       // two guesses: with the picture, and on as it was going, or as the code beside it was
-      const on = !t.rough && (t.was ? mul(t.H, inverse(t.was)) : beside(t, tags));
+      const on = !t.rough && (t.was ? mul(t.H, inverse(t.was)) : beside(t));
       const at = (t.guess = t.rough ? [t.rough] : [mul(by, t.H), ...(on ? [mul(on, t.H)] : [])]);
       out.push((t.patch = patchOf(at.flatMap(corners))));
     }
@@ -75,19 +101,23 @@ export function createTracker() {
    * places nobody planned for. `dt` in seconds.
    */
   function track(cell, dt, more) {
-    const { by, at } = past[past.length - 1], all = [...tags.values()], was = new Map(all.map((t) => [t.key, { H: t.H, sure: !t.loose }]));
+    const { by, at } = past[past.length - 1], all = [...tags.values()], before = new Map(all.map((t) => [t.key, t.H]));
     // looking for a lost code takes ten times as long as following one: three of them a picture, in turns
     const held = all.filter((t) => t.state === 'held' && !t.rough), turns = Math.ceil(held.length / 3), rests = (t) => turns > 1 && held.includes(t) && (held.indexOf(t) + frame) % turns !== 0;
+    let followed = !all.some((t) => t.state === 'locked');
     all.forEach((t, i) => { if (tags.get(t.key) === t && !at.has(t.key) && !rests(t)) seek(t, t.patch, cell(i), t.guess); });
+    if (!followed) { base = gap || base; gap = frame; }
 
-    // One that isn't where it was going is where its neighbours went. With no neighbour left, the whole view moved, or a
-    // hand is before it: whichever of our codes hangs around there now says how far, by its name
+    // One that isn't where it was going is where the others went. With none of them left, the whole view moved, or a hand is
+    // before it: whichever of our codes hangs around there now says how far, by its name
     const lost = () => all.filter((t) => tags.get(t.key) === t && !at.has(t.key));
     if (more && lost().length) {
       if (!at.size) for (const t of lost().sort((a, b) => off(a) - off(b)).slice(0, 2)) if (around(t)) break;
-      const next = lost().map((t) => ({ t, step: t.H && beside(t, at) })).filter((l) => l.step).map(({ t, step }) => ({ t, guess: mul(step, was.get(t.key).H) })), patches = next.map((l) => patchOf(corners(l.guess)));
+      const next = lost().map((t) => ({ t, guess: seat(t)?.H })).filter((l) => l.guess), patches = next.map((l) => patchOf(corners(l.guess)));
       if (next.length) { const c = more(patches); next.forEach(({ t, guess }, i) => { if (!at.has(t.key)) seek(t, patches[i], c(i), [guess]); }); }
     }
+    // do two of them stand to each other as they did before?
+    if (gap && [...at.keys()].some((key) => { const t = tags.get(key), was = seat(t, gap); return was?.f >= base && Math.hypot(...shift(mul(was.H, inverse(t.H)), t.shown)) < 0.1; })) gap = 0;
     for (const t of lost()) {
       if (t.state !== 'new') carry(t);
       if (t.rough && ++t.tries > 6) t.rough = null;
@@ -112,8 +142,12 @@ export function createTracker() {
       }
       // where the reader has just read this very code, less will do
       if (!(got?.fit > (held && !t.rough ? AGAIN : LOCKED))) return;
-      const H = mul(back, got.H).map((v, _, a) => v / a[8]), key = whose(t.key, img, got) || (held ? '' : t.key);
-      if (key && sane(H, held || key !== t.key ? null : mul(by, t.H))) lock(key, H, got.fit);
+      const H = one(mul(back, got.H)), went = (A, B) => (B ? Math.hypot(...shift(mul(A, inverse(B)), t.shown)) : 0);
+      // too blurred to say whose it is: still the one followed until now, if no other can have got here since the last picture
+      const key = whose(t.key, img, got) || (!held && went(H, t.H) + went(t.H, t.was) + PUSH * dt * dt < APART ? t.key : '');
+      if (!key || !sane(H, held || key !== t.key ? null : mul(by, t.H))) return;
+      if (!held && key === t.key && (!t.rough || near(mul(by, t.H), ...apply(H, 0, 0)))) followed = true;
+      lock(key, H, got.fit);
     }
 
     /** All around where t was, a code's width each way: first for what all our codes have in common, then for whose it is. */
@@ -124,36 +158,33 @@ export function createTracker() {
       for (const [key, p] of known) if (p.n === n) { const s = search(p, img, spot.H, 1); if (s.score > best.score) best = { ...s, key, p }; }
       const soft = Math.max(1, k), rough = best.p && refine(best.p, img, best.H, { soft }), got = rough && (refine(best.p, img, rough.H, { soft, near: true }) || rough);
       if (!(got?.fit > AGAIN) || whose(best.key, img, got) !== best.key) return false;
-      const H = mul(back, got.H).map((v, _, a) => v / a[8]);
+      const H = one(mul(back, got.H));
       if (sane(H)) lock(best.key, H, got.fit);
       return at.size > 0;
     }
 
     function lock(key, H, fit) {
-      if (at.has(key)) return;                               // the same code may hang twice, and one is enough
+      if (at.has(key)) return;
       let t = tags.get(key);
       if (!t) { if (tags.size >= MOST) return; tags.set(key, (t = tag(key))); all.push(t); }
       if (t.state !== 'locked') t.smooth = steady();
-      Object.assign(t, { was: was.get(key)?.H ?? null, sure: !!was.get(key)?.sure, H, fit, state: 'locked', lost: 0, far: 0, loose: false, rough: null });
+      Object.assign(t, { was: t.state === 'locked' ? before.get(key) : null, H, fit, state: 'locked', lost: 0, far: 0, rough: null });
       at.set(key, H);
       t.shown = t.smooth(poseOf(H, W, H_), dt);
     }
 
-    /**
-     * Along with its neighbour, or with the whole picture. That is a guess, and `loose` from then on: a neighbour that was
-     * followed all the way can't mend it, only one that was carried with it and is found again.
-     */
+    /** With the others that are seen, or along with the whole picture, which is a guess. */
     function carry(t) {
       if (t.state === 'locked') t.last = t.was ? shift(mul(t.H, inverse(t.was)), t.shown) : [0, 0];
-      const step = beside(t, at, !t.loose), m = step || by, s = t.shown, reach = PUSH * dt * dt;
+      const place = seat(t), m = place ? mul(place.H, inverse(t.H)) : by, s = t.shown, reach = PUSH * dt * dt;
       t.state = 'held'; t.was = null;
       t.lost += dt;
-      t.H = mul(m, t.H).map((v, _, a) => v / a[8]);
+      t.H = one(mul(m, t.H));
       const [x, y] = apply(m, s.x, s.y), j = jacobian(m, s.x, s.y), up = [j[0] * s.up[0] + j[1] * s.up[1], j[2] * s.up[0] + j[3] * s.up[1]], z = Math.hypot(...up), went = shift(m, s), can = Math.max(Math.hypot(...went), Math.hypot(...t.last)) + reach;
       t.shown = { ...s, x, y, size: s.size * z, up: [up[0] / z, up[1] / z] };
-      t.loose = !step;
-      if (!step) {
-        // others are followed and nothing says how this one stands to them, or the hand can't have gone the way the picture says
+      if (place?.f >= (gap || base)) t.far = 0;
+      else {
+        // others are seen and it isn't known how this one stands to them, or the hand can't have gone the way the picture says
         const lost = at.size || Math.hypot(went[0] - t.last[0], went[1] - t.last[1]) > reach + 0.15 || (!sure && can > SAFE);
         t.far += lost ? TRUST + DOUBT : sure ? 0.05 * Math.hypot(...went) + Math.max(0, can - SAFE) : TRUST + DOUBT / 2;
       }
@@ -174,14 +205,11 @@ export function createTracker() {
     return { k, to, back: inverse(to), img: { data, w: CELL, x0: Math.max(0, -x * k), y0: Math.max(0, -y * k), x1: Math.min(CELL - 1, (W - x) * k - 1), y1: Math.min(CELL - 1, (H_ - y) * k - 1) } };
   }
 
-  /**
-   * How the nearest of the codes in `at` moved in its last step: the wall behind them, which fills the picture, moves less.
-   * `followed`: only those followed all the way, or only those carried on a guess until now; else the first come first.
-   */
-  function beside(t, at, followed) {
+  /** How the nearest locked code moved in its last step: the wall behind them, which fills the picture, moves less. */
+  function beside(t) {
     const [x, y] = apply(t.H, 0, 0);
-    let best = null, least = 1e4;
-    for (const o of tags.values()) if (at.has(o.key) && o.state === 'locked' && o.was && o !== t && (followed === undefined || o.sure === followed)) { const [a, b] = apply(o.was, 0, 0), d = Math.hypot(a - x, b - y) / t.shown.size + (o.sure ? 0 : 1e3); if (d % 1e3 < 6 && d < least) { least = d; best = o; } }
+    let best = null, least = Infinity;
+    for (const o of tags.values()) if (o.was && o !== t) { const [a, b] = apply(o.was, 0, 0), d = Math.hypot(a - x, b - y); if (d < least) { least = d; best = o; } }
     return best && mul(best.H, inverse(best.was));
   }
 
@@ -205,7 +233,7 @@ export function createTracker() {
     }
     return alike;
   }
-  const tag = (key) => ({ key, pattern: known.get(key), H: null, was: null, sure: false, rough: null, state: 'new', lost: 0, far: 0, last: [0, 0], loose: false, fit: 0, tries: 0, shown: null, smooth: steady() });
+  const tag = (key) => ({ key, pattern: known.get(key), H: null, was: null, rough: null, state: 'new', lost: 0, far: 0, last: [0, 0], fit: 0, tries: 0, shown: null, smooth: steady() });
   /** The codes there can be: { text, n, dark }. */
   const know = (list) => { for (const f of list) if (!known.has(f.text)) known.set(f.text, createPattern(f.n, f.dark)); };
 
@@ -221,7 +249,7 @@ export function createTracker() {
 
   return {
     found, plan, track, know,
-    clear() { tags.clear(); past = []; },
+    clear() { tags.clear(); past = []; base = gap = 0; },
     get frame() { return frame; },
     /** Is there a code that isn't seen now, its lamp still up or not? */
     get missing() { return [...tags.values()].some((t) => t.state !== 'locked'); },

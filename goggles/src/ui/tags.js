@@ -49,7 +49,7 @@ function sheet(name, host, want) {
   return h('section.tag', null,
     h('div.cut', null, svg, h('p.who', { style: `font-size:${((name.length > 24 ? 7 : 11) * big).toFixed(1)}mm;max-width:${(n * mm).toFixed(1)}mm` }, name)),
     h('div.about', null,
-      h('p', null, `Cut along the dashes, ${Math.round((n + 8) * mm)} mm wide, and tape it flat on ${name}, this way up: on the front, a side or the top.`),
+      h('p', null, `Cut along the dashes, ${Math.round((n + 8) * mm)} mm wide, and tape it flat on ${name}, this way up: on the front, a side or the top. Hang it once: with two of them, a neighbour’s lamp can land on the wrong machine.`),
       h('p', null, `The code is ${Math.round(n * mm)} mm wide, ${mm.toFixed(1)} mm a square. A phone reads it from an arm’s length to ${reach}\u00a0m, up to ${ANGLE}° from the side, in a lit room.`),
       h('p.rule', null, h('span'), 'This line is 100 mm. If yours isn’t, print again at 100%.')));
 }

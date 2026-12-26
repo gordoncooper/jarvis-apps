@@ -8,7 +8,7 @@ import { drift, pyramid } from '../src/track/drift.js';
 import { readCodes } from '../src/track/reader.js';
 import { prepareZXingModule, ZXING_WASM_SHA256 } from '../src/vendor/zxing-wasm/reader/index.js';
 import { createEye, thumb } from './eye.mjs';
-import { draw, lookAt, luma, project, room, tag } from './scene.mjs';
+import { draw, lookAt, luma, project, rng, room, tag } from './scene.mjs';
 
 const W = 480, H = 640, F = 1440, dist2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const wasm = fs.readFileSync(new URL('../src/vendor/zxing-wasm/zxing_reader.wasm', import.meta.url));
@@ -164,7 +164,7 @@ function row() {
   const picture = (x, seed, blur) => { const id = [x, seed, blur].join(); if (!film.has(id)) film.set(id, see(surf, blur ? [-1, 0, 1].map((k) => cam(x + (k * blur) / 2)) : cam(x), { seed })); return film.get(id); };
   /** Each lamp that is up, and the machine whose code is nearest to it. */
   const look = (x, seed, blur = 0) => eye.see(picture(x, seed, blur), W, H, 1 / 9).map((o) => { const d = (t) => dist2([o.x, o.y], project(cam(x), W, H, t.c)); return [o.key.slice(-5), tags.reduce((a, b) => (d(b) < d(a) ? b : a)).name, o.state]; });
-  return { eye, look, read };
+  return { surf, eye, look, read };
 }
 
 test('a hand that sweeps on by a machine or two: no lamp on the wrong one, and the right ones at once', () => {
@@ -179,6 +179,45 @@ test('a hand that sweeps on by a machine or two: no lamp on the wrong one, and t
     if (!late) assert.ok(all[1].some((l) => l[2] === 'locked'), 'in the first sharp picture');
     assert.ok(all.at(-1).some((l) => l[2] === 'locked'));
   }
+});
+
+test('a phone swayed before the row while its codes come in: no lamp takes over another one\'s mistake', () => {
+  // one wide picture of the row, and the phone's view slid over it: a picture costs next to nothing
+  const surf = row().surf, wide = 2000, cam = lookAt([0, 0, 0], { dist: 1, f: 972 }), pan = luma(draw(surf, [cam], { W: wide, H, seed: 1 }));
+  const tags = surf.filter((s) => s.kind === 'tag').map((t) => ({ text: t.text, n: t.n, dark: t.bits, p: project(cam, wide, H, t.c), corners: t.corners.map((q) => project(cam, wide, H, q).slice(0, 2)) }));
+  const view = (x, smear, r) => {
+    const o = new Uint8Array(W * H), n = Math.max(1, Math.round(smear)), a = Math.round(x - smear / 2);
+    for (let v = 0; v < H; v++) { const e = v * wide + a; let sum = 0; for (let k = 0; k < n; k++) sum += pan[e + k]; for (let u = 0; u < W; u++) { o[v * W + u] = sum / n + (r() - 0.5) * 6; sum += pan[e + u + n] - pan[e + u]; } }
+    return o;
+  };
+  for (const seed of [31, 54]) {
+    const r = rng(seed), far = 100 + 90 * r(), w = 3.5 + 3 * r(), ph = 6.28 * r(), mid = (wide - W) / 2 + (r() - 0.5) * 300, eye = createEye(), at = (t) => mid + far * Math.sin(w * t + ph) + 0.25 * far * Math.sin(2.7 * w * t + 2 * ph);
+    eye.tracker.know(tags);
+    let reading = null;
+    for (let i = 0; i < 30; i++) {
+      const t = i / 7, x = at(t), smear = Math.abs(at(t + 0.005) - at(t - 0.005)), lamps = eye.see(view(x, smear, r), W, H, 1 / 7);
+      if (reading && i >= reading.due) { eye.tracker.found(reading.list, reading.at); reading = null; }
+      // the reader answers a picture or two later, sees nothing in a blur, and misses one code in four
+      reading ||= { due: i + 1 + (r() < 0.4 ? 1 : 0), at: eye.tracker.frame, list: smear > 5 ? [] : tags.filter((q) => q.corners.every(([a]) => a - x > 3 && a - x < W - 3) && r() < 0.75).map((q) => ({ ...q, corners: q.corners.map(([a, b]) => [a - x, b]) })) };
+      for (const o of lamps) { const d = (q) => dist2([q.p[0] - x, q.p[1]], [o.x, o.y]), on = tags.reduce((a, b) => (d(b) < d(a) ? b : a)); assert.ok(on.text === o.key || o.alpha < 0.3, `seed ${seed}, picture ${i}: ${o.key.slice(-5)} stands on ${on.text.slice(-5)}`); }
+    }
+  }
+});
+
+test('where the view is another one, or a box was moved, no lamp stands where its box was before', () => {
+  const names = ['node1', 'node2', 'node3'], cam = from({}), { look, tracker } = follow(names, cam, { gap: 0.17 }), hidden = (gap) => room(names, { size: 0.119, gap }).filter((s) => s.name !== 'node1');
+  tracker.know(names.map((n) => tag(`https://goggles.apps.home.lan/#node=${n}`, 1, [0, 0, 0])).map((t) => ({ text: t.text, n: t.n, dark: t.bits })));
+  const up = () => tracker.list().filter((o) => o.alpha > 0.3).map((o) => o.key.slice(-5)).sort();
+  // node1 gets covered while the others are followed: its lamp stays
+  look(cam, { l: see(hidden(0.17), cam, { seed: 2 }) });
+  assert.deepEqual(up(), names);
+  // the same with a jump of half a box: all are lost and two are found as they stood, so the third is known too
+  const on = from({ off: [0.055, 0] });
+  look(on, { l: see(hidden(0.17), on, { seed: 3 }) });
+  assert.deepEqual(up(), names);
+  // and a jump to where they stand further apart: nothing says where node1 is
+  look(cam, { l: see(hidden(0.21), cam, { seed: 4 }) });
+  for (let i = 5; i < 8; i++) { look(cam, { l: see(hidden(0.21), cam, { seed: i }) }); assert.ok(!up().includes('node1'), `picture ${i}: ${up()}`); }
 });
 
 test('a code with a hand on it goes with its neighbour, not with the wall behind them', () => {

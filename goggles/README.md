@@ -36,7 +36,7 @@ Everything comes from `cluster-read`. A number that wasn't read shows as a dash.
 2. Send each phone the env's `envs/<env>/ca.crt` and have it trust that. Until then the browser warns before it opens the page.
    - **iPhone:** open the file in Safari or Mail and allow the profile. In Settings, tap Profile Downloaded and install it, then turn it on under General, About, Certificate Trust Settings.
    - **Android:** Settings, Security, Encryption & credentials, Install a certificate, CA certificate. The names differ a little between makers.
-3. Open `https://goggles.apps.<dns suffix>/tags` and print the codes at 100%, on Letter or A4: one page for each machine. Each sheet says how wide the piece to tape on is: about 150 mm to read it from 2 m, and a little more where the address and the machine's name are long. For a smaller box choose a nearer reach there; 1 m needs half of that. Tape each flat, on the front, a side or the top.
+3. Open `https://goggles.apps.<dns suffix>/tags` and print the codes at 100%, on Letter or A4: one page for each machine. Each sheet says how wide the piece to tape on is: about 150 mm to read it from 2 m, and a little more where the address and the machine's name are long. For a smaller box choose a nearer reach there; 1 m needs half of that. Tape each flat, on the front, a side or the top, and only once: with two of the same, a neighbour's lamp can land on the wrong machine.
 4. Open `https://goggles.apps.<dns suffix>` on the phone and point it at a code.
 
 A code holds `https://goggles.apps.<dns suffix>/#node=<name>` and nothing else, so nothing is mapped or stored, and a phone's own camera app opens that machine's card. Print them again if the suffix or a machine's name changes.
@@ -49,7 +49,7 @@ Without a camera the same lamps come as a list. `/?source=sample` runs it all on
 2. `track/lock.js` lines the code's whole pattern up with every camera picture, by least squares. That is good to a few hundredths of a pixel, and holds when the code is too small or blurred to read.
 3. `view.js` draws the lamps on the very picture they were measured in, so they can't lag behind the hand.
 4. Machines' codes can look nearly the same. So in every picture each place is asked whose code hangs there.
-5. A code that drops out goes along with its nearest neighbour for 0.7 s, then fades. When all of them drop out at once, a hand is before the lens or the view swept on, and a row of like boxes looks the same one box further. So all around the lamps it looks for any code of ours, and the first one found says how far the view went. Until then a lamp stays up only where the hand can't have reached the next machine since the last picture, which `track/drift.js` helps to judge. The phone's motion sensors aren't used: an iPhone asks a second question for them.
+5. A code that drops out keeps its place beside the ones still seen for 0.7 s, then fades. When all of them drop out at once, a hand is before the lens or the view swept on, and a row of like boxes looks the same one box further. So all around the lamps it looks for any code of ours, and the first one found says how far the view went. A lamp whose code stays hidden comes back only once two others are found standing to each other as before. Until then it stays up only where the hand can't have reached the next machine since the last picture, which `track/drift.js` helps to judge. The phone's motion sensors aren't used: an iPhone asks a second question for them.
 
 ![Four pictures of the test film, with the lamps on: 1 m at 30°, 2 m at 45°, from above, and 2 m in the dark](shots/film.jpg)
 
@@ -76,6 +76,6 @@ node goggles/test/reach.mjs                  # how often a code is read, by dist
 ci/pack goggles                              # then commit deploy/
 ```
 
-`test/sweep.mjs` sweeps along a row of like boxes, at 9 to 30 pictures a second, and fails if a lamp stands on the wrong one. With Playwright installed, `test/browser.mjs` walks through the page. `test/film.mjs` renders a film of a shelf from known places, and `test/proof.mjs` gives it to headless Chrome as its camera and measures how far each lamp is from where it should be, by the page's own account and by the pixels it drew. It fails past the limits at its end.
+`test/sweep.mjs` sweeps along a row of like boxes and sways before it, at 7 to 30 pictures a second, and fails if a lamp stands on the wrong one. With Playwright installed, `test/browser.mjs` walks through the page. `test/film.mjs` renders a film of a shelf from known places, and `test/proof.mjs` gives it to headless Chrome as its camera and measures how far each lamp is from where it should be, by the page's own account and by the pixels it drew. It fails past the limits at its end.
 
 `src/vendor/` holds zxing-wasm 3.1.9's reader (MIT, with [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp), Apache-2.0, inside) and qrcode-generator 2.0.4 (MIT), unchanged. The fonts are Righteous and Figtree, under the OFL beside them.
