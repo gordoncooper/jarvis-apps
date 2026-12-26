@@ -197,7 +197,7 @@
 .atlas-slate .layg details[open]{padding-bottom:8px}
 .atlas-slate .layg>button{position:absolute;right:0;top:0;min-height:34px;font-size:12.4px;font-feature-settings:"tnum";color:var(--faint)}
 .atlas-slate .layg>button:hover{color:var(--text)}
-.atlas-slate .lay{display:flex;align-items:center;gap:10px;min-height:25px;cursor:pointer}
+.atlas-slate .lay{position:relative;display:flex;align-items:center;gap:10px;min-height:25px;cursor:pointer}
 .atlas-slate .lay input,.atlas-slate .sw input{position:absolute;opacity:0;pointer-events:none}
 .atlas-slate .lay i{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c)}
 .atlas-slate .lay em{margin-left:auto;font-size:12.4px;font-feature-settings:"tnum";color:var(--faint)}
@@ -206,7 +206,7 @@
 .atlas-slate .lay input:not(:checked)~span{color:var(--faint)}
 .atlas-slate .lay:hover input:not(:checked)~span{color:var(--dim)}
 .atlas-slate .lay input:focus-visible~span{outline:2px solid var(--blue);outline-offset:3px;border-radius:3px}
-.atlas-slate .sw{display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer}
+.atlas-slate .sw{position:relative;display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer}
 .atlas-slate .sw+.sw{margin-top:14px}
 .atlas-slate .sw b{display:block;font-weight:400}
 .atlas-slate .sw small{display:block;line-height:1.35;color:var(--faint)}
@@ -346,6 +346,7 @@
 .atlas-slate .trace-chain li{padding-left:15px;border-left:1px solid #4a5561}
 .atlas-slate .trace-chain .hop{position:relative;width:100%;padding:5px 0}
 .atlas-slate .trace-chain .hop::before{content:"";position:absolute;left:-19px;top:12px;width:7px;height:7px;border-radius:50%;background:#8492a1;box-shadow:0 0 0 3px var(--bg)}
+.atlas-slate .trace-chain .with .hop::before{display:none}
 .atlas-slate .trace-chain [aria-current=true]::before{background:var(--text)}
 .atlas-slate .trace-chain b{display:block;font-weight:400;overflow-wrap:anywhere}
 .atlas-slate .trace-chain small{color:var(--faint)}
