@@ -959,7 +959,11 @@ K.main = (meta, factory, lock) => {
   doc.addEventListener('visibilitychange', () => {
     if (hidden() && state === 'play' && !trial) pause();
   });
-  on('resize', fit);
+  on('resize', () => {
+    const tallBefore = ch > cw;
+    fit();
+    if (state === 'ready' && ch > cw !== tallBefore) ready(); // turned before the start: set out for the new shape
+  });
   // Some browsers throw where others say there are none. One refusal is an answer: it isn't asked again.
   let refused = !pads;
   const listPads = () => {
@@ -1389,6 +1393,7 @@ K.main = (meta, factory, lock) => {
     spend(dt);
   };
   const base = () => g.setTransform(S, 0, 0, S, OX, OY);
+  const paintBackdrop = (vw, vh) => backdrop(g, vw, vh, clock + 7, slide[0] + camera.x - W / 2, slide[1] + camera.y - H / 2);
   const scene = () => {
     loops = 0;
     const vw = view.width / S,
@@ -1399,7 +1404,7 @@ K.main = (meta, factory, lock) => {
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
     g.setTransform(S, 0, 0, S, 0, 0);
-    backdrop(g, vw, vh, clock + 7, slide[0] + camera.x - W / 2, slide[1] + camera.y - H / 2);
+    paintBackdrop(vw, vh);
     if (scene.bare) return;
     base();
     g.save();
@@ -1452,18 +1457,20 @@ K.main = (meta, factory, lock) => {
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
   };
-  // A game that doesn't fill the screen sits in a painted surround.
+  // A game that doesn't fill the screen sits in a window on its own backdrop, which goes on outside it, dimmed.
   const frame = (vw, vh, ox, oy) => {
+    g.save();
     g.setTransform(S, 0, 0, S, 0, 0);
+    g.beginPath();
+    g.rect(0, 0, vw, vh);
+    g.rect(ox, oy, W, H);
+    g.clip('evenodd');
+    paintBackdrop(vw, vh);
+    g.globalAlpha = 0.55;
     g.fillStyle = pal.ink;
-    if (ox > 0) {
-      g.fillRect(0, 0, ox, vh);
-      g.fillRect(vw - ox, 0, ox + 1, vh);
-    }
-    if (oy > 0) {
-      g.fillRect(0, 0, vw, oy);
-      g.fillRect(0, oy + H, vw, vh - oy - H + 1);
-    }
+    g.fillRect(0, 0, vw, vh);
+    g.restore();
+    g.setTransform(S, 0, 0, S, 0, 0);
     g.strokeStyle = pal.hero;
     g.lineWidth = 4;
     g.strokeRect(ox - 2, oy - 2, W + 4, H + 4);
@@ -1643,6 +1650,8 @@ K.main = (meta, factory, lock) => {
         18,
         'paper',
       );
+      // A phone held upright shows a wide game as a strip.
+      if (low && usesTouch && ch > cw) text('Turn your phone for a bigger picture', W / 2, H + 60, 30, 'gold', { max: wide });
       text(usesTouch ? 'Tap to start' : 'Press Space to start', W / 2, H - (low ? 30 : 46), 26 + Math.sin(t * 5) * 1.5, 'hero');
     }
     if (state === 'paused') {

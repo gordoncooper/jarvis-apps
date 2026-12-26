@@ -116,7 +116,7 @@ const RULES = `Write the whole game now, in one \`\`\`js block and nothing else.
 - The first ten seconds are easy: a beginner lasts at least 20 seconds, a good player a few minutes. ramp() makes it harder.
 - Nothing dangerous appears on top of the player or without a moment's warning, and there is always a way through.
 - Every single thing the player does is answered: a sound, a burst, a squash, a word that floats up.
-- The hero is at least 40 pixels across, and easy to tell from everything else.
+- Big and clear, since it's played on a phone: the hero is 56 to 72 pixels across, foes and prizes 44 or more. Nothing that matters is smaller, and the hero is easy to tell from the rest.
 - Drop what has left the screen (it.gone = true inside each()).
 - Give points with addScore for doing well, and more for doing something risky or clever. End with gameOver() or win().
 - Use only the kit's words and plain JavaScript. Declare every variable you use.`;

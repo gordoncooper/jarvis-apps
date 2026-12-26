@@ -2,7 +2,7 @@
 // something the server said; when it says nothing, the screen says that, and shows only the time.
 import { api } from '../api.js';
 import { bench } from '../bench.js';
-import { byImportance, readCode } from '../draw/cast.js';
+import { byImportance, paintable, readCode } from '../draw/cast.js';
 import { dice, PLY, tidy } from '../draw/colour.js';
 import { icon } from '../draw/icons.js';
 import { specOfJob } from '../draw/mount.js';
@@ -239,7 +239,7 @@ export const build = {
     };
     /** Once the whole file is there, the cast stands in the order the finished cabinet will have. */
     const castNow = (s) =>
-      ['trying', 'mending'].includes(job.state) && told.cast?.length ? byImportance(told.cast, s.title).slice(0, 6) : s.cast;
+      ['trying', 'mending'].includes(job.state) && told.cast?.length ? byImportance(paintable(told.cast), s.title).slice(0, 6) : s.cast;
 
     /** Someone on the peg wall. Those only planned are bare plywood; they're painted once the code has them. */
     function peg(n, painted) {

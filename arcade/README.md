@@ -6,9 +6,9 @@ Say what a game should be, and play it a few minutes later. Your cluster's own l
 
 | | |
 | --- | --- |
-| ![Biscuit building a game](shots/making.webp) | ![Playing on a big screen](shots/play.webp) |
+| ![Biscuit building a game while its code comes in](shots/making.webp) | ![Night Post on a big screen](shots/play.webp) |
 
-Six games made by hand ship with it, so there's something to play from the first minute, with or without a model. `/?source=sample` shows the arcade with made-up games, scores and a pretend build.
+Six games made by hand ship with it, so there's something to play from the first minute, with or without a model: swing a bat up through the night, set off popcorn, fling a comet round planets, sing with frogs, climb out of the sea, keep a candle alive among moths. `/?source=sample` shows the arcade with made-up games, scores and a pretend build.
 
 ## Example env entry
 
@@ -36,10 +36,10 @@ What the model is told is `src/kit/kit.md`, one or two of the shipped games, and
 
 ## Why a game can't do harm
 
-No game's code runs on the cluster: the server only reads it. In the browser there are two walls, and the tests try each.
+No game's code runs on the cluster: the server only reads it. In the browser there are two walls, and `test/walls.ts` tries each by itself.
 
 - **The frame.** A game's page is served with an origin of its own and a policy that allows no request, image, form, frame, worker or window, and one script, named by its hash. The arcade's page may frame nothing but games, so a game that sends itself elsewhere is stopped before a byte leaves.
-- **The lock.** No policy covers everything: WebRTC sends packets whatever it says. So before the game's first line runs, the kit removes the browser from under it. What's left is the JavaScript language and the kit.
+- **The lock.** No policy covers everything: WebRTC sends packets whatever it says, in Chrome at least. So before the game's first line runs, the kit removes the browser from under it. What's left is the JavaScript language and the kit.
 
 A game can send its page a score, and the page believes no more than a number. Someone who wants to cheat at the family arcade can.
 
@@ -58,7 +58,8 @@ One SQLite file on the volume `data`, with a safe copy beside it each hour, keep
 
 ```bash
 bun test ./arcade/test/                                    # the server, the check, the builds, the records
-node arcade/test/browser.mjs /tmp/shots                    # making, playing, changing and scoring; the walls; needs Playwright
+node arcade/test/browser.mjs /tmp/shots                    # making, playing, changing and scoring, as two people; needs Playwright
+bun arcade/test/walls.ts firefox --headless                # 93 ways out of a game's frame, in any browser you name
 node arcade/tools/try.mjs arcade/src/games/night-post.js      # one game: the check, then the robot; --shots <dir> for pictures
 bun arcade/test/standin.ts 9090 &                          # a stand-in for the model
 MODEL_URL=http://localhost:9090 DATA_DIR=/tmp/arcade bun arcade/src/server.ts

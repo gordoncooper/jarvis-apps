@@ -33,6 +33,12 @@ export function readCode(code) {
   };
 }
 
+/** Who can be painted on a cabinet: those there is a drawing for. What a game drew itself gets a lettered block, and only where nobody else can stand. */
+export function paintable(cast) {
+  const known = cast.filter(has);
+  return known.length ? known : cast.slice(0, 1);
+}
+
 /** The hero first: whoever the title names, then anything alive, then what is drawn last (so, on top). */
 export function byImportance(cast, title = '') {
   const words = title.toLowerCase(),
@@ -70,8 +76,7 @@ export function castOf(game) {
       codeOf(game.id)
         .then((code) => {
           const told = readCode(code),
-            known = told.cast.filter(has), // what a game drew itself can't be painted here, so it goes only where nobody else can
-            found = { cast: byImportance(known.length ? known : told.cast.slice(0, 1), game.title).slice(0, 6), backdrop: told.backdrop };
+            found = { cast: byImportance(paintable(told.cast), game.title).slice(0, 6), backdrop: told.backdrop };
           if (!game.house) {
             const all = Object.entries({ ...notes, [key]: found }).slice(-240);
             notes = Object.fromEntries(all);

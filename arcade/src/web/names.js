@@ -9,15 +9,27 @@ const known = () => [...new Set([me.name, ...state.names].filter(Boolean))].slic
 export function askName(question, { chosen = me.name, ok = true } = {}) {
   const all = known(),
     only = !all.length;
-  return html`<fieldset class="who"><legend>${question}</legend>${
-    !only &&
-    html`<div class="plates">
-    ${all.map((n) => html`<label><input type="radio" name="who" value="${n}"${n === chosen && raw(' checked')}><span>${n}</span></label>`)}
-    <label><input type="radio" name="who" value="" class="someone"><span>Someone new</span></label></div>`
-  }
-    <div class="new-name"${only ? '' : raw(' hidden')}><input name="newname" maxlength="16" autocomplete="off" autocapitalize="words"
-    enterkeyhint="done"
-      placeholder="Your name" aria-label="Your name">${ok && html`<button class="btn ply" type="submit">OK</button>`}</div></fieldset>`;
+  return html`<fieldset class="who">
+    <legend>${question}</legend>
+    ${
+      !only &&
+      html`<div class="plates">
+        ${all.map((n) => html`<label><input type="radio" name="who" value="${n}" ${n === chosen && raw(' checked')} /><span>${n}</span></label>`)}
+        <label><input type="radio" name="who" value="" class="someone" /><span>Someone new</span></label>
+      </div>`
+    }
+    <div class="new-name" ${only ? '' : raw(' hidden')}>
+      <input
+        name="newname"
+        maxlength="16"
+        autocomplete="off"
+        autocapitalize="words"
+        enterkeyhint="done"
+        placeholder="Your name"
+        aria-label="Your name"
+      />${ok && html`<button class="btn ply" type="submit">OK</button>`}
+    </div>
+  </fieldset>`;
 }
 /** Calls done(name) as soon as there is one; with now: false it only opens the box for a new name. */
 export function hearName(form, done, { now = true } = {}) {

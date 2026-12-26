@@ -141,32 +141,60 @@ export const order = {
       if (id && !g) {
         put(
           el,
-          html`<a class="btn ply back" href="#/">${icon.back}Arcade</a><div class="empty"><h1>${state.loaded ? "That game isn't here any more" :
-            'One moment'}</h1></div>`,
+          html`<a class="btn ply back" href="#/">${icon.back}Arcade</a>
+            <div class="empty"><h1>${state.loaded ? "That game isn't here any more" : 'One moment'}</h1></div>`,
         );
         return;
       }
       put(
         el,
         html`<a class="btn ply back" href="#/${g ? `game/${id}` : ''}">${icon.back}${g ? 'Back' : 'Arcade'}</a>
-        <form class="desk${g ? ' changing' : ''}" autocomplete="off">
-          <div class="work-order"><h1>${g ? 'What should change?' : 'What shall we build?'}</h1>
-            <label class="ask"><span class="sr">${g ? 'Describe the change' : 'Describe your game in a sentence'}</span><textarea name="idea"
-            rows="3" maxlength="600" enterkeyhint="enter" ${raw('data-first')}
-              placeholder="${g ? 'the moons are cheese, and mice are eating them' : 'a goat that jumps between moons'}"></textarea></label>
-            <ul class="tags">${some(g ? CHANGES : IDEAS, 3).map((t) => html`<li><button type="button"
-            data-idea="${t}"><span>${t}</span></button></li>`)}</ul>
-            ${askName('Whose game is it?', { ok: false })}
-            <div class="send"><button class="btn big" type="submit" name="go">Build it</button><p class="when" role="status"></p></div></div>
-          ${
-            g
-              ? html`<div class="parent"><div class="mount"></div><p>${g.title} stays as it is. This makes a new one beside it.</p></div>`
-              : html`<div class="blocks" role="group" aria-label="Roll an idea">
-            ${BLOCKS.map((b, i) => html`<button type="button" class="block" data-i="${i}"><span class="cube"></span><span
-              class="word"></span></button>`)}
-            <button type="button" class="btn ply surprise">${icon.dice}Surprise me</button></div>`
-          }
-          <svg class="clerk" viewBox="-110 -226 230 232" aria-hidden="true">${raw(biscuit('draw', { flip: true }))}</svg></form>`,
+          <form class="desk${g ? ' changing' : ''}" autocomplete="off">
+            <div class="work-order">
+              <h1>${g ? 'What should change?' : 'What shall we build?'}</h1>
+              <label class="ask"
+                ><span class="sr">${g ? 'Describe the change' : 'Describe your game in a sentence'}</span
+                ><textarea
+                  name="idea"
+                  rows="3"
+                  maxlength="600"
+                  enterkeyhint="enter"
+                  ${raw('data-first')}
+                  placeholder="${g ? 'the moons are cheese, and mice are eating them' : 'a goat that jumps between moons'}"
+                ></textarea>
+              </label>
+              <ul class="tags">
+                ${some(g ? CHANGES : IDEAS, 3).map(
+                  (t) =>
+                    html`<li>
+                      <button type="button" data-idea="${t}"><span>${t}</span></button>
+                    </li>`,
+                )}
+              </ul>
+              ${askName('Whose game is it?', { ok: false })}
+              <div class="send">
+                <button class="btn big" type="submit" name="go">Build it</button>
+                <p class="when" role="status"></p>
+              </div>
+            </div>
+            ${
+              g
+                ? html`<div class="parent">
+                    <div class="mount"></div>
+                    <p>${g.title} stays as it is. This makes a new one beside it.</p>
+                  </div>`
+                : html`<div class="blocks" role="group" aria-label="Roll an idea">
+                    ${BLOCKS.map(
+                      (b, i) =>
+                        html`<button type="button" class="block" data-i="${i}">
+                          <span class="cube"></span><span class="word"></span>
+                        </button>`,
+                    )}
+                    <button type="button" class="btn ply surprise">${icon.dice}Surprise me</button>
+                  </div>`
+            }
+            <svg class="clerk" viewBox="-110 -226 230 232" aria-hidden="true">${raw(biscuit('draw', { flip: true }))}</svg>
+          </form>`,
       );
       wire(g);
     };

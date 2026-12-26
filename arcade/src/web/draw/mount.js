@@ -5,7 +5,7 @@ import { CONTROLS } from '../words.js';
 import { cut, pickBody } from './bodies.js';
 import { cabinet } from './cabinet.js';
 import { still, reel } from './reels.js';
-import { castOf } from './cast.js';
+import { castOf, paintable } from './cast.js';
 
 const u = (n) => `calc(var(--u) * ${n.toFixed(2)})`;
 const svg = (inner, cls, box) =>
@@ -102,6 +102,6 @@ export function specOfJob(job, games, told = {}) {
     plate: job.plate,
     by: job.maker,
     reel: null,
-    cast: [...new Set([...parts, ...(told.cast ?? [])])].slice(0, 6),
+    cast: paintable([...new Set([...parts, ...(told.cast ?? [])])]).slice(0, 6),
   };
 }
