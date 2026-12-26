@@ -422,6 +422,8 @@
 .atlas-default .trace-chain li::before { content: ''; position: absolute; left: 4px; top: 10px; bottom: -10px; width: 1.5px; background: rgba(79, 216, 255, .32); }
 .atlas-default .trace-chain li:last-child::before { display: none; }
 .atlas-default .trace-chain li::after { content: ''; position: absolute; left: 1.5px; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--info); }
+.atlas-default .trace-chain li.with::before { top: 5px; }
+.atlas-default .trace-chain li.with::after { display: none; }      /* beside the one before it: one step, one dot */
 .atlas-default .trace-chain .hop {
   width: 100%; text-align: left; padding: 5px 8px; border-radius: 6px;
   border: 1px solid var(--rule); background: rgba(15, 23, 36, .65);

@@ -287,6 +287,7 @@
 .atlas-basalt .trace-chain{margin:0;padding:0;list-style:none}
 .atlas-basalt .trace-chain li{padding-left:14px;border-left:2px solid var(--raise)}
 .atlas-basalt .trace-chain .hop{width:100%;padding:6px 0}
+.atlas-basalt .trace-chain .with .hop{padding-top:0}
 .atlas-basalt .trace-chain b{display:block;font-weight:500;overflow-wrap:anywhere}
 .atlas-basalt .trace-chain small{color:var(--faint)}
 .atlas-basalt .trace-chain .hop:hover b,.atlas-basalt .trace-chain [aria-current=true] b{color:var(--sand)}

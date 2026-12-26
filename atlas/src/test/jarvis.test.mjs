@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyze } from '../src/data/analyze.js';
 import { incidents } from '../src/data/incidents.js';
+import { WHOLE } from './whole.mjs';
 
 const FLAGS = { privileged: 'false', root: 'false', 'host-network': 'false', 'host-path': 'false', gpu: 'false', 'gpu-node': '' };
 /** One app: its file's spec, the flags on its namespace, and the names of the objects its grants made. */
@@ -53,7 +54,7 @@ test('what is colored is listed, and what is listed is colored', () => {
   const gw = (status) => ({ apiVersion: 'gateway.networking.k8s.io/v1', kind: 'Gateway', metadata: { name: 'g', namespace: 'x' }, spec: { listeners: [] }, status });
   const off = analyze([gw({ addresses: [{ value: '192.0.2.1' }], conditions: [{ type: 'Programmed', status: 'False' }] })]);
   assert.deepEqual([off.st['gw:x/g'], off.issues.map((i) => i.t)], ['warn', ['Gateway x/g is not Programmed']]);
-  const ing = analyze([{ apiVersion: 'networking.k8s.io/v1', kind: 'Ingress', metadata: { name: 'i', namespace: 'x' }, spec: { rules: [{ host: 'a.example', http: { paths: [{ backend: { service: { name: 'gone', port: { number: 80 } } } }] } }] } }]);
+  const ing = analyze([...WHOLE, { apiVersion: 'networking.k8s.io/v1', kind: 'Ingress', metadata: { name: 'i', namespace: 'x' }, spec: { rules: [{ host: 'a.example', http: { paths: [{ backend: { service: { name: 'gone', port: { number: 80 } } } }] } }] } }]);
   assert.deepEqual([ing.st['ing:x/i'], ing.st['ns:x'], ing.issues.map((i) => i.t)], ['bad', 'bad', ['Ingress x/i points at a missing Service gone']]);
   const cert = analyze([{ apiVersion: 'cert-manager.io/v1', kind: 'Certificate', metadata: { name: 'c', namespace: 'x' }, spec: {}, status: { conditions: [{ type: 'Ready', status: 'False' }] } }]);
   assert.equal(cert.st['ns:x'], 'bad');
