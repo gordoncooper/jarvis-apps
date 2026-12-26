@@ -266,7 +266,9 @@
 .atlas-faceplate .chain{margin:0;padding:0;list-style:none}
 .atlas-faceplate .chain li{position:relative;padding-left:20px}
 .atlas-faceplate .chain li::before{content:"";position:absolute;left:4px;top:14px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
+.atlas-faceplate .chain li.with::before{display:none}
 .atlas-faceplate .chain li+li::after{content:"";position:absolute;left:8px;bottom:calc(100% - 14px);height:calc(100% - 10px);width:2px;background:var(--ink)}
+.atlas-faceplate .chain li.with+li::after{height:calc(100% + 2px)}
 .atlas-faceplate .chain button{display:block;width:100%;padding:7px 8px;border-radius:5px;text-align:left;font-size:15px;overflow-wrap:anywhere}
 .atlas-faceplate .chain button:hover{background:var(--face)}
 .atlas-faceplate .chain [aria-current=true]{background:#fff;font-weight:600}

@@ -265,7 +265,7 @@ const modelLabel = (dv) => modelSpec(dv.model)?.label || dv.d?.manifest?.name ||
 function nodeTags(nr) {
   const tags = [];
   if (nr?.cp) tags.push({ k: 'cp', t: 'CP', title: 'Control plane' });
-  if (nr?.jroles?.includes('edge')) tags.push({ k: 'edge', t: 'Edge', title: 'Edge / LoadBalancer' });
+  if (nr?.jroles?.includes('edge')) tags.push({ k: 'edge', t: 'Edge', title: 'Labeled node-role.jarvis.io/edge' });
   if (nr?.gpus?.length) {
     const used = nr.gpus.filter((g) => g.claimedBy).length;
     tags.push({ k: 'gpu', busy: used > 0, t: `GPU${used ? ` ${used}/${nr.gpus.length}` : ''}`, title: nr.gpus.map((g) => g.product).join(', ') });
@@ -468,13 +468,13 @@ function card(id) {
     if (r.node) c.actions.push({ act: 'node', t: 'Its node' });
     c.actions.push(a === 2 ? { act: 'alt1', t: 'Down to its node' } : { act: 'alt2', t: 'Up to its namespace' });
   }
-  const traceable = r && ['App', 'Namespace', 'Pod', 'Service', 'HTTPRoute', 'GRPCRoute', 'TLSRoute', 'TCPRoute', 'UDPRoute', 'Ingress'].includes(r.kind);
+  const traceable = r && !!W.net?.tracePath(id);      // nothing leads to it or from it: nothing to trace
   const trActive = !!(W.trace && (W.trace.rootId === id || W.trace.ids.has(id)));
   if (traceable || trActive) {
     c.actions.unshift({ act: trActive ? 'untrace' : 'trace', t: trActive ? 'Clear trace' : 'Trace path', pressed: trActive });
   }
   if (trActive && W.trace.hops.length) {
-    c.sections.unshift({ h: `Traced path · ${W.trace.title}`, blocks: [{ type: 'trace', items: W.trace.hops.map((hp) => ({ id: hp.id, t: hp.label, sub: hp.sub || '', kind: hp.kind || '', on: hp.id === id })) }] });
+    c.sections.unshift({ h: `Traced path · ${W.trace.title}`, blocks: [{ type: 'trace', items: W.trace.hops.map((hp) => ({ id: hp.id, t: hp.label, sub: hp.sub || '', kind: hp.kind || '', with: hp.with, on: hp.id === id })) }] });
   }
   if ((!dv || a !== 0) && W.placed(id)) c.actions.unshift({ act: 'fly', t: 'Fly to it' });
   c.actions.push({ act: 'xray', t: 'X-ray', pressed: W.st.xray });
@@ -551,7 +551,7 @@ function renderRight(soft) {
   if (!panel) { lastRight = ''; return; }
   const replay = store.playT != null ? `Replaying ${fmtAgo(store.metrics.t - store.playT)} ago. The machines, their lights and readings show that moment; the cluster objects are as last read.` : '';
   const h = lens?.length ? theme.parts.details({ t: W.net.lensesNow().find((l) => l.id === W.st.lens).t, replay, sections: lens }, html)
-    : theme.parts.findings({ replay, incidents: store.incidents, clear: 'Nothing is broken in what was read.' }, html);
+    : theme.parts.findings({ replay, incidents: store.incidents, clear: ['Nothing is broken in what was read.', W.A?.part].filter(Boolean).join(' ') }, html);
   if (h === lastRight) return;
   const key = lens ? W.st.lens : panel;
   if (soft && lastRight) morph(body, h);
@@ -615,7 +615,7 @@ function updateTop() {
   const ready = A.nodes.filter((n) => n.ready).length, pods = A.pods.filter((p) => !p.svclb), pr = pods.filter((p) => p.ready || p.done).length;
   const xs = store.incidents, bad = xs.filter((x) => x.sev === 'bad').length, risk = xs.length - bad, sb = $('#statusBtn');
   sb.classList.remove('ok', 'warn', 'bad'); sb.classList.add(bad ? 'bad' : risk ? 'warn' : 'ok');
-  morph(sb, theme.parts.status(bad ? { n: bad, t: 'broken', more: risk ? `${risk} at risk` : '', bad, risk } : { n: risk || '', t: risk ? 'at risk' : 'All clear', more: '', bad, risk }));
+  morph(sb, theme.parts.status(bad ? { n: bad, t: 'broken', more: risk ? `${risk} at risk` : '', bad, risk } : { n: risk || '', t: risk ? 'at risk' : A.part ? 'None found' : 'All clear', more: '', bad, risk }));
   const kpi = (t, v, u, w, go, title, s = '') => ({ t, v: String(v), u, w, go, title, s }), k = [
     kpi('Nodes', ready, `/${A.nodes.length}`, 'ready', 'floor', 'The machines on the Floor', ready < A.nodes.length ? 'bad' : ''),
     kpi('Pods', pr, `/${pods.length}`, 'ready', 'floor', 'Where the pods run, on the Floor', pr < pods.length ? 'warn' : ''),

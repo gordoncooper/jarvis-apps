@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyze } from '../src/data/analyze.js';
 import { incidents } from '../src/data/incidents.js';
+import { WHOLE } from './whole.mjs';
 import { createNet, START_LAYERS } from '../src/world/net.js';
 
 const AT = '2026-01-10T12:00:00Z', ago = (min) => new Date(Date.parse(AT) - min * 6e4).toISOString();
@@ -13,14 +14,14 @@ const hook = (name, ns, to, failurePolicy = 'Fail') => ({ kind: 'ValidatingWebho
 const pod = (ns, name) => ({ kind: 'Pod', metadata: { name, namespace: ns, labels: { app: 'other' } }, spec: { nodeName: 'n', containers: [{ image: 'x' }] }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] } });
 
 test('a namespace with Services and no pods is one problem, with the webhooks that call it', () => {
-  const items = [svc('guard', 'a'), svc('guard', 'b'), hook('h1', 'guard', 'a'), hook('h2', 'guard', 'a'), hook('h3', 'guard', 'a', 'Ignore')];
+  const items = [...WHOLE, svc('guard', 'a'), svc('guard', 'b'), hook('h1', 'guard', 'a'), hook('h2', 'guard', 'a'), hook('h3', 'guard', 'a', 'Ignore')];
   assert.deepEqual(says(items), [['bad', 'guard has no pods', '2 Services there select none. The API server refuses what 2 webhooks cover']]);
   assert.deepEqual(incidents(read(items))[0].impact.map((x) => x.t).sort(), ['Service a', 'Service b', 'Validating webhook h1', 'Validating webhook h2', 'Validating webhook h3']);
 });
 
 test('one Service without pods, or missing, called by several, is one problem', () => {
-  assert.deepEqual(says([svc('guard', 'a'), pod('guard', 'p'), hook('h1', 'guard', 'a'), hook('h2', 'guard', 'a')]), [['bad', 'Service a selects no pods', 'The API server refuses what 2 webhooks cover']]);
-  assert.deepEqual(says([hook('h1', 'guard', 'a'), hook('h2', 'guard', 'a', 'Ignore')]), [['bad', 'Service a is missing', 'The API server refuses what 1 webhook covers']]);
+  assert.deepEqual(says([...WHOLE, svc('guard', 'a'), pod('guard', 'p'), hook('h1', 'guard', 'a'), hook('h2', 'guard', 'a')]), [['bad', 'Service a selects no pods', 'The API server refuses what 2 webhooks cover']]);
+  assert.deepEqual(says([...WHOLE, hook('h1', 'guard', 'a'), hook('h2', 'guard', 'a', 'Ignore')]), [['bad', 'Service a is missing', 'The API server refuses what 1 webhook covers']]);
 });
 
 const fx = (kind, name, spec = {}, ready = 'True', message = '', status = {}) => ({ apiVersion: `${kind === 'HelmRelease' ? 'helm' : /Repository/.test(kind) ? 'source' : 'kustomize'}.toolkit.fluxcd.io/v1`, kind, metadata: { name, namespace: 'flux' }, spec, status: { conditions: [{ type: 'Ready', status: ready, message }], ...status } });

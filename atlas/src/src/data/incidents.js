@@ -108,7 +108,7 @@ export function incidents(A, alerts = {}, lab = null) {
     // a Service with nothing behind it, or that isn't there, or a namespace where nothing runs
     const gone = /^svc:/.test(key) && !r, none = iss.filter((i) => A.R[i.id]?.kind === 'Service').length;
     if (gone || r?.kind === 'Service' && empty(r) || r?.kind === 'Namespace' && none) {
-      const refused = hit.filter((x) => x.kind.endsWith('WebhookConfiguration') && x.fail).length, named = [...hosts, ...rest].filter((x) => x.id !== key);
+      const refused = hit.filter((x) => x.kind.endsWith('WebhookConfiguration') && iss.some((i) => i.id === x.id && i.sev === 'bad')).length, named = [...hosts, ...rest].filter((x) => x.id !== key);
       out.push({ ...base, id: r?.id ?? iss[0].id, title: gone ? `Service ${key.split('/')[1]} is missing` : r.kind === 'Service' ? `Service ${r.name} selects no pods` : `${r.name} has no pods`,
         why: [r?.kind === 'Namespace' ? `${none === 1 ? '1 Service there selects' : `${none} Services there select`} none` : '', refused ? `The API server refuses what ${refused === 1 ? '1 webhook covers' : `${refused} webhooks cover`}` : gone ? (named.length === 1 ? `Named by ${named[0].t}` : `${named.length} objects name it`) : ''].filter(Boolean).join('. '),
         where: r?.kind === 'Namespace' ? '' : r?.ns ?? key.slice(4).split('/')[0], node: null, impact: named });
