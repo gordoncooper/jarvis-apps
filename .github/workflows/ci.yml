@@ -13,6 +13,8 @@ env:
   PYYAML_VERSION: "6.0.3"
   # The pytest jarvis pins (requirements-dev.txt there).
   PYTEST_VERSION: "9.2.0"
+  # The Bun an app's server runs on (README.md, "An app with code of its own").
+  BUN_VERSION: "1.5.0"
 
 jobs:
   ci:
@@ -41,7 +43,7 @@ jobs:
             python3 ci/check-versions
           fi
 
-      - name: Each packed bundle matches its src/
+      - name: Each app with a src/ keeps the layout, and each packed bundle matches its src/src/
         run: python3 ci/pack --check
 
       - name: This repository's own tests
@@ -49,3 +51,31 @@ jobs:
           python3 -m venv .venv
           .venv/bin/pip install -q "PyYAML==${PYYAML_VERSION}" "pytest==${PYTEST_VERSION}"
           .venv/bin/pytest -ra ci
+
+      # A pull request runs the apps it changes; main, or a change to ci/ or to this file, runs them all.
+      # One process per app, so none stops another's.
+      - name: Each app's own tests
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          npm install --global --silent "bun@${BUN_VERSION}"
+          changed="$([[ -z "${BASE_REF}" ]] || git diff --name-only --no-renames "origin/${BASE_REF}...HEAD")"
+          failed=0
+          for tests in */src/test/; do
+            app="${tests%%/*}"
+            if [[ -n "${BASE_REF}" ]] && ! grep -qE "^(ci|\.github|${app})/" <<< "${changed}"; then continue; fi
+            echo "${app}"
+            python="$(compgen -G "${tests}test_*.py" || true)"
+            bun="$(find "${tests}" -name '*.test.*')"
+            if [[ -n "${python}" ]]; then
+              .venv/bin/pytest -ra ${python} || failed=1
+            fi
+            if [[ -n "${bun}" ]]; then
+              # Bun gives a test five seconds unless told otherwise.
+              bun test --timeout 60000 "./${tests}" || failed=1
+            fi
+            if [[ -z "${python}${bun}" ]]; then
+              echo "No test here that runs in CI."
+            fi
+          done
+          exit "${failed}"
