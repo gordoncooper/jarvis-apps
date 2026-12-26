@@ -113,7 +113,7 @@ spec:
                 storage: 20Gi
       # Hermes reads the pinned settings when it starts, so a need given or taken restarts it.
       podAnnotations:
-        background: "${need_background:=}"
+        background: "${need_background:=none}"
       serviceAccount:
         create: false
       persistence:
