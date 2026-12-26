@@ -49,7 +49,9 @@ function standing(each, page) {
 
 function waiting(each, page) {
   const { ready, says, first } = fit(each.shelf, page.env, page.shelf.apps);
-  return book(each, page, h('p', { class: 'status' }, h('span', { class: ready ? 'fits' : 'lacks' }, first ? `Needs ${page.titleOf(first)} first` : says)));
+  // Where that app is here already, what's missing is another copy of it, by name.
+  const fresh = first && !page.env.apps.some((app) => app.folder === first.folder);
+  return book(each, page, h('p', { class: 'status' }, h('span', { class: ready ? 'fits' : 'lacks' }, fresh ? `Needs ${page.titleOf(first.folder)} first` : says)));
 }
 
 /** What's wrong with GitHub's side, for someone who only sees half the page. */

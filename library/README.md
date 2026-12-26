@@ -5,7 +5,7 @@ The shelf where you find, open and add the apps on your cluster. Each app is a c
 ## What it shows
 
 - **What runs here:** each app's state, copies grouped, its addresses, and what its app file asks for beside what your env gave it. When one is unwell it says why in a sentence, then in the cluster's own words, with the command to look further.
-- **What you could add:** what each app is for and what it would be allowed to do. You answer each ask, and it writes the entry for `values/apps.yaml` from your answers: a copy's name, the card that's free, the app that can fill a need, a LAN number nobody holds. Then the steps that follow, from core's guide.
+- **What you could add:** what each app is for and what it would be allowed to do. You answer each ask, and it writes the entry for `values/apps.yaml` from your answers: one of its maker's examples to start from, a copy's name, the card that's free, the app that can fill a need, a LAN number nobody holds. Then the steps that follow, from core's guide.
 - **A newer release:** what to change in the entry before core takes it, and what the release would like besides.
 - It writes nothing anywhere. You paste the entry yourself.
 
@@ -16,18 +16,23 @@ The shelf where you find, open and add the apps on your cluster. Each app is a c
 | The cluster | `needs: [cluster]`, which core's feature `cluster-read` provides. nginx passes on `/cluster` and nothing else |
 | The apps repository | Your browser asks GitHub: one API call for its files, then each app's `app.yaml`, `README.md`, `catalog.yaml` and icon at the release its `VERSION` names. With no `VERSION`, or one not tagged yet, one more call finds the newest tag |
 
-It works for any public repository on GitHub that `values/apps.yaml` names. GitHub answers one address 60 API calls an hour without a login, so the browser keeps what it read for ten minutes, and shows it for whatever doesn't come after that. The app itself asks for no internet.
+It works for any public repository on GitHub that `values/apps.yaml` names. GitHub answers one address 60 API calls an hour without a login, so the browser keeps what it read for ten minutes, and shows it for whatever doesn't come after that. A page nobody touches asks once an hour. An app whose folder hasn't changed since isn't asked for again, so most readings are that one call. The app itself asks for no internet.
 
 ## How an app looks on the shelf
 
-An app says so in its own folder, both files optional:
+An app says so in its own folder, every file optional:
 
-- `catalog.yaml`: `title`, `tagline` (what it's for, in a sentence for someone who has never heard of it) and `category`.
-- `icon.svg`, square, on a white plate. An app whose page has one at `src/icon.svg` needs no second.
+- `catalog.yaml`: `title`, `tagline` (what it's for, in a sentence for someone who has never heard of it), `category`, and `extras`, the needs it works without (`extras: [voice]`).
+- `icon.svg`, square, on a white plate. An app whose page has one at `src/src/icon.svg` needs no second.
+- `picture.webp`, wide, for the app's page.
 
 Without them, the title comes from the folder's name, the tagline from the README's first sentence, the category from what the app asks for, and the cover is a print cut from its name, the same one each time. `cards.yaml` here holds words for apps in this repository that came before `catalog.yaml`.
 
-The README's examples count as the maker's word. `provide model llm:api` says who fills a need. `lan-port mqtt 1883` puts that port on the network to begin with; without such a line it starts off it.
+The README's words count as the maker's:
+
+- `provide model llm:api` says who fills a need: a copy of that very name, or any copy of the app by it. Where an app stands in front of another and passes things on, as Switchboard does for a model server, name your way into it as well, spelled like the grant (`provide model switchboard:chat`): the page then prefers that where it runs. Without such a line it fills in nothing and shows both.
+- `lan-port mqtt 1883` puts that port on the network to begin with; without such a line it starts off it.
+- A YAML block that starts with `apps:` and holds an entry for the app, by its folder or with `app: <folder>`, is an example to start from: its name, `resources`, a card's size and, for a chart, `values`. Leave a part for the reader as `<owner>`.
 
 ## Example env entry
 
@@ -43,9 +48,9 @@ apps:
 
 ## Limits
 
-- `cluster-read` hands an app the whole cluster's topology, and this one passes it to any browser that can open the page: grant it where the people on your network may see that. There is no login.
-- It shows the cluster as `cluster-read` last read it, up to five minutes ago; **Look again** asks for a fresh one, and a page left open reads again by itself.
-- `cluster-read` reports no quotas, so the size an env caps an app at isn't shown.
+- `cluster-read` hands an app the whole cluster's topology (names, addresses, events, policies), and this one passes it to any browser that can open the page: grant it where the people on your network may see that. There is no login. Up to core v0.14.0 that includes what a manifest sets, such as environment and chart values; later releases leave those out.
+- It shows the cluster as `cluster-read` last read it: every minute, or every five up to core v0.14.0. **Look again** asks for a fresh one, and a page left open reads again by itself.
+- The size an env caps an app at isn't shown yet.
 - It knows a card from NVIDIA's driver only, as core's `gpu` feature does.
 
 ## Developing

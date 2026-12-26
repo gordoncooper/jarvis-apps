@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { load } from '../src/vendor/js-yaml.mjs';
 import { readCluster } from '../src/cluster.js';
-import { asksOf, candidates, cardSize, choose, deviceSource, entryText, fit, inWords, missingProvider, move, nameProblem, numberProblem, staysShut, steps } from '../src/entry.js';
+import { asksOf, candidates, cardSize, choose, deviceSource, entryText, fit, inWords, missingProvider, move, nameProblem, numberProblem, starts, staysShut, steps } from '../src/entry.js';
 import { app, card, claim, cluster, policy } from './made.mjs';
 
 const made = (name, spec = {}, readme = '', version = 'v1.0.0') => ({ name, version, readme, spec: { volumes: [], ...spec } });
@@ -30,26 +30,70 @@ test('an app that is already here becomes a copy, with a name nobody has', () =>
   assert.match(nameProblem('x-y', made('x', page), env), /x-y is taken/);
 });
 
-test('a need is filled from what this env, then the makers\' examples, then the names say', () => {
-  const serves = (name, ...ports) => app(name, { spec: { network: { ports }, volumes: [] } });
+const serves = (name, ...ports) => app(name, { spec: { network: { ports }, volumes: [] } });
+
+test('a need is filled from what the app\'s own README, then this env, then the other READMEs, then the names say', () => {
   const chat = made('chat', { network: { needs: ['model'] } });
   const env = (...more) => readCluster(cluster(serves('llm', port('api', 8080)), serves('llm-big', port('api', 8080)), serves('box', port('model', 80)), serves('db', port('sql', 5432)), ...more));
-  const first = (each, where, shelf = [each]) => candidates('model', each, where, shelf).filter((one) => one.suggest).map((one) => one.from);
+  const first = (each, where, shelf = [each]) => candidates('model', each, where, shelf).filter((one) => one.likely).map((one) => one.from);
   assert.deepEqual(first(chat, env()), ['box:model']);
   assert.deepEqual(first({ ...chat, readme: 'Grant `provide model llm:api`.' }, env()), ['llm:api', 'box:model']);
   assert.deepEqual(first(chat, env(), [chat, made('tutor', {}, 'provide model llm:api')]), ['llm:api', 'box:model']);
   const used = env(app('tutor', { more: [policy('env-need-model', {}, 'app-llm-big/api:8080/TCP')] }));
   assert.deepEqual(first(chat, used), ['llm-big:api', 'box:model']);
   assert.deepEqual(entry(chat, used), { chat: { version: 'v1.0.0', grants: ['provide model llm-big:api'] } });
+  assert.deepEqual(first({ ...chat, readme: 'provide model llm:api' }, used), ['llm:api', 'llm-big:api', 'box:model']);
+  assert.deepEqual(first(made('llm', {}, 'provide model llm:api'), env()), ['box:model']);
+});
+
+// A model, and a queue in front of it with a way in for people and one for jobs, as Switchboard stands in front of llama-cpp.
+const QUEUE = [serves('llm', port('api', 8080)), app('queue', { spec: { network: { needs: ['model'], ports: [port('chat', 1), port('jobs', 2)] }, volumes: [] }, more: [policy('env-need-model', {}, 'app-llm/api:8080/TCP')] })];
+const queue = made('queue', { network: { needs: ['model'] } }, 'Takes `provide model llm:api`. An app gets `provide model queue:chat` or `provide model queue:jobs`.');
+
+test('an app goes through what stands in front of the model, by the way its README names, and by none where it names none', () => {
+  const env = readCluster(cluster(...QUEUE));
+  const grants = (readme, where = env, needs = ['model']) => { const each = made('app', { network: { needs } }, readme); return entry(each, where, [each, queue]).app.grants; };
+  assert.deepEqual(grants('provide model llm:api\n\nBehind a queue, `provide model queue:jobs`.'), ['provide model queue:jobs']);
+  assert.deepEqual(grants('      - provide model llm:api     # or queue:chat, so nobody waits'), ['provide model queue:chat']);
+  assert.deepEqual(grants('provide model llm:api, provide talk llm:api. With a queue: provide model queue:jobs, provide talk queue:chat', env, ['model', 'talk']), ['provide model queue:jobs', 'provide talk queue:chat']);
+  // Nobody says which way in: the one that goes round it isn't filled in either, whoever else uses what.
+  const user = (from) => readCluster(cluster(...QUEUE, app('user', { more: [policy('env-need-model', {}, from)] })));
+  for (const where of [env, user('app-llm/api:8080/TCP'), user('app-queue/chat:1/TCP')]) for (const readme of ['provide model llm:api', '']) assert.equal(grants(readme, where), undefined);
+  const each = made('app', { network: { needs: ['model'] } }, 'provide model llm:api');
+  const open = candidates('model', each, env, [each, queue]);
+  assert.deepEqual(open.map(({ from, likely, passes }) => [from, likely, passes]), [['llm:api', true, []], ['queue:chat', true, ['llm:api']], ['queue:jobs', true, ['llm:api']]]);
+  assert.equal(fit(each, env, [each, queue]).ready, true);
+  // A queue that has no model itself stands in front of nothing, and one that only happens to use the model isn't a queue.
+  const idle = [serves('llm', port('api', 8080)), app('queue', { spec: { network: { needs: ['model'], ports: [port('chat', 1)] }, volumes: [] } })];
+  assert.deepEqual(grants('provide model llm:api, provide model queue:chat', readCluster(cluster(...idle))), ['provide model llm:api']);
+  const notes = app('notes', { spec: { network: { needs: ['model'], ports: [port('search', 1)] }, volumes: [] }, more: [policy('env-need-model', {}, 'app-llm/api:8080/TCP')] });
+  assert.deepEqual(grants('provide model llm:api', readCluster(cluster(serves('llm', port('api', 8080)), notes))), ['provide model llm:api']);
+  assert.deepEqual(entry(queue, readCluster(cluster(serves('llm', port('api', 8080)))), [queue]).queue.grants, ['provide model llm:api']);
+});
+
+test('a README that names a copy means that copy, not another of the same app', () => {
+  const sing = made('sing', { network: { needs: ['voice'] } }, 'provide voice speech-booth:api');
+  const speech = made('speech', { network: { ports: [port('api', 80)] } });
+  const all = [sing, speech];
+  const here = (...names) => readCluster(cluster(...names.map((name) => app(name, { folder: 'speech', spec: { network: { ports: [port('api', 80)] }, volumes: [] } }))));
+  assert.deepEqual(entry(sing, here('speech', 'speech-booth'), all).sing.grants, ['provide voice speech-booth:api']);
+  assert.equal(entry(sing, here('speech'), all).sing.grants, undefined);
+  assert.deepEqual([NONE, here('speech')].map((env) => [missingProvider('voice', sing, env, all), fit(sing, env, all).says]), Array(2).fill([{ name: 'speech-booth', folder: 'speech' }, 'Needs speech-booth first']));
+  // One that names the app means any copy, the one by its own name first.
+  const any = { ...sing, readme: 'provide voice speech:api' };
+  assert.deepEqual([here('speech-a', 'speech'), here('speech-b')].map((env) => entry(any, env, all).sing.grants), [['provide voice speech:api'], ['provide voice speech-b:api']]);
 });
 
 test('a need nothing provides leaves no line, and names the app that would', () => {
   const chat = made('chat', { network: { needs: ['model'] } }, 'provide model llm:api');
   const lone = made('lone', { network: { needs: ['tea'] } });
-  const shelf = [chat, lone, made('llm', { network: { ports: [port('api', 8080)] } })];
+  const shelf = [chat, lone, queue, made('llm', { network: { ports: [port('api', 8080)] } })];
   assert.deepEqual(entry(chat, NONE, shelf), { chat: { version: 'v1.0.0' } });
-  assert.deepEqual([missingProvider('model', chat, NONE, shelf), missingProvider('tea', lone, NONE, shelf)], ['llm', '']);
+  assert.deepEqual([missingProvider('model', chat, NONE, shelf), missingProvider('tea', lone, NONE, shelf)], [{ name: 'llm', folder: 'llm' }, null]);
   assert.deepEqual([fit(chat, NONE, shelf).says, fit(lone, NONE, shelf).says], ['Needs llm first', 'Needs a “tea”; none here']);
+  // What only passes a model on can't come before one, even for an app that names nothing else.
+  assert.equal(missingProvider('model', made('jobs', {}, 'provide model queue:jobs, or provide model llm:api'), NONE, shelf).name, 'llm');
+  assert.equal(fit({ ...lone, extras: ['tea'] }, NONE, shelf).ready, true);
 });
 
 test('a port is on the network only where its maker\'s README puts it there', () => {
@@ -87,6 +131,23 @@ test('the whole LAN is granted only where the env is known to list its ranges, s
   assert.deepEqual([entry(wide, NONE), entry(wide, env)], [{ wide: { version: 'v1.0.0' } }, { wide: { version: 'v1.0.0', grants: ['lan-all'] } }]);
 });
 
+test('an app starts from its maker\'s examples, found by the app they run: each has a name, a size, a card and settings', () => {
+  const chart = { chart: { url: 'oci://x/y', version: '1' }, gpu: {}, resources: { cpu: '1', memory: '2Gi' }, network: { egress: { internet: true } } };
+  const block = (text) => `\n\`\`\`yaml\n${text}\`\`\`\n`;
+  const booth = made('booth', chart, `# booth${block('apps:\n  booth-speech:\n    app: booth\n    resources: {cpu: "4", memory: 1Gi}\n    grants: [gpu 8G <node>, internet]\n    values: {models: [speak]}\n')}${
+    block('apps:\n  other: {version: v1.0.0}\n  booth-<yours>: {app: booth}\n  booth: {values: {models: [<model>]}}\n')}${block('      backends:\n        whisper: {cpu: x}\n')}${block('booth-lone:\n  app: booth\n')}`);
+  assert.deepEqual(starts(booth).map(({ name }) => name), ['booth-speech', 'booth']);
+  const env = readCluster(cluster(card('node1', '6Gi'), card('node2', '8188Mi')));
+  const speech = { app: 'booth', version: 'v1.0.0', resources: { cpu: '4', memory: '2Gi' }, grants: ['gpu 8G node2', 'internet'], values: { models: ['speak'] } };
+  assert.deepEqual(entry(booth, env), { 'booth-speech': speech });
+  assert.deepEqual(load(entryText(booth, choose(booth, env, [], { start: '' }))), { booth: { version: 'v1.0.0', resources: { cpu: '1', memory: '2Gi' }, grants: ['gpu node1', 'internet'] } });
+  assert.deepEqual(load(entryText(booth, choose(booth, env, [], { start: 'booth' }))).booth.values, { models: ['<model>'] });
+  // With that copy here, the next example is up, but not one with a part to fill in.
+  assert.equal(choose(booth, readCluster(cluster(app('booth-speech', { folder: 'booth' }))), []).key, 'booth');
+  assert.equal(fit(booth, readCluster(cluster(card('node1', '6Gi'))), []).says, 'Needs an 8 GB card; none here');
+  assert.deepEqual(starts(made('plain', {}, block('apps:\n  plain:\n    version: v1.0.0\n    grants: [internet]\n    values: {a: 1}\n'))), []);
+});
+
 test('a maker\'s settings go in only for a chart, and wait for a person where they have a gap to fill', () => {
   const shown = (value) => `\`\`\`yaml\napps:\n  llm:\n    version: v1.0.0\n    values:\n      model: ${value}\n\`\`\``;
   const chart = { chart: { url: 'oci://x/y', version: '1' } };
@@ -115,16 +176,17 @@ test('asks are put in words, the dangerous ones marked, and what stays shut is s
   const asks = asksOf({ network: { needs: ['model'], egress: { lan: true } }, risky: { root: true }, volumes: [{ name: 'data', backup: true }] });
   assert.deepEqual(inWords(asks).map(({ id, risk }) => [id, risk]), [['root', true], ['lan', true], ['need model', false], ['volume data', false]]);
   assert.equal(staysShut(asks), 'It can\'t reach the internet.');
+  assert.deepEqual([[], ['model']].map((extras) => /works without one/.test(inWords(asks, extras).find(({ id }) => id === 'need model').means)), [false, true]);
   for (const risk of ['hostNetwork', 'privileged']) assert.match(staysShut(asksOf({ volumes: [], risky: { [risk]: true } })), /^Nothing is shut to it/);
   assert.equal(staysShut(asksOf({ volumes: [] })), 'It can\'t reach the internet, your network, any other app or the machine it runs on.');
 });
 
-const nothing = { add: [], drop: [], others: [], size: null, floor: '', secrets: false, clash: '', may: [] };
-const moved = (before, after, { set = {}, more = [], others = [] } = {}) => {
+const nothing = { add: [], drop: [], others: [], size: null, floor: '', secrets: false, plain: false, clash: '', may: [] };
+const moved = (before, after, { set = {}, more = [], others = [], shelf = [] } = {}) => {
   const env = readCluster(cluster(app('a', { spec: { volumes: [], ...before }, set, more }), ...others));
   const release = made('a', after);
-  const found = move(env.apps[0], release, env, [release]);
-  return { ...found, may: found.may.map(({ id, grant }) => [id, grant]) };
+  const found = move(env.apps[0], release, env, [release, ...shelf]);
+  return { ...found, may: found.may.map(({ id, grants }) => [id, ...grants]) };
 };
 
 test('moving to a release that asks for the same takes the version alone', () => {
@@ -140,6 +202,13 @@ test('moving to a release that asks for more says what core refuses it without',
   assert.deepEqual(moved({ gpu: { memory: '8G' } }, { gpu: { memory: '16G' } }, { set: { app_grant_gpu: 'true' } }), { ...nothing, floor: '16G' });
   assert.deepEqual(moved({ resources: { cpu: '2' } }, { resources: { cpu: '1' } }), nothing);
   assert.deepEqual(moved({ resources: { cpu: '2' } }, { resources: { cpu: '3' } }).size, { cpu: '3', memory: '512Mi' });
+  // What to give a new need is a person's to say while a queue stands in front of the model.
+  assert.deepEqual(moved({}, { network: { needs: ['model'] } }, { others: QUEUE, shelf: [queue] }).may, [['need model', 'provide model llm:api', 'provide model queue:chat', 'provide model queue:jobs']]);
+});
+
+test('a release that stops being a chart says the entry\'s values have to go, which core refuses it with', () => {
+  const chart = { chart: { url: 'oci://x/y', version: '1' } };
+  assert.deepEqual([[chart, {}], [chart, chart], [{}, chart], [{}, {}]].map(([before, after]) => moved(before, after).plain), [true, false, false, false]);
 });
 
 test('a release whose new page has another app\'s name can\'t be moved to', () => {

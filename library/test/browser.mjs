@@ -50,8 +50,8 @@ const titles = (page, room) => page.locator(`section[aria-labelledby=${room}] h3
 const slip = async (page) => (await page.locator('.slip pre').textContent()).replace(/^apps:\n {2}…\n/, '');
 
 await visit('the shelves, a search, a kind of app', {}, async (page, shoot) => {
-  assert.equal(await page.locator('h1').textContent(), 'Eight apps here. One needs a look.');
-  assert.deepEqual(await titles(page, 'here'), ['Assistant', 'Chess', 'Field notes', 'Library', 'Model server', 'Postbox', 'Recipe box', 'Weather']);
+  assert.equal(await page.locator('h1').textContent(), 'Nine apps here. One needs a look.');
+  assert.deepEqual(await titles(page, 'here'), ['Assistant', 'Chess', 'Field notes', 'Library', 'Model server', 'Postbox', 'Recipe box', 'Turnstile', 'Weather']);
   assert.equal((await titles(page, 'could')).length, 8);
   await shoot('shelves');
   await page.getByRole('searchbox').fill('speech');
@@ -59,13 +59,13 @@ await visit('the shelves, a search, a kind of app', {}, async (page, shoot) => {
   await page.getByRole('searchbox').fill('nothing like it');
   await page.getByRole('button', { name: 'Show everything' }).click();
   await page.getByRole('button', { name: 'Talk & think' }).click();
-  assert.deepEqual([await titles(page, 'here'), await titles(page, 'could')], [['Assistant', 'Model server'], ['Tutor', 'Voice booth']]);
+  assert.deepEqual([await titles(page, 'here'), await titles(page, 'could')], [['Assistant', 'Model server', 'Turnstile'], ['Tutor', 'Voice booth']]);
 });
 
 await visit('adding an app', {}, async (page, shoot) => {
   await page.getByRole('link', { name: 'Tutor' }).click();
   await page.getByRole('heading', { level: 1, name: 'Tutor' }).waitFor();
-  assert.equal(await slip(page), '  tutor:\n    version: v0.2.2\n    grants:\n      - provide model llm:api');
+  assert.equal(await slip(page), '  tutor:\n    version: v0.2.2\n    grants:\n      - provide model turnstile:people');
   await page.getByLabel('Where “model” comes from').selectOption('llm-small:api');
   await page.getByRole('button', { name: 'Copy the entry' }).click();
   await page.locator('.stamped').waitFor();
@@ -82,10 +82,34 @@ await visit('adding an app', {}, async (page, shoot) => {
 });
 
 await visit('refusing the internet, choosing a card', { address: '?source=sample#/voice-booth' }, async (page) => {
-  assert.match(await slip(page), /- gpu node4\n {6}- internet$/);
+  assert.match(await slip(page), /- gpu node4\n {6}- internet\n/);
   await page.getByLabel('Which graphics card').selectOption('node3');
   await page.getByRole('switch', { name: 'Allow' }).click();
-  assert.match(await slip(page), /grants:\n {6}- gpu node3$/);
+  assert.match(await slip(page), /grants:\n {6}- gpu node3\n {4}values/);
+});
+
+await visit('starting from one of the maker\'s examples, on the way from the app that needs it', { address: '?source=sample#/karaoke' }, async (page, shoot) => {
+  await page.getByText('offers one, as a copy named voice-booth-songs.').waitFor();
+  await page.locator('.answer').getByRole('link', { name: 'Voice booth' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Voice booth' }).waitFor();
+  assert.match(await slip(page), /^ {2}voice-booth-songs:\n {4}app: voice-booth\n {4}version: v1\.1\.0\n {4}resources:\n {6}cpu: '3'\n {6}memory: 10Gi\n {4}grants:\n {6}- gpu 12G\n {6}- internet\n {4}values:\n {6}voices:\n {8}- talk\n {8}- sing$/);
+  await shoot('examples');
+  const from = page.getByLabel('Start from one of its maker');
+  assert.deepEqual(await from.locator('option').allTextContents(), ['voice-booth-speech', 'voice-booth-songs', 'None: just what it asks for']);
+  await from.selectOption('voice-booth-speech');
+  assert.match(await slip(page), /^ {2}voice-booth-speech:[^]*- gpu node4\n[^]*- talk$/);
+  await page.getByLabel('Name this copy').fill('voice-booth-hall');
+  await from.selectOption('');
+  assert.match(await slip(page), /^ {2}voice-booth-hall:\n {4}app: voice-booth\n[^]*- internet$/);
+});
+
+await visit('two ways to one model, and a maker who doesn\'t say which', { address: '?source=sample#/assistant' }, async (page) => {
+  await page.getByText('Add another copy').click();
+  await page.getByText('turnstile passes on what llm serves. This app\'s maker doesn\'t say which of the two to ask, so pick one.').waitFor();
+  assert.match(await slip(page), /grants:\n {6}- internet$/);
+  assert.deepEqual(await page.locator('optgroup[label=Likely] option').allTextContents(), ['llm, its api', 'llm-small, its api', 'turnstile, its jobs', 'turnstile, its people']);
+  await page.getByLabel('Where “model” comes from').selectOption('turnstile:people');
+  assert.match(await slip(page), /- internet\n {6}- provide model turnstile:people$/);
 });
 
 await visit('another copy, and a number that is taken', { address: '?source=sample#/postbox' }, async (page) => {
@@ -122,7 +146,7 @@ await visit('an app that asks for a lot, on a phone', { width: 390, height: 844,
 for (const [show, says] of [['silent', /isn't answering/], ['limit', /asked this address to wait.*starts again at/], ['missing', /shows nobody this repository/]]) {
   await visit(`GitHub: ${show}`, { address: `?source=sample&show=${show}` }, async (page, shoot) => {
     assert.match(await page.locator('.notice').textContent(), says);
-    assert.equal((await titles(page, 'here')).length, 8);
+    assert.equal((await titles(page, 'here')).length, 9);
     if (show === 'silent') await shoot('github-silent');
   });
 }
@@ -143,7 +167,7 @@ const real = (bend = () => undefined, more = async () => {}) => async (page) => 
     const bent = bend(url);
     if (bent === 'lost') return route.abort('connectionreset');
     const found = bent === undefined ? await hub(url) : { status: 200, text: async () => bent };
-    return route.fulfill({ status: found.status, body: await found.text(), headers: { 'access-control-allow-origin': '*' } });
+    return route.fulfill({ status: found.status, body: await found.text(), headers: { 'access-control-allow-origin': '*' }, ...(/\.webp$/.test(url) && { contentType: 'image/webp' }) });
   });
   await more(page);
 };
@@ -174,7 +198,7 @@ await visit('answers that outlast another look, another page and a cluster that\
   await page.getByRole('switch', { name: 'Allow' }).click();
   await page.getByLabel('Which graphics card').selectOption('node2');
   const mine = await slip(page);
-  assert.match(mine, /grants:\n {6}- gpu node2$/);
+  assert.match(mine, /grants:\n {6}- gpu node2\n {4}values/);
   await again(page);
   assert.equal(await slip(page), mine);
   await page.goto(`${base}#/chess`);
@@ -186,10 +210,10 @@ await visit('answers that outlast another look, another page and a cluster that\
   await page.getByText('Your cluster isn\'t answering.').waitFor();
   assert.equal(await slip(page), mine);
   // Once it's on the cluster, the next copy starts afresh.
-  answer = gives({ ...sample.cluster(), items: JSON.parse(JSON.stringify(sample.cluster().items).replaceAll('postbox', 'voice-booth')) });
+  answer = gives({ ...sample.cluster(), items: JSON.parse(JSON.stringify(sample.cluster().items).replaceAll('postbox', 'voice-booth-speech').replaceAll('"app_folder":"voice-booth-speech"', '"app_folder":"voice-booth"')) });
   await again(page);
   await page.getByText('Add another copy').click();
-  assert.match(await slip(page), /voice-booth-2:[^]*- internet$/);
+  assert.match(await slip(page), /voice-booth-songs:[^]*- internet\n/);
 });
 
 await visit('typing while the page reads again', { address: '#/tutor', before: real() }, async (page) => {
@@ -212,8 +236,52 @@ await visit('a name and a number core would refuse can\'t be copied', { address:
   }
 });
 
+const PICTURE = Buffer.from('UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoCAAIAAgA0JaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=', 'base64');
+const pictured = sample.github;
+await visit('a picture an app keeps of itself, and one that never comes', { address: '#/chess', before: real((url) => (/(chess|tutor)\/picture\.webp$/.test(url) ? (url.includes('chess') ? PICTURE : 'lost') : undefined), async (page) => {
+  await page.route(/\/git\/trees\//, async (route) => {
+    const { tree } = JSON.parse(await (await pictured()('https://api.github.com/repos/example/home-apps/git/trees/HEAD')).text());
+    await route.fulfill({ body: JSON.stringify({ tree: [...tree, ...['chess', 'tutor'].map((name) => ({ path: `${name}/picture.webp`, type: 'blob' }))] }), headers: { 'access-control-allow-origin': '*' } });
+  });
+}) }, async (page) => {
+  await page.getByAltText('Chess, as its maker shows it').waitFor();
+  assert.equal(await page.getByAltText('Chess, as its maker shows it').evaluate(async (image) => { await image.decode(); return image.naturalWidth; }), 2);
+  await page.goto(`${base}#/tutor`);
+  await page.getByRole('heading', { level: 1, name: 'Tutor' }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('.picture'));
+  await again(page);
+  assert.equal(await page.locator('.picture').count(), 0);
+});
+
+await visit('a page on the wall for an afternoon, which reads the cluster and leaves GitHub be', { address: '#/tutor', before: real(undefined, (page) => page.clock.install()) }, async (page) => {
+  await page.getByText('Its maker\'s notes').waitFor();
+  const asked = { cluster: 0, github: 0 };
+  let still = sample.cluster();
+  answer = (response) => { asked.cluster += 1; gives(still)(response); };
+  page.on('request', (request) => { asked.github += request.url().includes('/git/trees/'); });
+  const pass = async (minutes) => {
+    for (let gone = 0; gone < minutes; gone += 1) {
+      still = { ...still, ttlSeconds: 60, fetchedAt: new Date(await page.evaluate(() => Date.now())).toISOString() };
+      await page.clock.runFor(60_000);
+      await page.waitForTimeout(15);
+    }
+  };
+  await pass(6);
+  const { cluster } = asked;
+  await page.evaluate(() => { document.querySelector('.adding').dataset.same = 'yes'; });
+  await pass(50);
+  assert.ok(asked.cluster - cluster > 40, `${asked.cluster - cluster} readings of the cluster`);
+  assert.equal(await page.locator('[data-same]').count(), 1, 'drawn again for nothing new');
+  assert.equal(asked.github, 0);
+  still = JSON.parse(JSON.stringify(still).replaceAll('CrashLoopBackOff', 'ImagePullBackOff'));
+  await pass(1);
+  assert.equal(await page.locator('[data-same]').count(), 0);
+  await pass(180);
+  assert.ok(asked.github >= 2 && asked.github <= 4, `${asked.github} questions to GitHub`);
+});
+
 await visit('a tab left open for a day', { address: '', before: real(undefined, (page) => page.clock.install()) }, async (page) => {
-  await page.getByRole('heading', { name: 'You could add' }).waitFor();
+  await page.getByRole('link', { name: 'Tutor' }).waitFor();
   let reads = 0;
   answer = (response) => { reads += 1; gives(JSON.parse(JSON.stringify(sample.cluster()).replaceAll('CrashLoopBackOff', 'ImagePullBackOff')))(response); };
   await page.clock.fastForward('26:00:00');

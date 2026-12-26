@@ -9,9 +9,11 @@ const store = (kept = {}) => ({ kept, getItem: (key) => kept[key] ?? null, setIt
 
 test('an app is read at the release its VERSION names, with one call to GitHub\'s API', async () => {
   const hub = github({ 'chess/app.yaml': file('chess'), 'chess/VERSION': '1.2.0\n', 'chess/README.md': '# chess\n\nA game.', 'ci/check': '', 'README.md': '',
-    'chess/catalog.yaml': 'title: Chess\ntagline: For two.\ncategory: Play\n', 'chess/icon.svg': '<svg xmlns="x"/>' }, ['chess/v1.2.0', 'chess/v1.1.0']);
-  assert.deepEqual((await readShelf(APPS, hub)).apps, [{ name: 'chess', version: 'v1.2.0', spec: { volumes: [] }, readme: '# chess\n\nA game.', title: 'Chess', tagline: 'For two.', category: 'Play',
-    icon: '<svg xmlns="x"/>', url: 'https://github.com/someone/apps/tree/chess/v1.2.0/chess' }]);
+    'chess/catalog.yaml': 'title: Chess\ntagline: For two.\ncategory: Play\nextras: [voice]\n', 'chess/icon.svg': '<svg xmlns="x"/>', 'chess/picture.webp': 'RIFF' }, ['chess/v1.2.0', 'chess/v1.1.0']);
+  const { apps: [{ hash, ...chess }] } = await readShelf(APPS, hub);
+  assert.match(hash, /^[0-9a-f]{40} $/);
+  assert.deepEqual([chess], [{ name: 'chess', version: 'v1.2.0', spec: { volumes: [] }, readme: '# chess\n\nA game.', title: 'Chess', tagline: 'For two.', category: 'Play', extras: ['voice'],
+    icon: '<svg xmlns="x"/>', picture: 'https://raw.githubusercontent.com/someone/apps/refs/tags/chess/v1.2.0/chess/picture.webp', url: 'https://github.com/someone/apps/tree/chess/v1.2.0/chess' }]);
   assert.equal(hub.asked.filter((url) => url.startsWith('https://api.github.com/')).length, 1);
   assert.ok(hub.asked.includes('https://raw.githubusercontent.com/someone/apps/refs/tags/chess/v1.2.0/chess/app.yaml'));
 });
@@ -23,8 +25,8 @@ test('a repository with no VERSION files, or one ahead of its tags, gives the ne
 });
 
 test('an app says of itself first, then the repository\'s cards, and an icon may sit where its page serves it', async () => {
-  const { apps } = await readShelf(APPS, github({ 'library/cards.yaml': 'a: {tagline: from the cards}\nb: {tagline: from the cards}\n', 'a/app.yaml': file('a'), 'a/catalog.yaml': 'tagline: its own',
-    'a/src/icon.svg': '<svg/>', 'b/app.yaml': file('b'), 'c/app.yaml': file('c'), 'c/icon.svg': 'not a picture', 'c/catalog.yaml': ': no yaml' }));
+  const { apps } = await readShelf(APPS, github({ 'library/src/cards.yaml': 'a: {tagline: from the cards}\nb: {tagline: from the cards}\n', 'a/app.yaml': file('a'), 'a/catalog.yaml': 'tagline: its own',
+    'a/src/src/icon.svg': '<svg/>', 'b/app.yaml': file('b'), 'c/app.yaml': file('c'), 'c/icon.svg': 'not a picture', 'c/catalog.yaml': ': no yaml' }));
   assert.deepEqual(apps.map(({ name, tagline, icon }) => [name, tagline, icon]), [['a', 'its own', '<svg/>'], ['b', 'from the cards', ''], ['c', '', '']]);
 });
 
@@ -56,10 +58,31 @@ test('GitHub is asked again after ten minutes or when told to, and what it said 
   assert.deepEqual(await visit(github({}, [], { lost: () => true }), 1e9), [['a'], 60_000, 'silent', 2]);
 });
 
+test('an app whose folder hasn\'t changed isn\'t asked for again, unless its release may still be on its way', async () => {
+  const files = { 'a/app.yaml': file('a'), 'a/VERSION': '1.0.0\n', 'a/README.md': 'a', 'b/app.yaml': file('b'), 'b/VERSION': '1.0.0\n', 'b/catalog.yaml': 'title: B', 'library/src/cards.yaml': 'a: {title: A}' };
+  const kept = store();
+  const visit = async (more, tags, options) => {
+    const hub = github({ ...files, ...more }, tags, options);
+    const { apps } = await shelf(APPS, { fetcher: hub, store: kept, again: true });
+    return [apps.map(({ version, title }) => `${title} ${version}`), hub.asked.length];
+  };
+  const tags = ['a/v1.0.0', 'b/v1.0.0'];
+  assert.deepEqual(await visit({}, tags), [['A v1.0.0', 'B v1.0.0'], 8]);
+  assert.deepEqual(await visit({}, tags), [['A v1.0.0', 'B v1.0.0'], 1]);
+  // b moves on, and its tag comes some minutes after its folder.
+  const next = { 'b/VERSION': '1.1.0\n' };
+  assert.deepEqual(await visit(next, tags), [['A v1.0.0', 'B v1.0.0'], 6]);
+  // GitHub still hands out b's old VERSION when the folder is new: the old release isn't taken for the new folder's.
+  assert.deepEqual(await visit(next, [...tags, 'b/v1.1.0'], { old: files }), [['A v1.0.0', 'B v1.0.0'], 4]);
+  assert.deepEqual(await visit(next, [...tags, 'b/v1.1.0']), [['A v1.0.0', 'B v1.1.0'], 4]);
+  assert.deepEqual(await visit(next, [...tags, 'b/v1.1.0']), [['A v1.0.0', 'B v1.1.0'], 1]);
+  assert.deepEqual((await visit({ ...next, 'library/src/cards.yaml': 'a: {title: Ah}' }, [...tags, 'b/v1.1.0']))[0], ['Ah v1.0.0', 'B v1.1.0']);
+});
+
 test('one lost file costs its own app at most, and what an earlier visit read stands in for it', async () => {
   const files = { 'a/app.yaml': file('a'), 'a/VERSION': '1.0.0', 'a/README.md': 'about a', 'a/icon.svg': '<svg/>', 'b/app.yaml': file('b'), 'b/VERSION': '1.0.0', 'b/README.md': 'about b' };
   const tags = ['a/v1.0.0', 'b/v1.0.0'];
-  const visit = async (kept, lost) => { const { apps, problem } = await shelf(APPS, { fetcher: github(files, tags, { lost }), store: kept, again: true }); return [apps.map(({ name, readme, icon, lost: gone }) => [name, gone ? 'lost' : readme, icon ?? '']), problem?.kind ?? null]; };
+  const visit = async (kept, lost, more = {}) => { const { apps, problem } = await shelf(APPS, { fetcher: github({ ...files, ...more }, tags, { lost }), store: kept, again: true }); return [apps.map(({ name, readme, icon, lost: gone }) => [name, gone ? 'lost' : readme, icon ?? '']), problem?.kind ?? null]; };
   const all = [['a', 'about a', '<svg/>'], ['b', 'about b', '']];
   const none = () => false;
   const icon = (url) => url.endsWith('icon.svg');
@@ -69,7 +92,8 @@ test('one lost file costs its own app at most, and what an earlier visit read st
   assert.deepEqual(await visit(store(), readme), [[['a', 'lost', ''], all[1]], 'part']);
   const kept = store();
   await visit(kept, none);
-  assert.deepEqual([await visit(kept, icon), await visit(kept, readme)], [[all, null], [all, 'part']]);
+  const touched = { 'a/notes.txt': 'more' };
+  assert.deepEqual([await visit(kept, icon, touched), await visit(kept, readme, touched)], [[all, null], [all, 'part']]);
   // A file that comes the second time was never lost, and one that didn't come is asked for at the next visit.
   let once = true;
   assert.deepEqual(await visit(store(), (url) => icon(url) && once && !(once = false)), [all, null]);

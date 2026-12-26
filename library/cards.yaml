@@ -19,7 +19,7 @@ lan-demo:
 llama-cpp:
   title: llama.cpp
   tagline: Runs a language model on your own graphics card, for your other apps to use.
-  category: Talk & think
+  category: Model servers
 model-check:
   tagline: Asks your model one short question and writes down whether it answered.
   category: For trying things out

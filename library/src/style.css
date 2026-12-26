@@ -125,6 +125,7 @@ button:disabled:hover { background: var(--press); color: var(--press-ink); }
 .reading { display: flex; flex-direction: column; gap: clamp(34px, 5vw, 58px); padding-bottom: 40px; }
 .reading > section, .another { border-top: 2px solid var(--shelf); padding-top: 20px; }
 .reading section > * + *, .another > * + * { margin-top: 14px; }
+.picture { width: 100%; height: auto; aspect-ratio: auto 16 / 9; border-radius: 3px; }
 .reading > .box { border: 0; padding: 20px clamp(18px, 3vw, 28px) 24px; background: var(--paper); color: var(--paper-ink); border-radius: 3px; }
 .box .aside { color: var(--paper-soft); }
 .box-trouble h2 { color: var(--red); }
@@ -160,6 +161,8 @@ button:disabled:hover { background: var(--press); color: var(--press-ink); }
 .device input, .device select { width: 100%; }
 .naming { max-width: 300px; margin-bottom: 20px; font-size: 15px; }
 .naming input { font-family: Typed, monospace; }
+.naming select { width: 100%; }
+.naming + .wrong { margin: -10px 0 18px; }
 
 /* The entry, typed on a catalogue card. */
 .adding { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 28px clamp(28px, 4vw, 60px); align-items: start; }

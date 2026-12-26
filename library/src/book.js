@@ -3,11 +3,19 @@
 import { ago } from './cluster.js';
 import { cover } from './cover.js';
 import { h } from './dom.js';
-import { GAP, arrive, asksOf, candidates, cardsFor, cardSize, choose, deviceSource, entryText, example, fit, inWords, missingProvider, move, nameProblem, numberProblem, staysShut, steps } from './entry.js';
+import { arrive, asksFrom, asksOf, candidates, cardsFor, cardSize, choose, deviceSource, entryText, fit, hasGap, inWords, missingProvider, move, nameProblem, numberProblem, offers, starts, staysShut, steps } from './entry.js';
 import { openButton, shelfProblem, stateMark } from './home.js';
 import { markdown } from './readme.js';
 import { newer } from './shelf.js';
 import { dump } from './vendor/js-yaml.mjs';
+
+// Kept, so a page drawn again shows its picture at once.
+const pictures = new Map();
+
+function picture(address, title) {
+  if (address && !pictures.has(address)) pictures.set(address, h('img', { class: 'picture', src: address, alt: `${title}, as its maker shows it`, onerror: (event) => { pictures.set(address, null); event.target.remove(); } }));
+  return pictures.get(address);
+}
 
 const since = (time, now) => `${ago(Math.round((now - Date.parse(time)) / 60000))} ago`;
 
@@ -30,6 +38,7 @@ export function bookPage(book, chosen, page) {
         copy && trouble(copy, env),
         copy && granted(copy, book, page),
         copy && release(book, copy, page),
+        picture(app?.picture, book.title),
         app ? adding(book, page) : h('section', {}, h('h2', {}, 'In the apps repository'),
           shelfProblem(shelf, env.repository) ?? h('p', {}, shelf.waiting ? 'Asking GitHub about it…' : 'It isn\'t there any more. What runs here is the release your cluster already has.')),
         app && maker(book, page))),
@@ -85,6 +94,9 @@ function copyButton(text, label, words = 'Copy') {
 
 const row = ({ does, means, risk }, answer) => h('li', { class: risk ? 'ask risk' : 'ask' }, h('div', {}, h('h3', {}, does), h('p', {}, means)), h('div', { class: 'answer' }, answer));
 
+/** Grants to choose one from, as code. */
+const either = (lines) => lines.map((line, index) => [index ? ' or ' : '', h('code', {}, line)]);
+
 /** What a running app may do here: each ask of its file beside what this env gave it. */
 function granted(copy, book, page) {
   if (!copy.spec) return h('section', {}, h('h2', {}, 'What it may do'), h('p', {}, 'Its app file hasn\'t reached the cluster yet.'));
@@ -115,15 +127,15 @@ function granted(copy, book, page) {
       if (!asks.volumes.find((each) => each.name === name).backup) return null;
       return copy.backups[name] ? yes(`Backed up ${since(copy.backups[name], env.at)}`) : no('No backup seen yet');
     }
-    // cluster-read reports no ResourceQuota, so the cap an env sets can't be shown.
-    if (kind === 'size') return h('span', { class: 'aside' }, 'The limit set here isn\'t shown to this page');
+    // Its env's ResourceQuota has it, which cluster-read hands over from the release after v0.14.0 on.
+    if (kind === 'size') return h('span', { class: 'aside' }, 'What your file caps it at isn\'t shown here yet');
     return copy.granted.risky.includes(id) ? yes('Allowed') : shut(id);
   };
   const unmet = (need) => {
-    const [first] = candidates(need, book.shelf ?? { name: copy.folder, readme: '' }, env, page.shelf.apps).filter((each) => each.suggest && each.from.split(':')[0] !== copy.name);
-    return first && h('span', { class: 'aside' }, `${page.titleOf(first.from.split(':')[0])} could: add `, h('code', {}, `provide ${need} ${first.from}`), ' to its grants.');
+    const lines = offers(need, book.shelf ?? { name: copy.folder, readme: '' }, env, page.shelf.apps).map((from) => `provide ${need} ${from}`);
+    return lines.length > 0 && h('span', { class: 'aside' }, 'To give it one, add ', either(lines), ' to its grants.');
   };
-  const rows = inWords(asks);
+  const rows = inWords(asks, book.shelf?.extras);
   return h('section', {}, h('h2', {}, 'What it may do'),
     rows.length > 0 && h('ul', { class: 'asks' }, rows.map((each) => row(each, answer(each)))),
     h('p', { class: 'aside' }, staysShut(asks)));
@@ -133,7 +145,7 @@ function granted(copy, book, page) {
 function release(book, copy, page) {
   const app = book.shelf;
   if (!app?.version || !app.spec || !copy.spec || !copy.version || !newer(app.version, copy.version)) return null;
-  const { add, drop, others, size, floor, secrets, clash, may } = move(copy, app, page.env, page.shelf.apps);
+  const { add, drop, others, size, floor, secrets, plain, clash, may } = move(copy, app, page.env, page.shelf.apps);
   if (clash) {
     return h('section', { class: 'box' }, h('h2', {}, `${app.version} is out`),
       h('p', {}, `${copy.version} runs here, and can't move while another app has ${clash}: the new release has a page by that name.`));
@@ -143,6 +155,7 @@ function release(book, copy, page) {
     { says: ['In its entry in ', file(page), ', change the version'], run: `version: ${app.version}` },
     add.length && { says: 'It can\'t start without these now. Add them under its grants, if you trust it with them', run: lines(add) },
     drop.length && { says: 'It has stopped asking for these. Take out the lines of its grants that start so', run: lines(drop) },
+    plain && { says: ['It has stopped being a chart, which is what takes settings. If its entry has ', h('code', {}, 'values'), ', take them out'] },
     size && { says: 'It needs more room. Set this in its entry, or more', run: dump({ resources: size }, { flowLevel: 1 }).trim() },
     floor && { says: `It needs a bigger graphics card. If its gpu grant names a size, make that ${floor}` },
     ...others.map((other) => ({ says: `It no longer serves what ${other.app} uses. Take this out of ${other.app}'s grants`, run: lines([other.grant]) })),
@@ -151,7 +164,7 @@ function release(book, copy, page) {
   return h('section', { class: 'box' }, h('h2', {}, `${app.version} is out`),
     h('p', {}, `${copy.version} runs here. To move it:`), stepList(todo),
     may.length > 0 && [h('p', {}, 'The new release would also like to do this. Each stays shut until you add its line to the grants too:'),
-      h('ul', { class: 'plain-list' }, may.map(({ does, means, grant }) => h('li', {}, h('strong', {}, does), ` ${means} `, grant ? h('code', {}, `- ${grant}`) : 'Nothing here is known to offer one yet.')))]);
+      h('ul', { class: 'plain-list' }, may.map(({ does, means, grants }) => h('li', {}, h('strong', {}, does), ` ${means} `, grants.length ? either(grants.map((grant) => `- ${grant}`)) : 'Nothing here is known to offer one yet.')))]);
 }
 
 const stepList = (all) => h('ol', { class: 'steps' }, all.map(({ says, run }) => h('li', {}, h('p', {}, says), run && command(run, 'this step'))));
@@ -174,9 +187,9 @@ function adding(book, page) {
   if (!app.spec || !app.version) {
     return again ? null : wrap('Add it to your cluster', h('p', {}, app.spec ? 'Its maker hasn\'t released it yet, and your cluster runs releases only.' : 'Its app file can\'t be read, so your cluster couldn\'t run it either.'));
   }
-  const asks = asksOf(app.spec);
   const answers = page.answersFor(book.name);
-  let choices;
+  let choices = choose(app, env, shelf.apps, answers);
+  const asks = asksFrom(app, choices.start);
   const { fit: big, free } = cardsFor(asks, env);
   const checks = [];
   const wrongs = [];
@@ -204,13 +217,16 @@ function adding(book, page) {
 
   const needAnswer = (need) => {
     const all = candidates(need, app, env, shelf.apps);
-    const likely = all.filter((each) => each.suggest);
-    const rest = all.filter((each) => !each.suggest);
+    const likely = all.filter((each) => each.likely);
+    const rest = all.filter((each) => !each.likely);
+    const name = (source) => source.split(':')[0];
     const option = (each) => h('option', { value: each.from }, each.from.replace(':', ', its '));
     const about = h('p', { class: 'aside' });
     checks.push(() => {
       const { why = '', state = '' } = all.find((each) => each.from === choices.needs[need]) ?? {};
-      about.textContent = [why && `${why.charAt(0).toUpperCase()}${why.slice(1)}.`, state && state !== 'running' && 'It isn\'t well just now.'].filter(Boolean).join(' ');
+      const front = !choices.needs[need] && !all.some((each) => each.suggest) && all.find((each) => each.passes.length);
+      about.textContent = front ? `${name(front.from)} passes on what ${name(front.passes[0])} serves. This app's maker doesn't say which of the two to ask, so pick one.`
+        : [why && `${why.charAt(0).toUpperCase()}${why.slice(1)}.`, state && state !== 'running' && 'It isn\'t well just now.'].filter(Boolean).join(' ');
     });
     const at = { protocol: 'TCP', ...answers.devices?.[need] };
     const byDevice = () => answers.needs?.[need] === 'device';
@@ -230,7 +246,8 @@ function adding(book, page) {
     return [select, about, device,
       problem(() => (byDevice() && !deviceSource(at) ? 'Give it the device\'s address and port.' : '')),
       problem(() => (byDevice() && deviceSource(at) && !env.lan ? 'Your file needs lan_cidrs set too: jarvis validate says so if it isn\'t.' : '')),
-      !likely.length && h('p', { class: 'aside' }, first ? [h('a', { href: page.linkTo(first) }, page.titleOf(first)), ' offers one. Add it first, then come back.'] : 'Nothing here is known to offer one. It starts without it.')];
+      !likely.length && h('p', { class: 'aside' }, first ? [h('a', { href: page.linkTo(first.folder), onclick: () => Object.assign(page.answersFor(first.folder), { start: first.name, key: first.name === first.folder ? undefined : first.name }) }, page.titleOf(first.folder)),
+        ` offers one${first.name === first.folder ? '' : `, as a copy named ${first.name}`}. Add it first, then come back.`] : 'Nothing here is known to offer one. It starts without it.')];
   };
   const answer = ({ id }) => {
     const [kind, name] = id.split(' ');
@@ -259,22 +276,29 @@ function adding(book, page) {
     return h('span', { class: 'fixed' }, 'It can\'t start without this');
   };
 
-  choices = choose(app, env, shelf.apps, answers);
-  const rows = inWords(asks);
-  const settings = asks.chart && example(app.readme, app.name).values;
+  const rows = inWords(asks, app.extras);
+  const examples = starts(app);
+  const from = h('select', { 'data-key': 'start', onchange: (event) => {
+    // An example's own name goes when it does; one somebody typed stays.
+    if (examples.some((each) => each.name === answers.key)) delete answers.key;
+    answers.start = event.target.value;
+    page.draw();
+  } },
+  examples.map((each) => h('option', { value: each.name }, each.name)), h('option', { value: '' }, 'None: just what it asks for'));
+  from.value = choices.start;
   const where = page.sample ? null : env.file?.repository;
   const body = h('div', { class: 'adding' },
     h('div', {},
       !ready.ready && h('p', { class: 'notice' }, h('strong', {}, `${ready.says}.`), ' You can write its entry now all the same.'),
-      again && h('label', { class: 'naming' }, 'Name this copy',
+      examples.length > 0 && h('div', {}, h('label', { class: 'naming' }, examples.length > 1 ? 'Start from one of its maker\'s examples' : 'Start from its maker\'s example', from),
+        hasGap(app, choices.start) && h('p', { class: 'wrong' }, 'Fill in the parts in <angle brackets> yourself.')),
+      (again || choices.key !== app.name) && h('label', { class: 'naming' }, 'Name this copy',
         h('input', { value: choices.key, 'data-key': 'name', spellcheck: 'false', autocapitalize: 'none', autocomplete: 'off', oninput: (event) => { answers.key = event.target.value.trim(); write(); } }),
         problem(() => nameProblem(choices.key, app, env), true)),
       rows.length > 0 && h('ul', { class: 'asks' }, rows.map((each) => row(each, answer(each)))),
       h('p', { class: 'aside' }, staysShut(asks))),
     h('div', { class: 'slip-side' },
       h('div', { class: 'slip' }, h('p', { class: 'slip-head' }, env.file?.path ?? 'values/apps.yaml'), slip, stamp),
-      settings && h('div', {}, toggle('With its maker\'s example settings', 'values', choices.values, (on) => { answers.values = on; }),
-        problem(() => (choices.values && GAP.test(JSON.stringify(settings)) ? 'Fill in the parts in <angle brackets> yourself.' : ''))),
       h('div', { class: 'ways' }, copyEntry,
         where?.host === 'github.com' && h('a', { class: 'button quiet', href: `${where.url}/blob/${env.file.branch}/${env.file.path}`, target: '_blank', rel: 'noreferrer' }, 'Open the file'))));
   body.addEventListener('copied', ({ detail, target }) => {

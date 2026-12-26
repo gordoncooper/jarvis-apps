@@ -37,7 +37,7 @@ const SHELF = {
     version: '0.1.0',
     card: { title: 'Karaoke', tagline: 'Sing along to your own records, with a score nobody has to believe.', category: 'Play' },
     spec: { network: { web: [{ service: 'web', port: 80 }], needs: ['voice'] }, volumes: [] },
-    readme: 'Listens while you sing and marks what you hit. It hears through a `voice` need: `provide voice voice-booth:api`.\n',
+    readme: 'Listens while you sing and marks what you hit. It hears through a `voice` need: `provide voice voice-booth-songs:api`.\n',
   },
   library: {
     version: '0.1.0',
@@ -91,16 +91,23 @@ const SHELF = {
     card: { title: 'Tutor', tagline: 'Homework help that asks questions back instead of giving the answer.', category: 'Talk & think' },
     icon: icon('<path fill="#56284f" d="M32 10 4 24l28 14 28-14z"/><path fill="#ef7d25" d="M14 32v12c8 8 28 8 36 0V32l-18 9z"/>'),
     spec: { network: { web: [{ service: 'web', port: 80 }], needs: ['model'] }, volumes: [{ name: 'progress', backup: true }] },
-    readme: 'Works through a problem with a child, one question at a time. Everything it says comes from the model you give it.\n',
+    readme: 'Works through a problem with a child, one question at a time. Everything it says comes from the model you give it: `provide model llm:api`, or `provide model turnstile:people` where that runs.\n',
+  },
+  turnstile: {
+    version: '0.2.0',
+    card: { title: 'Turnstile', tagline: 'Lets people reach the model first, and makes background jobs wait their turn.', category: 'Talk & think' },
+    spec: { network: { ports: ['people', 'jobs'].map((name) => ({ name, service: name, port: 8080, protocol: 'TCP' })), needs: ['model'] }, volumes: [] },
+    readme: 'Stands between your apps and the model. It takes the model itself, `provide model llm:api`, and an app then gets `provide model turnstile:people` or `provide model turnstile:jobs`.\n',
   },
   'voice-booth': {
     version: '1.1.0',
     card: { title: 'Voice booth', tagline: 'Turns speech into text and text into speech, for your other apps.', category: 'Talk & think' },
-    spec: { network: { ports: [{ name: 'api', service: 'booth', port: 9000, protocol: 'TCP' }], egress: { internet: true } }, gpu: { memory: '6G' }, resources: { cpu: '2', memory: '6Gi' }, volumes: [{ name: 'voices', backup: false }] },
-    readme: 'Hears and speaks for the apps you name. It has no page of its own.\n',
+    spec: { network: { ports: [{ name: 'api', service: 'booth', port: 9000, protocol: 'TCP' }], egress: { internet: true } }, gpu: { memory: '6G' }, resources: { cpu: '2', memory: '6Gi' }, volumes: [{ name: 'voices', backup: false }], chart: { url: 'oci://registry.example/charts/booth', version: '1.0.0' } },
+    readme: 'Hears and speaks for the apps you name. It has no page of its own.\n\n## Speech\n\n```yaml\napps:\n  voice-booth-speech:\n    app: voice-booth\n    version: v1.1.0\n    grants:\n      - gpu\n      - internet\n    values:\n      voices: [talk]\n```\n\n## Songs\n\n```yaml\napps:\n  voice-booth-songs:\n    app: voice-booth\n    version: v1.1.0\n    resources: {cpu: "3", memory: 10Gi}\n    grants:\n      - gpu 12G <node>\n      - internet\n    values:\n      voices: [talk, sing]\n```\n',
   },
   weather: {
     version: '0.8.0',
+    card: { extras: ['mqtt'] },
     spec: { network: { web: [{ service: 'web', port: 80 }], needs: ['mqtt'], egress: { internet: true } }, volumes: [] },
     readme: 'The week ahead on one page, corrected by the thermometer in your own garden. The thermometer\'s readings come through an app that passes messages on.\n',
   },
@@ -116,6 +123,7 @@ const HERE = [
   { name: 'llm-small', folder: 'llm', gpu: 'node2', internet: true, version: '2.0.0' },
   { name: 'postbox', lan: { mqtt: 1883 } },
   { name: 'recipe-box' },
+  { name: 'turnstile', needs: { model: 'app-llm/llm:8080/TCP' } },
   { name: 'weather' },
 ];
 

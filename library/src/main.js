@@ -8,9 +8,12 @@ import { home } from './home.js';
 import { kept, shelf } from './shelf.js';
 
 const MINUTE = 60_000;
-// cluster-read reads the cluster every five minutes, and calls itself stale after fifteen.
-const READ_AGAIN = 5 * MINUTE;
+// cluster-read calls itself stale after this long.
 const OLD = 15 * MINUTE;
+// GitHub answers one address 60 API calls an hour without a login. A page nobody touches takes one of them.
+const ASK_AGAIN = 60 * MINUTE;
+// The same page when GitHub's last answer didn't come, or not all of it.
+const RETRY = 10 * MINUTE;
 
 const query = new URLSearchParams(location.search);
 const made = query.get('source') === 'sample' ? await import('./sample.js') : null;
@@ -126,13 +129,26 @@ function unread(why) {
     page.env ??= { repository: '', env: '', at: Date.now() };
     foot.replaceChildren(...footer());
   }
-  if (why === 'starting') setTimeout(load, 5000);
+  if (why === 'starting') setTimeout(() => load(), 5000);
 }
 
+/** What a reading of the cluster says, to tell whether the next one says anything else. */
+const gist = (env) => JSON.stringify({ ...env, at: 0 }, (key, value) => (value instanceof Map || value instanceof Set ? [...value] : value));
+
 let turn = 0;
+let busy = 0;
 
 /** Reads both sides and draws them. again: someone asked, so nothing kept will do. quiet: nobody did, so nothing is said. */
-async function load(again = false, quiet = false) {
+async function load(again, quiet) {
+  busy += 1;
+  try {
+    await read(again, quiet);
+  } finally {
+    busy -= 1;
+  }
+}
+
+async function read(again = false, quiet = false) {
   turn += 1;
   const mine = turn;
   const seen = Boolean(page.env?.apps);
@@ -154,6 +170,8 @@ async function load(again = false, quiet = false) {
     return;
   }
   if (mine !== turn) return;
+  // Drawing the page again shuts a list someone has open, so a reading that says nothing new doesn't.
+  const news = !quiet || page.lost || Date.now() - page.env.at >= OLD || gist(env) !== gist(page.env);
   Object.assign(page, { env, lost: false });
   const show = () => { page.books = books(page.env, page.shelf.apps); draw(); };
   if (!seen) {
@@ -162,6 +180,12 @@ async function load(again = false, quiet = false) {
     if (last) page.shelf = { apps: last.apps, at: last.at, problem: null, waiting: true };
     show();
   }
+  if (quiet && Date.now() - page.askedAt < (page.shelf.problem ? RETRY : ASK_AGAIN)) {
+    if (news) show();
+    else foot.replaceChildren(...footer());
+    return;
+  }
+  page.askedAt = Date.now();
   const found = await shelf(env.repository, made
     ? { fetcher: made.github(mood), store: null, again }
     : { fetcher: (url) => fetch(url, { signal: AbortSignal.timeout(15_000), referrerPolicy: 'no-referrer' }), again });
@@ -173,8 +197,8 @@ async function load(again = false, quiet = false) {
 
 /** Keeps a page that's left open honest: read again once it's old, and at once when someone comes back to it. */
 function tick() {
-  if (document.hidden || !page.env?.apps) return;
-  if (!page.lost && Date.now() - page.readAt < READ_AGAIN) {
+  if (document.hidden || busy || !page.env?.apps) return;
+  if (!page.lost && Date.now() - page.readAt < page.env.every) {
     foot.replaceChildren(...footer());
     return;
   }

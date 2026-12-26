@@ -60,6 +60,8 @@ export function readCluster(payload) {
   const loadBalancers = all('Service').filter((item) => item.spec?.type === 'LoadBalancer');
   return {
     at: now,
+    // How often cluster-read reads the cluster itself: asking it sooner brings nothing new.
+    every: (Number(payload?.ttlSeconds) || 300) * 1000,
     env,
     file: env && {
       path: `envs/${env}/values/apps.yaml`,
@@ -267,8 +269,9 @@ function podHealth(pod, events, now) {
     const times = container.restartCount ? ` It has restarted ${container.restartCount === 1 ? 'once' : `${container.restartCount} times`}.` : '';
     if (/ImagePull|InvalidImage/.test(waiting?.reason ?? '')) return { state: 'trouble', says: 'Its image can\'t be downloaded.', detail: waiting.message };
     if (/^CreateContainer/.test(waiting?.reason ?? '')) return { state: 'trouble', says: 'Something it needs to start is missing, such as a Secret.', detail: waiting.message };
-    // Between two crashes it runs for a moment, so a recent one counts too.
-    const again = container.restartCount > 2 && ready?.status !== 'True' && now - timeOf(ended?.finishedAt) < 10 * MINUTE;
+    // Between two crashes it runs for a moment, so a recent one counts too. One that had run for long was stopped, as when its machine restarts.
+    const [from, to] = [timeOf(ended?.startedAt), timeOf(ended?.finishedAt)];
+    const again = container.restartCount > 2 && ready?.status !== 'True' && now - to < 10 * MINUTE && to - from < 10 * MINUTE;
     if (waiting?.reason === 'CrashLoopBackOff' || again) {
       return ended?.reason === 'OOMKilled'
         ? { state: 'trouble', says: `It runs out of memory and is stopped.${times}`, detail: waiting?.message }
