@@ -1,6 +1,6 @@
 // What chose WEIGHTS in find.ts: every question of questions.json, with each weight a little lower and higher.
-//   KEEP=1 bun recall/test/score.ts <host:port of embeddings>        # says which folder the learned library is left in
-//   bun recall/tools/tune.ts <that folder> <host:port of embeddings>
+//   KEEP=1 bun recall/src/test/score.ts <host:port of embeddings>    # says which folder the learned library is left in
+//   bun recall/src/tools/tune.ts <that folder> <host:port of embeddings>
 // Each line: how many right passages came first, in the first three and in the first ten, and the mean of 1/place.
 // Nobody tunes on questions-holdout.json: score.ts says there whether a choice was more than luck.
 

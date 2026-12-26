@@ -92,5 +92,5 @@ test("one that takes too long is stopped, and what broke Recall three times isn'
 test("the page keeps to itself, and the version is one", async () => {
   const { headers } = await fetch(recall.url);
   expect([headers.get("content-security-policy")?.startsWith("default-src 'none'; script-src 'self';"), headers.get("x-frame-options")]).toEqual([true, "DENY"]);
-  expect((await Bun.file(join(import.meta.dir, "../VERSION")).text()).trim()).toBe(VERSION);
+  expect((await Bun.file(join(import.meta.dir, "../../VERSION")).text()).trim()).toBe(VERSION);
 });

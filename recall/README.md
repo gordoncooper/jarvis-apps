@@ -55,21 +55,21 @@ Each source has a switch under **Sources**. Repositories and pages, which are pu
 
 ## Developing
 
-`src/` ships as it is; `src/public/` is the page, and `/?source=sample` shows it with no server behind it. With Bun 1.5.0:
+`src/src/` ships as it is; `src/src/public/` is the page, and `/?source=sample` shows it with no server behind it. With Bun 1.5.0:
 
 ```bash
-RECALL_DATA=/tmp/recall bun recall/src/server.ts     # http://127.0.0.1:8080
-bun test ./recall/test/                              # its tests, about a minute
-bun recall/test/score.ts [host:port of embeddings]   # how well it finds, on the made-up library
-bun recall/test/hostile-run.ts                       # every broken and hostile file, while someone searches
-bun recall/test/scale.ts <folder>                    # 100,000 pieces: time and memory; fetches 210 MB into the folder once
-sudo bun recall/test/full-disk.ts                    # its disk full to the last byte, on a small RAM disk
-node recall/test/browser.mjs [folder]                # the main flow in a headless browser, with screenshots; needs Playwright
-ci/pack recall                                       # then commit deploy/
+RECALL_DATA=/tmp/recall bun recall/src/src/server.ts     # http://127.0.0.1:8080
+bun test ./recall/src/test/                              # its tests, about a minute
+bun recall/src/test/score.ts [host:port of embeddings]   # how well it finds, on the made-up library
+bun recall/src/test/hostile-run.ts                       # every broken and hostile file, while someone searches
+bun recall/src/test/scale.ts <folder>                    # 100,000 pieces: time and memory; fetches 210 MB into the folder once
+sudo bun recall/src/test/full-disk.ts                    # its disk full to the last byte, on a small RAM disk
+node recall/src/test/browser.mjs [folder]                # the main flow in a headless browser, with screenshots; needs Playwright
+ci/pack recall                                           # then commit deploy/
 ```
 
-After `npm install` in `recall/`: `npm run types` checks the types, `node recall/test/clients.mjs` reads it with the real MCP clients, old and new, and `node recall/tools/embeddings.mjs` is a small real embedding model for `score.ts`.
+After `npm install` in `recall/src/`: `npm run types` there checks the types, `node recall/src/test/clients.mjs` reads it with the real MCP clients, old and new, and `node recall/src/tools/embeddings.mjs` is a small real embedding model for `score.ts`.
 
-`tools/` holds what made the parts that aren't written by hand: `vendor.sh` the PDF reader and the fonts, `tune.ts` the weights in `find.ts`, `picture.mjs` the picture above. `backup-growth.ts` says what each kind of change adds to a backup.
+`src/tools/` holds what made the parts that aren't written by hand: `vendor.sh` the PDF reader and the fonts, `tune.ts` the weights in `find.ts`, `picture.mjs` the picture above. `backup-growth.ts` says what each kind of change adds to a backup.
 
-`test/library/` and its questions are made up. `questions.json` is what search is tuned on; nobody tunes on `questions-holdout.json`. The PDF reader in `src/vendor/pdfjs/` is Mozilla's, unchanged.
+`src/test/library/` and its questions are made up. `questions.json` is what search is tuned on; nobody tunes on `questions-holdout.json`. The PDF reader in `src/src/vendor/pdfjs/` is Mozilla's, unchanged.
