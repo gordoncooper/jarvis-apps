@@ -84,7 +84,7 @@ const line = (words, cls) => words && h('p', { class: `line ${cls || ''}` }, wor
 const low = (...kids) => h('div', { class: 'low', key: 'low' }, kids)
 
 /* what the last thing that happened does to this roll: counted already, and nobody should have to guess */
-const after = n => n && h('p', { class: 'line why', key: 'next' }, `${Math.abs(n) === 1 ? 'One die' : 'Two dice'} ${n < 0 ? 'fewer' : 'more'}, after what just happened.`)
+const after = n => n ? h('p', { class: 'line why', key: 'next' }, `${Math.abs(n) === 1 ? 'One die' : 'Two dice'} ${n < 0 ? 'fewer' : 'more'}, after what just happened.`) : null
 
 const SCREEN = {
   moment(v, U) {
@@ -219,13 +219,14 @@ const SCREEN = {
         line('Anybody else? Point a camera at the TV.', 'why'))]
     const pick = s.adventures.find(a => a.id === (U.pick || {}).adventure) || s.adventures.find(a => !a.played) || s.adventures[0], tone = s.tones.find(t => t.id === (U.pick || {}).tone) || s.tones[0]
     const alone = !v.friends.some(f => f.here)
+    const roomy = innerHeight > 700 && v.friends.length < 4 && !last // the shelf has the picture too
     return [title(v.company || 'What’s on tonight?'), chips(v), last && last.title && line(`Last time: ${last.title}${last.ending ? `. ${last.ending}.` : '.'}`, 'why'),
       pick && low(
-        h('section', { class: 'poster', key: 'poster', paper: 'plain', 'aria-label': 'Tonight’s adventure' }, h('span', { class: 'pic wide', canvas: Cut.poster(pick.id, U.wide - 28 - 20, 104) }), h('h2', {}, pick.title), h('p', { class: 'tagline' }, pick.tagline), h('p', { class: 'about' }, pick.about, pick.played ? ' You’ve played this one.' : '')),
         s.adventures.length > 1 && h('div', { class: 'thumbs', key: 'thumbs', role: 'group', 'aria-label': 'The shelf' }, s.adventures.map(a => button('thumb', undefined, () => T.set({ pick: { ...U.pick, adventure: a.id } }), { key: a.id, 'aria-pressed': String(a === pick), 'aria-label': a.played ? `${a.title}, played` : a.title }, h('span', { class: 'pic', canvas: Cut.poster(a.id, Math.floor((U.wide - 28 - 16) / 3), 60) }), a.played && h('small', {}, 'Played')))),
+        h('section', { class: 'poster', key: 'poster', paper: 'plain', 'aria-label': 'Tonight’s adventure' }, roomy && h('span', { class: 'pic wide', canvas: Cut.poster(pick.id, U.wide - 28 - 20, 104) }), h('h2', {}, pick.title), h('p', { class: 'tagline' }, pick.tagline), (innerHeight > 700 || pick.played) && h('p', { class: 'about' }, innerHeight > 700 ? pick.about : '', pick.played ? ' You’ve played this one.' : '')),
         h('div', { class: 'tones', key: 'tones', role: 'group', 'aria-label': 'How dark it gets' }, s.tones.map(t => button('tone', t === tone ? 'mine' : 'quiet', () => T.set({ pick: { ...U.pick, tone: t.id } }), { key: t.id, 'aria-pressed': String(t === tone) }, h('span', {}, t.name)))),
         tone && line(tone.line, 'why'),
-        button('choice go center tall', 'go', () => T.begin(pick.id, tone.id), { key: 'begin' }, h('span', { class: 'say' }, alone ? 'Begin, on my own' : 'Begin')))]
+        button('choice go center tall stay', 'go', () => T.begin(pick.id, tone.id), { key: 'begin' }, h('span', { class: 'say' }, alone ? 'Begin, on my own' : 'Begin')))]
   },
 }
 

@@ -4,12 +4,16 @@ A game master for the people in the room. The story is on the TV, each player's 
 
 You're a broke travelling theatre company, famous for one play. The goat has eaten the script, the founder went out for a lemon and never came back, and every town you stop in has a job for you that isn't acting. The TV is a toy theatre: paper scenery, candles along the front, a narrator. Your phone is the back of the scenery, where only you can look.
 
+![The TV: a paper street at dusk, a goat, and a carpenter measuring the dragon slayer for a stretcher](shots/dragon.webp)
+
 ## An evening
 
 1. Open the page on the TV and point a phone at the code. No app, no account.
 2. Everybody takes a part. There are six, so one to six can play, and three to five is best.
 3. Somebody picks one of three stories and how dark it may get. **Family** is for everybody on the sofa, **Shivers** and **Midnight** aren't.
 4. When the light is on you, your phone shows what you can do. Pick something, or make something up.
+
+![Four phones: a choice, an idea of your own, the dice, and a whisper](shots/phones.webp)
 
 | | |
 | --- | --- |
@@ -54,11 +58,11 @@ The adventures are written, and the code holds everything that has to be right: 
 | What it's told | Only what the players know. No secret and no twist, so it can't give one away |
 | What it answers | JSON to a schema, read a sentence at a time. A sentence that brings in a stranger, hands something out, kills somebody or talks about the rules is left out |
 | When it's slow | The narrator reads what has come so far, and shadow puppets fill the gap |
-| When it's down, or talks nonsense | After 14 to 20 seconds the written lines are used, and the evening goes on |
+| When it's down, or talks nonsense | The written lines are used, after 20 seconds at the most. After two slow answers running it's left alone for two minutes |
 
 ## What it keeps
 
-One SQLite file on the volume `data`: every company, and the evening it's in the middle of. A clean copy is made beside it each hour, keeping three, and a damaged file is replaced by the newest good one. Pictures the studio painted are kept too, so a second evening has them from the start.
+One SQLite file on the volume `data`: the 200 companies played last, with the names people gave, what they made up, how their stories ended, and the evening they're in the middle of. A clean copy is made beside it each hour, keeping three. If the file is damaged, empty or gone at the start, the newest good copy takes its place, and a damaged one is put aside rather than deleted. Pictures the studio painted are kept too, so a second evening has them from the start.
 
 ## Limits
 
@@ -85,9 +89,10 @@ One SQLite file on the volume `data`: every company, and the evening it's in the
 cd game-night && npm install && npm run types
 bun test ./test/                                # rules, secrets, whole evenings, and one over real sockets
 bun test/check.ts dragon                        # an adventure, held to its format
-bun test/standin.ts &                           # plays the model, the voice and the studio
+bun test/standin.ts &                           # plays the model, the voice and the studio, well or badly (MODE=nonsense, slow, hang, stall, endless, off)
 MODEL=localhost:9090 VOICE=localhost:9090 STUDIO=localhost:9090 DEV=1 bun src/server.ts
 node test/browser.mjs /tmp/shots house          # a TV and four phones, in real browsers; needs Playwright
+node test/scenes.mjs /tmp/shots house           # its scenes, drawn as the TV hangs them
 ```
 
 The typefaces are [Besley](https://github.com/indestructible-type/Besley) and [Libre Caslon Condensed](https://github.com/ertekinno/libre-caslon-condensed), under the SIL Open Font License (`src/web/fonts/OFL.txt`).

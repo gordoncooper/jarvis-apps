@@ -70,6 +70,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .choice.extra .only { color: #ffe3a0; font-style: normal; } .choice.small { min-height: 50px; padding: 8px 14px; font-size: 1.1875rem; } .choice.center { text-align: center; } .choice.tall { min-height: 74px; } .choice.center .say, .choice.go.center b { font: 900 1.3125rem/1.15 Besley, Georgia, serif; } .choice.small.center .say { font: 600 1.1875rem/1.15 Caslon, Georgia, serif; }
 .choice:active, .choice[aria-pressed=true] { transform: translateY(2px) scale(.985); }
 .picked .choice:not([aria-pressed=true]) { opacity: .45; }
+@media (min-height: 600px) { .stay { position: sticky; bottom: -12px; z-index: 2; } }
 .pair { display: flex; gap: 9px; } .pair > * { flex: 1 1 0; }
 .skipped { align-self: center; }
 

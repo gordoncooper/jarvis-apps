@@ -2,12 +2,14 @@
 // living room does to it. Needs Playwright and Chromium.
 //
 //   node test/browser.mjs [folder for screenshots] [dragon|house|duchess] [seed]
+//   STUDIO= node test/browser.mjs ...     with the scenes as they're cut, and no pictures
 //
 // What it does on purpose: two people tapping at once, a phone locked in the middle of its moment
 // and one that never comes back, somebody late, somebody leaving, the TV reloaded in the middle of
-// the dice, a storyteller that turns to nonsense for an act, and the server stopped and started,
-// and the whole evening put away in its last act and opened three weeks later on another TV. What it checks: nobody gets stuck, no page has an error, nothing a phone was
-// told in private ever reaches the TV or another phone, and the evening ends in a curtain call.
+// the dice, a storyteller that turns to nonsense for an act, the server stopped and started, and
+// the whole evening put away in its last act and opened three weeks later on another TV. What it
+// checks: nobody gets stuck, no page has an error, nothing a phone was told in private ever reaches
+// the TV or another phone, and the evening ends in a curtain call.
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -34,7 +36,7 @@ const data = mkdtempSync(join(tmpdir(), 'game-night-data-'))
 const run = (file, env) => spawn(bun, [join(root, file)], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] })
 const up = async url => { for (let i = 0; i < 80; i++) { try { if ((await fetch(url)).ok) return } catch { /* not yet */ } await sleep(100) } throw new Error(`${url} never came up`) }
 const standin = run('test/standin.ts', { PORT: String(STAND), MODE: 'good' })
-const serve = () => run('src/server.ts', { PORT: String(PORT), DATA_DIR: data, MODEL: `localhost:${STAND}`, VOICE: `localhost:${STAND}`, STUDIO: `localhost:${STAND}` })
+const serve = () => run('src/server.ts', { PORT: String(PORT), DATA_DIR: data, MODEL: `localhost:${STAND}`, VOICE: `localhost:${STAND}`, STUDIO: process.env.STUDIO ?? `localhost:${STAND}` })
 let server = serve()
 await up(`http://localhost:${STAND}/v1/models`)
 await up(`${base}/healthz`)
@@ -52,6 +54,8 @@ async function shot(page, name, wait = 0) {
   taken.set(name, 1)
   await sleep(wait)
   await page.screenshot({ path: join(shots, `${name}.png`) }).catch(() => {})
+  const stray = await page.evaluate(() => { const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), out = []; for (let n; (n = w.nextNode());) if (/^(-?\d|undefined|null|NaN|true|false)$|\[object/.test(n.data.trim()) && !n.parentElement.closest('script, style')) out.push(n.data.trim()); return out }).catch(() => [])
+  check(!stray.length, `nothing but words on ${name}: ${stray.join(', ')}`)
 }
 
 // ---------------------------------------------------------------- the TV

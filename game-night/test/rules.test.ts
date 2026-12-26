@@ -75,6 +75,7 @@ describe('words', () => {
     expect(fill('Its name is {goat}.', { goat: 'Gerald' })).toBe('Its name is Gerald.')
     expect(fill('They shout “{lines}”.', { lines: ['Teeth!', 'Louder!', 'Now!'] })).toBe('They shout “Teeth!”, “Louder!” and “Now!”.')
     expect(fill('“{lines.any}”', { lines: ['Teeth!', 'Now!'] })).toBe('“Teeth!”')
+    expect(fill('{goat} ate it. “{goat}!” {goat} looks at {goat}.', { goat: 'my other hat' })).toBe('My other hat ate it. “My other hat!” My other hat looks at my other hat.')
   })
   test('a line is short enough to read from a sofa', () => {
     const text = 'Mr Sprake looks at you. He looks at the goat. “Which of you,” he says, “is the hero?” Nobody moves. Then everybody else takes one step back, all at once, and there you are, on your own, in the light.'

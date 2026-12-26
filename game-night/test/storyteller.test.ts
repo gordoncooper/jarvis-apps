@@ -40,6 +40,7 @@ describe('a sentence nobody will hear', () => {
     ['Gandromedon the Wise steps out of the hedge.', /nobody knows/],
     ['Sam rolls a six and wins.', /game/],
     ['Sam finds a golden key under the mat.', /hands something out/],
+    ['Ana picks up a silver whistle.', /hands something out/],
     ['Ana dies at once.', /kills/],
     ['The dragon is dead, and so is the Mayor, who had come to watch.', /kills/],
     ['Osk kills Pim with a hammer.', /kills/],
@@ -59,7 +60,7 @@ describe('a sentence nobody will hear', () => {
   ])('%p', (s, why) => { expect(refuse(s, g)).toMatch(why) })
 })
 test.each([
-  'You take a breath, and go.', 'Sam holds the lantern up. Nothing happens, quite slowly.', 'Mr Sprake writes that down.', '“Teeth,” says Nan Tallow.', 'Your hat comes off, and doesn’t come back.', 'You roll the cheese down the table.', 'You swing the rope round twice, and the Mayor sits down.',
+  'You take a breath, and go.', 'Sam holds the lantern up. Nothing happens, quite slowly.', 'Mr Sprake writes that down.', '“Teeth,” says Nan Tallow.', 'Your hat comes off, and doesn’t come back.', 'You roll the cheese down the table.', 'You swing the rope round twice, and the Mayor sits down.', 'You pick up the bowl in both hands, close your eyes, and drink.',
 ])('but this one is fine: %p', s => { expect(refuse(s, inTheMiddle())).toBeUndefined() })
 
 test('it may say what the company is called, whatever that is', () => {

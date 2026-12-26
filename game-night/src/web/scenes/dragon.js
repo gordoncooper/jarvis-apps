@@ -272,7 +272,7 @@ root.Scenes['dragon/street'] = { sun: [1130, 380], spot: [716, 694], goat: { x: 
       extra: function (e, h) { e.cut('M-20 ' + (h + 6) + ' Q0 ' + (h + 22) + ' 20 ' + (h + 6) + ' L24 ' + (h + 74) + ' L16 ' + (h + 74) + ' L13 ' + (h + 20) + ' Q0 ' + (h + 32) + ' -14 ' + (h + 18) + ' Z', { fill: '#f2d45c', lift: 2 }); },
       holdL: function (e) { e = e.at(0, 0, 1, -84); e.cut('M-4 -3 L4 -3 L5 118 L-3 119 Z', { fill: '#f2d45c', lift: 2 }); e.ink(many(9, function (i) { return 'M-4 ' + (8 + i * 12) + ' L' + (i % 3 ? 0 : 4) + ' ' + (8 + i * 12); }), { w: 1.5, even: 1 }); e.cut(E(0, 0, 9), { fill: '#8a5a30', lift: 2 }); } });
   }, 'puppet', null);
-  on.sheet(.2, 71, 7, function (p) { S.wagon(p.at(196, 690, 1.14), { word: 'THE UNLIKELY PLAYERS' }); }, null, [90, 330, 440, 390]);
+  on.sheet(.2, 71, 7, function (p) { S.wagon(p.at(196, 690, 1.14), { word: 'TRAVELLING PLAYERS' }); }, null, [90, 330, 440, 390]);
 } };
 
 /* ---------- The Bucket ---------- one fire, low on the left. Everybody faces the audience, as people do in
