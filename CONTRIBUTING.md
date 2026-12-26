@@ -20,6 +20,12 @@ python3 ci/check-versions origin/main
 pytest ci
 ```
 
+To see an app run before a cluster has it, start its pod in Docker from its own `deploy/`, held to the limits it states (Linux only; `--help` has the rest):
+
+```bash
+mise -C <core> exec -- <core>/.venv/bin/python "$PWD/ci/podrun.py" up "$PWD/<app>" /tmp/<app>
+```
+
 Then fill in the pull request description: which app, what changed, and what it asks for.
 
 ## License
