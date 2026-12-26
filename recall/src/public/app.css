@@ -188,7 +188,7 @@ body[data-view=doc] :is(.nav, .home) { display: none; }
 .ans > :is(.say, .at, .src) { grid-column: 2; }
 .ans > .edge { grid-row: 1 / span 3; }
 .ans > .at { grid-row: 1; padding-top: 16px; font-size: 14.5px; color: var(--sub); }
-.say { font-size: 20px; line-height: 1.45; padding-top: 4px; color: var(--sub); }
+.say { white-space: pre-line; font-size: 20px; line-height: 1.45; padding-top: 4px; color: var(--sub); }
 .say mark { background: none; color: var(--ink); padding: 0; margin: 0; font-weight: 500; }
 .say span { font-size: .8em; }
 .say.serif { font-family: var(--serif); } .say.mono { font-family: var(--mono); font-size: 16px; white-space: pre-wrap; }

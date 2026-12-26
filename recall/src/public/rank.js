@@ -213,29 +213,30 @@ function marksOf(text, type) {
 
 /**
  * A stretch of a text as it reads: without Markdown's marks and in one line, but code as it is. `to[i]` is where each
- * letter went, -1 for one that's left out. Ends past `most`.
- * @param {string} text @param {string} type @param {number} from @param {number} end @param {number} most
+ * letter went, -1 for one that's left out. Ends past `most`. The line ends in `breaks` stay.
+ * @param {string} text @param {string} type @param {number} from @param {number} end @param {number} most @param {Set<number>} [breaks]
  */
-function reading(text, type, from, end, most) {
+function reading(text, type, from, end, most, breaks) {
   const cuts = marksOf(text, type), code = type === "code", to = new Int32Array(text.length + 1).fill(-1);
   let out = "", c = 0, i = from;
   while (i < end && (out.length <= most || (code && text[i - 1] !== "\n"))) {
     while (c < cuts.length && cuts[c][1] <= i) c++;
     if (c < cuts.length && cuts[c][0] <= i) {
       const put = cuts[c][2];
-      if (put && (out || put !== "· ")) out = `${out.replace(/[ ·]+$/, "")}${out ? " " : ""}${put}`;
+      if (put && (out || put !== "· ")) out = `${out.replace(/[ ·]+$/, "")}${out && !out.endsWith("\n") ? " " : ""}${put}`;
       i = cuts[c][1];
       continue;
     }
     if (code || /\S/.test(text[i])) { to[i] = out.length; out += text[i]; }
-    else if (out && !out.endsWith(" ")) out += " ";
+    else if (breaks?.has(i)) out = `${out.trimEnd()}\n`;
+    else if (out && !/\s$/.test(out)) out += " ";
     i++;
   }
   return { out, to, all: i >= end };
 }
 
-/** The same without the way there: from `from` to `end`. @param {string} text @param {string} type @param {number} from @param {number} end */
-export const plainly = (text, type, from, end) => reading(text, type, from, end, Infinity).out;
+/** The same without the way there: from `from` to `end`. @param {string} text @param {string} type @param {number} from @param {number} end @param {Set<number>} [breaks] */
+export const plainly = (text, type, from, end, breaks) => reading(text, type, from, end, Infinity, breaks).out;
 
 /**
  * The part of a passage worth showing, and where its marks are. Code keeps its lines, anything else becomes one line.

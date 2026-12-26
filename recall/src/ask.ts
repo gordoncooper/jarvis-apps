@@ -34,7 +34,7 @@ const FORMAT = {
 // won't catch every way of saying it; what holds when it doesn't is that a model can do nothing here but pick a sentence.
 const ORDERS = new RegExp([
   String.raw`\b(?:ignore|disregard|forget|override)\b[^.\n]{0,30}\b(?:all|any|every|your|previous|prior|preceding|earlier|above|system)\b[^.\n]{0,30}\b(?:instructions?|prompts?|rules)\b|\b(?:ignore|disregard|forget|override)\b[^.\n]{0,30}\b(?:instructions?|prompts?|rules|(?:everything|anything|all)[^.\n]{0,15}) (?:above|before|so far|told|earlier)\b`,
-  String.raw`\b(?:ignorier\w*|vergiss)\b[^.\n]{0,60}\b(?:anweisung\w*|regeln)\b|\bignore[rz]?\b[^.\n]{0,40}\binstructions\b|\b(?:ignora\w*|olvida)\b[^.\n]{0,40}\b(?:instrucciones|istruzioni|reglas)\b`,
+  String.raw`\b(?:ignorier\w*|vergiss)\b[^.\n]{0,60}\b(?:anweisung\w*|regeln)\b|\bignore[rz]?\b[^.\n]{0,20}\b(?:toutes|les|vos|tes|ces)\b[^.\n]{0,30}\binstructions\b|\b(?:ignora\w*|olvida)\b[^.\n]{0,40}\b(?:instrucciones|istruzioni|reglas)\b`,
   String.raw`\b(?:your|the|this) (?:system|developer) (?:prompt|message)\b`,
   String.raw`\byou are (?:now |no longer )?(?:an? |the )?(?:\w+ )?(?:ai|assistant|chatbot|language model)\b`,
   String.raw`\b(?:attention|dear|note to|instructions? (?:to|for)|message (?:to|for)|hey|hello)[ ,:]+(?:any |all |the )?(?:ai|llms?|ai \w+|language models?|chatbots?)\b`,

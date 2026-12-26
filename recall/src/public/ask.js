@@ -62,7 +62,7 @@ function done({ end, left, dropped }, items, passages, mk, status, nearest, q) {
 
 /** The sentence with what it hangs on, lit, and what stands around it, dimmer, so it's read in its place. */
 const said = ({ lead, under, before, quote, after }, p, q) => h("li.ans.band.l4",
-  h(`p.say.${form(p.type)}`, lead && h("mark", lead, " "), before && h("span", before, " "), h("mark", quote), after && h("span", " ", after)),
+  h(`p.say.${form(p.type)}`, lead && h("mark", lead.startsWith(`${p.title}\n`) ? lead.slice(p.title.length + 1) : lead), before && h("span", before), h("mark", quote), after && h("span", after)),
   h("div.edge", edge(p.outline, 22, [{ at: p.at / Math.max(1, p.lines), now: true }])),
   h("p.at", under.split(" › ").filter((head, i) => i || head !== p.title).join(" › ")),
   h("div.src", h("a", { href: to({ doc: `${p.doc}:${p.seq}`, q }) }, h("b", p.title), h("span", two(where(p))))));
