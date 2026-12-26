@@ -73,7 +73,7 @@ apps:
 
 ### Pictures on an 8 GB card
 
-FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what the card isn't using. A picture larger than 512×512 is finished in tiles, or it wouldn't fit the card; upstream warns that they can leave faint seams.
+FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what the card isn't using. A picture larger than 512×512 is finished in tiles, so that a large one fits the card too. Upstream warns that tiles can leave faint seams.
 
 ```yaml
 apps:
