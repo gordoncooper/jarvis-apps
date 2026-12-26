@@ -72,6 +72,14 @@ describe("the line", () => {
   test("drops while it's thinking: the question is asked again when it's back", async () => {
     const it = await room({ pace: { first: 2000 } }); await it.say("What time is it?"); await pass(900); it.line.drop(); await pass(3000); it.line.back(); await it.speaks(); await it.quiet(); expect(it.log).toEqual([["What time is it?", expect.stringContaining("Right you are.")]]);
   });
+  test("drops while they speak, or just after: it says it didn't catch that, or asks what it had heard", async () => {
+    const speaking = await room(); await speaking.say("What time"); speaking.line.drop(); await speaking.say("is it?"); speaking.line.back(); await speaking.speaks(); await speaking.quiet(); expect(speaking.audio.sounds.map(({ name }) => name)).toEqual(["again"]);
+    const after = await room(); await after.say("What time is it?", 360); expect(after.talk.log).toEqual([]); after.line.drop(); after.line.back(); await after.speaks(); await after.quiet(); expect(after.log).toEqual([["What time is it?", expect.stringContaining("Right you are.")]]);
+  });
+  test("drops in the middle of an answer: what had come of it is said, and why there's no more", async () => {
+    const whole = await room({ reply: () => LONG }); await whole.say("How do I make eggs?"); await whole.speaks(); await pass(3000); whole.line.drop(); await pass(300); whole.line.back(); await whole.quiet(); expect(whole.log).toEqual([["How do I make eggs?", LONG]]);
+    const part = await room({ reply: () => LONG, pace: { speak: 0.9 } }); await part.say("How do I make eggs?"); await part.speaks(); await pass(800); part.line.drop(); await pass(300); part.line.back(); await part.quiet(); expect(part.log[0][1]).toEndWith("lost my thread.");
+  });
   test("is down when they type: it's sent once there's a line", async () => {
     const it = await room(); it.line.drop(); await pass(500); it.talk.type("What time is it?"); expect(it.talk.waiting).toBe("What time is it?"); it.line.back(); await it.speaks(); await it.quiet(); expect(it.log).toHaveLength(1);
   });
@@ -111,7 +119,7 @@ describe("asleep", () => {
   });
   test("goodbye sends it there, unless they think of something else", async () => {
     const bye = await room(); await bye.say("Thanks, that's all."); await bye.quiet(); await pass(200); expect(bye.talk.now.state).toBe("asleep");
-    const more = await room({ reply: () => "Ten past nine." }); await more.say("Thanks, that's it.", 700, "Oh, what time is it?"); await more.quiet(); await pass(300); expect(more.talk.now.state).toBe("ready");
+    for (const gap of [500, 700, 800, 900, 1000, 1100]) { const more = await room({ reply: () => "Ten past nine." }); await more.say("Thanks, that's it.", gap, "Oh, what time is it?"); await more.quiet(); await pass(300); expect([gap, more.talk.now.state, more.log.at(-1)![1]]).toEqual([gap, "ready", "Ten past nine."]); }
   });
 });
 

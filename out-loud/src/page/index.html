@@ -17,23 +17,25 @@
 <body>
 <div id="figure"></div>
 <button id="touch" type="button" aria-describedby="hint"><span class="unseen">Talk to Jarvis</span></button>
+<div id="foot">
 <section id="words">
   <p id="asked" aria-hidden="true"></p>
   <p id="answer" aria-hidden="true"></p>
   <p id="hint">One moment</p>
   <div id="aloud" class="unseen" aria-live="polite"></div>
 </section>
-<form id="type" hidden>
-  <label class="unseen" for="line">Type to Jarvis</label>
-  <input id="line" type="text" autocomplete="off" enterkeyhint="send" placeholder="Type to Jarvis" maxlength="2000">
-  <button>Send</button>
-</form>
 <nav id="tools" aria-label="Ways to talk">
   <button id="mic" type="button"></button>
   <button id="sound" type="button">Voice</button>
   <button id="typing" type="button" aria-expanded="false" aria-controls="type">Type</button>
   <button id="read" type="button">Read back</button>
 </nav>
+</div>
+<form id="type" hidden>
+  <label class="unseen" for="line">Type to Jarvis</label>
+  <input id="line" type="text" autocomplete="off" enterkeyhint="send" placeholder="Type to Jarvis" maxlength="2000">
+  <button>Send</button>
+</form>
 <dialog id="log" aria-labelledby="log-title">
   <header><h1 id="log-title">What was said</h1><button id="close" type="button">Close</button></header>
   <label id="captions"><input id="caption" type="checkbox" checked> Show the words as they’re said</label>

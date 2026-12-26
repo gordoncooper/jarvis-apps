@@ -20,11 +20,11 @@ button { cursor: pointer; background: none; border: 0; touch-action: manipulatio
 #touch { position: fixed; inset: 0; width: 100%; touch-action: none; }
 #touch:focus-visible { outline-offset: -8px; }
 
-/* The words stand on the lit table, under the figure. */
+/* The words stand on the lit table, under the figure, and above the buttons however many rows those take. */
+#foot { position: fixed; left: 0; right: 0; bottom: calc(.6rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: .9rem; pointer-events: none; }
 #words {
-  position: fixed; left: var(--edge); right: var(--edge); bottom: calc(4.4rem + env(safe-area-inset-bottom)); pointer-events: none;
-  display: flex; flex-direction: column; align-items: center; gap: .35em; text-align: center; text-wrap: balance;
-  font-size: clamp(1.4rem, .7rem + 2.7vmin, 2.7rem); line-height: 1.25;
+  padding: 0 var(--edge); display: flex; flex-direction: column; align-items: center; gap: .35em; text-align: center; text-wrap: balance;
+  font-size: min(clamp(1.4rem, .7rem + 2.7vmin, 2.7rem), 8vmin); line-height: 1.25;
 }
 #words p { max-width: 30em; transition: opacity .5s; padding: 0 .4em; border-radius: .4em; background: #141d1abf; }
 #words p:empty { display: none; }
@@ -36,8 +36,8 @@ button { cursor: pointer; background: none; border: 0; touch-action: manipulatio
 #hint { font-size: .72em; color: var(--dim); }
 body[data-state="asleep"] #hint { opacity: .75; }
 
-#tools { position: fixed; left: 0; right: 0; bottom: calc(.6rem + env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: .2rem; transition: opacity .8s; }
-#tools button { min-height: 2.9rem; padding: 0 clamp(.5rem, 2.2vw, .9rem); border-radius: 1.5rem; color: var(--dim); font-size: .95rem; white-space: nowrap; }
+#tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .2rem; transition: opacity .8s; }
+#tools button { pointer-events: auto; touch-action: none; min-height: 2.9rem; padding: 0 clamp(.5rem, 2.2vw, .9rem); border-radius: 1.5rem; color: var(--dim); font-size: .95rem; white-space: nowrap; }
 #tools button::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .5em; border-radius: 50%; border: .1em solid currentColor; }
 #tools #typing::before, #tools #read::before { display: none; }
 #tools button[aria-pressed="true"]::before { background: var(--persimmon); border-color: var(--persimmon); }
@@ -69,6 +69,6 @@ body.typing #tools { visibility: hidden; }
 /* A phone on its side: the figure beside the words. */
 @media (orientation: landscape) and (max-height: 30rem) {
   #figure { right: 50%; }
-  #words { left: 48%; bottom: 0; top: 0; justify-content: center; padding-bottom: 3rem; font-size: 1.3rem; }
+  #words { position: fixed; left: 48%; right: 0; bottom: 0; top: 0; justify-content: center; padding-bottom: 3rem; font-size: 1.3rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } }

@@ -1,35 +1,41 @@
 // The conversation, on this side of the line: puts the turns, the mouth and the server together. No page in here.
-import { LINES } from './lines.js';
+import { invites, LINES } from './lines.js';
 import { createMouth } from './mouth.js';
 import { createTurns } from './turns.js';
 
-const BEFORE = 20;                                // frames sent from before a turn was noticed: 640 ms
+const BEFORE = 20, KEPT = 64;                     // frames sent from before a turn was noticed, 640 ms, and kept
 const SOON = 1500;                                // quiet after which a small sound says "I heard you"
-const DOZE = 60_000;                              // this long with nobody speaking, and only its name wakes it
+const ECHO = 650;                                 // an echo is no longer than Jarvis took to go quiet, and a little
+const DOZE = 60_000, LINGER = 8000;               // this long with nothing said to it, or since something wasn't, and only its name wakes it
 
 export function createTalk({ audio, link, clips, doze = DOZE }) {
   const turns = createTurns(), ring = [], log = [], timings = [];
-  let count = 0, sent = 0, sending = false;       // frames of sound: made, sent, and whether they're wanted
+  let count = 0, sent = 0, seen = 0, sending = false;     // frames of sound: made, sent, sent when their words were last asked for, and whether they're wanted
   let typed = '', pending = '', missed = false;   // typed words; a question with no line to send it on; one whose words were lost with it
   let leaving = 0, blipped = true;                // the answer after which it sleeps; whether the wait has been filled
   let trying = 0, leaks = 0, echoes = 0;          // while it says hello: is this a device that hears itself?
-  let voiceAt = 0, activeAt = performance.now(), level = 0, needs = null, online = false, deaf = true, timing = null;
+  let joined = { id: 0, text: '' };               // a question that nothing was heard of yet when this turn went on with it
+  let voiceAt = 0, activeAt = performance.now(), level = 0, needs = null, online = false, deaf = true;
+  const clocks = new Map();                       // by turn: when they fell silent, and what each stage took after that
   // Turns gone on with, until the server says it knows: what comes for them before that is about the older words.
   const awaited = new Map();
 
   const mouth = createMouth(audio, {
-    onStart(id, t) {
-      if (timing?.id === id && !timing.gap) { timing.gap = Math.round(performance.now() - timing.spoke + (t - audio.currentTime) * 1000); timings.push(timing); }
-      perform(turns.sounding());
+    onStart(id, t, real) {
+      const clock = clocks.get(id);
+      if (clock && !clock.gap) { clock.gap = Math.round(performance.now() - clock.spoke + (t - audio.currentTime) * 1000); timings.push(clock); clocks.clear(); clocks.set(id, clock); }
+      perform(turns.sounding(real));
     },
     onDone(id, text) {
       active(); entry(id).answer ||= text;
+      const { speech } = turns.state;
       perform(turns.silent());
       if (trying === id) { trying = 0; if (leaks >= 5) does.leak(); }
-      if (leaving === id) { leaving = 0; talk.sleep(); }
+      // Unless they've thought of something else.
+      if (leaving === id) { leaving = 0; if (!speech) talk.sleep(); }
     },
   });
-  const active = () => { activeAt = performance.now(); };
+  const active = () => { activeAt = performance.now(); }, whole = (id, text) => (joined.id === id ? `${joined.text} ${text}` : text);
   // What was asked and what was heard of the answer, by turn. It lives as long as the page does.
   const entry = id => { let it = log.find(each => each.id === id); if (!it) log.push(it = { id, asked: '', answer: '' }); return it; };
   const strike = id => { const n = log.findIndex(each => each.id === id); if (n >= 0) log.splice(n, 1); };
@@ -37,48 +43,63 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
   const send = () => { for (const frame of ring) if (frame.n > sent) { link.sound(frame.pcm); sent = frame.n; } };
 
   const does = {
-    open({ id, over, asleep }) {
-      active();
+    open({ id, over, asleep, on }) {
       const held = Boolean(turns.state.turn?.held);
       // Over Jarvis: had it asked something by then? Held, whatever they say is meant for it.
-      link.message({ t: 'open', id, over, asleep, held, asked: held || Boolean(mouth.said?.parts.some(part => part.done > 0 && /\?$/.test(part.text))) });
-      if (held) sent = Math.max(sent, count - 3);  // what was said before the button isn't
-      sending = true; send(); timing = { id };
+      link.message({ t: 'open', id, over, asleep, held, asked: held || (over && invites((mouth.said?.parts ?? []).filter(part => part.done > 0.4).map(part => part.text).join(' '))) });
+      sent = on ? Math.min(sent, seen) : Math.max(sent, count - (held ? 3 : BEFORE));      // what was said before the button isn't
+      sending = true; send(); clocks.set(id, { id });
       if (!over && !asleep) talk.heard = { id: 0, text: '' };
     },
-    pause({ id }) { link.message({ t: 'pause', id }); if (timing) timing.spoke = voiceAt; },
+    pause({ id }) { seen = sent; link.message({ t: 'pause', id }); const clock = clocks.get(id); if (clock) clock.spoke = voiceAt; },
+    peek({ id }) { link.message({ t: 'peek', id }); seen = sent; },
     resume({ id }) {
       link.message({ t: 'resume', id }); awaited.set(id, (awaited.get(id) ?? 0) + 1);
       sending = true; send(); mouth.forget(id); strike(id); blipped = true;
       if (leaving === id) leaving = 0;
     },
-    commit({ id }) {
-      active(); link.message({ t: 'commit', id }); sending = false; blipped = false; echoes = 0;
-      if (timing) timing.over = Math.round(performance.now() - (timing.spoke ??= voiceAt));
+    commit({ id, sofar }) {
+      active(); link.message({ t: 'commit', id, sofar }); sending = false; blipped = false; echoes = 0;
+      const clock = clocks.get(id);
+      if (clock) clock.over = Math.round(performance.now() - (clock.spoke ??= voiceAt));
       entry(id).asked = talk.heard.id === id ? talk.heard.text : '';
       mouth.release(id);
     },
     drop({ id }) {
-      link.message({ t: 'drop', id }); mouth.forget(id); strike(id); unhear(id);
+      link.message({ t: 'drop', id }); clocks.delete(id); mouth.forget(id); strike(id); unhear(id);
       if (!turns.state.turn) sending = false;
       if (leaving === id) leaving = 0;
     },
     duck() { mouth.duck(true); }, unduck() { mouth.duck(false); },
     hold() { mouth.hold(); }, carryOn() { mouth.carryOn(); },
     stop() {
-      const cut = mouth.stop();
+      trying = 0; blipped = true;
+      for (const { id, text } of mouth.stop()) {
+        if (leaving === id) leaving = 0;
+        link.message({ t: 'stop', id, text }); entry(id).answer = `${text} —`.trim();
+        if (turns.state.turn) unhear(id);
+      }
+    },
+    cut({ by, join }) {
+      const cut = mouth.setAside(join);
       trying = 0; blipped = true;
       if (!cut) return;
-      if (leaving === cut.id) leaving = 0;
-      link.message({ t: 'stop', ...cut });
-      entry(cut.id).answer = `${cut.text} —`.trim();
-      if (turns.state.turn) unhear(cut.id);
+      const { id, text } = cut;
+      if (leaving === id) leaving = 0;
+      link.message({ t: 'cut', id, by, text, join });
+      if (!join) { entry(id).answer = `${text} —`.trim(); return; }
+      const { asked } = entry(id);
+      strike(id);
+      if (asked) { joined = { id: by, text: asked }; if (talk.heard.id === by) talk.heard = { id: by, text: whole(by, talk.heard.text) }; }
     },
+    // The server goes on with it only when it's told to: it can't know what else happened here meanwhile.
+    takeUp() { mouth.takeUp(); if (!mouth.said) return; const { id } = mouth.said; entry(id).answer = ''; link.message({ t: 'goOn', id }); },
+    linger() { activeAt = performance.now() - doze + Math.min(doze, LINGER); }, sleep() { talk.sleep(); },
     leak() { does.stop(); turns.silent(); talk.mode('hold'); talk.say('echo'); },
     again() { talk.say('again'); },
-    wake: active,
+    wake() { active(); },
     say({ id }) {
-      active(); voiceAt = performance.now(); blipped = false; timing = { id, spoke: voiceAt, typed: true };
+      active(); voiceAt = performance.now(); blipped = false; clocks.set(id, { id, spoke: voiceAt, typed: true });
       link.message({ t: 'say', id, text: typed }); entry(id).asked = typed; talk.heard = { id, text: typed };
       mouth.release(id);
     },
@@ -99,17 +120,17 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     needs({ needs: now }) { needs = now; },
     resumed({ id }) { if (awaited.get(id) > 1) awaited.set(id, awaited.get(id) - 1); else awaited.delete(id); },
     heard(message) {
-      const { id, text, kind, ms, sorry } = message, { turn, asleep } = turns.state, over = turn?.id === id && turn.over;
-      if (timing?.id === id) timing.words = ms;
-      // Its own words, back through the microphone? Someone may repeat them to ask ("Six minutes?"), so once isn't proof.
-      const own = over && !text.endsWith('?') && isEcho(text, mouth.said);
+      const { id, text, kind, ms, sorry } = message, { turn, asleep } = turns.state, over = turn?.id === id && turn.over && !turn.cut;
+      if (clocks.has(id)) clocks.get(id).words = ms;
+      // Its own words, back through the microphone? Someone may use them too, so once isn't proof.
+      const own = over && !turn.faint && turn.voiced < ECHO && !text.endsWith('?') && isEcho(text, mouth.said);
       if (sorry || own) {
         perform(turns.words({ id, kind: 'nothing', wait: 0, quietly: true }));
         if (own) { if (++echoes > 1) does.leak(); } else if (!asleep && !over) talk.say(sorry);
         return;
       }
-      if (kind === 'words') { active(); talk.heard = { id, text }; const known = log.find(each => each.id === id); if (known) known.asked = text; }
-      perform(turns.words(message));
+      if (kind === 'words' && !(turn?.id === id && turn.faint && !message.called)) { talk.heard = { id, text: whole(id, text) }; const known = log.find(each => each.id === id); if (known) known.asked = talk.heard.text; }
+      perform(turns.words({ ...message, begun: mouth.begun }));
     },
     line({ id, name, bye }) { if (bye) leaving = id; mouth.add(id, LINES[name], clips[name] ?? null, ['look', 'still', 'novoice'].includes(name)); },
     piece({ id, text, rate, pcm }) {
@@ -117,15 +138,10 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       if (pcm?.length) { buffer = audio.createBuffer(1, pcm.length, rate); const to = buffer.getChannelData(0); for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768; }
       mouth.add(id, text, buffer);
     },
-    timing({ id, first, piece, sound }) { if (timing?.id === id) Object.assign(timing, { first, piece, sound }); },
+    timing({ id, first, piece, sound }) { Object.assign(clocks.get(id) ?? {}, { first, piece, sound }); },
     end({ id }) { mouth.end(id); },
-    // The model says it wasn't being spoken to: better asleep, until it is. Unless someone is speaking again already.
-    pass({ id }) {
-      mouth.forget(id); strike(id); unhear(id);
-      const { turn } = turns.state;
-      if (turn && turn.id !== id) { perform(turns.silent()); return; }
-      perform(turns.silent()); talk.sleep();
-    },
+    // The model says it wasn't being spoken to.
+    pass({ id }) { mouth.forget(id); strike(id); unhear(id); if (turns.state.turn?.id === id) sending = false; perform(turns.pass(id)); },
   };
 
   const talk = {
@@ -139,17 +155,26 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
         if (text) this.type(text); else if (lost) this.say('again');
         return;
       }
+      // An answer that's being heard is heard out, as far as it came.
+      if (turns.state.floor === 'sounding' && mouth.begun && !turns.state.turn) {
+        const { id } = mouth.said;
+        if (!mouth.whole) { mouth.add(id, LINES.broke, clips.broke ?? null); mouth.end(id); }
+        entry(id).answer = mouth.said.parts.map(part => part.text).join(' ');
+        return;
+      }
       // A question that no answer has been heard for yet is asked again when the line is back.
-      const last = log.at(-1), waiting = turns.state.floor !== 'free' && last && !last.answer && !mouth.said?.parts.some(part => part.done > 0 && !part.filler);
+      const { floor, turn } = turns.state, last = log.at(-1), waiting = floor !== 'free' && last && !last.answer && !mouth.said?.parts.some(part => part.done > 0 && !part.filler);
       if (waiting) { pending = last.asked; missed = !pending; }
+      // So is one they had just finished, if its words came. If they hadn't, it has to say so.
+      else if (turn && !turn.asleep && (!turn.over || turn.cut)) { pending = turn.ripe !== null && turn.stage === 'paused' && talk.heard.id === turn.id ? talk.heard.text : ''; missed = !pending; }
       perform(turns.hush());
       if (waiting) strike(last.id);
     },
     frame({ p, echo, level: loud, pcm }) {
       if (p > 0.5 && !echo) voiceAt = performance.now();
       level = loud;
-      ring.push({ n: ++count, pcm }); if (ring.length > BEFORE) ring.shift();
-      if (trying) { if (p > 0.5 && echo) leaks++; } else if (online && (!deaf || turns.state.turn?.held)) perform(turns.frame({ p, echo }));
+      ring.push({ n: ++count, pcm }); if (ring.length > KEPT) ring.shift();
+      if (trying) { if (p > 0.5 && echo) leaks++; } else if (online && (!deaf || turns.state.turn?.held)) perform(turns.frame({ p, echo, loud: 20 * Math.log10(loud + 1e-5) }));
       if (sending) send();
       this.tick();
     },
@@ -158,8 +183,8 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       mouth.tick();
       const { floor, turn, asleep, mode } = turns.state, now = performance.now();
       if (!blipped && floor === 'asked' && now - voiceAt > SOON) { blipped = true; blip(); }
-      if (floor !== 'free' || (turn && !turn.asleep)) active();
-      else if (!asleep && mode === 'open' && !deaf && now - Math.max(activeAt, voiceAt) > doze) this.sleep();
+      // Speech alone doesn't keep it awake: that may be a television.
+      if (floor !== 'free') active(); else if (!asleep && mode === 'open' && !deaf && !turn && now - activeAt > doze) this.sleep();
     },
     // What the server needs to know when the line comes back: it keeps nothing.
     greeting: () => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, quiet: talk.silent, history: exchanges(log) }),
@@ -186,20 +211,19 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     // What the figure shows.
     get now() {
       const { floor, turn, asleep, mode } = turns.state, well = online && (!needs || needs.model === 'ok');
-      const state = turn && !turn.asleep ? 'hearing' : mouth.talking ? 'speaking' : floor !== 'free' ? 'thinking' : asleep ? 'asleep' : well ? 'ready' : 'trouble';
+      const state = turn && !turn.asleep && !turn.faint ? 'hearing' : mouth.talking ? 'speaking' : floor !== 'free' ? 'thinking' : asleep ? 'asleep' : well ? 'ready' : 'trouble';
       return { state, asleep, mode, floor, online, needs, deaf, user: Math.max(0, Math.min(1, (20 * Math.log10(level + 1e-5) + 52) / 34)), voice: mouth.level };
     },
   };
   return talk;
 }
 
-// Two words or more, nearly all of them words Jarvis has just said, in that order.
+// Its own words back through the microphone are the last few it got out before it went quiet, and no more of them than
+// fit in that moment: "blue one", not "the blue one".
 export function isEcho(text, said) {
   const words = list => list.toLowerCase().replace(/['\u2019]s\b/g, ' is').replace(/[^\p{L}\p{N}' ]/gu, '').split(/\s+/).filter(Boolean);
-  const heard = words(text), own = words((said?.parts ?? []).filter(part => part.done > 0).map(part => part.text).join(' '));
-  let at = 0, same = 0;
-  for (const word of heard) { const found = own.indexOf(word, at); if (found >= 0) { same++; at = found + 1; } }
-  return heard.length >= 2 && same >= heard.length * 0.8;
+  const heard = words(text), own = (said?.parts ?? []).filter(part => part.done > 0).flatMap(part => { const all = words(part.text); return all.slice(0, Math.ceil(part.done * all.length) + 1); }).slice(-5);
+  return heard.length >= 2 && heard.join('').length < 10 && own.some((_, at) => heard.every((word, n) => own[at + n] === word));
 }
 
 export function exchanges(log) {

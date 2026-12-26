@@ -21,7 +21,10 @@ function features(pcm: Int16Array): Float32Array[] {
   }
   return out;
 }
-const known = readdirSync(CLIPS).filter((file) => file.endsWith(".wav") && texts[file.slice(0, -4)]).map((file) => ({ text: texts[file.slice(0, -4)], rows: features(unwav(readFileSync(`${CLIPS}/${file}`)).pcm) }));
+const all = readdirSync(CLIPS).filter((file) => file.endsWith(".wav") && texts[file.slice(0, -4)]).map((file) => ({ name: file.slice(0, -4), text: texts[file.slice(0, -4)], rows: features(unwav(readFileSync(`${CLIPS}/${file}`)).pcm) }));
+
+let known = all;                  // or only those a test uses, which is quicker
+const OTHERS = ["news", "tv-rain", "tv-letter", "tv-football", "shoes", "sister"].map((name) => texts[name]);       // said to nobody, or to somebody else
 
 function alike(a: Float32Array[], from: number, b: Float32Array[], start: number, count: number): number {
   let both = 0, one = 0, other = 0;
@@ -64,7 +67,7 @@ export interface Paces {
   first: number;                // ms to the model's first word
   words: number;                // words a second after that
   speak: number;                // seconds of work per second of speech
-  off: string[];                // "model", "waking", "voice", "hear", "speak", "cluster"
+  off: string[];                // "model", "waking", "voice", "hear", "speak", "stall", "cluster"
 }
 // Parakeet on a card, a 35B model on another, and Kokoro on a CPU (LocalAI's was timed at half a second per second).
 export const PACES: Paces = { hear: 120, first: 220, words: 45, speak: 0.45, off: [] };
@@ -76,10 +79,13 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
   let answers: (string | { tool: string; args: object })[] = [];
   const reply = (said: string): string | { tool: string; args: object } => {
     if (answers.length) return answers.shift()!;
+    // Words that a slow start or a cut left of a sentence are still that sentence's.
+    if (!said.replace(/^\[.*?\] /, "").split(/(?<=[.?!])\s+/).some((part) => part && !OTHERS.some((other) => other.includes(part)))) return "[pass]";
     if (/machine/i.test(said)) return { tool: "look_at_machines", args: {} };
     if (/time is it/i.test(said)) return `It's ${said.match(/, (\d+:\d\d)/)?.[1] ?? "late"}.`;
     if (/egg/i.test(said)) return "About six minutes, from when the water's properly boiling. Then put it straight into cold water, or it keeps cooking.";
     if (/lights/i.test(said)) return "I can't see the lights from here, only the machines.";
+    if (/cold recipe/i.test(said)) return "Try a gazpacho. It takes ten minutes, and nothing gets hot.";
     if (/friends/i.test(said)) return "I'd roast a big tray of vegetables with chickpeas, and do a chicken beside it. Everything goes in at once, so you're free until it's done.";
     return "Right you are. I don't know much more about that one, but ask me something else and I'll try.";
   };
@@ -88,6 +94,7 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
     async fetch(request) {
       const { pathname } = new URL(request.url), { signal } = request, off = (what: string) => paces.off.includes(what);
       if (pathname === "/pace") { Object.assign(paces, PACES, { off: [] }, await request.json()); return new Response("ok"); }
+      if (pathname === "/knows") { const names = (await request.json()) as string[]; known = all.filter(({ name }) => names.includes(name)); return new Response("ok"); }
       if (pathname === "/say") { answers = (await request.json()) as typeof answers; return new Response("ok"); }
       if (pathname === "/log") return Response.json(log.splice(0));
       if (pathname === "/health") return off("waking") ? new Response("loading", { status: 503 }) : new Response("ok");
@@ -105,6 +112,7 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
           if (off("voice") || off("speak")) return new Response("no", { status: 500 });
           const { input } = (await request.json()) as { input: string }, seconds = Math.max(0.4, input.length / 15);
           note("speak", { text: input });
+          if (off("stall")) await sleep(1e9, signal);
           await sleep(seconds * paces.speak * 1000, signal);
           // Speech of about the right length, after the quiet a real voice begins with.
           const quiet = 0.25 * 16000, pcm = new Int16Array(quiet + seconds * 16000);

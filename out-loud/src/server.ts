@@ -50,7 +50,8 @@ const check = async () => {
 
 // ---- conversations
 
-interface Socket { talk: ReturnType<typeof createConversation> | null }
+interface Socket { talk: ReturnType<typeof createConversation> | null; heard: number }
+const open = new Set<Bun.ServerWebSocket<Socket>>(), GONE = 35_000;
 const server = Bun.serve<Socket>({
   port: Number(process.env.PORT ?? 8080),
   async fetch(request, server) {
@@ -60,30 +61,38 @@ const server = Bun.serve<Socket>({
       // Another site open in the same browser may not talk to it.
       const origin = request.headers.get("origin");
       if (origin && origin.replace(/^https?:\/\//, "") !== request.headers.get("host")) return new Response("Not from there", { status: 403 });
-      return server.upgrade(request, { data: { talk: null } }) ? (undefined as unknown as Response) : new Response("A WebSocket goes here", { status: 426 });
+      return server.upgrade(request, { data: { talk: null, heard: performance.now() } }) ? (undefined as unknown as Response) : new Response("A WebSocket goes here", { status: 426 });
     }
     return request.method === "GET" || request.method === "HEAD" ? page(request, pathname) : new Response(null, { status: 405 });
   },
   websocket: {
-    idleTimeout: 60, sendPings: true, maxPayloadLength: 1 << 20, perMessageDeflate: false,
+    // What's sent to a page counts as life on its line, so a page that's gone is told by the pings it doesn't answer.
+    idleTimeout: 0, sendPings: false, maxPayloadLength: 1 << 20, perMessageDeflate: false,
     async open(socket) {
       const send = (message: Record<string, unknown>, sound?: Sound | null) => {
         socket.sendText(JSON.stringify(sound ? { ...message, rate: sound.rate } : message));
         if (sound) socket.sendBinary(new Uint8Array(sound.pcm.buffer, sound.pcm.byteOffset, sound.pcm.byteLength));
       };
+      open.add(socket);
       socket.data.talk = createConversation({ voice, model, tools, send });
       socket.subscribe("needs");
       await check();
       if (socket.readyState === WebSocket.OPEN) send({ t: "needs", needs });
     },
+    pong(socket) { socket.data.heard = performance.now(); },
     message(socket, message) {
+      socket.data.heard = performance.now();
       if (typeof message !== "string") return socket.data.talk?.sound(new Int16Array(message.buffer.slice(message.byteOffset, message.byteOffset + (message.byteLength & ~1))));
-      try { socket.data.talk?.message(JSON.parse(message)); } catch (error) { console.error("bad message:", (error as Error).message); }
+      try { socket.data.talk?.message(JSON.parse(message)); } catch (error) { console.error("bad message:", (error as Error).name); }
     },
-    close(socket) { socket.data.talk?.close(); },
+    close(socket) { open.delete(socket); socket.data.talk?.close(); },
   },
 });
 // While someone is there, notice what comes and goes. It also tells the page that this server is still here.
-setInterval(async () => { if (!server.subscriberCount("needs")) return; await check(); server.publish("needs", JSON.stringify({ t: "needs", needs })); }, 10_000);
+setInterval(async () => {
+  for (const socket of open) if (performance.now() - socket.data.heard > GONE) { open.delete(socket); socket.terminate(); } else socket.ping();
+  if (!server.subscriberCount("needs")) return;
+  await check(); server.publish("needs", JSON.stringify({ t: "needs", needs }));
+}, 10_000);
 process.on("SIGTERM", () => { void server.stop(true); process.exit(0); });
 console.log(`listening on ${server.port}: model ${at.model ?? "none"}, voice ${at.voice ?? "none"}, cluster ${at.cluster ?? "none"}`);

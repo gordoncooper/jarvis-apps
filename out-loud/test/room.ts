@@ -46,7 +46,7 @@ export interface Pace { delay: number; hear: number; first: number; words: numbe
 export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, doze = 60_000, waits = undefined as undefined | { still: number; late: number } } = {}) {
   now += 1000; timers = [];
   const { createConversation } = await import("../src/server/conversation.ts"), { createTalk } = await import("../src/page/talk.js"), { createLink } = await import("../src/page/link.js"), { LINES } = await import("../src/page/lines.js");
-  const pace: Pace = { delay: 10, hear: 120, first: 250, words: 45, speak: 0.35, ...given }, words = [""], lengths = [0], asked: string[][] = [], voice = { off: false }, busy = { model: 0, voice: 0 }, line = { up: true, frozen: false };
+  const pace: Pace = { delay: 10, hear: 120, first: 250, words: 45, speak: 0.35, ...given }, words = [""], lengths = [0], asked: string[][] = [], voice = { off: false }, busy = { model: 0, voice: 0 }, theirs = new Set<number>(), line = { up: true, frozen: false };
   const talks = (send: any) => createConversation({
     waits, tools: [], send,
     voice: {
@@ -55,7 +55,9 @@ export async function room({ reply = (_said: string): string => "Right you are. 
       async listen(pcm: Int16Array, signal: AbortSignal) {
         const heard = new Map<number, number>(); for (let i = 0; i < pcm.length; i += 512) if (pcm[i]) heard.set(pcm[i], (heard.get(pcm[i]) ?? 0) + 32);
         await wait(pace.hear, signal); if (voice.off) throw new Error("voice said 500");
-        return [...heard].filter(([word, ms]) => ms >= lengths[word] / 2).map(([word]) => words[word]).join(" ");
+        // Where one voice breaks into another's sentence, it writes a new one.
+        const said = [...heard].filter(([word, ms]) => ms >= lengths[word] / 2).map(([word]) => word);
+        return said.map((word, n) => words[word] + (n + 1 < said.length && theirs.has(word) !== theirs.has(said[n + 1]) && !/[.!?]$/.test(words[word]) ? "." : "")).join(" ").replace(/,\./g, ".");
       },
       async speak(text: string, signal: AbortSignal) { const seconds = Math.max(0.4, text.length / 15); busy.voice++; try { await wait(seconds * pace.speak * 1000, signal); } finally { busy.voice--; } return { rate: 16000, pcm: new Int16Array(seconds * 16000) }; },
     },
@@ -68,7 +70,7 @@ export async function room({ reply = (_said: string): string => "Right you are. 
   (globalThis as any).location = { protocol: "http:", host: "home" };
   (globalThis as any).WebSocket = class {
     readyState = 0; onopen: any; onmessage: any; onclose: any; far: any = null;
-    constructor() { sockets.add(this); setTimeout(() => { if (!line.up) return this.close(); this.readyState = 1; this.far = talks((message: any, sound: any) => { this.down(JSON.stringify(sound ? { ...message, rate: sound.rate } : message)); if (sound) this.down(sound.pcm.slice().buffer); }); this.onopen(); this.well(); }, 2 * pace.delay); }
+    constructor() { sockets.add(this); setTimeout(() => { if (this.readyState === 3) return; if (!line.up) return this.close(); this.readyState = 1; this.far = talks((message: any, sound: any) => { this.down(JSON.stringify(sound ? { ...message, rate: sound.rate } : message)); if (sound) this.down(sound.pcm.slice().buffer); }); this.onopen(); this.well(); }, 2 * pace.delay); }
     // As server.ts does, every ten seconds.
     well() { if (this.readyState !== 1) return; this.down('{"t":"needs","needs":{"model":"ok","voice":"ok","cluster":true}}'); setTimeout(() => this.well(), 10_000); }
     down(data: unknown) { setTimeout(() => { if (this.readyState === 1 && !line.frozen) this.onmessage({ data }); }, pace.delay); }
@@ -80,7 +82,17 @@ export async function room({ reply = (_said: string): string => "Right you are. 
   const talk = createTalk({ audio, link, clips, doze } as any);
   talk.deafen(false); link.start(talk.greeting); setInterval(() => talk.tick(), 100);
   let script: { until: number; word: number; p: number }[] = [];
-  setInterval(() => { while (script.length && script[0].until <= now) script.shift(); const bit = script[0]; talk.frame({ p: bit?.p ?? 0.02, echo: false, level: 0, pcm: new Int16Array(512).fill(bit?.word ?? 0) }); }, 32);
+  // A television, which talks whenever nobody else does.
+  const NEWS = ["In other news the prime minister said nothing new today.", "Rain is moving in from the west, with gales later on.", "She never told him where the letter was.", "And that brings us to the football."];
+  let tv: { gap: number; loud: number; said: number; script: typeof script } | null = null;
+  const lay = (to: typeof script, at: number, words_: string) => { for (const word of words_.split(" ")) { words.push(word); theirs.add(words.length - 1); lengths.push(Math.max(160, 60 * word.length)); to.push({ until: (at += lengths.at(-1)!), word: words.length - 1, p: 0.95 }); } return at; };
+  const telly = () => {
+    if (!tv) return undefined;
+    while (tv.script.length && tv.script[0].until <= now) tv.script.shift();
+    if (!tv.script.length) { const end = lay(tv.script, now, NEWS[tv.said++ % NEWS.length]); tv.script.push({ until: end + tv.gap, word: 0, p: 0.02 }); }
+    return tv.script[0];
+  };
+  setInterval(() => { while (script.length && script[0].until <= now) script.shift(); const news = telly(), bit = script[0]?.word || (script[0]?.p ?? 0) > 0.5 ? script[0] : news ?? script[0]; talk.frame({ p: bit?.p ?? 0.02, echo: false, level: bit?.word ? (bit === news ? tv!.loud : 0.1) : 0.001, pcm: new Int16Array(512).fill(bit?.word ?? 0) }); }, 32);
   const until = async (what: () => unknown, most = 30_000) => { for (const end = now + most; now < end; ) { if (what()) return true; await pass(16); } return false; };
   await pass(200);
   return {
@@ -92,6 +104,8 @@ export async function room({ reply = (_said: string): string => "Right you are. 
       for (const bit of bits) if (typeof bit === "number") add(Math.abs(bit), bit < 0 ? 0.95 : 0.02); else for (const word of bit.split(" ")) { words.push(word); lengths.push(Math.max(160, 60 * word.length)); add(lengths.at(-1)!, 0.95, words.length - 1); }
       await pass(at - now);
     },
+    // Turns the television on, with this much quiet between sentences and this loud (a person is 0.1), or off.
+    tv(gap: number | null, loud = 0.1) { tv = gap === null ? null : { gap, loud, said: 0, script: [] }; },
     line: { drop() { line.up = false; for (const socket of [...sockets]) socket.close(); }, back() { line.up = true; }, freeze() { line.frozen = true; line.up = false; }, thaw() { line.frozen = false; line.up = true; } },
     speaks: () => until(() => talk.now.state === "speaking"),
     quiet: (most?: number) => until(() => talk.now.floor === "free" && !talk.said && talk.now.state !== "hearing", most),

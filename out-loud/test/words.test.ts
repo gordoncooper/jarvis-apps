@@ -1,6 +1,7 @@
 // What's said and what's heard: written answers into spoken words, answers into pieces, and speech into turns.
 import { describe, expect, test } from "bun:test";
-import { called, invites, understand } from "../src/server/heard.ts";
+import { invites } from "../src/page/lines.js";
+import { called, understand } from "../src/server/heard.ts";
 import { createPieces } from "../src/server/pieces.ts";
 import { plain, say } from "../src/server/say.ts";
 import { isEcho } from "../src/page/talk.js";
@@ -59,8 +60,8 @@ describe("pieces", () => {
     ["I would start with the biggest pan you have in the house", ["I would start", "with the biggest pan you have in the house"]],
     ["1. Boil it\n2. Cool it", ["1. Boil it", "2. Cool it"]],
     ["Sorry, I can't do that yet.", ["Sorry, I can't do that yet."]],
-    ["The temperature is twenty to twenty-five degrees.", ["The temperature is twenty to twenty-five degrees."]],
-    ["We open at 9 a.m. on weekdays in the U.S. too.", ["We open at 9 a.m. on weekdays", "in the U.S. too."]],
+    ["The temperature is twenty to twenty-five degrees.", ["The temperature is", "twenty to twenty-five degrees."]],
+    ["We open at 9 a.m. on weekdays in the U.S. too.", ["We open at 9 a.m.", "on weekdays in the U.S. too."]],
     ["", []], ["…", []],
   ])("%p", (text, pieces) => { expect(cut(text)).toEqual(pieces); expect(cut(text, 1)).toEqual(pieces); expect(cut(text, 1000)).toEqual(pieces); });
   test("a long sentence is cut where it breathes, and no word is lost", () => {
@@ -73,10 +74,14 @@ describe("pieces", () => {
 
 describe("hearing", () => {
   const kind = (text: string, how = {}) => understand(text, how).kind;
-  test.each(["Mm-hmm.", "MMHMS.", "Mhm", "Uh-huh.", "Yeah.", "Okay.", "Right, right.", "Oh, nice.", "Really?", "I see.", "Okay, cool.", "Ah, I see.", "Yes, yes.", "That's nice.", "Ha, ha, ha.", "Okay, thanks.", "Go ahead."])("%p over Jarvis is a nod", (text) => { expect(kind(text, { over: true })).toBe("nod"); });
-  test.each(["No.", "What?", "Huh?", "Yes, but which one?", "Okay, and the other one?", "Not that one.", "That's wrong."])("%p over Jarvis is a turn", (text) => { expect(kind(text, { over: true })).toBe("words"); });
+  test.each(["Mm-hmm.", "MMHMS.", "Mhm", "Uh-huh.", "Yeah.", "Okay.", "Right, right.", "Oh, nice.", "Really?", "I see.", "Okay, cool.", "Ah, I see.", "Yes, yes.", "That's nice.", "Ha, ha, ha.", "Okay, thanks.", "Go ahead.", "Oh, right, okay.", "Okay, that makes sense.", "Oh, that's good to know.", "Yeah, that's fair."])("%p over Jarvis is a nod", (text) => { expect(kind(text, { over: true })).toBe("nod"); });
+  test.each(["No.", "What?", "Huh?", "Yes, but which one?", "Okay, and the other one?", "Not that one.", "That's wrong.", "That.", "That's good to eat?"])("%p over Jarvis is a turn", (text) => { expect(kind(text, { over: true })).toBe("words"); });
   test("\"yeah\" is an answer when it was asked something", () => { expect(kind("Yeah.")).toBe("nod"); expect(kind("Yeah.", { asked: true })).toBe("words"); });
-  test.each(["Stop.", "Jarvis, stop!", "Stop, stop, stop.", "Stop, please.", "Can you stop?", "Okay, that's enough.", "Oh, never mind.", "Wait.", "Hang on a second.", "That's enough, thanks.", "How long do I boil an egg? Never mind."])("%p is only a stop", (text) => { expect(kind(text)).toBe("hush"); });
+  test("a stop among other talk is noticed", () => {
+    for (const text of ["And that brings us to the football. Stop. In other news, nothing.", "Stop! Stop it! And now the weather.", "Never mind. Did you feed the cat?"]) expect(understand(text, { over: true })).toMatchObject({ kind: "words", stops: true });
+    for (const text of ["Stop the car, he said.", "Tell me about the bus stop. The one here."]) expect(understand(text, { over: true }).stops).toBe(false);
+  });
+  test.each(["You can stop now.", "That'll do.", "Stop.", "Jarvis, stop!", "Stop, stop, stop.", "Stop, please.", "Can you stop?", "Okay, that's enough.", "Oh, never mind.", "Wait.", "Hang on a second.", "That's enough, thanks.", "How long do I boil an egg? Never mind."])("%p is only a stop", (text) => { expect(kind(text)).toBe("hush"); });
   test.each(["", "Um.", "Uh, um", "..."])("%p is nothing", (text) => { expect(kind(text)).toBe("nothing"); });
   test.each([["How are the machines", 800], ["What's the capital of", 1400], ["I was thinking, um", 1800], ["Tell me about the.", 1400], ["Can you.", 1200], ["What's the name of the?", 900], ["Set a timer for.", 1400]])("%p isn't finished", (text, least) => {
     const heard = understand(text); expect(heard.finished).toBe(false); expect(heard.wait).toBeGreaterThanOrEqual(least);
@@ -98,11 +103,12 @@ describe("hearing", () => {
   });
   test("it knows when it has left something to say yes to", () => {
     for (const text of ["Shall I go on?", "It's about an hour. I can give you the recipe, if you like.", "Would you like the long version? It takes a minute."]) expect(invites(text)).toBe(true);
-    for (const text of ["It's ten past nine.", "You asked what it was? A kettle. It's off. Nothing else is on."]) expect(invites(text)).toBe(false);
+    for (const text of ["It's ten past nine.", "I can't see that from here.", "You asked what it was? A kettle. It's off. Nothing else is on."]) expect(invites(text)).toBe(false);
   });
   test("it knows its own words when they come back", () => {
     const said = { parts: [{ text: "About six minutes,", done: 1 }, { text: "from when the water's properly boiling.", done: 0.5 }, { text: "Then cold water.", done: 0 }] };
-    expect(isEcho("six minutes from when the water is", said)).toBe(true);
+    expect(isEcho("water is", said)).toBe(true); expect(isEcho("when the", said)).toBe(true);
+    expect(isEcho("six minutes", said)).toBe(false); expect(isEcho("when the water is", said)).toBe(false);       // long ago; more than fits in a moment
     expect(isEcho("no, how many minutes for two", said)).toBe(false); expect(isEcho("minutes", said)).toBe(false); expect(isEcho("then cold water", said)).toBe(false);
   });
 });

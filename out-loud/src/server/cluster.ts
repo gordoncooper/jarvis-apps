@@ -49,8 +49,11 @@ export function shape(items: Any[]): Shape {
 }
 
 export function describe({ pods, gpus, apps, stuck }: Shape, stats: Any, about = ""): string {
-  const nodes = Object.entries<Any>(stats.nodes ?? {}).map(([name, n]) => ({
-    name, ready: n.ready !== false, cpu: percent(n.cpuUsageNanoCores, n.cores * 1e9), memory: percent(n.memWorkingSetBytes, n.memBytes), disk: percent(n.fsUsedBytes, n.fsCapacityBytes),
+  // "node5.home.lan" is node5 to the people who live with it, unless there are two.
+  const first = (name: string) => (/^\d+$/.test(name.split(".")[0]) ? name : name.split(".")[0]), all = Object.keys(stats.nodes ?? {});
+  const short = (name: string) => (all.filter((each) => first(each) === first(name)).length > 1 ? name : first(name));
+  const nodes = Object.entries<Any>(stats.nodes ?? {}).map(([id, n]) => ({
+    id, name: short(id), ready: n.ready !== false, cpu: percent(n.cpuUsageNanoCores, n.cores * 1e9), memory: percent(n.memWorkingSetBytes, n.memBytes), disk: percent(n.fsUsedBytes, n.fsCapacityBytes),
   }));
   const load = (n: (typeof nodes)[number]) => (n.ready ? [n.cpu !== null && `processor ${n.cpu}%`, n.memory !== null && `memory ${n.memory}%`, n.disk !== null && `disk ${n.disk}% full`].filter(Boolean).join(", ") || "no readings" : "down");
   const using = (which: Pod[]) => {
@@ -62,23 +65,23 @@ export function describe({ pods, gpus, apps, stuck }: Shape, stats: Any, about =
     const top = (by: "cores" | "bytes", unit: (n: number) => string) => [...sums].sort((a, b) => b[1][by] - a[1][by]).slice(0, 3).map(([app, sum]) => `${app} ${unit(sum[by])}`).join(", ");
     return sums.size ? `Most processor: ${top("cores", (n) => `${n.toFixed(1)} cores`)}. Most memory: ${top("bytes", (n) => (n < 1e9 ? `${Math.round(n / 1e6)} MB` : `${(n / 1e9).toFixed(1)} GB`))}.` : "";
   };
-  const card = (gpu: Gpu) => `${gpu.node} (${gpu.what}) ${gpu.by ? `used by ${gpu.by}` : "free"}`;
-  const wrong = (pod: Pod) => `${pod.app} ${pod.wrong}${pod.restarts > 2 ? `, ${pod.restarts} restarts` : ""}${pod.node ? ` on ${pod.node}` : ""}`;
+  const card = (gpu: Gpu) => `${short(gpu.node)} (${gpu.what}) ${gpu.by ? `used by ${gpu.by}` : "free"}`;
+  const wrong = (pod: Pod) => `${pod.app} ${pod.wrong}${pod.restarts > 2 ? `, ${pod.restarts} restarts` : ""}${pod.node ? ` on ${short(pod.node)}` : ""}`;
   const ill = pods.filter((pod) => !pod.well && pod.wrong !== "starting");
 
   // "node 3" and "gpu node two" are node3 and gpu-node-02; a word for all of them is no name.
   const flat = (name: string) => name.toLowerCase().replace(/\b(one|two|three|four|five|six|seven|eight|nine)\b/g, (word) => String(COUNT.indexOf(word))).replace(/(?<!\d)0+(?=\d)/g, "").replace(/[^a-z0-9]/g, "");
   const want = /^(?:the )?(?:all|every ?thing|machines?|nodes?|cluster|home|house|status|apps?|pods?|gpus?|(?:graphics )?cards?)?$/i.test(about.trim()) ? "" : flat(about);
-  const node = want && nodes.find((n) => flat(n.name) === want);
+  const node = want && nodes.find((n) => flat(n.name) === want || flat(n.id) === want);
   if (node) {
-    const here = pods.filter((pod) => pod.node === node.name), bad = here.filter((pod) => ill.includes(pod));
-    return [`${node.name}: ${load(node)}.`, ...gpus.filter((g) => g.node === node.name).map((g) => `Graphics card: ${card(g)}.`), using(here), bad.length ? `Not right: ${several(bad.map(wrong), 3)}.` : ""].filter(Boolean).join("\n");
+    const here = pods.filter((pod) => pod.node === node.id), bad = here.filter((pod) => ill.includes(pod));
+    return [`${node.name}: ${load(node)}.`, ...gpus.filter((g) => g.node === node.id).map((g) => `Graphics card: ${card(g)}.`), using(here), bad.length ? `Not right: ${several(bad.map(wrong), 3)}.` : ""].filter(Boolean).join("\n");
   }
   const named = [...new Set(pods.map((pod) => pod.app))].filter((app) => flat(app).startsWith(want)).sort((a, b) => a.length - b.length)[0];
   const its = want ? pods.filter((pod) => pod.app === named) : [];
   if (its.length) {
     const bad = its.filter((pod) => !pod.well);
-    return [`${named}: ${bad.length ? several(bad.map(wrong), 3) : `running, on ${several([...new Set(its.map((pod) => pod.node))])}`}.`, using(its)].filter(Boolean).join("\n");
+    return [`${named}: ${bad.length ? several(bad.map(wrong), 3) : `running, on ${several([...new Set(its.map((pod) => short(pod.node)))])}`}.`, using(its)].filter(Boolean).join("\n");
   }
 
   const down = nodes.filter((n) => !n.ready), busy = [...nodes].sort((a, b) => (b.cpu ?? 0) - (a.cpu ?? 0));

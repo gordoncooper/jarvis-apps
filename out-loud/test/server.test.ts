@@ -31,6 +31,7 @@ test("a page is told what's missing, and when it's back", async () => {
   const next = async (n: number) => { for (let i = 0; i < 400 && said.length < n; i++) await Bun.sleep(40); return said[n - 1]?.needs; };
   expect(await next(1)).toEqual({ model: "ok", voice: "ok", cluster: false });
   paces.off = ["waking"]; expect(await next(2)).toMatchObject({ model: "waking" });
+  for (const t of ["pause", "resume", "commit", "drop", "stop", "cut", "say", "open"]) { socket.send(JSON.stringify({ t })); socket.send(JSON.stringify({ t, id: 1e400 })); } socket.send("null"); socket.send("[]");
   socket.send("not json"); socket.send(JSON.stringify({ t: "constructor" })); socket.send(new Uint8Array(3));
   paces.off = []; expect(await next(3)).toMatchObject({ model: "ok" });
   socket.close();

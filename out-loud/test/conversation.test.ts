@@ -61,7 +61,7 @@ test("cut off, it remembers what was heard, and says so to the model", async () 
   await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(30);
   await it.turn(2, { over: true });
   expect(it.asked).toHaveLength(1);                         // nobody has said yet that the first was cut off
-  it.say({ t: "stop", id: 1, text: "First this, then" }); await tick();
+  it.say({ t: "cut", id: 1, by: 2, text: "First this, then" }); await tick();
   expect(it.asked).toHaveLength(2); expect(it.asked[1].messages.at(-2)).toEqual({ role: "assistant", content: "First this, then —" });
   it.say({ t: "commit", id: 2 }); await tick(30);
   expect(it.talk.history.map(({ assistant }) => assistant)[0]).toBe("First this, then —");
@@ -126,10 +126,65 @@ describe("when something's missing", () => {
   });
   test("the voice is out: the rest of the answer isn't held up by trying again", async () => {
     let tries = 0; const it = await spoken({ says: ["One thing. Another thing. A third thing."], voice: { speak: async () => { tries++; throw new Error("no"); } } });
-    expect(tries).toBe(1); expect(it.does("piece")).toHaveLength(3);
+    expect(tries).toBe(2); expect(it.does("piece")).toHaveLength(3);          // the second is only to know when it's back
+  });
+  test("the voice stalls: it says it's still at it, then writes, and doesn't make the next question wait", async () => {
+    let stalled = true; const speak = (_: string, signal: AbortSignal) => stalled ? new Promise<never>((_, no) => { const timer = setTimeout(() => no(new Error("timed out")), 60); signal.addEventListener("abort", () => { clearTimeout(timer); no(new Error("gone")); }); }) : Promise.resolve({ rate: 24000, pcm });
+    const it = made({ says: ["One thing. Another thing."], voice: { speak }, waits: { still: 25, late: 1000 } }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(90);
+    expect(it.sent.filter(({ t }) => t === "line" || t === "piece").map(({ name, text }) => name ?? text)).toEqual(["still", "novoice", "One thing.", "Another thing."]);
+    it.say({ t: "say", id: 2, text: "And then?" }); await tick(10); expect(it.does("piece")).toHaveLength(4); expect(it.does("line")).toHaveLength(2);
+    stalled = false; await tick(70); it.say({ t: "say", id: 3, text: "And then?" }); await tick(70); it.say({ t: "say", id: 4, text: "And then?" }); await tick(10); expect(it.does("piece").at(-1).sound).toBe(true);
+  });
+  test("one hiccup of the voice costs one answer its sound, and not the next", async () => {
+    let n = 0; const it = made({ says: ["One thing. Another thing."], voice: { speak: async () => { if (++n === 2) throw new Error("no"); return { rate: 24000, pcm }; } } });
+    await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(20); it.say({ t: "say", id: 2, text: "And then?" }); await tick(20); expect(it.does("piece").map(({ sound }) => Boolean(sound))).toEqual([true, false, true, true]);
+  });
+  test("a message that makes no sense, or an answer nobody could say, harms nothing", async () => {
+    const it = made({ says: [`It's ${"9".repeat(400)}, minus 1e999, or ${"9".repeat(16)}.`] });
+    for (const t of ["open", "pause", "resume", "commit", "drop", "stop", "cut", "say", "hello", "quiet", "nonsense", "toString"]) { it.say({ t }); it.say({ t, id: "x" }); it.say({ t, id: 99 }); }
+    await it.turn(100); it.say({ t: "commit", id: 100 }); await tick(20); expect(it.answer()).toContain("999");
+  });
+  test("two looks at the machines are announced once", async () => {
+    const tools = createTools({ cluster: async () => "All up." }), look = (about: string) => ({ call: { id: about, name: "look_at_machines", args: JSON.stringify({ about }) } });
+    const it = made({ tools, says: [[look("node1"), look("node2")], "Both are fine."] }); await it.turn(1); await tick(20); expect(it.does("line")).toHaveLength(1);
+  });
+  test("a recogniser that breaks isn't asked over and over by someone who won't stop talking", async () => {
+    let tries = 0; const it = made({ voice: { listen: async () => { tries++; throw new Error("no"); } } }); it.say({ t: "open", id: 1 }); for (let i = 0; i < 1600; i++) { it.talk.sound(pcm); if (i % 100 === 0) await tick(1); } expect(tries).toBe(1);
   });
   test("an empty answer isn't silence", async () => { expect((await spoken({ says: [[]] })).does("line")).toMatchObject([{ name: "again" }]); });
   test("the page goes: everything stops", async () => { const it = made({ slow: 20 }); await it.turn(1); it.talk.close(); expect(it.asked[0].signal.aborted).toBe(true); });
+});
+
+describe("whoever cut in was talking to someone else", () => {
+  const ANSWER = "First this, then that, and then the other thing. And that's all there is to it.";
+  test("the answer goes on, with what was still to be said, and is remembered whole", async () => {
+    const voice = { speak: async (_: string, signal: AbortSignal) => { await tick(8); if (signal.aborted) throw new Error("gone"); return { rate: 24000, pcm }; } };
+    const it = made({ says: [ANSWER, "[pass]"], hears: ["What do I do?", "Shoes on, please."], voice }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(6);
+    await it.turn(2, { over: true }); it.say({ t: "cut", id: 1, by: 2, text: "First" }); expect(it.talk.history[0].assistant).toBe("First —"); await tick(20);
+    expect(it.does("pass")).toEqual([{ t: "pass", id: 2 }]); it.say({ t: "goOn", id: 1 }); await tick(60); expect(it.answer()).toBe(ANSWER); expect(it.does("end")).toEqual([{ t: "end", id: 1 }]); expect(it.talk.history).toMatchObject([{ id: 1, assistant: ANSWER }]);
+  });
+  test("one that had only got to looking is asked for again", async () => {
+    const tools = createTools({ cluster: async () => { await tick(20); return "All up."; } }), look: Delta[] = [{ call: { id: "", name: "look_at_machines", args: "{}" } }];
+    const it = made({ tools, says: [look, "[pass]", look, "All five are up."], hears: ["How are the machines?", "Shoes on, please."] }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick();
+    await it.turn(2, { over: true }); it.say({ t: "cut", id: 1, by: 2, text: "Let me look." }); await tick(20); it.say({ t: "goOn", id: 1 }); await tick(60); expect(it.answer()).toBe("All five are up.");
+  });
+  test("one the model was still writing is written to its end, from where it was", async () => {
+    const it = made({ says: ["First this, then that, and then the other thing.", "[pass]", "And that's all there is to it."], hears: ["What do I do?", "Shoes on, please."], slow: 4 }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(22);
+    await it.turn(2, { over: true }); const had = it.answer(); it.say({ t: "cut", id: 1, by: 2, text: "First" }); await tick(20); it.say({ t: "goOn", id: 1 }); await tick(80);
+    expect(it.asked[2].messages.slice(-2)).toMatchObject([{ role: "assistant", content: had }, { role: "user", content: expect.stringContaining("Go on") }]); expect(it.answer()).toBe(`${had} And that's all there is to it.`); expect(it.does("end")).toHaveLength(1); expect(it.talk.history[0].assistant).toBe(it.answer());
+  });
+  test("that's worth knowing even while they talk on, but no more than that", async () => {
+    for (const [verdict, passes] of [["[pass]", 1], ["Turn it the other way, and then a little more, and stop there.", 0]] as const) {
+      const it = made({ says: [ANSWER, verdict], hears: ["What do I do?", "Shoes on, please."], slow: 4 }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(60);
+      await it.turn(2, { over: true }); it.say({ t: "cut", id: 1, by: 2, text: "First" }); it.say({ t: "resume", id: 2 }); await tick(30);
+      expect([verdict, it.does("pass").length, it.does("piece").some(({ id }) => id === 2)]).toEqual([verdict, passes, false]); expect(it.asked[1].signal.aborted).toBe(true);
+    }
+  });
+  test("before any of the answer was heard, what they say belongs to the question", async () => {
+    const it = made({ hears: ["What should I cook?", "Something with eggs."], slow: 20 }); await it.turn(1); it.say({ t: "commit", id: 1 });
+    await it.turn(2, { over: true }); it.say({ t: "cut", id: 1, by: 2, text: "", join: true }); it.say({ t: "commit", id: 2 }); await tick(); expect(it.asked[0].signal.aborted).toBe(true);
+    expect(it.asked[1].messages.at(-1)!.content).toEndWith("What should I cook? Something with eggs."); expect(it.talk.history).toHaveLength(1);
+  });
 });
 
 test("words meant for someone else get no answer and no place in what's remembered", async () => {

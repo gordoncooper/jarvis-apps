@@ -7,6 +7,7 @@ const ORDINALS: Record<string, string> = { one: "first", two: "second", three: "
 const MONTHS = "January February March April May June July August September October November December".split(" ");
 
 export function number(n: number): string {
+  if (!Number.isFinite(n) || Math.abs(n) >= 1e15) return String(n);
   if (n < 0) return `minus ${number(-n)}`;
   if (n < 20) return ONES[n];
   if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : "");

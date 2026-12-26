@@ -27,8 +27,14 @@ test("a tool call in fragments is one call", async () => {
 });
 test("why it can't answer: loading, broken, or gone", async () => {
   const why = async (address: string) => { try { for await (const _ of createModel(address).think([], [], never)); } catch (error) { return (error as any).why; } };
-  answers = () => new Response("{}", { status: 503 }); expect(await why(at)).toBe("waking"); answers = () => new Response("no", { status: 500 }); expect(await why(at)).toBe("nomodel");
+  answers = () => Response.json({ error: { message: "Loading model", type: "unavailable_error", code: 503 } }, { status: 503 }); expect(await why(at)).toBe("waking"); expect(await createModel(at).up()).toBe("waking");
+  // Switchboard, with no model behind it.
+  answers = () => Response.json({ error: { message: "The model server can't be reached, or closed the connection (ConnectionRefused).", type: "unavailable_error", code: 503 } }, { status: 503 }); expect(await why(at)).toBe("nomodel"); expect(await createModel(at).up()).toBe("down");
+  answers = () => new Response("no", { status: 500 }); expect(await why(at)).toBe("nomodel");
   answers = () => new Response('data: {"error":{"message":"out of memory"}}\n\n'); expect(await why(at)).toBe("nomodel"); expect(await why("http://127.0.0.1:1")).toBe("nomodel");
+});
+test("one that only thinks is no use, and says why", async () => {
+  for (const only of [data({ reasoning_content: "Hmm, let me see." }), data({ content: "<think>Hmm, let me" }), data({ content: "<think>Hmm.</think>" })]) expect(think([only, "data: [DONE]\n\n"])).rejects.toMatchObject({ why: "nomodel", message: expect.stringContaining("thinking off") });
 });
 test("thinking is left out, wherever its marks are cut", () => {
   const text = "<think>First, the pan.\n</think>Warm the pan <b>first</b>. 3 < 4.";
@@ -39,13 +45,14 @@ const tone = (ms: number, rate = 24000) => Int16Array.from({ length: (ms * rate)
 test("speech is asked for by name, and loses the quiet around it", async () => {
   const quiet = new Int16Array(24000 * 0.3), sound = new Int16Array([...quiet, ...tone(500), ...quiet]); let asked: any;
   answers = async (request, path) => { asked = [path, await request.json()]; return new Response(wav(sound, 24000) as BodyInit); };
-  const { rate, pcm } = await createVoice(at).speak("Hello.", never); expect(asked).toEqual(["/v1/audio/speech", { model: "speak", input: "Hello.", response_format: "wav" }]);
+  const { rate, pcm } = await createVoice(at).speak("Hello.", never); expect(asked).toEqual(["/v1/audio/speech", { model: "speak", input: "Hello.", response_format: "wav", stream: true }]);
   expect(rate).toBe(24000); expect(pcm.length / 24).toBeWithin(500, 580);
   expect(trim({ rate: 24000, pcm: new Int16Array(100) }).pcm.length).toBeLessThanOrEqual(100);
 });
 test("a turn is sent as a file, for the model named transcribe", async () => {
   let got: any; answers = async (request) => { const form = await request.formData(); got = [form.get("model"), unwav(new Uint8Array(await (form.get("file") as Blob).arrayBuffer()))]; return Response.json({ text: " Hello. " }); };
   expect(await createVoice(at).listen(tone(100, 16000), never)).toBe("Hello."); expect(got[0]).toBe("transcribe"); expect(got[1]).toEqual({ rate: 16000, pcm: tone(100, 16000) });
+  answers = () => new Response("Secret words, said aloud."); await expect(createVoice(at).listen(tone(100), never)).rejects.toThrow("isn't JSON");
   answers = () => new Response("no", { status: 500 }); expect(createVoice(at).listen(tone(100), never)).rejects.toThrow("voice said 500");
 });
 test("a WAV that was streamed, with no length in its header, is read to its end", () => {

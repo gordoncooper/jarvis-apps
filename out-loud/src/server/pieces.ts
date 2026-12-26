@@ -36,7 +36,7 @@ function wordEnd(text: string, words: number, most: number): number {
       // Whether "for" starts something shows in the word after it.
       if (JOINT.test(match[0])) { if (!/^\s+\S+\s/.test(text.slice(at + match[0].length))) return 0; if (OPENS.test(text.slice(at + match[0].length))) return at; }
     }
-    if (!LEANS.test(text.slice(0, at + match[0].length))) end = at + match[0].length;
+    if (!LEANS.test(text.slice(0, at + match[0].length)) && !NUMBER.test(`${text.slice(0, at + match[0].length)} `)) end = at + match[0].length;
     if (++count >= most && end) return end;
   }
   return 0;
@@ -44,8 +44,11 @@ function wordEnd(text: string, words: number, most: number): number {
 
 // `pace` is how long the voice works on a second of speech. A piece no longer than what's being said meanwhile leaves
 // no gap: with a slow voice they start short and grow, with a quick one they're whole sentences from the second on.
+// The first is as few words as a slow voice needs to be heard in about a second; and the slower it is, the less a piece
+// may run over.
 const TAIL = 14;
 export function createPieces(emit: (piece: string) => void, pace = 0.4) {
+  const few = Math.min(9, Math.max(4, Math.round(2.5 / pace))), spare = Math.max(0, Math.min(TAIL, (0.72 - pace) * 45));
   let text = "", said = 0, opening = 0;
   const cut = (end: number) => {
     const piece = text.slice(0, end).trim();
@@ -58,11 +61,11 @@ export function createPieces(emit: (piece: string) => void, pace = 0.4) {
     push(more: string) {
       text += more;
       for (;;) {
-        const end = sentenceEnd(text), most = said ? Math.min(150, Math.max(30, (said - pace * (said - opening)) / pace)) : 0;
+        const end = sentenceEnd(text), most = said ? Math.min(150, Math.max(few * 4, (said - pace * (said - opening)) / pace)) : 0;
         let at = end;
-        if (!said) { const clause = clauseEnd(text, 9) || wordEnd(text, 3, 9); at = end && clause ? Math.min(end, clause) : end || clause; }
+        if (!said) { const ends = [end, clauseEnd(text, 9), wordEnd(text, 3, few)].filter(Boolean); at = ends.length ? Math.min(...ends) : 0; if (end && end - at < TAIL) at = end; }
         // A word or two too long is better than a word or two left over.
-        else if ((end || text.length) > most + TAIL) { at = clauseEnd(text, 16) || wordEnd(text, 5, Math.max(6, most / 5)); if (end && end - at < TAIL) at = end; }
+        else if ((end || text.length) > most + spare) { at = clauseEnd(text, 16) || wordEnd(text, 5, Math.max(6, most / 5)); if (end && end - at < TAIL) at = end; }
         if (!at) return;
         cut(at);
       }

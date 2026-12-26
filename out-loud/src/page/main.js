@@ -34,6 +34,7 @@ async function start() {
   if (sampling) sample = await createSample({ audio, onMessage: receive });
   const link = sample ?? createLink(receive, online);
   talk = createTalk({ audio, link, clips, doze: Number(query.get('doze')) * 1000 || undefined });
+  if (sampling) mode = 'open';                    // nobody holds anything in a recording
   talk.quieten(silent); setMode(mode, false); settle();
   setInterval(() => talk.tick(), 100);
   stayAwake();
@@ -83,7 +84,8 @@ function receive(message) {
 function online(up) {
   talk.line(up);
   clearTimeout(lost);
-  if (!up) lost = setTimeout(() => { if (!document.hidden) talk.say('lost'); }, 2500);
+  const say = () => { if (talk.now.floor === 'sounding') lost = setTimeout(say, 500); else if (!document.hidden) talk.say('lost'); };
+  if (!up) lost = setTimeout(say, 2500);
 }
 // It listens only while there's a microphone, somewhere to send what it hears, and someone looking.
 function settle() {
@@ -154,7 +156,12 @@ function setSound(off, remember = true) {
   silent = off; talk?.quieten(off); if (remember) keep.set('sound', off ? 'off' : 'on');
   $('sound').setAttribute('aria-pressed', !off);
 }
-$('mic').addEventListener('click', () => { setMode(mode === 'open' ? 'hold' : 'open'); $('touch').focus({ preventScroll: true }); });
+// The button that says "Hold to talk" can be held too. A tap on it changes the way of talking.
+let heldAt = 0;
+$('mic').addEventListener('pointerdown', event => { heldAt = 0; if (mode !== 'hold' || !holds()) return; heldAt = performance.now(); $('mic').setPointerCapture(event.pointerId); void audio.resume(); talk.press(); });
+for (const end of ['pointerup', 'pointercancel']) $('mic').addEventListener(end, () => { if (heldAt) talk.release(); });
+$('mic').addEventListener('contextmenu', event => event.preventDefault());
+$('mic').addEventListener('click', () => { if (heldAt && performance.now() - heldAt > 240) return; setMode(mode === 'open' ? 'hold' : 'open'); $('touch').focus({ preventScroll: true }); });
 $('sound').addEventListener('click', () => setSound(!silent));
 setMode(mode, false); setSound(silent, false);
 
@@ -177,7 +184,7 @@ function stretch(parts) {
   }
   return group;
 }
-let shown = '', question = '', until = 0, aloud = { id: 0, parts: 0 };
+let shown = '', question = '', until = 0, unheard = false, aloud = { id: 0, parts: 0 };
 function words() {
   const now = talk.now, said = talk.said, t = performance.now();
   if (now.mode !== mode) setMode(now.mode, false);   // it found that it hears itself
@@ -188,13 +195,14 @@ function words() {
     let index = 0;
     const spans = $('answer').children;
     for (const part of group) { const count = part.text.split(/\s+/).length, upTo = part.done >= 1 ? count : Math.ceil(part.done * count); for (let i = 0; i < count; i++, index++) spans[index]?.classList.toggle('said', i < upTo); }
-    until = t + LINGER;
+    until = t + LINGER; unheard = said.parts.some(part => !part.sound);
     // A screen reader reads each piece as it's added, if it comes without a sound of its own.
     if (aloud.id !== said.id) { aloud = { id: said.id, parts: 0 }; $('aloud').replaceChildren(); }
     for (; aloud.parts < said.parts.length; aloud.parts++) if (silent || !said.parts[aloud.parts].sound) $('aloud').append(Object.assign(document.createElement('p'), { textContent: said.parts[aloud.parts].text }));
   } else if (now.state === 'hearing' || now.state === 'thinking') { if (shown) { shown = ''; $('answer').textContent = ''; } until = t + LINGER; }
   if (question !== talk.heard.text) { question = talk.heard.text; $('asked').textContent = question.length > 60 ? `\u2026${question.slice(-60).replace(/^\S*/, '')}` : question; }
-  const gone = t > until || !captions;
+  // What can't be heard is shown, whether or not they want to read along.
+  const gone = t > until || !(captions || silent || unheard);
   $('asked').classList.toggle('gone', gone); $('answer').classList.toggle('gone', gone);
   hint(gone);
 }

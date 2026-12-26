@@ -3,7 +3,9 @@
 
 export type Kind = "words" | "nod" | "hush" | "nothing";
 export type Reply = "yes" | "anytime" | "night" | null;       // answered with a recorded line, without the model
-export interface Heard { text: string; kind: Kind; wait: number; finished: boolean; reply: Reply; bye: boolean }
+// asks: there's a question in it. called: it says Jarvis's name to Jarvis. stops: one sentence of it is only a "stop".
+// complete: at least one sentence in it is whole, though it may not end there.
+export interface Heard { text: string; kind: Kind; wait: number; finished: boolean; reply: Reply; bye: boolean; asks: boolean; called: boolean; stops: boolean; complete: boolean }
 
 const list = (words: string) => new Set(words.split("|"));
 export const bare = (text: string) => text.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]+/gu, " ").replace(/\s+/g, " ").trim();
@@ -12,8 +14,9 @@ export const bare = (text: string) => text.toLowerCase().replace(/[’‘]/g, "'
 // nothing else, give or take the soft words that go with any of them.
 const NOD = list("mm|mmm|ah|oh|ooh|aha|okay|ok|k|right|cool|nice|great|good|lovely|perfect|alright|all right|got it|gotcha|i see|yeah|yep|yup|ha|haha|hahaha|heh|wow|whoa|awesome|amazing|brilliant|excellent|fantastic|wonderful");
 // While it's speaking, these too only cheer it on.
-const NOD_OVER = new Set([...NOD, ...list("yes|sure|really|of course|exactly|absolutely|definitely|true|interesting|fair enough|no way|makes sense|that makes sense|sounds good|i know|oh my god|not bad|that's right|that's true|that's good|that's great|that's nice|that's cool|good to know|go ahead|go on then|no rush|take your time|please|thanks|thank you|yes please|very")]);
-const HUSH = list("stop|stop it|stop talking|stop there|quiet|be quiet|hush|shush|shh|shhh|sh|shut up|enough|that's enough|never mind|nevermind|forget it|cancel|cancel that|wait|hold on|hang on|one second|one sec|one moment|pause");
+const NOD_OVER = new Set([...NOD, ...list("yes|sure|really|of course|exactly|absolutely|definitely|true|interesting|fair enough|no way|makes sense|sounds good|i know|oh my god|not bad|good to know|funny|fair|fine|a good idea|a good point|go ahead|go on then|no rush|take your time|please|thanks|thank you|yes please|very")]);
+const HUSH = list("stop|stop it|stop talking|stop there|quiet|be quiet|hush|shush|shh|shhh|sh|shut up|enough|that's enough|never mind|nevermind|forget it|cancel|cancel that|you can stop|that'll do|that will do|wait|hold on|hang on|one second|one sec|one moment|pause");
+const STOP = list("stop|stop it|stop talking|never mind|nevermind|be quiet|shut up");
 const BYE = list("that's all|that is all|that'll be all|that's it|goodbye|good bye|bye|bye bye|see you|see you later|go to sleep|go back to sleep|i'm good|i'm fine|we're good");
 const NIGHT = list("good night|goodnight|night night");
 const THANKS = list("thanks|thank you|many thanks|cheers|much appreciated");
@@ -21,16 +24,13 @@ const SOFT = list("okay|ok|alright|all right|oh|ah|no|yeah|yes|hey|please|just|n
 
 function madeOf(said: string, these: Set<string>, around = SOFT): boolean {
   const words = said.split(" ");
-  let found = false;
-  for (let at = 0, n; at < words.length; at += n) {
-    for (n = Math.min(4, words.length - at); n; n--) {
-      const part = words.slice(at, at + n).join(" ");
-      if (these.has(part)) { found = true; break; }
-      if (around.has(part)) break;
-    }
-    if (!n) return false;
+  // Up to which words it can be made of them: 1 with only soft ones, 2 with one that counts.
+  const upTo = [1];
+  for (let at = 0; at < words.length; at++) for (let n = 1; upTo[at] && n <= 4 && at + n <= words.length; n++) {
+    const part = words.slice(at, at + n).join(" "), so = these.has(part) ? 2 : around.has(part) ? upTo[at] : 0;
+    upTo[at + n] = Math.max(upTo[at + n] ?? 0, so);
   }
-  return found;
+  return upTo[words.length] === 2;
 }
 // However a recogniser spells a hum: "Mm-hmm", "mhm", "MMHMS".
 const HUM = /\b(?:m+ ?h*u?m*s?|a+ ?ha|u+h? hu+h)\b/g;
@@ -65,8 +65,8 @@ const HALF = /^(?:(?:okay|right|so|and|well) )?(?:can|could|would|will|do|did|ar
 
 export function understand(raw: string, { over = false, asleep = false, asked = false } = {}): Heard {
   const text = asleep ? called(raw) : raw.trim();
-  const nothing: Heard = { text: "", kind: "nothing", wait: 0, finished: true, reply: null, bye: false };
-  const words = (more: Partial<Heard>): Heard => ({ text, kind: "words", wait: 480, finished: true, reply: null, bye: false, ...more });
+  const nothing: Heard = { text: "", kind: "nothing", wait: 0, finished: true, reply: null, bye: false, asks: false, called: false, stops: false, complete: false };
+  const words = (more: Partial<Heard>): Heard => ({ text, kind: "words", wait: 480, finished: true, reply: null, bye: false, complete: more.finished !== false || /[.!?…]["”’)]*\s/.test(text), asks: /\?(?=\s|$)/.test(text), called: called(raw) !== "", stops: text.split(/(?<=[.!?…])\s+/).some((each) => madeOf(bare(each), STOP)), ...more });
   const all = bare(text), said = all.replace(NAMED, "").trim(), end = text.at(-1) ?? "", asks = end === "?";
   if (!all) return nothing;
   if (!said) return words({ wait: 640, reply: "yes" });
@@ -77,7 +77,7 @@ export function understand(raw: string, { over = false, asleep = false, asked = 
   // "Yeah, that's it." may be the answer to what it asked.
   if (!asks && madeOf(said, BYE) && !(asked && !/^no\b/.test(said) && /\b(?:that's it|i'm (?:good|fine)|we're good)\b/.test(said))) return words({ reply: "anytime", bye: true });
   if (madeOf(said, NIGHT)) return words({ reply: "night", bye: true });
-  if (!asked && !(asks && /^(?:huh|h+m+|eh)$/.test(said)) && nods(said, over ? NOD_OVER : NOD)) return { ...nothing, kind: "nod" };
+  if (!asked && !(asks && /^(?:huh|h+m+|eh)$/.test(said)) && nods(over ? said.replace(/\bthat(?:'s| is| sounds)? (?=\w)/g, "") : said, over ? NOD_OVER : NOD)) return { ...nothing, kind: "nod" };
   if (madeOf(said, THANKS)) return words({ reply: "anytime" });
 
   const last = said.split(" ").at(-1)!, marked = /[.!?]$/.test(text) && !/\.\.\.$/.test(text);
@@ -86,10 +86,4 @@ export function understand(raw: string, { over = false, asleep = false, asked = 
   if (HALF.test(said)) return words({ wait: 1300, finished: false });
   if (!marked) return words({ wait: /[,\-…]$|\.\.\.$/.test(text) ? 1300 : 800, finished: false });
   return words({ wait: asks ? 448 : 512 });
-}
-
-// Whether an answer leaves something to say yes to: "Shall I go on?", "I can give you the recipe, if you like."
-export function invites(answer: string): boolean {
-  const sentences = answer.split(/(?<=[.!?])\s+/).slice(-2);
-  return sentences.some((sentence) => /\?["”]?$/.test(sentence)) || /\b(?:if you(?:'d)? (?:like|want)|let me know|just (?:ask|say)|want me to|i can)\b/i.test(sentences.at(-1) ?? "");
 }

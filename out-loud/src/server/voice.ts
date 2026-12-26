@@ -63,14 +63,17 @@ export function createVoice(address: string) {
       form.set("model", "transcribe");
       form.set("response_format", "json");
       const answer = await reply(await fetch(`${address}/v1/audio/transcriptions`, { method: "POST", body: form, signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) }));
-      const { text } = (await answer.json()) as { text?: string };
+      // What isn't JSON may be the words themselves, and the error would quote them in the log.
+      const { text } = (await answer.json().catch(() => { throw new Error("voice sent something that isn't JSON"); })) as { text?: string };
       return (text ?? "").trim();
     },
     async speak(text: string, signal: AbortSignal): Promise<Sound> {
-      const began = performance.now();
+      // Several times what it lately took, and what may still be in front of it: past that they'd rather read.
+      const began = performance.now(), most = Math.min(12_000, 4000 + (text.length / 15) * pace * 4000);
       const answer = await reply(await fetch(`${address}/v1/audio/speech`, {
-        method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
-        body: JSON.stringify({ model: "speak", input: text, response_format: "wav" }),
+        method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(most)]),
+        // LocalAI keeps no file of an answer it streams, and requests that overlap can't get into each other's.
+        body: JSON.stringify({ model: "speak", input: text, response_format: "wav", stream: true }),
       }));
       const sound = trim(unwav(new Uint8Array(await answer.arrayBuffer())));
       pace = pace * 0.7 + 0.3 * Math.min(2, (performance.now() - began) / 1000 / Math.max(0.3, sound.pcm.length / sound.rate));

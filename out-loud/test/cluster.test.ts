@@ -20,6 +20,12 @@ test("one machine, or one app, by whatever name it's heard", () => {
   expect(tell(all, stats, "Node 3")).toStartWith("node3: processor 61%"); expect(tell(all, stats, "node-two")).toStartWith("node2: "); expect(tell(all, stats, "toaster")).toContain("Nothing here is called toaster.");
   expect(tell(all, stats, "notes")).toStartWith("notes: running, on node1."); expect(tell(all, stats, "core dns")).toStartWith("coredns: running");
 });
+test("machines go by their first name, whatever their whole one is", () => {
+  const long = (name: string) => `${name}.home.lan`, items = cluster.items.map((it: any) => it.spec?.nodeName ? { ...it, spec: { ...it.spec, nodeName: long(it.spec.nodeName) } } : it.kind === "ResourceClaim" ? { ...it, status: { allocation: { devices: { results: [{ pool: long("node2") }] } } } } : it);
+  const all = { ...stats, nodes: Object.fromEntries(Object.entries(stats.nodes).map(([name, node]) => [long(name), node])) };
+  expect(tell(shape(items), all)).toBe(tell(shape(cluster.items), stats)); expect(tell(shape(items), all, "node five")).toBe(tell(shape(cluster.items), stats, "node5")); expect(tell(shape(items), all, "node2.home.lan")).toContain("Graphics card: node2 (RTX 4070, 12 GB) used by model");
+  const twins = tell(shape([]), { nodes: { "web.one.lan": stats.nodes.node1, "web.two.lan": stats.nodes.node2, "10.0.0.7": stats.nodes.node3 } }); expect(twins).toContain("web.one.lan"); expect(twins).toContain("10.0.0.7");
+});
 test("a word for all of it is no name", () => { for (const about of ["all", "machines", "the cluster", "GPUs", "Everything", "node"]) expect(tell(shape(cluster.items), stats, about)).toStartWith("5 machines, all up."); });
 test("a close name is the shortest that fits, and never another app's trouble", () => {
   const text = tell(shape([...cluster.items, ill("homepage", "CrashLoopBackOff"), { ...ill("home-assistant", ""), status: { phase: "Running", conditions: [{ type: "Ready", status: "True" }] } }]), stats, "home assistant");
