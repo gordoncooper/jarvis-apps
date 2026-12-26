@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><title>Game Night</title>
+<defs>
+<radialGradient id="g" cx="256" cy="300" r="270" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffcf73"/><stop offset=".5" stop-color="#e0824f"/><stop offset="1" stop-color="#4c2f63"/></radialGradient>
+<linearGradient id="c" x1="0" x2="1"><stop offset="0" stop-color="#6d111c"/><stop offset=".45" stop-color="#cc352e"/><stop offset=".75" stop-color="#9a1f25"/><stop offset="1" stop-color="#b92b2a"/></linearGradient>
+<linearGradient id="d" x1="1" x2="0"><stop offset="0" stop-color="#6d111c"/><stop offset=".45" stop-color="#cc352e"/><stop offset=".75" stop-color="#9a1f25"/><stop offset="1" stop-color="#b92b2a"/></linearGradient>
+<clipPath id="r"><rect width="512" height="512" rx="108"/></clipPath>
+</defs>
+<g clip-path="url(#r)">
+<path d="M0 0h512v512H0z" fill="url(#g)"/>
+<!-- the goat, who ate the script -->
+<path d="M212 190c-10-52-46-84-98-88 34 22 52 52 58 100zM300 190c10-52 46-84 98-88-34 22-52 52-58 100z" fill="#4b2a34" stroke="#2a1420" stroke-width="8" stroke-linejoin="round"/>
+<path d="M194 222c-34-14-66-8-88 18 28 24 62 24 92 6zM318 222c34-14 66-8 88 18-28 24-62 24-92 6z" fill="#e9cfa8" stroke="#2a1420" stroke-width="8" stroke-linejoin="round"/>
+<path d="M256 164c50 0 76 26 72 72-4 42-18 62-26 100-6 28-20 42-46 42s-40-14-46-42c-8-38-22-58-26-100-4-46 22-72 72-72z" fill="#fff3d9" stroke="#2a1420" stroke-width="8"/>
+<path d="M232 376h48c4 26-6 48-24 66-18-18-28-40-24-66z" fill="#e9cfa8" stroke="#2a1420" stroke-width="8" stroke-linejoin="round"/>
+<path d="M206 234h32v11h-32zM274 234h32v11h-32z" fill="#2a1420"/><path d="M238 330l10 10M274 330l-10 10M256 344v12" stroke="#2a1420" stroke-width="8" stroke-linecap="round"/>
+<!-- a page of it -->
+<path d="M262 352l86-26 18 58-84 26z" fill="#f7e6bd" stroke="#2a1420" stroke-width="7" stroke-linejoin="round"/><path d="M296 358l44-13M301 374l48-15" stroke="#a5281f" stroke-width="7" stroke-linecap="round"/>
+<!-- the curtains, and the lights along the front -->
+<path d="M0 0h150c0 120-22 230-86 300 22 40 26 80 20 130H0z" fill="url(#c)"/><path d="M512 0H362c0 120 22 230 86 300-22 40-26 80-20 130h84z" fill="url(#d)"/>
+<path d="M0 0h512v58c-26 30-60 30-86 4-26 28-60 28-85 0-26 28-60 28-85 0-26 28-60 28-85 0-26 28-60 28-85 0C60 88 26 88 0 58z" fill="#b32a2a"/><path d="M0 58c26 30 60 30 86 4 26 28 60 28 85 0 26 28 60 28 85 0 26 28 60 28 85 0 26 28 60 28 85 0 26 26 60 26 86-4" fill="none" stroke="#ffd06a" stroke-width="10"/>
+<path d="M0 428h512v84H0z" fill="#7c4a2a"/><path d="M0 424h512v14H0z" fill="#eab063"/>
+<path d="M112 398h34v44h-34zM366 398h34v44h-34z" fill="#fff0cc"/>
+</g>
+<path d="M129 336c22 28 20 58 0 64-20-6-22-36 0-64zM383 336c22 28 20 58 0 64-20-6-22-36 0-64z" fill="#ffc044" stroke="#fff0b0" stroke-width="5"/>
+</svg>

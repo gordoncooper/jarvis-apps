@@ -1,0 +1,18 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: game-night
+spec:
+  network:
+    # https://game-night.apps.<dns suffix>: the TV's page; the phones scan its code.
+    web:
+      - service: game-night
+        port: 80
+    # Three OpenAI-compatible servers, each an extra: the storyteller (provide model llama-cpp:api),
+    # the narrator's voice (provide voice localai-voice:api) and painted scenes (provide studio
+    # localai-studio:api). With none of them the whole evening still plays.
+    needs: [model, voice, studio]
+  # The companies and their evenings, with a clean copy each hour, and the pictures painted for them.
+  volumes:
+    - name: data
+      backup: true

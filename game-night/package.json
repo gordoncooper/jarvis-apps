@@ -1,0 +1,14 @@
+{
+  "name": "game-night",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "test": "bun test ./test/",
+    "types": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/bun": "1.5.0",
+    "typescript": "5.9.3"
+  }
+}

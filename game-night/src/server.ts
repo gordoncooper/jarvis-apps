@@ -62,8 +62,8 @@ const SAFE = {
 }
 const files = new Map<string, { body: Uint8Array<ArrayBuffer>; small?: Uint8Array<ArrayBuffer>; type: string; tag: string }>()
 async function page(path: string, req: Request): Promise<Response | undefined> {
-  const file = normalize(join(web, path))
-  if (!file.startsWith(web)) return
+  const file = path === '/icon.svg' ? join(import.meta.dir, 'icon.svg') : normalize(join(web, path))
+  if (!file.startsWith(web) && path !== '/icon.svg') return
   let f = files.get(file)
   if (!f || process.env.DEV) {
     if (!existsSync(file) || !TYPES[extname(file)]) return

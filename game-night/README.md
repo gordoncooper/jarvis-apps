@@ -1,0 +1,93 @@
+# game-night
+
+A game master for the people in the room. The story is on the TV, each player's phone is in their hand, and nobody has to read any rules.
+
+You're a broke travelling theatre company, famous for one play. The goat has eaten the script, the founder went out for a lemon and never came back, and every town you stop in has a job for you that isn't acting. The TV is a toy theatre: paper scenery, candles along the front, a narrator. Your phone is the back of the scenery, where only you can look.
+
+## An evening
+
+1. Open the page on the TV and point a phone at the code. No app, no account.
+2. Everybody takes a part. There are six, so one to six can play, and three to five is best.
+3. Somebody picks one of three stories and how dark it may get. **Family** is for everybody on the sofa, **Shivers** and **Midnight** aren't.
+4. When the light is on you, your phone shows what you can do. Pick something, or make something up.
+
+| | |
+| --- | --- |
+| **The Dragon of Little Sorrow** | A village has sent for heroes. It has got you. |
+| **The House Is Full Tonight** | A shut theatre, one night's work, very good money. The audience has been waiting. |
+| **The Duchess Has a Cold** | Somebody has to be the Duchess at dinner, or there'll be a war by the cheese. |
+
+**How long it takes:** 40 to 50 minutes of story and dice, measured on scripted players who choose in twelve seconds and never chat. A real sofa argues, laughs and fetches things, so count on an hour or a bit more. It doesn't pad itself out to fill an evening.
+
+**Stop whenever you like.** Every tap is saved. Open the page weeks later, on the same TV or another, and it says where you were and carries on. People may come late, leave, or lose their phone; the part keeps.
+
+## Example env entry
+
+```yaml
+apps:
+  game-night:
+    version: v0.1.0
+    grants:
+      - provide model llama-cpp:api
+      - provide voice localai-voice:api
+      - provide studio localai-studio:api
+```
+
+Where Switchboard runs, make the first one `provide model switchboard:chat`: people are waiting for the answer.
+
+| Need | What answers it | Without it |
+| --- | --- | --- |
+| `model` | An OpenAI-compatible chat server. The model is the first one its `/v1/models` lists | Your own ideas still work, told in lines written for them |
+| `voice` | An OpenAI-compatible speech server with a model named `speak` that returns WAV | The narrator's words are on the screen, which they are anyway |
+| `studio` | An OpenAI-compatible image server with a model named `picture` | Every scene is cut from paper by the page itself |
+
+It works with none of the three. It asks for no internet.
+
+## The story is code; the model only tells
+
+The adventures are written, and the code holds everything that has to be right: names, things, hearts, who's dead, what's secret, what a roll means. The model is asked for what only this table could have: what comes of somebody's own idea, how they go about it, one odd extra choice, and what each of you is remembered for.
+
+| | |
+| --- | --- |
+| Requests | One at a time, 9 to 20 in an evening |
+| Prompts | About 500 to 900 tokens, and answers up to 260 (330 for the last) |
+| What it's told | Only what the players know. No secret and no twist, so it can't give one away |
+| What it answers | JSON to a schema, read a sentence at a time. A sentence that brings in a stranger, hands something out, kills somebody or talks about the rules is left out |
+| When it's slow | The narrator reads what has come so far, and shadow puppets fill the gap |
+| When it's down, or talks nonsense | After 14 to 20 seconds the written lines are used, and the evening goes on |
+
+## What it keeps
+
+One SQLite file on the volume `data`: every company, and the evening it's in the middle of. A clean copy is made beside it each hour, keeping three, and a damaged file is replaced by the newest good one. Pictures the studio painted are kept too, so a second evening has them from the start.
+
+## Limits
+
+- **No login.** Anybody on the LAN who opens the page can join a table by its four letters.
+- **A need the env provides from a LAN address isn't seen.** Core gives the app no address for one yet, so the app goes without.
+- **The TV's page is written for browsers back to Chrome 60** (2017). Nobody has tried it on a set that old. A laptop on the HDMI cable does as well.
+- **A TV wants one click before it makes a sound.** That's the browser's rule. It says so in a corner until then.
+- **On plain HTTP a phone may go to sleep** during the show. It comes back to the same screen.
+- **English only.**
+
+`/?source=sample` plays a whole evening by itself, on a TV alone; `/phone?source=sample` puts one of its phones in your hand.
+
+## Developing
+
+`src/` ships as it is: no build step and no packages. After a change, run `ci/pack game-night` from the repository's root and commit what it writes.
+
+- `src/adventures/`: the three stories, one file each. `src/game/types.ts` says what an adventure is.
+- `src/game/`: the rules and the evening, with no I/O. `views.ts` is the only way anything reaches a screen, and lists what each may see.
+- `src/story/`: what the model is asked, and what of its answer may be heard.
+- `src/io/`: tables, saved games, and the three servers behind it. `src/server.ts` puts it together.
+- `src/web/table/` is the TV, in the JavaScript an old set can read. `src/web/phone/` is the phone. `src/web/scenes/` holds the 26 scenes, and `src/web/kit/` the paper they're cut from.
+
+```sh
+cd game-night && npm install && npm run types
+bun test ./test/                                # rules, secrets, whole evenings, and one over real sockets
+bun test/check.ts dragon                        # an adventure, held to its format
+bun test/standin.ts &                           # plays the model, the voice and the studio
+MODEL=localhost:9090 VOICE=localhost:9090 STUDIO=localhost:9090 DEV=1 bun src/server.ts
+node test/browser.mjs /tmp/shots house          # a TV and four phones, in real browsers; needs Playwright
+```
+
+The typefaces are [Besley](https://github.com/indestructible-type/Besley) and [Libre Caslon Condensed](https://github.com/ertekinno/libre-caslon-condensed), under the SIL Open Font License (`src/web/fonts/OFL.txt`).
