@@ -1,0 +1,15 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: out-loud
+spec:
+  network:
+    # https://out-loud.apps.<dns suffix>. A browser gives a page its microphone over HTTPS only.
+    web:
+      - service: out-loud
+        port: 80
+    # model: an OpenAI-compatible chat server. voice: speech to text and text to speech, under the model names
+    # `transcribe` and `speak`. cluster: core's cluster-read, an extra: with it, Jarvis can say how the machines are.
+    needs: [model, voice, cluster]
+  # Nothing said is kept.
+  volumes: []

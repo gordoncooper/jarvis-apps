@@ -1,0 +1,93 @@
+// A browser with someone in the room: their recorded speech is its microphone, its speaker can leak back into it, and
+// both are measured on one clock.
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+export const APP = new URL('../..', import.meta.url).pathname, BUN = process.env.BUN ?? 'bun';
+export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export async function home({ needs = ['MODEL', 'VOICE', 'CLUSTER'], port = 8100 } = {}) {
+  const run = (file, env) => spawn(BUN, [APP + file], { env: { ...process.env, ...env }, stdio: ['ignore', 'inherit', 'inherit'] });
+  const at = port + 1, standin = run('test/standin.ts', { PORT: at });
+  const where = { MODEL: `model.localhost:${at}`, VOICE: `voice.localhost:${at}`, CLUSTER: `127.0.0.1:${at}` };
+  let app;
+  const up = async url => { for (let i = 0; i < 100; i++) { try { if ((await fetch(url)).ok) return; } catch { /* not yet */ } await sleep(50); } throw new Error(`${url} never came up`); };
+  const start = async () => { app = run('src/server.ts', { PORT: port, ...Object.fromEntries(Object.entries(where).map(([name, value]) => [name, needs.includes(name) ? value : `${name.toLowerCase()}.invalid`])) }); await up(`http://127.0.0.1:${port}/healthz`); };
+  await up(`http://127.0.0.1:${at}/health`); await start();
+  const ask = async (path, body) => { const answer = await fetch(`http://127.0.0.1:${at}${path}`, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }); return path === '/log' ? answer.json() : null; };
+  return {
+    url: `http://localhost:${port}/`, pace: paces => ask('/pace', paces), says: (...list) => ask('/say', list), knows: names => ask('/knows', names), log: () => ask('/log'),
+    stop: () => { app.kill(); }, start, close() { app.kill(); standin.kill(); },
+  };
+}
+
+const clip = name => readFileSync(`${APP}test/clips/${name}.wav`).toString('base64');
+
+// Runs in the page before anything of its own: one clock, the person, the speaker, and the leak between them.
+function room({ leak, mic }) {
+  const Real = window.AudioContext, room = window.room = { mic: [], out: [], voice: [], gain: leak, clips: {} };
+  window.AudioContext = class extends Real {
+    constructor(options) {
+      super(options);
+      const real = this.destination, speaker = this.createGain(), listen = this.createAnalyser(); listen.fftSize = 1024; speaker.connect(real); speaker.connect(listen);
+      room.audio = this; room.speaker = speaker; room.person = this.createGain(); room.sent = this.createMediaStreamDestination(); room.person.connect(room.sent);
+      const noise = super.createBufferSource(), hiss = this.createBuffer(1, this.sampleRate, this.sampleRate); hiss.getChannelData(0).forEach((_, i, all) => { all[i] = (Math.random() - 0.5) * 0.004; }); noise.buffer = hiss; noise.loop = true; noise.connect(room.sent); noise.start();
+      const delay = this.createDelay(1), wall = this.createBiquadFilter(), back = room.back = this.createGain(); delay.delayTime.value = 0.09; wall.frequency.value = 3000; back.gain.value = leak; speaker.connect(delay).connect(wall).connect(back).connect(room.sent);
+      const heard = this.createAnalyser(); heard.fftSize = 1024; room.person.connect(heard);
+      const wave = new Float32Array(1024), loud = node => { node.getFloatTimeDomainData(wave); let sum = 0; for (const x of wave.subarray(512)) sum += x * x; return Math.sqrt(sum / 512); };
+      setInterval(() => { const t = performance.now(); room.mic.push([t, loud(heard)]); room.out.push([t, loud(listen)]); }, 5);
+      Object.defineProperty(this, 'destination', { get: () => speaker });
+    }
+    // When Jarvis's voice starts, which the tap that fills a wait isn't.
+    createBufferSource() {
+      const sound = super.createBufferSource(), start = sound.start.bind(sound);
+      sound.start = (when = 0, ...more) => { if (!sound.theirs) room.voice.push(performance.now() + Math.max(0, when - this.currentTime) * 1000); start(when, ...more); };
+      return sound;
+    }
+  };
+  // `fall`: so much softer after its first three seconds, in dB.
+  room.say = (name, fall = 0) => new Promise(async done => {
+    room.clips[name] ??= await room.audio.decodeAudioData(Uint8Array.from(atob(room.data[name]), x => x.charCodeAt(0)).buffer);
+    const sound = room.audio.createBufferSource(); sound.buffer = room.clips[name]; sound.theirs = true; const voice = room.audio.createGain(); voice.gain.setTargetAtTime(10 ** (-fall / 20), room.audio.currentTime + 3, 0.2); sound.connect(voice).connect(room.person); sound.onended = () => done(performance.now()); sound.start();
+  });
+  // A television, going round with this much quiet between its sentences, until it's off.
+  room.tv = async (names, gap, gain = 1) => {
+    const set = room.set = room.audio.createGain(); set.gain.value = gain; set.connect(room.person);
+    for (let n = 0; room.set === set; n++) await new Promise(async done => {
+      const name = names[n % names.length], sound = room.audio.createBufferSource(); sound.theirs = true;
+      sound.buffer = room.clips[name] ??= await room.audio.decodeAudioData(Uint8Array.from(atob(room.data[name]), x => x.charCodeAt(0)).buffer);
+      sound.connect(set); sound.onended = () => setTimeout(done, gap); sound.start();
+    });
+  };
+  // A cough: two bursts of noise with a little voice in them. Not one the detector takes for speech, so also a worse one, a growl.
+  room.noise = (ms, voiced) => { const { audio } = room, n = audio.sampleRate * ms / 1000, buffer = audio.createBuffer(1, n, audio.sampleRate), data = buffer.getChannelData(0); let y = 0; for (let i = 0; i < n; i++) { const t = i / audio.sampleRate; y += 0.3 * (Math.random() * 2 - 1 - y); data[i] = (y + (voiced ? 0.5 * Math.sign(Math.sin(2 * Math.PI * 140 * t)) * (1 + Math.sin(2 * Math.PI * 700 * t)) : 0)) * 0.5 * Math.exp(-t * 6); } const sound = audio.createBufferSource(); sound.buffer = buffer; sound.theirs = true; sound.connect(room.person); sound.start(); };
+  navigator.mediaDevices.getUserMedia = async () => { if (!mic) throw new DOMException('Permission denied', 'NotAllowedError'); return room.stream = room.sent.stream.clone(); };
+}
+
+export async function visit(browser, url, { leak = 0, mic = true, clips = [], viewport = { width: 800, height: 1280 }, query = '?timings', ...context } = {}) {
+  const page = await (await browser.newContext({ viewport, ...context })).newPage(), complaints = [];
+  page.on('pageerror', error => complaints.push(error.message)); page.on('console', message => { if (['error', 'warning'].includes(message.type()) && !/GL Driver/.test(message.text())) complaints.push(message.text()); });
+  page.setDefaultTimeout(20_000);
+  if (!query.includes('sample')) { await page.addInitScript(room, { leak, mic }); await page.addInitScript(data => { window.room.data = data; }, Object.fromEntries(clips.map(name => [name, clip(name)]))); }
+  await page.goto(url + query);
+  const it = {
+    page, complaints,
+    start: async () => { await page.click('#touch'); await page.waitForFunction(() => window.jarvis?.talk?.log.length); },
+    now: () => page.evaluate(() => { const { state, asleep, mode, floor } = jarvis.talk.now; return { state, asleep, mode, floor }; }),
+    log: () => page.evaluate(() => jarvis.talk.log.map(({ asked, answer }) => [asked, answer])),
+    state: (state, timeout) => page.waitForFunction(state => jarvis.talk?.now.state === state, state, { timeout, polling: 20 }),
+    quiet: async () => { await page.waitForFunction(() => jarvis.talk.now.floor === 'free' && !jarvis.talk.said && ['ready', 'asleep', 'trouble'].includes(jarvis.talk.now.state), null, { polling: 30 }); },
+    say: (name, fall) => page.evaluate(([name, fall]) => room.say(name, fall), [name, fall]),
+    tv: (gap, gain) => page.evaluate(([gap, gain]) => { void room.tv(['tv-rain', 'tv-letter', 'tv-football'], gap, gain); }, [gap, gain]), tvOff: () => page.evaluate(() => { room.set?.disconnect(); room.set = null; }),
+    talks: async () => { await page.waitForFunction(() => jarvis.talk.now.state === 'speaking', null, { polling: 10 }); },
+    // When the first sound louder than `least` came out after t.
+    out: async (t, least = 0.01) => (await page.waitForFunction(([t, least]) => room.out.find(([at, loud]) => at > t && loud > least)?.[0], [t, least], { polling: 20 })).jsonValue(),
+    voice: async (t, timeout) => (await page.waitForFunction(t => room.voice.find(at => at > t), t, { polling: 20, timeout })).jsonValue(),
+    outs: () => page.evaluate(() => room.out), mics: () => page.evaluate(() => room.mic),
+    close: () => page.context().close(),
+  };
+  return it;
+}
+export const launch = () => chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=document-user-activation-required', '--use-fake-ui-for-media-stream'] });
