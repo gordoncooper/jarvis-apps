@@ -247,9 +247,11 @@ kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-localai-studio exec deploy
 - **After the first start it downloads nothing** until you change a model or move `version`, so you can take the grant `internet` away between those. A volume made again on another node needs it too.
 - **Only the API answers.** LocalAI's web page, settings, galleries, add-ons, chats and knowledge base are off, and its models are read-only, which it warns about in its log.
 - **Let in only apps you trust.** One can stop a model, or have this server send requests for it.
-- **What was said or drawn is soon gone.** Any app you let in could fetch it until then:
-  - An answer in sound or pictures is a file for about an hour, unless speech is streamed. `/v1/responses` remembers an exchange as long.
-  - A picture's prompt, or a text sent to `/v1/completions`, stays in a log until the pod is replaced. So does a recording cut off by a crash, or a picture nobody waited for, on its disk.
+- **It keeps some of what passes through, for a while:**
+  - For about an hour, a file of each answer in sound or pictures (not of speech with `stream: true`), and each `/v1/responses` exchange.
+  - Until the pod is replaced, the prompt of a picture or of `/v1/completions`, in a log. Also a recording it was reading when it crashed, and a picture whose caller hung up.
+
+  Any app you let in could fetch the answers and the log.
 
 ## How fast it is on a CPU
 
@@ -264,4 +266,4 @@ The small entry, on two cores of a busy one-node test env, measured from another
 | `embeddings`, a question, or 200 words | 0.1 s, or 1.3 s |
 | A restart, until Ready | 33 s |
 
-It uses 2.8 GiB of memory at rest, and 4.4 GiB after a long session.
+It uses 2.9 GiB of memory at rest, and up to 4.8 GiB after a long session.
