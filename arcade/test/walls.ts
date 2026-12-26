@@ -91,10 +91,11 @@ const [cmd, ...args] = process.argv.slice(2);
 if (!cmd) {
   console.log(`open http://localhost:${PORT}/`);
 }
-const browser = cmd ? Bun.spawn([cmd, ...args, `http://localhost:${PORT}/`], { stdout: "ignore", stderr: "ignore" }) : null;
+// In a group of its own, since what Firefox starts outlives what was started here.
+const browser = cmd ? Bun.spawn([cmd, ...args, `http://localhost:${PORT}/`], { stdout: "ignore", stderr: "ignore", detached: true }) : null;
 const r = await Promise.race([done.promise, Bun.sleep(150_000).then(() => null)]);
 await Bun.sleep(1500);
-browser?.kill();
+if (browser) process.kill(-browser.pid);
 if (!r) {
   console.log("the browser never reported back");
   process.exit(2);

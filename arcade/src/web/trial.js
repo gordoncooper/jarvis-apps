@@ -33,10 +33,8 @@ export async function tryOut(job, { peek = (p) => p.pic.close() } = {}) {
       };
       const bad = (kind, message) => end({ ok: false, problems: [{ kind, message }] });
       const watch = setInterval(() => {
-          if (Date.now() - heard > 12_000)
-            bad('stuck', heard === start ? 'The game never started.' : 'The game stopped answering: a loop never ends.');
-        }, 1000),
-        start = heard;
+        if (Date.now() - heard > 12_000) bad('stuck', 'The game stopped answering: something in it never ends.');
+      }, 1000);
       const game = open(box, `/play/try/${job.id}`, {
         mode: 'trial',
         muted: true,
