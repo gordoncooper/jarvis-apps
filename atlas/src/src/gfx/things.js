@@ -6,7 +6,7 @@
 // with eased, staggered flights; nothing costs CPU while they rest.
 //
 //   const T = createThings(parent);
-//   T.set(items)                     items: [{ id, t, color, h, w, d }] (t: pod, svc, lbsvc, svch, gw, rt, svclb, app, cert, flux, deck, pin, token)
+//   T.set(items)                     items: [{ id, t, color, h, w, d }] (t: pod, svc, lbsvc, svch, gw, rt, svclb, app, cert, flux, vol, deck, pin, token)
 //   T.go(id, { x, y, z, s, w, d }, { delay, dur, arc })     where it should be, and how to get there
 //   T.color(id, hex), T.dim(setOrNull), T.pos(id), T.pick(raycaster), T.update(dt)
 import * as THREE from 'three';
@@ -58,6 +58,8 @@ const SHAPES = () => ({
   shield: { geo: shieldGeo(), mat: solid(0.45) },
   cube: { geo: new RoundedBoxGeometry(0.7, 0.45, 0.7, 2, 0.08), mat: solid(0.45) },
   orbit: { geo: new THREE.TorusGeometry(0.56, 0.025, 6, 48).rotateX(1.15), mat: glowMat(1.6, 0.9), glow: 1 },
+  drum: { geo: new THREE.CylinderGeometry(0.4, 0.4, 0.56, 32), mat: solid(0.28) },
+  drumRim: { geo: rotX(new THREE.TorusGeometry(0.405, 0.022, 6, 40)), mat: glowMat(1.4, 0.7), glow: 1 },
   pin: { geo: new THREE.CylinderGeometry(0.14, 0.14, 0.55, 12), mat: solid(0.5) },
   token: { geo: new THREE.CylinderGeometry(0.26, 0.26, 0.12, 6), mat: solid(0.5) },
   deck: { geo: new RoundedBoxGeometry(1, 1, 1, 2, 0.04), mat: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.3, envMapIntensity: 0.12, emissive: 0x060b14 }) },
@@ -77,6 +79,7 @@ const KINDS = {
   app: [['crystal', () => M4()], ['crystalWire', () => M4()]],
   cert: [['shield', () => M4()]],
   flux: [['cube', () => M4()], ['orbit', () => M4()]],
+  vol: [['drum', () => M4()], ['drumRim', () => M4().makeTranslation(0, 0.27, 0)], ['drumRim', () => M4()], ['drumRim', () => M4().makeTranslation(0, -0.27, 0)]],
   pin: [['pin', () => M4()]],
   token: [['token', () => M4()]],
   deck: [['deck', (it) => M4().makeScale(it.w, 0.24, it.d), 0.16],
