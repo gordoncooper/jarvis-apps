@@ -70,7 +70,8 @@ export function castOf(game) {
       codeOf(game.id)
         .then((code) => {
           const told = readCode(code),
-            found = { cast: byImportance(told.cast, game.title).slice(0, 6), backdrop: told.backdrop };
+            known = told.cast.filter(has), // what a game drew itself can't be painted here, so it goes only where nobody else can
+            found = { cast: byImportance(known.length ? known : told.cast.slice(0, 1), game.title).slice(0, 6), backdrop: told.backdrop };
           if (!game.house) {
             const all = Object.entries({ ...notes, [key]: found }).slice(-240);
             notes = Object.fromEntries(all);

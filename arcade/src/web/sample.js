@@ -18,11 +18,10 @@ const FAMILY = [
     title: 'Goat on Lava Moons',
     how: 'The moons melt while you stand on them.',
     maker: 'Mia',
-    parent: '~',
     colors: 'lava',
     controls: 'tap',
     view: 'tall',
-    backdrop: 'volcano',
+    backdrop: 'cave',
     cast: ['goat', 'lava', 'star'],
     ago: 0.1,
   },
@@ -44,6 +43,7 @@ const FAMILY = [
   },
   {
     title: 'Otter Post',
+    parent: 'night-post',
     how: 'Carry the letters up before the tide comes in.',
     maker: 'Leo',
     colors: 'ocean',
@@ -119,26 +119,27 @@ const STANDBY = [
   },
 ];
 const SCORES = {
-  0: [
+  'frog-choir': [
+    ['Ana', 21400],
+    ['Mia', 18950],
+    ['Leo', 9720],
+    ['Grandpa Joe', 1310],
+  ],
+  'moth-season': [
+    ['Grandpa Joe', 6310],
+    ['Mia', 4290],
+  ],
+  'mouse-overboard': [
+    ['Leo', 1204],
+    ['Ana', 1120],
+    ['Mia', 868],
+  ],
+  'night-post': [
     ['Mia', 1840],
     ['Leo', 1622],
-    ['Grandpa Joe', 1310],
     ['Ana', 990],
   ],
-  1: [
-    ['Grandpa Joe', 312],
-    ['Mia', 290],
-  ],
-  2: [
-    ['Leo', 9250],
-    ['Ana', 7120],
-    ['Mia', 6800],
-  ],
-  3: [['Mia', 77]],
-  4: [
-    ['Leo', 4100],
-    ['Grandpa Joe', 3900],
-  ],
+  rattlepan: [['Mia', 31250]],
 };
 
 const games = [],
@@ -179,7 +180,7 @@ const open = () =>
         id,
         run: lend(f.view),
         colors: palettes[colors],
-        parent: parent ? house[0].id : null,
+        parent: house.some((h) => h.id === parent) ? parent : null,
         request: g.how,
         made: began - ago * DAY,
         plays: 3,
@@ -194,12 +195,12 @@ const open = () =>
           board.map(([name, score]) => ({ name, score, at: began - DAY })),
         );
     });
-    house.forEach((g, i) => {
+    house.forEach((g) => {
       games.push({ ...g, top: undefined });
-      if (SCORES[i])
+      if (SCORES[g.id])
         boards.set(
           g.id,
-          SCORES[i].map(([name, score]) => ({ name, score, at: began - DAY })),
+          SCORES[g.id].map(([name, score]) => ({ name, score, at: began - DAY })),
         );
     });
     const freeze = query.get('build');

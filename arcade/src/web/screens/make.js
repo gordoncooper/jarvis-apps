@@ -156,7 +156,7 @@ export const order = {
               placeholder="${g ? 'the moons are cheese, and mice are eating them' : 'a goat that jumps between moons'}"></textarea></label>
             <ul class="tags">${some(g ? CHANGES : IDEAS, 3).map((t) => html`<li><button type="button"
             data-idea="${t}"><span>${t}</span></button></li>`)}</ul>
-            ${askName('Whose game is it?')}
+            ${askName('Whose game is it?', { ok: false })}
             <div class="send"><button class="btn big" type="submit" name="go">Build it</button><p class="when" role="status"></p></div></div>
           ${
             g

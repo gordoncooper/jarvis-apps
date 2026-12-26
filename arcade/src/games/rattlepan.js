@@ -1,7 +1,7 @@
 // It shows a board made with grid(): tapping a cell, its neighbours, and a chain reaction that unrolls with after().
 game({
   title: 'Rattlepan',
-  how: 'Tap to warm a kernel. A red one pops, and so does every red one it touches. Let none burn!',
+  how: 'Tap corn to warm it. Tap a red one, and all the reds it touches pop.',
   view: 'tall',
   controls: 'point',
   colors: 'kitchen',

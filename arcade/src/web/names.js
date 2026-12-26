@@ -5,7 +5,8 @@ import { html, raw } from './dom.js';
 
 const known = () => [...new Set([me.name, ...state.names].filter(Boolean))].slice(0, 7);
 
-export function askName(question, { chosen = me.name } = {}) {
+/** ok: a button of its own, for where the name is all that's asked. */
+export function askName(question, { chosen = me.name, ok = true } = {}) {
   const all = known(),
     only = !all.length;
   return html`<fieldset class="who"><legend>${question}</legend>${
@@ -16,7 +17,7 @@ export function askName(question, { chosen = me.name } = {}) {
   }
     <div class="new-name"${only ? '' : raw(' hidden')}><input name="newname" maxlength="16" autocomplete="off" autocapitalize="words"
     enterkeyhint="done"
-      placeholder="Your name" aria-label="Your name"><button class="btn ply" type="submit">OK</button></div></fieldset>`;
+      placeholder="Your name" aria-label="Your name">${ok && html`<button class="btn ply" type="submit">OK</button>`}</div></fieldset>`;
 }
 /** Calls done(name) as soon as there is one; with now: false it only opens the box for a new name. */
 export function hearName(form, done, { now = true } = {}) {
