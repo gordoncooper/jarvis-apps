@@ -33,7 +33,7 @@ export function createEye() {
       // from thumbnail pixels to the picture's
       const by = [d[0], d[1], k * (d[2] + 0.5) - 0.5 * k * (d[0] + d[1]), d[3], d[4], k * (d[5] + 0.5) - 0.5 * k * (d[3] + d[4]), 0, 0, 1];
       const win = tracker.plan(W, H, by, d !== STILL), t1 = performance.now(), cells = win.map((w) => patch(l, W, H, w)), t2 = performance.now();
-      tracker.track((i) => cells[i], dt);
+      tracker.track((i) => cells[i], dt, (ps) => { const c = ps.map((w) => patch(l, W, H, w)); return (i) => c[i]; });
       ms += performance.now() - t0 - (t2 - t1); n++;
       return tracker.list();
     },

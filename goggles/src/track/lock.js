@@ -4,7 +4,7 @@
 // pattern with the picture, so it is good to a few hundredths of a pixel, and it goes on working when the code is too
 // small, too blurred or too slanted to read. It is least squares on brightness (Lucas and Kanade, with the template's own
 // gradients): the picture is the pattern, blurred, times a contrast, plus a light that may slope.
-import { inverse, jacobian, mul } from './homography.js';
+import { apply, inverse, jacobian, mul } from './homography.js';
 
 const erf = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x < 0 ? -y : y; };
 const NP = 14;            // eight for the plane, six for the light
@@ -98,6 +98,29 @@ export function search(p, img, H, reach) {
     if (score > best.score) best = { score, dx, dy };
   }
   return { H: mul([1, 0, best.dx, 0, 1, best.dy, 0, 0, 1], H), score: best.score };
+}
+
+/** The same from further off: the place up to `reach` codes away that agrees best. Whole modules on half the probes first. */
+export function scan(p, img, H, reach = 1.1) {
+  const [a, b, c, d] = jacobian(H).map((v) => v / p.half), R = Math.round(reach * p.n), q = p.probe, m = Math.floor(q.length / 6), X = new Float64Array(m), Y = new Float64Array(m), T = new Float64Array(m), { data, w, x0, y0, x1, y1 } = img;
+  let t = 0, tt = 0;
+  for (let i = 0; i < m; i++) { const [x, y] = apply(H, q[i * 6], q[i * 6 + 1]); X[i] = x + 0.5; Y[i] = y + 0.5; T[i] = q[i * 6 + 2]; t += T[i]; tt += T[i] ** 2; }
+  const best = [];
+  for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) {
+    const dx = a * u + b * v, dy = c * u + d * v;
+    if (!(X[0] + dx > x0 && Y[0] + dy > y0 && X[m - 1] + dx < x1 && Y[m - 1] + dy < y1)) continue;
+    let s = 0, ss = 0, st = 0, n = 0;
+    for (let i = 0; i < m; i++) { const x = X[i] + dx, y = Y[i] + dy; if (!(x >= x0 && y >= y0 && x <= x1 && y <= y1)) continue; const g = data[(y | 0) * w + (x | 0)]; n++; s += g; ss += g * g; st += g * T[i]; }
+    const vs = ss - (s * s) / n, score = n < m || vs < n * 60 ? 0 : (st - (s * t) / n) / Math.sqrt(vs * (tt - (t * t) / n));
+    if (best.length < 6 || score > best[best.length - 1].score) {
+      const near = best.findIndex((o) => Math.abs(o.u - u) < 3 && Math.abs(o.v - v) < 3);
+      if (near >= 0) { if (best[near].score >= score) continue; best.splice(near, 1); }
+      best.push({ score, u, v, dx, dy });
+      best.sort((x, y) => y.score - x.score);
+      if (best.length > 6) best.pop();
+    }
+  }
+  return best.map((o) => search(p, img, mul([1, 0, o.dx, 0, 1, o.dy, 0, 0, 1], H), 1)).reduce((x, y) => (y.score > x.score ? y : x), { H, score: 0 });
 }
 
 /**

@@ -27,7 +27,7 @@ export function createWatcher(eye, { onError } = {}) {
       const thumb = eye.look([]).thumb, p = pyramid(thumb), same = last && last[0].w === thumb.w && last[0].h === thumb.h, d = same ? drift(last, p) : [1, 0, 0, 0, 1, 0, 0, 0, 1], sx = W / thumb.w, sy = H / thumb.h;
       last = p;
       const by = mul([sx, 0, sx / 2, 0, sy, sy / 2, 0, 0, 1], mul(d, [1 / sx, 0, -0.5, 0, 1 / sy, -0.5, 0, 0, 1])), patches = tracker.plan(W, H, by, d !== STILL);
-      if (patches.length) { const seen = eye.look(patches); tracker.track(seen.cell, dt); }
+      if (patches.length) { const seen = eye.look(patches); tracker.track(seen.cell, dt, (more) => eye.look(more).cell); }
       const list = tracker.list(), any = list.some((t) => t.state === 'held'), lost = any && !held, got = eye.done();
       held = any;
       if (list.length || some == null) some = now;

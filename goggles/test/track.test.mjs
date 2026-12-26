@@ -99,7 +99,7 @@ test('a code across the room is read, small as it is there', async () => {
 
 /** A tracker that has seen `names` from `cam`, and a way to show it more. */
 function follow(names, cam, o = {}) {
-  const surf = room(names, { size: 0.119, ...o }), eye = createEye(), tags = surf.filter((s) => s.kind === 'tag'), look = (c, more) => eye.see(more?.l || see(surf, c, more), W, H, 1 / 30);
+  const surf = room(names, { size: 0.119, ...o }), eye = createEye(), tags = surf.filter((s) => s.kind === 'tag'), look = (c, more) => eye.see(more?.l || see(surf, c, more), W, H, more?.dt || 1 / 30);
   const read = (list = tags, c = cam) => eye.tracker.found(list.map((t) => ({ text: t.text, n: t.n, dark: t.bits, corners: where(t, c) })), eye.tracker.frame);
   look(cam); read(); look(cam);
   return { eye, tags, look, read, tracker: eye.tracker };
@@ -141,15 +141,42 @@ test('it stays 0.7 s and is gone after 1.3 s', () => {
   assert.ok(alpha[19] > 0.98 && alpha[24] < 0.95 && alpha[24] > 0.7 && alpha[41] === 0, [19, 24, 41].map((i) => alpha[i]).join());
 });
 
-test('a lamp whose code is lost in a swing goes before it can stand on the next machine', () => {
-  const { look } = follow(['node1'], from({})), bare = room(['node1']).filter((s) => s.kind !== 'tag'), size = 0.119 / 1.6;
-  let far = 0, left = 1;
-  for (let i = 1; i <= 8 && left > 0; i++) { const cam = from({ off: [0.03 * i, 0] }); far = (0.03 * i) / size; left = look(cam, { l: see(bare, cam, { seed: i }) })[0]?.alpha ?? 0; if (far < 0.9) assert.equal(left, 1); }
-  assert.ok(far < 2.9 && left === 0, `${far.toFixed(1)} widths away it is still there`);
-  // and where the pictures have nothing in common, nothing says where it went
-  const again = follow(['node1'], from({})), dots = (k) => Uint8Array.from({ length: W * H }, (_, i) => ((((i % W) >> 5) * 7 + ((i / W) >> 5) * 13 + k * 31) % 11) * 23);
-  for (let k = 1; k <= 3; k++) again.look(null, { l: dots(k * k) });
-  assert.deepEqual(again.tracker.list(), []);
+test('a lamp nobody can place goes at once where it could stand on the next machine, and stays where it could not', () => {
+  const bare = room(['node1']).filter((s) => s.kind !== 'tag'), left = (dt, step) => {
+    const { look } = follow(['node1'], from({}));
+    look(from({}), { dt });
+    return [1, 2, 3].map((i) => { const cam = from({ off: [step * i, 0] }); return +(look(cam, { l: see(bare, cam, { seed: i }), dt })[0]?.alpha ?? 0).toFixed(2); });
+  };
+  assert.deepEqual(left(1 / 30, 0.004), [1, 1, 1], 'no hand gets a machine further in a thirtieth of a second');
+  assert.deepEqual(left(1 / 9, 0.004), [0, 0, 0], 'in a ninth one can');
+  // and where two pictures have nothing in common, nothing says where it went
+  const { look } = follow(['node1'], from({})), dots = (k) => Uint8Array.from({ length: W * H }, (_, i) => ((((i % W) >> 5) * 7 + ((i / W) >> 5) * 13 + k * 31) % 11) * 23);
+  assert.deepEqual(look(null, { l: dots(4), dt: 1 / 15 }), []);
+});
+
+/** A plain wall with six small boxes close together, all looking alike but for their codes. */
+function row() {
+  const surf = room(['node1', 'node2', 'node3', 'node4', 'node5', 'node6'], { size: 0.09, gap: 0.16 }).filter((s) => !(s.kind === 'plate' && s.w === 0.25)), tags = surf.filter((s) => s.kind === 'tag'), eye = createEye();
+  surf[0].at = () => [0.36, 0.35, 0.33];
+  eye.tracker.know(tags.map((t) => ({ text: t.text, n: t.n, dark: t.bits })));
+  const cam = (x) => lookAt([x, 0, 0], { dist: 1, f: F * 0.75 }), read = (x, at) => eye.tracker.found(tags.map((t) => ({ text: t.text, n: t.n, dark: t.bits, corners: where(t, cam(x)) })).filter((f) => f.corners.every(([u]) => u > 0 && u < W)), at);
+  /** Each lamp that is up, and the machine whose code is nearest to it. */
+  const look = (x, seed, blur = 0) => eye.see(see(surf, blur ? [-1, -0.5, 0, 0.5, 1].map((k) => cam(x + (k * blur) / 2)) : cam(x), { seed }), W, H, 1 / 9).map((o) => { const d = (t) => dist2([o.x, o.y], project(cam(x), W, H, t.c)); return [o.key.slice(-5), tags.reduce((a, b) => (d(b) < d(a) ? b : a)).name, o.state]; });
+  return { eye, look, read };
+}
+
+test('a hand that sweeps on by a machine or two: no lamp on the wrong one, and the right ones at once', () => {
+  for (const boxes of [1, 2]) for (const late of [true, false]) {
+    const { eye, look, read } = row(), a = -0.16, b = a + boxes * 0.16;
+    look(a, 1);
+    if (!late) { read(a, eye.tracker.frame); look(a, 2); }
+    const at = eye.tracker.frame, all = [look((a + b) / 2, 3, 0.02), look(b, 4)];
+    read(a, at);                                             // what the reader made of the first picture comes only now
+    for (let i = 5; i < 10; i++) all.push(look(b, i));
+    for (const l of all.flat()) assert.equal(l[0], l[1], `${boxes} on, ${late ? 'read late' : 'followed'}: ${l}`);
+    if (!late) assert.ok(all[1].some((l) => l[2] === 'locked'), 'in the first sharp picture');
+    assert.ok(all.at(-1).some((l) => l[2] === 'locked'));
+  }
 });
 
 test('a code with a hand on it goes with its neighbour, not with the wall behind them', () => {
@@ -166,8 +193,8 @@ test('a code with a hand on it goes with its neighbour, not with the wall behind
 test("a neighbour's code is not taken for this one, though nine squares in ten are the same", () => {
   const cam = from({ yaw: 40 }), { look, tracker } = follow(['node4'], cam), names = ['node1', 'node2', 'node3', 'node4'];
   tracker.know(names.map((n) => tag(`https://goggles.apps.home.lan/#node=${n}`, 1, [0, 0, 0])).map((t) => ({ text: t.text, n: t.n, dark: t.bits })));
-  for (let i = 0; i <= names.length; i++) look(cam, { l: see(room(['node2'], { size: 0.119 }), cam, { seed: i }) });
-  assert.deepEqual(tracker.list().map((o) => o.state).filter((v) => v === 'locked'), []);
+  look(cam, { l: see(room(['node2'], { size: 0.119 }), cam, { seed: 1 }) });
+  assert.deepEqual(tracker.list().map((o) => [o.key.slice(-5), o.state]), [['node2', 'locked']], 'it is taken for what it is');
 });
 
 test('one code hanging twice keeps its lamp where it stands', () => {
