@@ -28,7 +28,7 @@ import { esc, clamp } from '../core/util.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const COL = { teal: 0x4fd8ff, mint: 0x3fe0b0, yel: 0xffc233, org: 0xff8a1f, red: 0xff4d5e, blue: 0x8f9bff, deep: 0x5c8dff, light: 0xdde5f0, mute: 0x7d8aa0, plumb: 0xaeb8c7, rose: 0xff6fb5, salmon: 0xff8a5c, ok: 0x3ddc84, violet: 0xc98bff };
+const COL = { teal: 0x4fd8ff, mint: 0x3fe0b0, yel: 0xffc233, org: 0xff8a1f, red: 0xff4d5e, blue: 0x8f9bff, deep: 0x5c8dff, light: 0xdde5f0, mute: 0x7d8aa0, plumb: 0xaeb8c7, rose: 0xff6fb5, salmon: 0xff8a5c, ok: 0x3ddc84, violet: 0xc98bff, lime: 0xa2e05c };
 const SC = { ok: COL.ok, warn: COL.yel, bad: COL.red };
 export const ALTS = [
   { id: 'hardware', t: 'Hardware', d: 'The boxes as they stand and as they are cabled.' },
@@ -62,7 +62,7 @@ export const NET_LENSES = LENS;
 const WIDTH = { in: 0.075, lb: 0.06, back: 0.035, mesh: 0.03, dnsq: 0.035, pull: 0.035, phys: 0.06 };
 const svcColor = (s) => (s.type === 'LoadBalancer' ? COL.yel : s.type === 'NodePort' ? COL.org : s.headless ? COL.mute : COL.deep);
 const isPod = (t) => t === 'pod' || t === 'gpupod';      // a pod with a GPU claim is drawn as its own kind
-const TOP = { pod: 0.35, gpupod: 0.35, svch: 0.1, gw: 0.62, rt: 0.12, svclb: 0.1, app: 0.45, cert: 0.32, flux: 0.3, pin: 0.28, token: 0.06 };
+const TOP = { pod: 0.35, gpupod: 0.35, svch: 0.1, gw: 0.62, rt: 0.12, svclb: 0.1, app: 0.45, cert: 0.32, flux: 0.3, vol: 0.32, pin: 0.28, token: 0.06 };
 
 /** Fallback when createAtlas is used with a custom store that has no lab set. */
 const synthLab = (A) => synthesizeLab(A);
@@ -84,41 +84,58 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   const HOME = new Map(), FLOOR = new Map(), pinMap = new Map(), padX = {}, fade = { ground: 0, floor: 0, net: 0, gy: 0, shown: [-1, -1, -1, 0] };
   let pending = [], keyToId = {}, nodeOrder = {};
   const emit = (what) => store.emit('world', { what });
+  const camState = () => ({ p: camera.position.clone(), t: orbit.controls.target.clone() });
 
   /* ---------------- building ---------------- */
+  /** What is drawn now, by part, as text: a part of a fresh snapshot that reads the same is left standing. */
+  let drawn = {};
+  const reads = (x) => JSON.stringify(x, (k, v) => (/^(nodeRec|byId|byNode)$/.test(k) ? undefined : v));      // what the store joins to a layout points in circles
+  const differs = (part, x) => { const t = reads(x), other = drawn[part] !== t; drawn[part] = t; return other; };
+  /** Draw the store's cluster. preserve: a fresh snapshot of the cluster on show. The view, the camera and whatever moves go on, and
+      only what stands elsewhere is built again: the machines, the scenery, the things and the labels each on their own. */
   async function build({ preserve = false } = {}) {
-    const my = ++buildN;
-    const prevCam = preserve && built ? { p: orbit.pos.clone(), t: orbit.tgt.clone() } : null;
-    const prevSel = preserve && built ? sel : null;
-    built = false;
-    A = store.cluster; lab = store.lab || synthLab(A); hasLab = !!(lab && lab.devices.length);
+    const my = ++buildN, nextLab = store.lab || synthLab(store.cluster), withLab = !!(nextLab && nextLab.devices.length), keep = preserve && built && withLab === hasLab;
+    if (!keep) { built = false; drawn = {}; }
+    let shelf = hw;
+    if (!keep || drawn.lab !== reads(nextLab)) {
+      shelf = await createHardware(root, store, { layout: nextLab, scale: SCALE, at: V(0, 0, NZ) });
+      if (my !== buildN) { root.remove(shelf.group); return; }      // a newer snapshot arrived while loading
+      if (hw) root.remove(hw.group);
+    }
+    const machines = shelf !== hw;
+    hw = shelf; A = store.cluster; lab = nextLab; hasLab = withLab; differs('lab', lab);
     st.physCount = hasLab ? lab.links.filter((l) => l.b).length : 0;
     L = lay(A, { hardware: hasLab });
-    const nextHw = await createHardware(root, store, { layout: lab, scale: SCALE, at: V(0, 0, NZ) });
-    if (my !== buildN) { root.remove(nextHw.group); return; }      // a newer snapshot arrived while loading
-    if (hw) root.remove(hw.group);
-    hw = nextHw; hw.setRow(L.nodes, L.switchZ);
+    if (!machines) hw.relink();
     keyToId = Object.fromEntries(hw.devices.map((d) => [d.key, d.id]));
     nodeOrder = Object.fromEntries(A.nodes.map((n, i) => [n.id, i]));
-    things.set(makeItems());
-    scenery.build(L, A, { hardware: hasLab });
-    scenery.shelf(hasLab ? hw.devices.reduce((b, dv) => b.union(hw.worldBox(dv)), new THREE.Box3()) : null);
-    fade.shown = [-1, -1, -1, 0];
+    const items = makeItems(), things2 = differs('things', [items, [...FLOOR]]);
+    const scene = differs('scene', [L.nodes, L.decks, L.bands, L.ext, L.npRail, L.switchZ, L.bounds]) || machines;
+    if (things2) things.set(items);
+    if (scene) {
+      hw.setRow(L.nodes, L.switchZ);
+      scenery.build(L, A, { hardware: hasLab });
+      scenery.shelf(hasLab ? hw.devices.reduce((b, dv) => b.union(hw.worldBox(dv)), new THREE.Box3()) : null);
+      fade.shown = [-1, -1, -1, 0];
+    }
     net = createNet(A, { state: st, has, edges: () => FL, pinInfo: (id) => pinMap.get(id) ?? null });
     if (!NET_LENSES.some((l) => l.id === st.lens) || !net.lensesNow().some((l) => l.id === st.lens)) st.lens = 'combined';
-    INC = null; makeLabels();
-    st.alt = hasLab ? st.want : Math.max(1, st.want);
-    sel = (prevSel && (A.R[prevSel] || hw.byId(prevSel))) ? prevSel : null;
-    arcs.set([]);
+    if (differs('labels', [hw.devices.map(machineLabel), pending.length]) || scene) { INC = null; makeLabels(); }
+    if (!keep) { st.alt = hasLab ? st.want : Math.max(1, st.want); arcs.set([]); trace = null; }
+    sel = store.sel;
+    if (trace) trace = traced(trace.of);
     built = true;
-    pose(st.alt, st.alt, true);
-    hw.setAlt(st.alt === 0 ? 0 : 1, { instant: true });
-    if (prevCam) orbit.set(prevCam.p, prevCam.t);
-    else camTo(st.alt, true);
+    if (things2 || scene) pose(st.alt, st.alt, true);
+    if (scene) {
+      hw.setAlt(st.alt === 0 ? 0 : 1, { instant: true });
+      const cam = keep && camState();
+      if (!keep) camTo(st.alt, true);
+      else if (!orbit.busy) { camTo(st.alt, true); orbit.set(cam.p, cam.t); }      // the world's new bounds, seen from where it was
+    }
     applyLens();
     if (sel) { selLabelFor(sel); isolate(); }
     tick();
-    store.emit('world', { what: 'built', preserve });
+    store.emit('world', { what: 'built', preserve: keep });
   }
 
   function makeItems() {
@@ -435,10 +452,10 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     }
     if (r.t === 'token') { const p = R; return p?.types?.includes('Egress') && !p.types.includes('Ingress') ? COL.org : COL.blue; }
     let c = isPod(r.t) ? (R.hostNet ? COL.rose : COL.light) : r.t === 'svc' || r.t === 'lbsvc' || r.t === 'svch' ? svcColor(R) : r.t === 'gw' || r.t === 'rt' ? COL.mint
-      : r.t === 'app' ? COL.violet : r.t === 'flux' ? COL.blue : COL.plumb;
+      : r.t === 'app' ? COL.violet : r.t === 'flux' ? COL.blue : r.t === 'vol' ? COL.lime : COL.plumb;
     if (isPod(r.t) && st.alt === 1) return s && s !== 'ok' ? SC[s] : LAYER_C[layerOf(A.nsMap[R.ns])];       // the Floor: trouble first, then which layer it belongs to
-    if (mode === 'health' && s && /^(pod|svc|rt|ir|gw|cert|flux):/.test(id)) c = SC[s];
-    if (mode === 'maker' && R?.maker && /^(pod|svc|rt|ir|gw|cert|app|ing):/.test(id)) c = net.makerColor(R.maker.who);
+    if (mode === 'health' && s && /^(pod|svc|rt|ir|gw|cert|flux|vol):/.test(id)) c = SC[s];
+    if (mode === 'maker' && R?.maker && /^(pod|svc|rt|ir|gw|cert|app|ing|vol):/.test(id)) c = net.makerColor(R.maker.who);
     return c;
   }
   function paint() {
@@ -448,21 +465,24 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
 
   /* ---------------- labels ---------------- */
   const short = (dv) => (dv.nodeRec ? dv.nodeRec.short || dv.name : dv.layout.name || dv.key);
+  function machineLabel(dv) {
+    const nr = dv.nodeRec;
+    const roleTags = nr ? [
+      nr.cp ? '<span class="role-tag" title="Control plane">CP</span>' : '',
+      (nr.jroles || []).includes('edge') ? '<span class="role-tag edge" title="Edge / LoadBalancer">EDGE</span>' : '',
+    ].filter(Boolean).join('') : '';
+    const gpus = nr?.gpus || [];
+    const gpuUsed = gpus.filter((g) => g.claimedBy).length;
+    const gpuTag = gpus.length
+      ? `<span class="gpu-tag${gpuUsed ? ' busy' : ''}" title="${esc(gpus.map((g) => `${g.product}${g.memory ? ' ' + g.memory : ''}${g.claimedBy ? ' (in use)' : ' (free)'}`).join(', '))}">GPU${gpuUsed ? ` ${gpuUsed}/${gpus.length}` : ''}</span>`
+      : '';
+    return `<b>${esc(short(dv))}</b>${roleTags}${gpuTag}<span class="v"></span>`;
+  }
   function makeLabels() {
     labels.clear(); selLabel = null;
     for (const dv of hw.devices) {
       const node = dv.kind === 'node';
-      const nr = dv.nodeRec;
-      const roleTags = nr ? [
-        nr.cp ? '<span class="role-tag" title="Control plane">CP</span>' : '',
-        (nr.jroles || []).includes('edge') ? '<span class="role-tag edge" title="Edge / LoadBalancer">EDGE</span>' : '',
-      ].filter(Boolean).join('') : '';
-      const gpus = nr?.gpus || [];
-      const gpuUsed = gpus.filter((g) => g.claimedBy).length;
-      const gpuTag = gpus.length
-        ? `<span class="gpu-tag${gpuUsed ? ' busy' : ''}" title="${esc(gpus.map((g) => `${g.product}${g.memory ? ' ' + g.memory : ''}${g.claimedBy ? ' (in use)' : ' (free)'}`).join(', '))}">GPU${gpuUsed ? ` ${gpuUsed}/${gpus.length}` : ''}</span>`
-        : '';
-      const l = labels.add(dv.id, `<b>${esc(short(dv))}</b>${roleTags}${gpuTag}<span class="v"></span>`, { cls: 'machine ' + dv.kind, prio: 1, ay: '0%',
+      const l = labels.add(dv.id, machineLabel(dv), { cls: 'machine ' + dv.kind, prio: 1, ay: '0%',
         at: () => {
           if (hw.busy) return null;
           if (hw.alt === 0) { const b = hw.worldBox(dv); return V((b.min.x + b.max.x) / 2, b.min.y - 0.12, b.max.z); }
@@ -502,7 +522,9 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
   function callouts() {
     const list = store.incidents;
     if (list === INC) return;
-    INC = list; labels.clear((l) => calls.includes(l));
+    const same = INC && reads(INC.map((x) => [x.key, x.id, x.sev, x.title])) === reads(list.map((x) => [x.key, x.id, x.sev, x.title]));
+    INC = list; if (same) return;      // the same callouts, found again
+    labels.clear((l) => calls.includes(l));
     calls = list.slice(0, 12).map((x) => labels.add('inc:' + x.key, `<i></i><span>${esc(x.title)}</span>`, { cls: 'inc ' + x.sev, prio: 0, oy: -20, at: () => anchorOf(x), show: () => true }));
     calls.forEach((l, i) => (l.ref = list[i].id));
   }
@@ -585,8 +607,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (st.alt === 2 && !arcsAt && !arcFade.out) setArcs(); else relit(); isolate(); selLabelFor(sel);
     if (sel && needs(sel) > st.alt) setAlt(needs(sel));
   }
-  function setTrace(id) {
-    if (!id || !net || !built) { clearTrace(); return null; }
+  function traced(id) {
     const tr = net.tracePath(id);
     if (!tr) return null;
     // a path that comes in from the LAN comes in by the switches
@@ -597,6 +618,12 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
         if (path) path.forEach((x) => tr.ids.add(x));
       }
     }
+    return Object.assign(tr, { of: id });
+  }
+  function setTrace(id) {
+    if (!id || !net || !built) { clearTrace(); return null; }
+    const tr = traced(id);
+    if (!tr) return null;
     trace = tr;
     if (st.alt < 2) setAlt(2);
     else setArcs();
@@ -738,7 +765,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     get hasLab() { return hasLab; }, get trace() { return trace; }, setTrace, clearTrace, setOutage, arcOf,
     /** Anything still moving between places (an elevation change, paths about to appear)? */
     get busy() { return things.busy || hw?.busy || !!arcsAt || arcFade.out; },
-    camState: () => ({ p: camera.position.clone(), t: orbit.controls.target.clone() }), get built() { return built; }, get pending() { return pending; }, get FL() { return FL; },
+    camState, get built() { return built; }, get pending() { return pending; }, get FL() { return FL; },
     arcs, things, labels, scenery,
     /** What is behind the world and on the ground under it: a theme's backdrop. */
     setBackdrop({ sky, haze, grid, glow }) { stage.setSky(sky, haze); scenery.setGround(grid, glow); fade.shown = [-1, -1, -1, 0]; },
