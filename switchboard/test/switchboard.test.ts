@@ -216,6 +216,29 @@ test("past what it can hold, a background call is turned away and a chat never i
   expect((await background(large(3.9e6))).status).toBe(200);
 });
 
+test("a call sent in chunks, with no length named, is held to the same", async () => {
+  const chunked = (lane: keyof typeof lanes, bytes: number) => {
+    const text = JSON.stringify(large(bytes));
+    const body = new ReadableStream({
+      async start(out) {
+        for (let at = 0; at < text.length; at += 100_000) out.enqueue(Buffer.from(text.slice(at, at + 100_000))), await Bun.sleep(1);
+        out.close();
+      },
+    });
+    return fetch(`http://127.0.0.1:${lanes[lane]}/v1/chat/completions`, { method: "POST", body });
+  };
+  const busy = chat({ say: "long", tokens: 60 });
+  await logged("start long");
+  const waits = chunked("background", 3e6);
+  await until(async () => (await state()).waiting.background[0]?.bytes > 3e6);
+  const refused = await chunked("background", 1.5e6);
+  expect([refused.status, refused.headers.get("retry-after")]).toEqual([503, "30"]);
+  const all = await Promise.all([busy, waits, chunked("chat", 6e6)]);
+  expect(all.map((res) => res.status)).toEqual([200, 200, 200]);
+  expect(model.requests.map((each) => each.body.length > 3e6)).toEqual([false, true, true]);
+  expect((await chunked("background", 3.9e6)).status).toBe(200);
+});
+
 test("a caller that hangs up while it sends gives its room back", async () => {
   const half = await Bun.connect({ hostname: "127.0.0.1", port: lanes.background, socket: { data() {} } });
   half.write("POST /v1/chat/completions HTTP/1.1\r\nhost: x\r\ncontent-length: 3900000\r\n\r\n{");

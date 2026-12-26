@@ -54,7 +54,7 @@ Only what takes a slot waits. `/v1/models`, `/props`, `/health` and the rest go 
 
 - A background job needs a gap as long as itself. On a day of constant chats a long one starts over many times; the page counts them.
 - `llama-server` looks for a closed connection once a second and between batches, so a chat that makes a job give way can wait about that long. A job already streaming its tokens stops at once.
-- Calls wait with all they sent. Past 128 MB in all, a new background call gets a 503 and `Retry-After` before it's read. A chat is never turned away.
+- Calls wait with all they sent. Past 128 MB in all, a new background call gets a 503 and `Retry-After`. A chat is never turned away.
 - A call counts as one slot, even one that asks for several answers (`n`, or a list of prompts) and takes a slot for each. `llama-server` finishes embeddings and reranking even after their caller has gone, so a chat waits for those.
 - The model has to come from an app on the cluster. A `provide` line that names an address on the LAN gives an app no `${need_model}` to read.
 - An API key set on `llama-server` closes `/props` to Switchboard, which then runs one call at a time.

@@ -228,21 +228,20 @@ async function handle(lane: Lane, req: Request, address: string): Promise<Respon
   }
 
   const bytes = Number(req.headers.get("content-length") ?? 0);
-  if (lane === "background" && held + bytes > HOLD_BYTES) {
-    const full = refusal("Switchboard holds as many background calls as it has room for. Ask again soon.");
-    full.headers.set("retry-after", "30");
-    return new Response(full.body, full);
-  }
   const call = new Call(lane, req.headers.get("user-agent")?.split(" ")[0] ?? "", address, pathname, bytes);
   held += bytes;
   req.signal.addEventListener("abort", () => {
     if (leave(call)) use[lane].hungUp++;
   });
   try {
-    const body = await req.arrayBuffer();
+    const body = await read(req, call);
     req.signal.throwIfAborted();
-    held += body.byteLength - call.bytes; // a body sent in chunks names no length
-    call.bytes = body.byteLength;
+    if (!body) {
+      leave(call);
+      const full = refusal("Switchboard holds as many background calls as it has room for. Ask again soon.");
+      full.headers.set("retry-after", "30");
+      return new Response(full.body, full);
+    }
     if (lane === "background") call.streams = wantsStream(body);
     join(call);
     const send: Ask = (signal) => ask(body, signal);
@@ -250,6 +249,27 @@ async function handle(lane: Lane, req: Request, address: string): Promise<Respon
   } catch (error) {
     leave(call);
     throw error;
+  }
+}
+
+// Nothing, for a background call there's no room to hold. One sent in chunks names no length, so it is
+// counted as it comes.
+async function read(req: Request, call: Call): Promise<ArrayBuffer | undefined> {
+  const full = () => call.lane === "background" && held > HOLD_BYTES;
+  if (full()) return;
+  if (call.bytes) return req.arrayBuffer();
+  const pieces: Uint8Array<ArrayBuffer>[] = [];
+  try {
+    for await (const piece of req.body ?? []) {
+      pieces.push(piece);
+      held += piece.byteLength;
+      call.bytes += piece.byteLength;
+      if (full()) return;
+    }
+    return Bun.concatArrayBuffers(pieces);
+  } finally {
+    // Frees them now. Left to the garbage collector, a burst holds several times what is counted.
+    for (const { buffer } of pieces) buffer.transfer(0);
   }
 }
 
