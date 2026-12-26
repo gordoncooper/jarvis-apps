@@ -5,6 +5,7 @@ import { Model } from "./model.ts";
 const PORT = 18080;
 const KEEP_MS = 150;
 const PING_MS = 200;
+const HOLD_BYTES = 4e6;
 let model: Model;
 let switchboard: Bun.Subprocess;
 
@@ -18,7 +19,7 @@ afterEach(async () => {
 async function start({ slots = 1, loading = false }) {
   model = new Model();
   Object.assign(model, { slots, loading });
-  const env = { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: `${KEEP_MS}`, PING_MS: `${PING_MS}`, LOOK_MS: "100" };
+  const env = { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: `${KEEP_MS}`, PING_MS: `${PING_MS}`, HOLD_BYTES: `${HOLD_BYTES}`, LOOK_MS: "100" };
   switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../deploy/server.ts`], { env, stdout: "ignore", stderr: "ignore" });
   const wanted = loading ? "loading" : "ready";
   await until(async () => (await state()).model.state === wanted);
@@ -37,7 +38,7 @@ async function until(ok: () => unknown) {
 }
 const logged = (line: string) => until(() => model.log.includes(line));
 
-type Ask = { say: string; tokens?: number; every?: number; read?: number; pad?: number; stream?: boolean; fail?: number; cut?: boolean };
+type Ask = { say: string; image?: string; tokens?: number; every?: number; read?: number; pad?: number; stream?: boolean; fail?: number; cut?: boolean };
 const lanes = { chat: PORT + 1, background: PORT + 2 };
 const call = (lane: keyof typeof lanes, body: Ask, init: RequestInit = {}) =>
   fetch(`http://127.0.0.1:${lanes[lane]}/v1/chat/completions`, { method: "POST", body: JSON.stringify(body), ...init });
@@ -199,6 +200,30 @@ test("a chat takes a free slot and stops nobody", async () => {
   expect(model.log.filter((line) => line.startsWith("stop"))).toEqual([]);
 });
 
+// Memory
+
+const large = (bytes: number) => ({ say: "large", tokens: 1, image: "A".repeat(bytes) });
+
+test("past what it can hold, a background call is turned away and a chat never is", async () => {
+  const busy = chat({ say: "long", tokens: 40 });
+  await logged("start long");
+  const calls = [background(large(1.5e6)), background(large(1.5e6))];
+  await until(async () => (await state()).waiting.background.length === 2);
+  const refused = await background(large(1.5e6));
+  expect([refused.status, refused.headers.get("retry-after")]).toEqual([503, "30"]);
+  calls.push(chat(large(6e6)));
+  expect((await Promise.all([busy, ...calls])).map((res) => res.status)).toEqual([200, 200, 200, 200]);
+  expect((await background(large(3.9e6))).status).toBe(200);
+});
+
+test("a caller that hangs up while it sends gives its room back", async () => {
+  const half = await Bun.connect({ hostname: "127.0.0.1", port: lanes.background, socket: { data() {} } });
+  half.write("POST /v1/chat/completions HTTP/1.1\r\nhost: x\r\ncontent-length: 3900000\r\n\r\n{");
+  await until(async () => (await background(large(1e6))).status === 503);
+  half.end();
+  await until(async () => (await background(large(3.9e6))).status === 200);
+});
+
 // The model's own answers, and none
 
 test("a model still loading answers for itself, and its slots count once it's ready", async () => {
@@ -226,7 +251,7 @@ test("an error that comes after the first comment arrives as an event", async ()
   const busy = chat({ say: "long", tokens: 40 });
   await logged("start long");
   const text = await (await background({ say: "bad", stream: true, fail: 400 })).text();
-  expect(text).toEndWith('event: error\ndata: {"error":{"message":"the request exceeds the available context size","code":400}}\n\n');
+  expect(text).toEndWith('event: error\ndata: {"error":{"message":"the request exceeds the available context size","code":400},"type":"error"}\n\n');
   await busy;
 });
 
@@ -239,6 +264,15 @@ test("with the model down, both lanes say so in llama-server's shape, and nothin
   }
   await until(async () => (await state()).model.state === "down");
   expect(await state()).toMatchObject({ running: [], waiting: { chat: [], background: [] } });
+});
+
+test("a chat that wakes a sleeping model waits for it", async () => {
+  model.waking = true;
+  const answer = words(chat({ say: "up", read: 1000 }));
+  await Bun.sleep(800); // more than three looks that /props leaves without an answer
+  expect((await state()).model.state).toBe("ready");
+  model.waking = false;
+  expect(await answer).toBe("up0 up1 up2 ");
 });
 
 test("a model whose machine loses power gives its slots back", async () => {
@@ -277,6 +311,15 @@ test("every call that takes a slot waits for one, whatever its path", async () =
   await until(async () => (await state()).waiting.chat.length === paths.length);
   expect(model.log).toEqual(["start long"]);
   await Promise.all([busy, ...calls]);
+});
+
+test("tokens are counted while they stream", async () => {
+  for (const send of [background, chat]) {
+    const answer = send({ say: "t", tokens: 60, stream: true }).then((res) => res.text());
+    await until(async () => (await state()).running[0]?.tokens > 5);
+    expect(model.log.at(-1)).toBe("start t");
+    await answer;
+  }
 });
 
 test("a long silence between tokens doesn't end a stream", async () => {

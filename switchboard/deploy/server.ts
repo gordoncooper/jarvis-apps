@@ -8,6 +8,7 @@ const PORT = { chat: PAGE + 1, background: PAGE + 2 };
 const KEEP_MS = Number(process.env.KEEP_MS ?? 5_000);
 const PING_MS = Number(process.env.PING_MS ?? 15_000);
 const LOOK_MS = Number(process.env.LOOK_MS ?? 5_000);
+const HOLD_BYTES = Number(process.env.HOLD_BYTES ?? 128e6); // well inside the pod's memory, with room for chats
 
 // What takes a slot in llama-server. The rest (/v1/models, /props, /health) goes straight through.
 const TAKES_A_SLOT = /\/(completions?|responses|messages|infill|embeddings?|rerank(ing)?|audio\/\w+|tts|systemone)$/;
@@ -29,6 +30,7 @@ class Call {
   tokens = 0;
   tail = ""; // the end of the answer, where the model puts its own count
   gaveWay = 0;
+  streams = false;
   turn = Promise.withResolvers<void>();
   stop = new AbortController();
   constructor(
@@ -36,8 +38,7 @@ class Call {
     readonly client: string,
     readonly address: string,
     readonly path: string,
-    readonly bytes: number,
-    readonly streams: boolean,
+    public bytes: number,
   ) {}
 }
 
@@ -47,6 +48,7 @@ let slots = 1;
 const running: Call[] = []; // the newest last
 const waiting: Record<Lane, Call[]> = { chat: [], background: [] };
 const kept: Timer[] = []; // one for each slot kept for the next chat
+let held = 0; // the bytes of every call here
 
 function join(call: Call) {
   waiting[call.lane].push(call);
@@ -86,6 +88,8 @@ function giveWay(job: Call) {
 function leave(call: Call): boolean {
   if (call.lane === "chat" && running.includes(call)) keepSlot();
   const wasHere = takeOut(call);
+  held -= call.bytes;
+  call.bytes = 0;
   call.stop.abort();
   call.turn.resolve(); // if it still waits, it goes on to ask, and that fails: its stop is set
   fill();
@@ -138,10 +142,8 @@ function answered(call: Call, status: number) {
 
 async function chat(call: Call, ask: Ask): Promise<Response> {
   await call.turn.promise;
-  const answer = await ask(call.stop.signal).catch((error) => {
-    leave(call);
-    throw error;
-  });
+  const answer = await ask(call.stop.signal);
+  call.streams = answer.headers.get("content-type")?.startsWith("text/event-stream") ?? false;
   // Reads on even if the caller doesn't: a caller that stops reading must not hold the slot.
   const relay = new ReadableStream({
     async start(out) {
@@ -173,11 +175,20 @@ async function background(call: Call, ask: Ask): Promise<Response> {
       yield ":\n\n";
       done = await Promise.race([answer, Bun.sleep(PING_MS)]);
     }
-    // Status 200 has gone out by now, so an error follows as an event the OpenAI and Anthropic clients raise.
-    const text = Buffer.from(done.body).toString();
-    yield done.status < 400 ? done.body : `event: error\ndata: ${text.replaceAll("\n", "\ndata: ")}\n\n`;
+    yield done.status < 400 ? done.body : lateError(done.body);
   }
   return new Response(held() as any, { headers: { "content-type": "text/event-stream" } });
+}
+
+// Status 200 has gone out by now, so the error follows as an event. OpenAI's clients look for `error` in
+// it, and Anthropic's for `type` too.
+function lateError(body: Uint8Array): string {
+  const text = Buffer.from(body).toString();
+  let error: unknown;
+  try {
+    error = JSON.parse(text).error;
+  } catch {}
+  return `event: error\ndata: ${JSON.stringify({ error: error ?? { message: text }, type: "error" })}\n\n`;
 }
 
 // Asks until an answer comes back whole: once, and once more each time the job gave way.
@@ -206,23 +217,40 @@ async function handle(lane: Lane, req: Request, address: string): Promise<Respon
   const { pathname, search } = new URL(req.url, MODEL); // HTTP/1.0 names no host
   const headers = passed(req.headers);
   if (!headers.has("accept-encoding")) headers.set("accept-encoding", "identity"); // or Bun asks for gzip
-  const body = req.body ? await req.arrayBuffer() : undefined;
   // Its own connection, no time limit and no unpacking: closing it is what frees the slot.
-  const options = { method: req.method, headers, body, redirect: "manual", keepalive: false, timeout: false, decompress: false };
-  const ask: Ask = (signal) => fetch(MODEL + pathname + search, { ...options, signal } as RequestInit);
+  const options = { method: req.method, headers, redirect: "manual", keepalive: false, timeout: false, decompress: false };
+  const ask = (body: ArrayBuffer | undefined, signal: AbortSignal) =>
+    fetch(MODEL + pathname + search, { ...options, body, signal } as RequestInit);
 
   if (req.method !== "POST" || !TAKES_A_SLOT.test(pathname)) {
-    const answer = await ask(req.signal);
+    const answer = await ask(req.body ? await req.arrayBuffer() : undefined, req.signal);
     return new Response(answer.body, { status: answer.status, headers: passed(answer.headers) });
   }
-  req.signal.throwIfAborted();
-  const client = req.headers.get("user-agent")?.split(" ")[0] ?? "";
-  const call = new Call(lane, client, address, pathname, body?.byteLength ?? 0, streams(body));
+
+  const bytes = Number(req.headers.get("content-length") ?? 0);
+  if (lane === "background" && held + bytes > HOLD_BYTES) {
+    const full = refusal("Switchboard holds as many background calls as it has room for. Ask again soon.");
+    full.headers.set("retry-after", "30");
+    return new Response(full.body, full);
+  }
+  const call = new Call(lane, req.headers.get("user-agent")?.split(" ")[0] ?? "", address, pathname, bytes);
+  held += bytes;
   req.signal.addEventListener("abort", () => {
     if (leave(call)) use[lane].hungUp++;
   });
-  join(call);
-  return lane === "chat" ? chat(call, ask) : background(call, ask);
+  try {
+    const body = await req.arrayBuffer();
+    req.signal.throwIfAborted();
+    held += body.byteLength - call.bytes; // a body sent in chunks names no length
+    call.bytes = body.byteLength;
+    if (lane === "background") call.streams = wantsStream(body);
+    join(call);
+    const send: Ask = (signal) => ask(body, signal);
+    return await (lane === "chat" ? chat(call, send) : background(call, send));
+  } catch (error) {
+    leave(call);
+    throw error;
+  }
 }
 
 function passed(from: Headers): Headers {
@@ -231,23 +259,22 @@ function passed(from: Headers): Headers {
   return headers;
 }
 
-function streams(body?: ArrayBuffer): boolean {
+function wantsStream(body: ArrayBuffer): boolean {
   try {
-    return JSON.parse(Buffer.from(body!).toString()).stream === true;
+    return JSON.parse(Buffer.from(body).toString("latin1")).stream === true; // half the memory of UTF-8
   } catch {
     return false; // not JSON: the model says what's wrong with it, or it's a form
   }
 }
 
-// The model gave no answer to pass on, so one in the shape of llama-server's own.
-function unreachable(error: any): Answer {
-  const message = `The model server can't be reached, or closed the connection (${error?.code ?? error}).`;
-  return {
-    status: 503,
-    headers: new Headers({ "content-type": "application/json" }),
-    body: Buffer.from(JSON.stringify({ error: { code: 503, message, type: "unavailable_error" } })),
-  };
+// In the shape of llama-server's own.
+function refusal(message: string): Answer {
+  const headers = new Headers({ "content-type": "application/json" });
+  return { status: 503, headers, body: Buffer.from(JSON.stringify({ error: { code: 503, message, type: "unavailable_error" } })) };
 }
+
+const unreachable = (error: any) =>
+  refusal(`The model server can't be reached, or closed the connection (${error?.code ?? error}). It may be off, or still loading.`);
 
 for (const lane of ["chat", "background"] as const)
   Bun.serve({
@@ -266,19 +293,24 @@ for (const lane of ["chat", "background"] as const)
 let model = { state: "down", name: "" };
 let missed = 0;
 
-// A model server with no /props still answers calls: one at a time.
+// /health tells whether the server is alive, even while a sleeping model wakes. /props waits for that, and
+// has the slots. A model server without it still answers calls: one at a time.
 async function look() {
+  const ask = (path: string) => fetch(MODEL + path, { signal: AbortSignal.timeout(LOOK_MS) });
   try {
-    const res = await fetch(`${MODEL}/props`, { signal: AbortSignal.timeout(LOOK_MS) });
-    const props: any = await res.json().catch(() => ({}));
-    model = { state: res.status === 503 ? "loading" : "ready", name: props.model_alias ?? "" };
-    if (model.state === "ready") slots = props.total_slots ?? 1;
+    model.state = (await ask("/health")).status === 503 ? "loading" : "ready";
     missed = 0;
   } catch {
-    model = { state: "down", name: "" };
+    model.state = "down";
     // A machine that loses power closes no connection, and its calls would hold their slots for good.
     if (++missed >= 3) for (const call of [...running]) call.stop.abort("it stopped answering");
   }
+  if (model.state === "ready")
+    try {
+      const props: any = await (await ask("/props")).json().catch(() => ({}));
+      model.name = props.model_alias ?? "";
+      slots = props.total_slots ?? 1;
+    } catch {} // no answer yet: the slots are as they were
   fill();
 }
 look();

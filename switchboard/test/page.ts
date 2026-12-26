@@ -62,7 +62,7 @@ model.loading = true;
 await says("#now", "The model is loading.");
 await shot("4-loading");
 model.close();
-await says("#now", "The model can't be reached.");
+await says("#now", "The model is off, or still loading.");
 await shot("5-down");
 switchboard.kill();
 await says("#now", "Switchboard isn't answering this page.");

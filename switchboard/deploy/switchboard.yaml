@@ -64,7 +64,8 @@ spec:
               cpu: 50m
               memory: 512Mi
             # With no CPU limit of its own it gets the namespace's 100m, which stops it for up to 90 ms
-            # of each 100 once that's used up. The memory is for calls in line: they wait with their images.
+            # of each 100 once that's used up. The memory is for calls in line: they wait with their images,
+            # up to server.ts's HOLD_BYTES for the background lane.
             limits:
               cpu: 500m
               memory: 512Mi

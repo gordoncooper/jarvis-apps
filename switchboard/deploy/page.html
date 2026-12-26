@@ -113,7 +113,7 @@ const rate = (call, now) => (call.tokens > 1 && now > call.firstToken ? ((call.t
 // In words
 
 function sentence({ model, running, waiting, slots }) {
-  if (model.state === "down") return "The model can't be reached.";
+  if (model.state === "down") return "The model is off, or still loading.";
   if (model.state === "loading") return "The model is loading.";
   const chats = running.filter((call) => call.lane === "chat").length;
   const on = [chats && n(chats, "chat"), running.length - chats && n(running.length - chats, "background job")].filter(Boolean);
@@ -138,7 +138,7 @@ function why(call, place, state) {
 }
 
 function doing(call, now) {
-  if (!call.streams) return call.lane === "chat" ? "Working. This caller gets its answer in one piece." : "Working. Its answer is held until it's whole.";
+  if (!call.streams) return call.lane === "chat" ? "Working. Nothing has streamed yet." : "Working. Its answer is held until it's whole.";
   if (!call.tokens) return "Reading the prompt.";
   const speed = rate(call, now).toFixed(0);
   return `${call.tokens.toLocaleString()} tokens${speed > 0 ? `, ${speed} a second` : ""}.${call.lane === "chat" ? "" : " Held until it's whole."}`;
@@ -222,7 +222,7 @@ function draw(state) {
 
   const speed = running.reduce((sum, call) => sum + rate(call, now), 0);
   const full = [40, 100, 200, 400, 1000, 4000].find((top) => speed <= top) ?? 20000;
-  $("#rate").textContent = running.length && !running.some((call) => call.streams) ? "Not streamed, so no speed" : `${speed.toFixed(0)} tokens a second`;
+  $("#rate").textContent = running.length && !running.some((call) => call.streams) ? "No tokens streaming" : `${speed.toFixed(0)} tokens a second`;
   $("#needle").style.transform = `rotate(${-80 + 160 * Math.min(1, speed / full)}deg)`;
   set($("#scale"), [0, 1, 2, 3, 4].map((step) => {
     const turn = ((-80 + 40 * step) * Math.PI) / 180, at = (r) => `${(130 + r * Math.sin(turn)).toFixed(1)} ${(126 - r * Math.cos(turn)).toFixed(1)}`;

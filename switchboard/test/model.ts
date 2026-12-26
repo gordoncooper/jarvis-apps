@@ -5,6 +5,8 @@
 export class Model {
   slots = 1;
   loading = false;
+  /** Asleep, and loading again: /props waits, and /health doesn't. */
+  waking = false;
   /** Power lost: nothing answers, and no connection closes. */
   dark = false;
   /** What happened, in order: "start a", "end a", "stop a". */
@@ -22,6 +24,7 @@ export class Model {
     if (this.dark) return new Promise(() => {});
     if (this.loading)
       return Response.json({ error: { message: "Loading model", type: "unavailable_error", code: 503 } }, { status: 503 });
+    if (this.waking && path === "/props") return new Promise(() => {});
     if (path === "/props") return Response.json({ total_slots: this.slots, model_alias: "stand-in" });
     if (req.method === "GET") return Response.json({ object: "list", data: [{ id: "stand-in" }] });
 
