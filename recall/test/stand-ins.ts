@@ -33,7 +33,7 @@ export function embeddings({ dims = 1024, delay = 0, salt = "", groups = [] as s
 
 export type Reply = { passage: number; quote: string };
 /** A model that answers with whatever `reply` makes of the prompt: a list of items, or any text at all. */
-export function model(reply: (prompt: string, body: any) => Reply[] | string, { delay = 0, wait = 0, refuse = false } = {}) {
+export function model(reply: (prompt: string, body: any) => Reply[] | string, { delay = 0, wait = 0, refuse = false, error = false, stopped = "stop" } = {}) {
   const seen = { prompts: [] as string[], bodies: [] as any[] };
   const server = Bun.serve({
     port: 0, hostname: "127.0.0.1", idleTimeout: 200,
@@ -50,6 +50,7 @@ export function model(reply: (prompt: string, body: any) => Reply[] | string, { 
           const say = (s: string) => to.enqueue(new TextEncoder().encode(s));
           for (let waited = 0; waited < wait; waited += 200) { say(": waiting\n\n"); await Bun.sleep(200); }
           for (let i = 0; i < text.length; i += 7) { say(`data: ${JSON.stringify({ choices: [{ delta: { content: text.slice(i, i + 7) } }] })}\n\n`); if (delay) await Bun.sleep(delay); }
+          say(`data: ${JSON.stringify(error ? { error: { message: "out of memory" } } : { choices: [{ delta: {}, finish_reason: stopped }] })}\n\n`);
           say("data: [DONE]\n\n");
           to.close();
         },

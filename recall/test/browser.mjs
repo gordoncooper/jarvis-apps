@@ -18,12 +18,12 @@ const serve = (...args) => new Promise((done) => {
   child.stdout.on("data", (part) => { out += part; const line = out.split("\n").find((l) => l.startsWith("{") && l.endsWith("}")); if (line) done(JSON.parse(line)); });
 });
 
-const browser = await chromium.launch(), errors = [];
+const browser = await chromium.launch(), errors = [], expected = []; // what the browser itself reports of answers the steps bring about
 let failed = 0;
 const PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, WIDE = { viewport: { width: 1360, height: 860 } };
 const open = async (url, options = WIDE) => {
   const page = await (await browser.newContext({ deviceScaleFactor: 2, ...options })).newPage();
-  page.on("console", (m) => m.type() === "error" && errors.push(`${url}: ${m.text()}`));
+  page.on("console", (m) => m.type() === "error" && !expected.some((e) => e.test(m.text())) && errors.push(`${url}: ${m.text()}`));
   page.on("pageerror", (e) => errors.push(`${url}: ${e}`));
   await page.goto(url);
   return page;
@@ -61,6 +61,42 @@ await step("files: one that's read, and one that says why it can't be", async ()
   await sees(phone, "It's damaged, and nothing in it can be read.");
   await sees(phone, "You can find it already.");
   await shot(phone, "added");
+});
+
+await step("nothing that's typed is lost: the server away, a file sent meanwhile, a picture that comes with the words", async () => {
+  const page = await open(empty.url, WIDE), away = (route) => route.abort();
+  expected.push(/ERR_FAILED/);
+  await page.goto(`${empty.url}/#add`);
+  await page.locator("#paste").fill("Wombat\nThe wombat's key is with Ottilie.");
+  await page.route("**/api/**", away);
+  await page.getByRole("button", { name: "Keep this note" }).click();
+  await sees(page, "What you wrote is kept here, and is sent when it's back.");
+  await page.unroute("**/api/**", away);
+  await page.locator("#v-doc:not([hidden])", { hasText: "with Ottilie" }).waitFor({ timeout: 15_000 });
+  // A file is sent while a note is begun: the note stays where it is.
+  await page.goto(`${empty.url}/#add`);
+  await page.locator("#pick").setInputFiles([{ name: "slow.md", mimeType: "text/markdown", buffer: Buffer.from(`# Slow\n\n${"It takes its time. ".repeat(200_000)}`) }]);
+  await page.locator("#paste").pressSequentially("A note I'm still wri", { delay: 15 });
+  await sees(page, "You can find it already.");
+  if ((await page.locator("#paste").inputValue()) !== "A note I'm still wri") throw new Error("the note is gone");
+  // Words copied with a picture of themselves are words.
+  const taken = await page.locator("#paste").evaluate((box) => { const data = new DataTransfer(); data.setData("text/plain", "words"); data.items.add(new File(["x"], "image.png", { type: "image/png" })); const e = new ClipboardEvent("paste", { clipboardData: data, cancelable: true, bubbles: true }); box.dispatchEvent(e); return e.defaultPrevented; });
+  if (taken) throw new Error("the words were dropped for the picture");
+  await page.locator("#paste").fill("");
+});
+await step("two people change one note, and nobody's words go in silence", async () => {
+  const { id } = await (await fetch(`${empty.url}/api/note`, { method: "POST", body: JSON.stringify({ text: "Gate\n\nThe gate code is 4471." }) })).json();
+  const page = await open(`${empty.url}/#doc=${id}&edit`, WIDE);
+  expected.push(/409/);
+  await page.locator("#note").fill("Gate\n\nThe gate code is 1111.");
+  await fetch(`${empty.url}/api/note/${id}`, { method: "POST", body: JSON.stringify({ text: "Gate\n\nThe gate code is 9920." }) });
+  await page.getByRole("button", { name: "Save" }).click();
+  await sees(page, "This note was changed somewhere else since you opened it.");
+  await shot(page, "changed-elsewhere");
+  await page.getByRole("button", { name: "Keep mine as a new note" }).click();
+  await page.locator("#text", { hasText: "1111" }).waitFor();
+  const { text } = await (await fetch(`${empty.url}/api/doc/${id}`)).json();
+  if (!text.map((p) => p.text).join("").includes("9920")) throw new Error("the other one's words are gone");
 });
 
 const wide = await open(full.url);
@@ -117,6 +153,14 @@ await step("sources: the switch for other apps, and removing one", async () => {
   await page.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("button", { name: /remove|sure|yes/i }).first().click();
   await page.waitFor({ state: "detached" });
+});
+await step("from Find to Ask: what's typed replaces the words that came along", async () => {
+  await wide.goto(`${full.url}/#q=boiler`);
+  await first(wide).waitFor();
+  await wide.getByRole("link", { name: "Ask" }).click();
+  await wide.locator("#v-ask:not([hidden])").waitFor();
+  await wide.keyboard.type("how do I top it up?");
+  if ((await wide.locator("#a").inputValue()) !== "how do I top it up?") throw new Error(await wide.locator("#a").inputValue());
 });
 await step("nothing found says so", async () => { await wide.goto(`${full.url}/#q=zymurgy`); await sees(wide, "Nothing in here about"); await shot(wide, "nothing"); });
 

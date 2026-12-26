@@ -49,6 +49,8 @@ export const FILES = join(DATA, "files");
 export const PARTS = join(DATA, "parts");
 export const COPIED = join(DATA, "copies");
 export const LIVE = join(DATA, "recall.db");
+/** A copy that's still being made. */
+export const PARTIAL = join(COPIED, "part");
 
 /** `cache` is in MiB. Only the keeper writes; a reader is told so. */
 export function open(cache: number, readonly = false): Database {
@@ -79,6 +81,7 @@ function damaged(path: string): boolean {
 export function prepare(): void {
   for (const folder of [DATA, FILES, PARTS, COPIED]) mkdirSync(folder, { recursive: true });
   for (const name of readdirSync(PARTS)) rmSync(join(PARTS, name), { force: true, recursive: true });
+  for (const end of ["", "-journal"]) rmSync(PARTIAL + end, { force: true });
   const there = existsSync(LIVE);
   let said = "";
   if (there ? damaged(LIVE) : copies().length) {
@@ -90,7 +93,9 @@ export function prepare(): void {
       const back = join(PARTS, "back");
       copyFileSync(join(COPIED, copy), back);
       const db = new Database(back, { readwrite: true });
-      set(db, "said", `The library was ${there ? "damaged" : "gone"}, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. Anything added after that has to be added again.${kept}`);
+      set(db, "said", `The library was ${there ? "damaged" : "gone"}, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. What you added since then has to be added again, and what you removed or changed is as it was. Notes and files aren't shared with other apps until you switch that on again.${kept}`);
+      // Sharing may have been switched off since, and that must not come undone.
+      db.run("UPDATE sources SET shared = 0 WHERE kind IN ('notes', 'files')");
       db.close();
       if (kept) try { linkSync(LIVE, join(DATA, aside)); } catch { renameSync(LIVE, join(DATA, aside)); } // not every disk has links
       for (const end of ["-wal", "-shm"]) if (existsSync(LIVE + end)) renameSync(LIVE + end, join(DATA, aside + end));
@@ -101,12 +106,14 @@ export function prepare(): void {
     }
   }
   const db = open(16);
-  db.transaction(() => {
+  // Written once and not at every start, so a full disk doesn't keep Recall from starting.
+  if (said || (db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== 1) db.transaction(() => {
     db.run(SCHEMA);
     const add = db.query("INSERT OR IGNORE INTO sources (kind, key, title, added) VALUES (?, '', ?, ?)");
     add.run("notes", "Notes", Date.now());
     add.run("files", "Files", Date.now());
     if (said) set(db, "said", said);
+    db.run("PRAGMA user_version = 1");
   })();
   db.close();
 }

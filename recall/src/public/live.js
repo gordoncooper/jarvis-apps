@@ -4,7 +4,7 @@
 async function got(res) {
   let body;
   try { body = await res.json(); } catch { throw new Error("away"); }
-  if (!res.ok) throw Object.assign(new Error(body.error ?? "Something went wrong."), { said: true });
+  if (!res.ok) throw Object.assign(new Error(body.error ?? "Something went wrong."), { said: true, conflict: body.conflict });
   return body;
 }
 const get = async (path, params = {}, signal) => got(await fetch(address(path, params), { signal }));
@@ -36,7 +36,8 @@ export default {
   places: (id, q) => get(`doc/${id}/places`, { q }),
   original: (id) => `api/doc/${id}/original`,
   docs: (source, name = "", page = 1) => get("docs", { source, name, page }),
-  note: (text, id) => send("POST", id ? `note/${id}` : "note", { text }),
+  /** `more` is { key } for a new one, or { was } for a changed one. */
+  note: (text, id, more) => send("POST", id ? `note/${id}` : "note", { text, ...more }),
   add: (given) => send("POST", "add", { address: given }),
   share: (id, shared) => send("POST", `source/${id}`, { shared }),
   refresh: (id) => send("POST", `source/${id}`, { refresh: true }),

@@ -289,7 +289,7 @@ export default {
       if (passage < 0) continue;
       const { p, d } = passages[passage], from = p.text.indexOf(quote);
       await later(450, signal);
-      heard({ item: { passage, ...quoted(p.text, d.type, [from, from + quote.length]) } });
+      heard({ item: { passage, ...quoted(p.text, d.type, [from, from + quote.length], { trail: p.trail }) } });
     }
     heard({ end: items.length ? "answered" : "none", left: 0, dropped: 0 });
   },
@@ -297,7 +297,7 @@ export default {
     const mine = docs.filter((d) => d.source === Number(id) && `${d.title} ${d.key}`.toLowerCase().includes(name.toLowerCase())).sort((a, b) => (b.state === "failed") - (a.state === "failed") || b.changed - a.changed);
     return { docs: mine.slice((page - 1) * 100, page * 100).map(({ all, ...d }) => ({ ...d, pieces: all.length })), total: mine.length };
   },
-  async note(text, id) {
+  async note(text, id) { // nobody else is in here, so nothing can clash
     if (!text.trim()) throw no("There's nothing written yet.");
     if (id) docs.splice(docs.indexOf(docOf(id)), 1);
     const d = keep(notes, { title: titled(text), type: "markdown", changed: Date.now(), added: Date.now() }, text);

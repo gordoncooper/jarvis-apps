@@ -4,9 +4,9 @@ One private place to find anything you've written, saved or pointed it at, for y
 
 ## What it does
 
-- **Takes in** notes you write there; files you drop in (text, Markdown, HTML, PDF, Word); public GitHub repositories, or one folder of one; web pages by address. It looks at each repository and page again once a day, and one that didn't change costs a single request.
+- **Takes in** notes you write there; files you drop in (text, Markdown, HTML, PDF, Word); public GitHub repositories, or one folder of one; web pages by address. It looks at each repository and page again once a day, and one that didn't change costs a single request. A page that suddenly gives much less, such as a sign-in form, keeps the text it had.
 - **Finds** as you type. A new text is found by its words at once, and by its meaning soon after, once the env's `embeddings` has read it. Each result shows the passage, where it's from and why it's there, and opens at the spot. How well it matches is how much light it gets, so a weak search looks weak.
-- **Ask** answers with sentences from the library itself, word for word and each in its place, or says that it isn't in here.
+- **Ask** answers with sentences from the library itself, word for word, each with what stands over and around it, or says that it isn't in here.
 - **Says what it couldn't read:** a scan with no text, a locked PDF, a file cut short because it's huge.
 
 ## What an env provides
@@ -44,7 +44,8 @@ Each source has a switch under **Sources**. Repositories and pages, which are pu
 - **It holds 200,000 pieces** of about 200 words, and says so when it's full. 100,000 fit in the 1Gi it asks for.
 - **What it's fed is only text.** A child process with its own memory and time limit reads each file, so a broken one costs itself. Nothing in a text is run or followed. A paragraph that plainly gives orders to an AI is found like any other, but Ask leaves it out, and says so.
 - **In Ask the model only picks sentences;** none of its own words are shown. So it can't make anything up, but it can pick one that doesn't answer the question, and it doesn't add up or compare for you.
-- **Backups:** `data` holds the database, the files as you dropped them, and an hourly copy of the database, three kept. A database that comes back damaged is set aside, never deleted, for the newest whole copy, and the page says so. What you remove is out of the copies after three more of them.
+- **Backups:** `data` holds the database, the files as you dropped them, and an hourly copy of the database, three kept. A database that comes back damaged is set aside, never deleted, for the newest whole copy, and the page says so; notes and files are then private until you share them again. What you remove is out of the copies after three more of them.
+- **When its disk is nearly full** it stops taking in, keeps fewer copies, and says so. Finding goes on.
 - **Not read:** other office files (save them as PDF), pictures of text, pages that only a script fills, private repositories, PDF and Word files inside a repository.
 - On storage that's a network share SQLite's write-ahead log may not work; Recall then runs without it, and a search can wait for a write.
 

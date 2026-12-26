@@ -36,12 +36,13 @@ function thread(file: string, heard: (event: Reply) => void) {
   };
 }
 
-let fresh = false, learning = false;
+let fresh = false, learning = false, trouble = "";
 const finder = thread("./find.ts", () => {});
 const keeper = thread("./keeper.ts", (event) => {
   if (event.event === "changed") fresh = false;
   else if (event.event === "learned") finder.tell("learned", (event as { rows?: unknown }).rows);
   else if (event.event === "dropped") finder.tell("dropped", (event as { pieces?: unknown }).pieces);
+  else if (event.event === "trouble") { const { said } = event as { said?: string }; if (said !== trouble) { trouble = said ?? ""; fresh = false; } }
   else if (event.event === "learning") learning = (event as { on?: boolean }).on ?? false;
   else if (event.event === "forget") { finder.tell("forget"); meant.clear(); style = (event as { style?: number }).style ?? 0; }
 });
@@ -136,9 +137,12 @@ function askStream(q: string, req: Request): Response {
         const found = (await findNow<Got>("passages", { q, near: await meaning(q, 8000), most: 10 }, stop.signal))?.found ?? [];
         const passages = found.map((f): Quoted => ({ doc: f.doc, seq: f.seq, loc: f.loc, title: f.title, key: f.key, type: f.type, kind: f.kind, from: f.from, trail: f.trail, text: f.text, changed: f.changed, at: f.at, lines: f.lines, outline: f.outline, link: f.link }));
         say({ passages, model: Boolean(name) });
-        // What a passage in the middle of a list hangs on may stand in the ones before it.
-        const before = db.query("SELECT text FROM pieces WHERE doc = ? AND seq >= ? AND seq < ? ORDER BY seq");
-        for (const p of passages) if (p.seq && p.type !== "code") p.above = (before.all(p.doc, p.seq - 3, p.seq) as { text: string }[]).map((r) => r.text).join("");
+        // What a passage hangs on may stand in the ones before it, and what takes it back in the next.
+        const near = db.query("SELECT seq, text FROM pieces WHERE doc = ? AND seq BETWEEN ? AND ? ORDER BY seq");
+        for (const p of passages) if (p.type !== "code") {
+          const rows = near.all(p.doc, p.seq - 3, p.seq + 1) as { seq: number; text: string }[], some = (way: (seq: number) => boolean) => rows.filter((r) => way(r.seq)).map((r) => r.text).join("");
+          Object.assign(p, { above: some((seq) => seq < p.seq), below: some((seq) => seq > p.seq), more: p.seq > 3 });
+        }
         if (!found.length) say({ end: "none", left: 0, dropped: 0 });
         else if (!name) say({ end: "failed", left: 0, dropped: 0 });
         else for await (const part of answer(q, passages, stop.signal)) say(part);
@@ -165,7 +169,7 @@ function status(): object {
   const unlearned = (db.query("SELECT count(*) AS n FROM unlearned").get() as { n: number }).n;
   state = {
     version, pieces, docs: sources.reduce((sum, s) => sum + s.docs, 0), unlearned,
-    embeddings: Boolean(EMBEDDINGS), learning, model: Boolean(MODEL), said: get<string>(db, "said") ?? "",
+    embeddings: Boolean(EMBEDDINGS), learning, model: Boolean(MODEL), said: get<string>(db, "said") || trouble,
     sources: sources.map(({ id, kind, key, title, shared, state, problem, note, added, checked, changed, total, done, skipped, docs, pieces, failed, waiting, noted }) => ({ id, kind, key, title, shared: Boolean(shared), state, problem, note, added, checked, changed, total, done, skipped: skipped ? JSON.parse(skipped) : null, docs, pieces, failed, waiting, noted })),
   };
   made = performance.now(); cost = made - start;
@@ -360,14 +364,15 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
     }
     case "POST note": {
       if (long > MAX_NOTE * 4) throw new Unreadable("That's too long for a note. Save it as a file and drop it in.");
-      return json(await keeper.call("note", { ...(await body<{ text: string }>()), id: n || undefined }));
+      const kept = await keeper.call<{ conflict?: boolean }>("note", { ...(await body<{ text: string }>()), id: n || undefined });
+      return kept.conflict ? json({ error: "This note was changed somewhere else since you opened it.", conflict: true }, 409) : json(kept);
     }
     case "POST add": return json(await keeper.call("add", await body()));
     case "POST file":
       if (long > MAX_FILE) throw new Unreadable(`It's bigger than ${MAX_FILE / 1048576} MB, which is more than Recall takes.`);
       return upload(req, p.get("name") ?? "file");
     case "POST source": return json(await keeper.call("set", { ...(await body<object>()), id: n }));
-    case "DELETE said": return json(await keeper.call("seen"));
+    case "DELETE said": if (!get<string>(db, "said")) trouble = ""; return json(await keeper.call("seen"));
     case "DELETE source": return json(await keeper.call("removeSource", { id: n }));
     case "DELETE doc": return json(await keeper.call("removeDoc", { id: n }));
   }

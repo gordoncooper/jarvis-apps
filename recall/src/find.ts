@@ -40,16 +40,23 @@ export class Finder {
   constructor(private db: Database) {}
 
   /** What FTS5 finds, best first by its own ranking, with each term's weight worked out on the way. */
-  private words(q: Query, allowed: number[] | null, gone: number[]): number[] {
+  private words(q: Query, allowed: number[] | null, gone: number[], shared: boolean): number[] {
     const { db } = this;
     const terms = q.terms.filter((t) => t.weight > 0);
     if (!terms.length) return [];
     // A word that is nearly everywhere says little about where to look, if others say more.
     const rare = terms.filter((t) => t.known && t.idf > 1);
     const looked = rare.length >= 2 || (rare.length && rare[0].w.length > 2) ? rare : terms;
-    const any = looked.flatMap((t) => [...new Set([quoted(t.w), quoted("~" + t.s), quoted(t.s), ...t.alts.map(quoted), ...(t.prefix && !/^[a-z0-9]$/.test(t.w) ? [quoted(t.w) + "*"] : [])])]);
-    let match = `{title trail body} : (${any.join(" OR ")})`;
-    if (allowed) match += ` AND src : (${allowed.map((id) => `"s${id}"`).join(" OR ") || '"none"'})`;
+    const ways = (t: Term) => [...new Set([quoted(t.w), quoted("~" + t.s), quoted(t.s), ...t.alts.map(quoted), ...(t.prefix && !/^[a-z0-9]$/.test(t.w) ? [quoted(t.w) + "*"] : [])])].join(" OR ");
+    const within = allowed ? ` AND src : (${allowed.map((id) => `"s${id}"`).join(" OR ") || '"none"'})` : "";
+    if (shared) {
+      // FTS5 ranks by how rare a word is in all there is, so its order would tell another app what the rest holds. Here only
+      // the shared passages count: those with the most of the words, a heading's twice, then the newest.
+      const worth = new Map<number, number>(), sql = db.query("SELECT rowid FROM words WHERE words MATCH ? ORDER BY rowid DESC LIMIT 20000");
+      for (const t of looked) for (const where of ["{title trail body}", "{title trail}"]) for (const [id] of sql.values(`${where} : (${ways(t)})${within}`) as [number][]) worth.set(id, (worth.get(id) ?? 0) + t.idf);
+      return [...worth].sort((a, b) => b[1] - a[1] || b[0] - a[0]).slice(0, CANDIDATES * 3).map(([id]) => id);
+    }
+    let match = `{title trail body} : (${looked.map(ways).join(" OR ")})${within}`;
     if (gone.length) match += ` NOT src : (${gone.map((id) => `"s${id}"`).join(" OR ")})`;
     return (db.query("SELECT rowid FROM words WHERE words MATCH ? ORDER BY bm25(words, 0, 2.5, 2, 1) LIMIT ?").all(match, CANDIDATES) as { rowid: number }[]).map((r) => r.rowid);
   }
@@ -132,7 +139,7 @@ export class Finder {
     const some = Boolean(ask.shared || ask.kind || ask.source);
     const allowed = sources.filter((s) => s.state !== "gone" && (!ask.shared || s.shared) && (!ask.kind || s.kind === ask.kind) && (!ask.source || s.id === ask.source)).map((s) => s.id);
     const { instead, absent } = this.weigh(q, some ? allowed : null);
-    const ids = new Set(some && !allowed.length ? [] : this.words(q, some ? allowed : null, gone));
+    const ids = new Set(some && !allowed.length ? [] : this.words(q, some ? allowed : null, gone, Boolean(ask.shared)));
     const W = WEIGHTS;
 
     // By meaning: the nearest by the small numbers, put in exact order by the full ones.
@@ -225,7 +232,7 @@ export function link(p: Pick<Passage, "kind" | "url" | "key" | "sha" | "loc" | "
   if (p.kind === "page") return p.url;
   if (p.kind !== "repo") return "";
   const { repo, ref } = ofKey(p.url);
-  return `https://github.com/${repo}/blob/${p.sha || encodeURIComponent(ref || "HEAD")}/${p.key.split("/").map(encodeURIComponent).join("/")}${p.type === "html" ? "" : `${p.type === "markdown" ? "?plain=1" : ""}#L${p.loc + line}`}`; // an HTML file's lines aren't its text's
+  return `https://github.com/${repo}/blob/${p.sha || (ref || "HEAD").split("/").map(encodeURIComponent).join("/")}/${p.key.split("/").map(encodeURIComponent).join("/")}${p.type === "html" ? "" : `${p.type === "markdown" ? "?plain=1" : ""}#L${p.loc + line}`}`; // an HTML file's lines aren't its text's
 }
 
 /** Slips between two words: a letter wrong, missing, extra, or two swapped. Gives up past `most`. */

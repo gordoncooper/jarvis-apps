@@ -207,7 +207,7 @@ function docx(body: Iterable<Part>, options: { parts?: Record<string, string>; d
   ]);
 }
 
-const KEPT = { heading: coin("docx heading"), cell: coin("docx cell"), item: coin("docx item"), note: coin("docx footnote"), inserted: coin("docx inserted") };
+const KEPT = { heading: coin("docx heading"), cell: coin("docx cell"), item: coin("docx item"), note: coin("docx footnote"), header: coin("docx header"), inserted: coin("docx inserted") };
 const DELETED = coin("docx deleted");
 
 /** A good Word file, with a word to find in each part that has text. */
@@ -234,6 +234,7 @@ function goodDocx() {
     ],
     {
       parts: {
+        header1: `<w:hdr ${WORD}>${paragraph(`Draft ${KEPT.header}`)}</w:hdr>`,
         styles:
           `<w:styles ${WORD}>${style("Normal", "Normal")}${style("Heading1", "heading 1", '<w:pPr><w:outlineLvl w:val="0"/></w:pPr>')}` +
           `${style("Heading2", "heading 2", '<w:pPr><w:outlineLvl w:val="1"/></w:pPr>')}${style("ListParagraph", "List Paragraph")}</w:styles>`,
@@ -594,6 +595,19 @@ function nameCases(): Case[] {
 /** Files dropped in: all of them, or those named. */
 export async function makeHostileFiles(dir: string, only?: string[]): Promise<Hostile[]> {
   return writeCases(dir, [...pdfCases(), ...docxCases(), ...textCases(), ...nameCases()].filter((c) => !only || only.includes(c.name)));
+}
+/** A form of one page: labels printed on it, and what someone filled in beside them, in fields, a box and a note typed on. */
+export function pdfForm(labels: [text: string, x: number, y: number][], filled: [kind: "text" | "box" | "typed", value: string, x: number, y: number][]) {
+  const ids = filled.map((_, i) => `${6 + i} 0 R`).join(" "), at = (x: number, y: number) => `/Rect [${x} ${y - 5} ${x + 120} ${y + 13}]`;
+  return Buffer.concat(pdf([
+    `<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [${ids}] >> >>`,
+    "<< /Type /Pages /Count 1 /Kids [4 0 R] >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R /Annots [${ids}] >>`,
+    flate([labels.map(([text, x, y]) => `BT /F1 11 Tf ${x} ${y} Td (${text}) Tj ET`).join("\n")]),
+    ...filled.map(([kind, value, x, y], i) => kind === "typed" ? `<< /Type /Annot /Subtype /FreeText /Contents (${value}) ${at(x, y)} /DA (/F1 10 Tf) >>`
+      : `<< /Type /Annot /Subtype /Widget /T (field${i}) ${at(x, y)} ${kind === "text" ? `/FT /Tx /V (${value}) /DA (/F1 10 Tf)` : `/FT /Btn /V /${value} /AS /${value} /AP << /N << /Yes 3 0 R /Off 3 0 R >> >>`} >>`),
+  ]));
 }
 /** A PDF of these pages, a line of text for each line. */
 export const pdfOf = (pages: string[]) => Buffer.concat(pdf(pdfPages(pages.map(page))));

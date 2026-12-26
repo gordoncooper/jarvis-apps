@@ -1,5 +1,7 @@
 // What the pod tells Recall, and the limits that keep it inside 1 GiB. Every limit that cuts something says so where it's shown.
 
+import { statfsSync } from "node:fs";
+
 const MB = 1024 * 1024;
 const need = (value: string | undefined) => (!value || /\.invalid(:|$)/.test(value) ? "" : `http://${value.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`);
 
@@ -38,6 +40,10 @@ export const MAX_DIMS = 1024;
 export const REFRESH_MS = 24 * 3600_000;
 export const COPY_MS = Number(process.env.RECALL_COPY_MS || 3600_000);
 export const COPIES = 3;
+
+/** What's free on Recall's disk, and what taking in leaves free there, so the library itself goes on working when it's full. */
+export const free = () => { try { const f = statfsSync(DATA); return f.bavail * f.bsize; } catch { return Infinity; } };
+export const spare = () => { try { const f = statfsSync(DATA); return Math.min(64 * MB, (f.blocks * f.bsize) / 20); } catch { return 0; } };
 
 /** Something to tell the person as it is. */
 export class Unreadable extends Error {}

@@ -82,6 +82,9 @@ export function read(piece, q, match) {
     if (!best[i] && !head[i] && beside.has(i)) weight[i] = 0;
     else for (const part of t.parts) { weight[part] = 0.3; parts.add(part); }
   });
+  // Then the L of another code is no match for L-07, wherever L-07 itself stands.
+  const own = whole(q, hits);
+  if (own.length < hits.length) hits.splice(0, hits.length, ...own);
   let got = 0, all = 0, covered = 0, inBody = 0;
   /** @type {string[]} */ const found = [];
   /** @type {string[]} */ const missing = [];
@@ -114,6 +117,13 @@ export function read(piece, q, match) {
     else how = /[.!?。！？]["'’”)]*\s|\n\s*\n/.test(piece.text.slice(near.s, near.e)) ? "passage" : "sentence";
   }
   return { score, cover, hits, found, missing, how, phrase };
+}
+
+/** The hits without the stray parts of joined words that are found whole among them. @template {{t: number, s: number, e: number}} H @param {Query} q @param {H[]} hits @returns {H[]} */
+export function whole(q, hits) {
+  /** @type {Map<number, H[]>} */ const by = new Map();
+  for (const h of hits) if (q.terms[h.t].parts.length) for (const part of q.terms[h.t].parts) { const had = by.get(part); if (had) had.push(h); else by.set(part, [h]); }
+  return by.size ? hits.filter((h) => { const all = by.get(h.t); return !all || all.some((w) => w.s <= h.s && h.e <= w.e); }) : hits;
 }
 
 /** Is a run of words in a text, from the beginning of one to the end of one? `half` lets it end inside one. @param {string} flat @param {string} p @param {boolean} half */

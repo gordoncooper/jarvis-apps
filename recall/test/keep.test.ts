@@ -185,17 +185,21 @@ test("full means full: it says so and goes on finding", async () => {
 test("a damaged library goes back to the newest copy and says so", async () => {
   const recall = also(await start({ RECALL_COPY_MS: "300" }));
   await recall.ask("/api/note", { text: "The quokka was copied in time." });
+  await recall.ask("/api/source/1", { shared: true });
   const copies = join(recall.data, "copies");
   for (let i = 0; i < 100 && readdirSync(copies).filter((f) => f.endsWith(".db")).length < 3; i++) { await recall.ask("/api/note", { text: `Note ${i}.` }); await Bun.sleep(100); }
   await Bun.sleep(1500);
   expect(readdirSync(copies).filter((f) => f.endsWith(".db")).length).toBeLessThanOrEqual(3);
+  await recall.ask("/api/source/1", { shared: false });
   await recall.stop();
+  writeFileSync(join(copies, "part"), "half a copy");
   for (const end of ["-wal", "-shm"]) rmSync(join(recall.data, `recall.db${end}`), { force: true });
   const db = Bun.file(join(recall.data, "recall.db")), bytes = await db.bytes();
   crypto.getRandomValues(bytes.subarray(8192, 8192 + 40_000));
   await Bun.write(db, bytes);
   const back = also(await start({}, recall.data));
-  expect((await back.ask("/api/state")).said).toContain("this is the copy made");
+  const { said, sources } = await back.ask("/api/state");
+  expect([said.includes("this is the copy made"), said.includes("aren't shared with other apps until"), sources.find((s: any) => s.id === 1).shared, readdirSync(copies).includes("part")]).toEqual([true, true, false, false]);
   expect((await back.find("quokka")).results).toHaveLength(1);
   expect(readdirSync(recall.data).filter((f) => /^recall\.db\.damaged-[\dT-]+$/.test(f))).toHaveLength(1);
   await back.ask("/api/said", undefined, "DELETE");
@@ -305,6 +309,86 @@ test("an embeddings server that says 429 for a while costs nothing for good", as
   expect(db.query("SELECT count(*) AS n FROM vectors").get()).toEqual({ n: 21 });
   db.close();
 }, 40_000);
+
+test("one that fails longer texts for a while isn't given up on", async () => {
+  const meaning = also(embeddings({ dims: 64 })), recall = also(await start({ RECALL_EMBEDDINGS: meaning.host }));
+  await recall.ask("/api/note", { text: "First." });
+  await recall.settle(true);
+  meaning.most = 80;
+  for (let i = 0; i < 5; i++) await recall.ask("/api/note", { text: `Note ${i}\n\n${"The quokka smiles at length. ".repeat(12)}` });
+  await Bun.sleep(1500);
+  expect((await recall.ask("/api/state")).unlearned).toBe(5);
+  meaning.most = 0;
+  expect((await recall.settle(true, 25_000)).unlearned).toBe(0);
+  const db = new Database(join(recall.data, "recall.db"), { readonly: true });
+  expect(db.query("SELECT count(*) AS n FROM vectors").get()).toEqual({ n: 6 });
+  db.close();
+}, 40_000);
+
+test("a page that gives a sign-in form in place of its text keeps the text, until it's back", async () => {
+  const pages = mkdtempSync(join(tmpdir(), "recall-pages-")), write = (body: string, title = "Guide") => writeFileSync(join(pages, "a.html"), `<title>${title}</title><main>${body}</main>`);
+  const guide = `<p>${"The stopcock is behind the washing machine. ".repeat(30)}</p>`;
+  write(guide);
+  const stand = also(web({ pages })), recall = also(await start({ RECALL_TEST_HOSTS: stand.host }));
+  const { id } = await recall.ask("/api/add", { address: `${stand.url}/a.html` });
+  await recall.settle();
+  const again = async () => { await recall.ask(`/api/source/${id}`, { refresh: true }); const s = (await recall.settle()).sources.find((x: any) => x.id === id); const [found] = (await recall.find("stopcock")).results; return [s.state, s.title, s.note.replace(/Since .*? the/, "Since … the"), Boolean(found)]; };
+  write("<p>Sign in to go on.</p>", "Sign in");
+  const kept = ["ready", "Guide", "Since … the page gives something much shorter, so the text from before is kept. To have the new one, remove the page and add it again.", true];
+  expect(await again()).toEqual(kept);
+  expect(await again()).toEqual(kept);
+  write(guide + "<p>And the fuse box is upstairs.</p>");
+  expect(await again()).toEqual(["ready", "Guide", "", true]);
+  expect((await recall.find("fuse box")).results).toHaveLength(1);
+}, 30_000);
+
+test("a branch with a slash in it, and a file deleted while there's no room for the rest", async () => {
+  const copy = mkdtempSync(join(tmpdir(), "recall-repo-"));
+  cpSync(join(LIBRARY, "repo"), copy, { recursive: true });
+  const stand = also(web({ repo: copy })), asked: string[] = [];
+  const github = also(Object.assign(Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
+    const { pathname } = new URL(req.url);
+    asked.push(pathname);
+    if (pathname === "/example/tidepool/archive/fix/123.tar.gz") return Response.redirect(`http://127.0.0.1:${github.port}/tar/${stand.commit}`, 302);
+    return pathname.startsWith("/tar/") ? new Response(await (await fetch(`${stand.url}${pathname}`)).bytes()) : new Response("no", { status: 404 });
+  } }), {}));
+  const env = { RECALL_TEST_HOSTS: `127.0.0.1:${github.port}`, RECALL_TEST_GITHUB: `http://127.0.0.1:${github.port}` };
+  let recall = also(await start(env));
+  const { id } = await recall.ask("/api/add", { address: "https://github.com/example/tidepool/tree/fix/123/docs" });
+  const of = async () => (await recall.settle()).sources.find((s: any) => s.id === id);
+  const { state, key, docs, pieces } = await of();
+  expect([state, key, docs > 5]).toEqual(["ready", "example/tidepool@fix/123:docs", true]);
+  // The next time it asks for the right one at once.
+  asked.length = 0;
+  await recall.ask(`/api/source/${id}`, { refresh: true });
+  await of();
+  expect(asked[0]).toBe("/example/tidepool/archive/fix/123.tar.gz");
+  // Full, it can't take in the new file, and still lets go of the deleted one.
+  await recall.stop();
+  const gone = readdirSync(join(copy, "docs")).find((f) => f.endsWith(".md"))!;
+  rmSync(join(copy, "docs", gone));
+  writeFileSync(join(copy, "docs/aaa-new.md"), "# New\n\n" + Array.from({ length: 60 }, (_, i) => `## Part ${i}\n\nThe numbat of part ${i}. ${"More of it. ".repeat(20)}`).join("\n\n"));
+  stand.commit = "c".repeat(40);
+  recall = also(await start({ ...env, RECALL_MAX_PIECES: String(pieces + 5) }, recall.data));
+  await recall.ask(`/api/source/${id}`, { refresh: true });
+  expect((await of()).problem).toContain("Recall is full");
+  const { docs: all } = await recall.ask(`/api/docs?source=${id}`);
+  expect(all.some((d: any) => d.key === `docs/${gone}`)).toBe(false);
+  rmSync(copy, { recursive: true });
+}, 40_000);
+
+test("a note sent twice is one, and two people's changes to one are never lost in silence", async () => {
+  const recall = also(await start()), key = "ab".repeat(16);
+  const first = await recall.ask("/api/note", { text: "The gate code is 4471.", key }), second = await recall.ask("/api/note", { text: "The gate code is 4471.", key });
+  expect(second.id).toBe(first.id);
+  const { changed: was } = await recall.ask(`/api/doc/${first.id}`);
+  await Bun.sleep(5);
+  expect((await recall.ask(`/api/note/${first.id}`, { text: "The gate code is 9920.", was })).id).toBe(first.id);
+  expect(await recall.ask(`/api/note/${first.id}`, { text: "The gate code is 1111.", was })).toEqual({ error: "This note was changed somewhere else since you opened it.", conflict: true });
+  expect((await recall.ask(`/api/doc/${first.id}`)).text[0].text).toBe("The gate code is 9920.");
+  // The same words, sent once more because the answer got lost, clash with nothing.
+  expect((await recall.ask(`/api/note/${first.id}`, { text: "The gate code is 9920.", was })).id).toBe(first.id);
+});
 
 test("another site can't write here", async () => {
   const recall = also(await start());

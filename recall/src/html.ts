@@ -6,6 +6,7 @@ const BLOCK = new Set(["p", "div", "section", "article", "main", "header", "foot
 const SKIP = new Set(["nav", "footer", "button", "select", "dialog", "svg", "math", "object", "canvas", "audio", "video", "menu"]);
 const ENDS: Record<string, string[]> = { li: ["li"], dt: ["dt", "dd"], dd: ["dt", "dd"], tr: ["tr", "td", "th"], td: ["td", "th"], th: ["td", "th"], option: ["option"], p: ["p"] };
 const CLUTTER = /(?:^|[\s_-])(?:cookies?|consent|gdpr|breadcrumbs?|sidebar|share|sharing|social|newsletter|subscribe|related|promo|advert|ads|banner|pagination|skip-link|toolbar|popup|modal)(?:$|[\s_-])/i;
+// Of an element's id only the plainest counts: many tools make ids out of headings, such as sharing-the-workshop.
 const ASIDE = /note|tip|warning|caution|admonition|callout|info/i;
 const DEEP = 2000;
 
@@ -116,7 +117,7 @@ export function readHtml(html: string): { title: string; text: string } {
     const up = top();
     if (name === "table") tables.push({ head: false, wide: 0, down: new Map(), links: 0, size: 0 }); else if (name === "ul" || name === "ol") lists++;
     const skip = up.skip || NUMBERS.test(attrs.class ?? "") || SKIP.has(name) || hidden(attrs) || (name === "header" && !up.main) || /navigation|banner|contentinfo|search|dialog/.test(attrs.role ?? "");
-    const aside = up.aside || (name === "aside" && !ASIDE.test(attrs.class ?? "")) || CLUTTER.test(`${attrs.class ?? ""} ${attrs.id ?? ""}`.slice(0, 300));
+    const aside = up.aside || (name === "aside" && !ASIDE.test(attrs.class ?? "")) || CLUTTER.test((attrs.class ?? "").slice(0, 300)) || /^(?:cookies?|consent|gdpr)[-_]?(?:banner|notice|bar|popup|modal|dialog)$/i.test(attrs.id ?? "");
     stack.push({ name, skip, aside, main: up.main || name === "main" || name === "article" || attrs.role === "main", pre: up.pre || name === "pre" });
   }
   close(1);

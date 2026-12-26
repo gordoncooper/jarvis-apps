@@ -1,7 +1,7 @@
 // What every view uses: the API, the state of the library, the address bar, and the few things that are drawn everywhere.
 
 import { eachWord, parse } from "./words.js";
-import { join, matcher, read } from "./rank.js";
+import { join, matcher, read, whole } from "./rank.js";
 
 const { default: live } = await import(new URLSearchParams(location.search).get("source") === "sample" ? "./sample.js" : "./live.js");
 export const api = live;
@@ -122,11 +122,21 @@ export function marker(q, instead = [], half = false) {
   const match = matcher(query);
   return {
     query, match,
-    marks(text) { const hits = []; if (query.terms.length) eachWord(text, (w, s, e) => { if (match(w)) hits.push({ s, e }); }); return join(hits); },
+    /** `strict` where the joined words of the query stand whole somewhere near: their parts alone are then somebody else's. */
+    marks(text, strict = false) {
+      const hits = [];
+      if (query.terms.length) eachWord(text, (w, s, e) => { const m = match(w); if (m) hits.push({ t: m[0], s, e }); });
+      const own = whole(query, hits), parts = strict && new Set(query.terms.flatMap((t) => t.parts));
+      return join(parts ? own.filter((h) => !parts.has(h.t) || own.some((w) => query.terms[w.t].parts.includes(h.t) && w.s <= h.s && h.e <= w.e)) : own);
+    },
+    /** Does a joined word of the query stand whole in a text? */
+    joined(text) { let yes = false; if (query.terms.some((t) => t.parts.length)) eachWord(text, (w) => { const m = match(w); if (m && query.terms[m[0]].parts.length) yes = true; }); return yes; },
     read: (piece) => read(piece, query, match),
   };
 }
 
+/** A name nobody else has. crypto.randomUUID is only there over https. */
+export const uuid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 /** Words written and not yet sent, kept over a reload of this tab. */
 export const draft = {
   get(name) { try { return sessionStorage.getItem(name) ?? ""; } catch { return ""; } },
@@ -169,7 +179,13 @@ export async function poke() {
   clearTimeout(timer);
   timer = setTimeout(poke, lost ? 2500 : busy(state) || (state.unlearned && state.learning) ? 1500 : 30_000);
 }
-function gone() { if (!lost) { lost = true; tell("Recall isn't answering. It'll carry on by itself.", 0); } }
+function gone() { if (!lost) { lost = true; waiting(); } }
+const waiting = () => tell(unsent.size ? "Recall isn't answering. What you wrote is kept here, and is sent when it's back." : "Recall isn't answering. It'll carry on by itself.", 0);
+
+/** What was written while the server was away, and how to send it: that happens by itself when it's back. */
+const unsent = new Map();
+export function resend(name, send) { if (send) unsent.set(name, send); else unsent.delete(name); if (lost) waiting(); }
+onReturn(() => { for (const [name, send] of [...unsent]) { unsent.delete(name); send(); } });
 
 let quiet;
 /** One quiet line at the foot. `ms` 0 keeps it. */

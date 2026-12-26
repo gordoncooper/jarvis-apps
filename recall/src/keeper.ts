@@ -3,21 +3,23 @@
 
 import { existsSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CHILD_KIB, CHILD_MS, COPIES, COPY_MS, EMBEDDINGS, GITHUB, MAX_NOTE, MAX_PAGE, MAX_PIECES, MAX_REPO, NO_ROOM, REFRESH_MS, Unreadable, noRoom } from "./config.ts";
+import { CHILD_KIB, CHILD_MS, COPIES, COPY_MS, EMBEDDINGS, GITHUB, MAX_NOTE, MAX_PAGE, MAX_PIECES, MAX_REPO, NO_ROOM, REFRESH_MS, Unreadable, free, noRoom, spare } from "./config.ts";
 import { NoAnswer, embed, meet } from "./embed.ts";
 import type { Line, Row } from "./extract.ts";
 import { dot } from "./meaning.ts";
 import { address, decoded, fetchTo, refused } from "./net.ts";
 import { Outline, clean, split } from "./pieces.ts";
 import { indexed } from "./public/words.js";
-import { FILES, LIVE, PARTS, begun, copies, get, ofKey, open, set, type Database, type Doc, type Source } from "./store.ts";
+import { COPIED, FILES, LIVE, PARTS, begun, copies, get, ofKey, open, set, type Database, type Doc, type Source } from "./store.ts";
 
 const BATCH = 200;
 const PROBE = "The spare key hangs on the second hook behind the pantry door.";
+/** Text any model can read, as long as the pieces are. */
+const PLAIN = Array.from({ length: 40 }, (_, i) => `Shelf ${i + 1} holds jars of nails, a tin of paint and a ball of string.`).join(" ");
 const FULL = `Recall is full: it holds ${MAX_PIECES.toLocaleString("en")} pieces at most. Remove something to make room.`;
 
 class Full extends Error {}
-export type Event = { event: "learned"; rows: [number, number, Float16Array][] } | { event: "dropped"; pieces: number[] } | { event: "forget"; style: number } | { event: "learning"; on: boolean } | { event: "changed" };
+export type Event = { event: "learned"; rows: [number, number, Float16Array][] } | { event: "dropped"; pieces: number[] } | { event: "forget"; style: number } | { event: "learning"; on: boolean } | { event: "changed" } | { event: "trouble"; said: string };
 
 const now = () => Date.now();
 const later = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -37,17 +39,19 @@ export class Keeper {
 
   constructor(private db: Database, private tell: (event: Event) => void) {
     this.pieces = (db.query("SELECT count(*) AS n FROM pieces").get() as { n: number }).n;
+  }
+
+  async start(): Promise<void> {
+    const { db } = this;
     // What was being read when it stopped is read again; what broke it three times is left out.
-    db.transaction(() => {
+    await this.surely(() => db.transaction(() => {
       db.run("UPDATE docs SET state = 'waiting' WHERE state = 'reading' AND file <> ''");
       db.run("UPDATE docs SET hash = '' WHERE state = 'reading'");
       db.run("UPDATE sources SET state = 'waiting' WHERE state = 'reading'");
       db.run("UPDATE docs SET state = 'gone' WHERE source NOT IN (SELECT id FROM sources)");
-    })();
-  }
-
-  start(): void {
-    void this.lane(() => this.sweep() ?? this.nextFile() ?? this.nextSource("page"));
+    })());
+    void this.lane(() => this.sweep() ?? this.again());
+    void this.lane(() => this.nextFile() ?? this.nextSource("page"));
     void this.lane(() => this.nextSource("repo"));
     void this.learn();
     void this.copying();
@@ -55,7 +59,11 @@ export class Keeper {
 
   // --- What the page asks -------------------------------------------------------------------------------------------
 
-  note({ text, id }: { text: string; id?: number }): { id: number; title: string } {
+  /**
+   * `key` is the page's own name for a new note, so one sent twice, because the first answer never came, is one note.
+   * `was` is when the note that's changed was last changed as far as the page knows: if that's not so, someone else did.
+   */
+  note({ text, id, key, was }: { text: string; id?: number; key?: string; was?: number }): { id: number; title: string } | { conflict: true } {
     text = clean(String(text ?? "")).replace(/\s+$/, "");
     if (!/\S/.test(text)) throw new Unreadable("There's nothing written yet.");
     if (text.length > MAX_NOTE) throw new Unreadable("That's too long for a note. Save it as a file and drop it in.");
@@ -64,12 +72,18 @@ export class Keeper {
     const rows = split(text, "markdown").map((p): Row => [p.text, p.trail, p.loc, p.at]);
     const outline = new Outline();
     outline.add(text);
-    const old = id ? (db.query("SELECT * FROM docs WHERE id = ? AND source = ? AND state <> 'gone'").get(id, source.id) as Doc | null) : null;
+    key = /^[0-9a-f]{32}$/.test(String(key)) ? key! : crypto.randomUUID();
+    const old = (id ? db.query("SELECT * FROM docs WHERE id = ? AND source = ? AND state <> 'gone'").get(id, source.id) : db.query("SELECT * FROM docs WHERE key = ? AND source = ? AND state <> 'gone'").get(key, source.id)) as Doc | null;
     if (id && !old) throw new Unreadable("That note isn't here any more.");
+    if (old) {
+      const now = (db.query("SELECT text FROM pieces WHERE doc = ? ORDER BY seq").all(old.id) as { text: string }[]).map((p) => p.text).join("");
+      if (now === text) return { id: old.id, title: old.title };
+      if (id && was !== undefined && was !== old.changed) return { conflict: true };
+    }
     this.room(rows.length - (old?.pieces ?? 0));
     const kept = old ? this.meaningOf(old.id) : undefined;
     const doc = db.transaction(() => {
-      const at = old?.id ?? Number(db.query("INSERT INTO docs (source, key, title, type, state, added, changed) VALUES (?, ?, ?, 'markdown', 'ready', ?, ?)").run(source.id, crypto.randomUUID(), title, now(), now()).lastInsertRowid);
+      const at = old?.id ?? Number(db.query("INSERT INTO docs (source, key, title, type, state, added, changed) VALUES (?, ?, ?, 'markdown', 'ready', ?, ?)").run(source.id, key!, title, now(), now()).lastInsertRowid);
       if (old) this.dropPieces(at);
       this.write({ id: at, source: source.id, title, key: "" }, rows, 0, kept);
       db.query("UPDATE docs SET title = ?, pieces = ?, lines = ?, outline = ?, bytes = ?, changed = ? WHERE id = ?").run(title, rows.length, outline.total, outline.toString(), text.length, now(), at);
@@ -126,7 +140,7 @@ export class Keeper {
   }
 
   removeDoc({ id }: { id: number }): null {
-    this.db.query("UPDATE docs SET state = 'gone' WHERE id = ? AND source IN (SELECT id FROM sources WHERE kind IN ('notes', 'files'))").run(id);
+    if (this.db.query("UPDATE docs SET state = 'gone' WHERE id = ? AND source IN (SELECT id FROM sources WHERE kind IN ('notes', 'files'))").run(id).changes) this.reading.get(id)?.abort();
     this.changed();
     return null;
   }
@@ -203,13 +217,16 @@ export class Keeper {
     }
   }
 
+  /** What's being read now, sources and files, and the way to stop it. */
   private visiting = new Map<number, AbortController>();
+  private reading = new Map<number, AbortController>();
   private there(id: number): boolean { const s = this.db.query("SELECT state FROM sources WHERE id = ?").get(id) as Source | null; return Boolean(s) && s!.state !== "gone"; }
 
   /** Clears out what was removed, a batch at a time. */
   private sweep(): Promise<void> | null {
     const { db } = this;
-    const doc = db.query("SELECT id, file FROM docs WHERE state = 'gone' LIMIT 1").get() as { id: number; file: string } | null;
+    // One that's being read is left until its reader has seen that it's gone.
+    const doc = (db.query("SELECT id, file FROM docs WHERE state = 'gone' LIMIT 9").all() as { id: number; file: string }[]).find((d) => !this.reading.has(d.id));
     if (doc) return (async () => {
       const n = this.dropPieces(doc.id, BATCH * 2);
       this.flush();
@@ -225,7 +242,6 @@ export class Keeper {
       }
       await later(0);
     })();
-    // One that's being read is left until its reader has seen that it's gone.
     const source = (db.query("SELECT id FROM sources WHERE state = 'gone'").all() as { id: number }[]).find((s) => !this.visiting.has(s.id));
     if (!source) return null;
     return (async () => {
@@ -233,6 +249,16 @@ export class Keeper {
       this.tell({ event: "changed" });
       await later(0);
     })();
+  }
+
+  private looked = 0;
+  /** What found no room on the disk is read when there's some again. */
+  private again(): null {
+    if (now() - this.looked < 60_000 && now() > this.looked) return null;
+    this.looked = now();
+    const { db } = this, some = db.query("SELECT id, bytes FROM docs WHERE state = 'failed' AND problem = ? AND file <> '' ORDER BY bytes LIMIT 1").get(NO_ROOM) as Doc | null;
+    if (some && free() > spare() * 1.5 + some.bytes * 4) { db.query("UPDATE docs SET state = 'waiting', problem = '', tries = 0 WHERE id = ?").run(some.id); this.looked = 0; this.changed(); }
+    return null;
   }
 
   private nextFile(): Promise<void> | null {
@@ -243,15 +269,17 @@ export class Keeper {
     if (doc.tries >= 3) return Promise.resolve(fail("Recall broke down three times while reading it, so it's left out."));
     db.query("UPDATE docs SET state = 'reading', tries = tries + 1 WHERE id = ?").run(doc.id);
     this.dropPieces(doc.id);
+    const stop = new AbortController();
+    this.reading.set(doc.id, stop);
     this.tell({ event: "changed" });
     return (async () => {
       try {
-        const { problem } = await this.take(this.source("files"), ["file", join(FILES, doc.file), doc.key], doc);
+        const { problem } = await this.take(this.source("files"), ["file", join(FILES, doc.file), doc.key], stop.signal, doc);
         if (problem) fail(problem); else this.changed();
       } catch (error) {
         if (!plain(error)) console.error("keeper:", error);
         await this.surely(() => fail(plain(error) || "Something went wrong while reading it."));
-      }
+      } finally { this.reading.delete(doc.id); }
     })();
   }
 
@@ -283,7 +311,12 @@ export class Keeper {
 
   /** Writes what became of something, which on a full disk may take until there's room. */
   private async surely(write: () => void): Promise<void> {
-    while (!this.stopped) try { return write(); } catch (error) { console.error("keeper:", error); await later(5000); }
+    for (let told = false; !this.stopped; ) try { return write(); } catch (error) {
+      if (!told) console.error("keeper:", error);
+      told = true;
+      // Going on matters more than a third copy.
+      if (noRoom(error) && copies().length > 1) rmSync(join(COPIED, copies().at(-1)!)); else await later(5000);
+    }
   }
 
   /** Fetches a repository or a page, unless it's what it was, and reads it. */
@@ -298,14 +331,22 @@ export class Keeper {
     else if (known.date) headers["if-modified-since"] = known.date;
     let args: string[], sha = "";
     if (source.kind === "repo") {
-      const { repo, ref, path } = ofKey(source.key);
-      const got = await fetchTo(part, `${GITHUB}/${repo}/archive/${ref || "HEAD"}.tar.gz`, {
+      let { repo, ref, path } = ofKey(source.key);
+      const fetched = () => fetchTo(part, `${GITHUB}/${repo}/archive/${ref || "HEAD"}.tar.gz`, {
         most: MAX_REPO, ms: 600_000, signal, headers,
         // GitHub names the commit in its redirect, so an unchanged repository costs one small request.
         onRedirect: (to) => { sha = /\/([0-9a-f]{40})$/.exec(to.pathname)?.[1] ?? ""; return !sha || sha !== known.sha; },
       });
+      let got = await fetched();
+      // In …/tree/fix/123/docs nothing tells where the branch ends and the folder begins, so more of it is taken for the branch.
+      for (let n = 0; got.status === 404 && ref && path && n < 5; n++) {
+        const [more, ...rest] = path.split("/");
+        ref += `/${more}`; path = rest.join("/");
+        got = await fetched();
+        if (got.status !== 404) try { source.key = `${repo}@${ref}${path ? `:${path}` : ""}`; db.query("UPDATE sources SET key = ? WHERE id = ?").run(source.key, source.id); } catch { /* it's here twice, under both */ }
+      }
       if (got.status === 304) return void same();
-      if (got.status === 404) throw new Unreadable(`There's no public repository called ${repo}${ref ? ` with a branch or tag ${ref}` : ""}.`);
+      if (got.status === 404) throw new Unreadable(`There's no public repository called ${repo}${ref ? ` with a branch or tag ${ofKey(source.key).ref}` : ""}.`);
       if (got.status !== 200) throw new Unreadable(refused(got.status, got.headers));
       known.etag = got.headers.get("etag") ?? "";
       args = ["repo", part, path];
@@ -318,16 +359,17 @@ export class Keeper {
       args = ["page", part, got.url, got.headers.get("content-type") ?? "", got.headers.get("content-encoding") ?? ""];
     }
     if (!this.there(source.id)) return;
-    const { problem, seen, skipped, note, changed, cut } = await this.take(source, args);
+    const { problem, seen, here, skipped, note, changed, cut } = await this.take(source, args, signal);
+    if (signal.aborted) return;
+    // Files that are no longer in the repository go. What's in it is known from its list, also where only a part was read.
+    if (source.kind === "repo" && (here || !note)) {
+      const docs = db.query("SELECT id, key FROM docs WHERE source = ? AND state <> 'gone'").all(source.id) as { id: number; key: string }[];
+      const out = db.query("UPDATE docs SET state = 'gone' WHERE id = ?");
+      db.transaction(() => { for (const doc of docs) if (here && !here.has(doc.key) || !note && !problem && !seen.has(doc.key)) out.run(doc.id); })();
+    }
     if (problem) throw new Unreadable(problem);
     // Cut short by accident, it's fetched whole again next time, though it's the same.
     if (cut) sha = known.etag = known.date = "";
-    // Files that are no longer in the repository go, unless part of it is missing because it was cut short.
-    if (source.kind === "repo" && !note) {
-      const docs = db.query("SELECT id, key FROM docs WHERE source = ? AND state <> 'gone'").all(source.id) as { id: number; key: string }[];
-      const out = db.query("UPDATE docs SET state = 'gone' WHERE id = ?");
-      db.transaction(() => { for (const doc of docs) if (!seen.has(doc.key)) out.run(doc.id); })();
-    }
     db.query("UPDATE sources SET state = 'ready', problem = '', note = ?, skipped = ?, tag = ?, checked = ?, changed = CASE WHEN ? THEN ? ELSE changed END, next = ?, tries = 0, fails = 0 WHERE id = ? AND state <> 'gone'")
       .run(note, skipped, JSON.stringify({ sha, etag: known.etag, date: known.date }), now(), changed ? 1 : 0, now(), tomorrow(source.id), source.id);
   }
@@ -335,15 +377,18 @@ export class Keeper {
   // --- Reading, through the child -----------------------------------------------------------------------------------
 
   /** Runs the child and writes what it finds as it finds it. `into` is the document, where there is one already. */
-  private async take(source: Source, args: string[], into?: Doc): Promise<{ problem: string; seen: Set<string>; skipped: string; note: string; changed: boolean; cut: boolean }> {
+  private async take(source: Source, args: string[], signal: AbortSignal, into?: Doc): Promise<{ problem: string; seen: Set<string>; here: Set<string> | null; skipped: string; note: string; changed: boolean; cut: boolean }> {
     const { db } = this;
-    const result = { problem: "", seen: new Set<string>(), skipped: "", note: "", changed: false, cut: false };
+    const result = { problem: "", seen: new Set<string>(), here: null as Set<string> | null, skipped: "", note: "", changed: false, cut: false };
     const child = Bun.spawn(["sh", "-c", `ulimit -d ${CHILD_KIB}; exec "$0" "$@"`, process.execPath, "--smol", "--no-install", join(import.meta.dir, "extract.ts"), ...args.map((a) => a.replaceAll("\0", ""))], {
       stdin: "ignore", stdout: "pipe", stderr: "ignore",
       env: { PATH: process.env.PATH, HOME: "/tmp", TMPDIR: "/tmp", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0", BUN_ENABLE_CRASH_REPORTING: "0", DO_NOT_TRACK: "1" },
     });
-    let late = false;
-    const timer = setTimeout(() => { late = true; child.kill("SIGKILL"); }, source.kind === "repo" ? CHILD_MS * 4 : CHILD_MS);
+    let late = false, heard = now();
+    const stop = () => child.kill("SIGKILL"), began = now();
+    signal.addEventListener("abort", stop, { once: true });
+    // One that has said nothing for a while won't: a file that hangs mustn't hold up the rest. A repository is counted first, in silence.
+    const timer = setInterval(() => { if (now() - began > (source.kind === "repo" ? CHILD_MS * 4 : CHILD_MS) || (source.kind !== "repo" && now() - heard > CHILD_MS / 6)) { late = true; stop(); } }, Math.min(1000, CHILD_MS / 6));
     type Open = { id: number; source: number; title: string; key: string; hash: string; type: string; bytes: number; old: Doc | null; rows: Row[]; seq: number; kept?: Map<string, Uint8Array>; same: boolean };
     let doc: Open | null = null;
 
@@ -355,6 +400,7 @@ export class Keeper {
     };
     const write = (d: Open, end?: { outline: string; lines: number; note: string }) => {
       this.room(d.rows.length - (d.seq || !d.old ? 0 : d.old.pieces));
+      if (free() < spare()) throw new Unreadable(NO_ROOM);
       db.transaction(() => {
         if (!d.id) d.id = Number(db.query("INSERT INTO docs (source, key, title, type, bytes, state, added, changed) VALUES (?, ?, ?, ?, ?, 'reading', ?, ?)").run(d.source, d.key, d.title, d.type, d.bytes, now(), now()).lastInsertRowid);
         else if (!d.seq) {
@@ -371,15 +417,27 @@ export class Keeper {
       result.changed = true;
     };
     const finish = (d: Open, end: { outline: string; lines: number; note: string }) => {
-      if (!d.same) write(d, end);
-      if (source.kind === "page") db.query("UPDATE sources SET title = ? WHERE id = ?").run(d.title || source.title, source.id);
       doc = null;
+      if (source.kind === "page" && d.old && !d.same && !d.seq && d.old.pieces) {
+        // A sign-in page, an error or a parked address in place of the text: what's here may be the last of it, so it stays.
+        const { n } = db.query("SELECT sum(length(text)) AS n FROM pieces WHERE doc = ?").get(d.old.id) as { n: number };
+        if (n > 400 && d.rows.reduce((sum, r) => sum + r[0].length, 0) < n / 3) {
+          const day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+          result.note = source.note.startsWith("Since ") ? source.note : `Since ${day} the page gives something much shorter, so the text from before is kept. To have the new one, remove the page and add it again.`;
+          result.cut = true;
+          db.query("UPDATE docs SET note = ? WHERE id = ?").run(result.note, d.old.id);
+          return;
+        }
+      }
+      if (!d.same) write(d, end); else if (d.old!.note !== end.note) db.query("UPDATE docs SET note = ? WHERE id = ?").run(end.note, d.id);
+      if (source.kind === "page") db.query("UPDATE sources SET title = ? WHERE id = ?").run(d.title || source.title, source.id);
     };
 
     let told = 0, turn = now();
     try {
       for await (const line of lines(child.stdout)) {
         const l = line as Line;
+        heard = now();
         if ("doc" in l) doc = begin(l.doc);
         else if ("rows" in l && doc) {
           if (doc.same) continue;
@@ -388,19 +446,21 @@ export class Keeper {
         } else if ("end" in l && doc) {
           finish(doc, l.end);
           if (source.kind === "repo" && now() - told > 400) { told = now(); db.query("UPDATE sources SET done = ? WHERE id = ?").run(result.seen.size, source.id); this.tell({ event: "changed" }); }
-        } else if ("total" in l) db.query("UPDATE sources SET total = ? WHERE id = ?").run(l.total, source.id);
+        } else if ("here" in l) { result.here ??= new Set(); for (const key of l.here) result.here.add(key); }
+        else if ("total" in l) db.query("UPDATE sources SET total = ? WHERE id = ?").run(l.total, source.id);
         else if ("skipped" in l) { result.skipped = JSON.stringify({ counts: l.skipped, examples: l.examples }); result.note = l.note; result.cut = l.again; }
         else if ("problem" in l) result.problem = l.problem;
         // Notes and searches get their turn between batches.
         if (now() - turn > 25) { await later(0); turn = now(); }
-        if (!this.there(source.id)) { child.kill("SIGKILL"); return result; }
+        if (signal.aborted) break;
       }
     } catch (error) {
       if (!(error instanceof Full)) throw error;
       result.note = result.problem = FULL;
       if (doc) (doc as Open).rows = [];
-    } finally { clearTimeout(timer); child.kill("SIGKILL"); }
+    } finally { clearInterval(timer); stop(); }
     const code = await child.exited;
+    if (signal.aborted) return result;
     if (code !== 0 && !result.problem) result.cut = true;
     if (doc && !result.problem || doc && result.problem === FULL) {
       // It stopped in the middle of this one. What was read of it stays, and says so.
@@ -453,9 +513,10 @@ export class Keeper {
           // It answers others, so one of these is too much for it: alone, then shorter, then found by its words only.
           if (this.batch > 1) { this.batch = 1; continue; }
           if (cut > 300) { cut = Math.floor(cut / 2); continue; }
-          db.query("DELETE FROM unlearned WHERE piece = ?").run(sent);
+          // Unless it fails on any text as long as this: then it's the server, and the text is learned when it's well again.
+          const well = await embed([PLAIN.slice(0, cut)], 60_000).then(() => true, () => false);
           cut = 2400;
-          continue;
+          if (well) { console.error(`keeper: learning: piece ${sent} is found by its words only: ${(error as Error).message}`); db.query("DELETE FROM unlearned WHERE piece = ?").run(sent); continue; }
         }
         // Said once each time it stops answering, not at every try.
         if (wait === 1000 || !(error instanceof NoAnswer)) console.error("keeper: learning:", error instanceof NoAnswer ? error.message : error);
@@ -520,7 +581,9 @@ export class Keeper {
       if (left > 0 || wrote <= (made[COPIES - 1] ?? 0)) { await later(Math.max(1000, left > 0 ? left : COPY_MS)); continue; }
       await this.tidy();
       const child = Bun.spawn([process.execPath, "--smol", "--no-install", join(import.meta.dir, "copy.ts")], { stdin: "ignore", stdout: "ignore", stderr: "inherit", env: { ...process.env, HOME: "/tmp" } });
-      if ((await child.exited) !== 0) { console.error("keeper: the hourly copy failed"); await later(Math.min(COPY_MS, 300_000)); }
+      const code = await child.exited;
+      this.tell({ event: "trouble", said: code === 3 ? "There's no room on Recall's disk for the hourly copy of the library. Until there is, the last ones that were made stay." : "" });
+      if (code) { console.error("keeper: the hourly copy failed", code === 3 ? "for want of room" : ""); await later(Math.min(COPY_MS, 300_000)); }
     }
   }
 }
@@ -566,5 +629,5 @@ if (!Bun.isMainThread) {
       if (id) self.postMessage({ id, answer });
     } catch (error) { self.postMessage({ id, error: plain(error) || String((error as Error).stack ?? error), plain: Boolean(plain(error)) }); }
   };
-  keeper.start();
+  void keeper.start();
 }

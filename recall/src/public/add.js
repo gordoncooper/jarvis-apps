@@ -1,9 +1,9 @@
 // Adding: one box that says what it makes of what it's given, and files from anywhere on the page.
 
-import { $, api, count, draft, go, h, here, onState, state, tell, to, touch, wrong } from "./core.js";
+import { $, api, count, draft, go, h, here, onState, resend, state, tell, to, touch, uuid, wrong } from "./core.js";
 
 const box = $("paste"), what = $("what"), rows = $("rows");
-let asNote = false, sending = false, given = "", looked = "note";
+let asNote = false, sending = false, given = "", looked = "note", name = "";
 const added = []; // the latest first: { name, words, link, id, source, done }
 
 box.value = draft.get("add"); given = draft.get("add for");
@@ -62,14 +62,21 @@ async function send() {
   if (sending || !text.trim()) return;
   sending = true;
   const first = !state?.docs;
+  // One name for this note however often it's sent, so it's never kept twice.
+  if (!draft.get("add key")) draft.set("add key", uuid());
+  name ||= draft.get("add key") || uuid();
   try {
-    const { id, title, had } = kind === "note" ? await api.note(text) : await api.add(text.trim());
+    const { id, title, had } = kind === "note" ? await api.note(text, 0, { key: name }) : await api.add(text.trim());
+    name = ""; draft.set("add key", "");
     box.value = ""; asNote = false; draft.set("add for", (given = ""));
     list({ name: title, words: kind === "note" ? "A note. You can find it already." : had ? "It was in here already, so it's being looked at again." : "Being read.", link: kind === "note" ? { doc: id } : { docs: id }, source: kind === "note" ? 0 : id, done: kind === "note" });
     await touch();
-    if (!("add" in here())) return; // they've gone somewhere else meanwhile
+    if (!("add" in here())) return void (kind === "note" && tell("Your note is in.")); // they've gone somewhere else meanwhile
     if (first && kind === "note") { tell("It's in. Type any word of it."); go({ q: "" }); } else go(kind === "note" ? { doc: id } : { docs: id });
-  } catch (error) { wrong(error); } finally { sending = false; draw(); }
+  } catch (error) {
+    if (!error.said) resend("add", () => { if (box.value === text) send(); });
+    wrong(error);
+  } finally { sending = false; draw(); }
 }
 box.addEventListener("input", draw);
 box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey || (guess(box.value) !== "note" && !asNote))) { e.preventDefault(); send(); } });
@@ -110,7 +117,7 @@ export async function files(all) {
         Object.assign(it, { id, name: title, link: { doc: id }, done: had });
         line(it, had ? "It was in here already." : "Being read.");
         await touch();
-        if (one && "add" in here()) go({ doc: id });
+        if (one && "add" in here() && !box.value.trim()) go({ doc: id });
       } catch (error) { it.done = true; line(it, error.said ? error.message : "Recall didn't answer, so this one isn't in. Add it again."); if (!error.said) wrong(error); }
     }
   };
@@ -140,7 +147,8 @@ onState(async (s) => {
 
 for (const b of document.querySelectorAll(".pick")) b.onclick = () => $("pick").click();
 $("pick").onchange = (e) => { files(e.target.files); e.target.value = ""; };
-box.addEventListener("paste", (e) => { if (e.clipboardData.files.length) { e.preventDefault(); files(e.clipboardData.files); } });
+// Some programs copy words with a picture of them; then it's the words that are meant.
+box.addEventListener("paste", (e) => { if (e.clipboardData.files.length && !e.clipboardData.getData("text/plain").trim()) { e.preventDefault(); files(e.clipboardData.files); } });
 
 let over = 0, ours = false; // a link dragged within the page isn't something to add
 addEventListener("dragstart", () => { ours = true; });

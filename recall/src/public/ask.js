@@ -1,6 +1,6 @@
 // Asking: the library's own sentences that answer it, each in its place, or it says that it isn't in here.
 
-import { $, api, count, edge, form, h, marker, onReturn, put, state, stay, to, two, under, where, wrong } from "./core.js";
+import { $, api, count, edge, form, h, marker, onReturn, put, state, stay, to, two, where, wrong } from "./core.js";
 import { row } from "./find.js";
 import { excerpt } from "./rank.js";
 
@@ -12,8 +12,10 @@ export function show(p) {
   if (!p.ask && asked === null) intro();
 }
 export const focus = () => box.focus({ preventScroll: true });
-/** What was typed under Find is a start. */
-export const prefill = (q) => { if (q && !asked) box.value = q; };
+/** What was typed under Find is a start, which the first key replaces. */
+export const prefill = (q) => { if (q && !asked && (!box.value || box.value === begun)) box.value = begun = q; };
+let begun = "";
+box.addEventListener("focus", () => { if (begun && box.value === begun) box.select(); });
 
 const line = (...inside) => h("p.foot.band.l3", { role: "status" }, inside);
 const ready = () => state?.model !== false;
@@ -44,7 +46,7 @@ async function ask(q) {
 }
 onReturn(() => { if (waiting) ask(box.value.trim()); });
 
-function done({ end, left }, items, passages, mk, status, nearest, q) {
+function done({ end, left, dropped }, items, passages, mk, status, nearest, q) {
   const kept = left > 0 && `${count(left, "paragraph")} in them ${left === 1 ? "gives" : "give"} orders to an AI, and ${left === 1 ? "was" : "were"} left out. `;
   const docs = new Set(items.map((i) => passages[i.passage].doc)).size;
   if (end === "answered") { status.replaceChildren(docs === 1 ? "All of it comes from this one place. " : `Everything above comes from these ${docs} places. `, kept || ""); return; }
@@ -53,16 +55,16 @@ function done({ end, left }, items, passages, mk, status, nearest, q) {
   put(nearest,
     h("div.isnt.band.l0", { role: "status" },
       h("h2", isnt ? "It isn't in here" : ready() ? "No answer came" : "The nearest passages"),
-      h("p", isnt ? (passages.length ? "Nothing you've added answers that. These came nearest." : "Nothing you've added comes near that.") : ready() ? "The model didn't answer. These are the passages it would have read." : "There's no language model here to pick out an answer, so read them yourself.", " ", kept),
+      h("p", isnt ? (passages.length ? "Nothing you've added answers that. These came nearest." : "Nothing you've added comes near that.") : ready() ? (dropped ? "What the model picked isn't written in here, or is about something else, so it isn't shown. These are the passages it read." : "The model didn't answer. These are the passages it would have read.") : "There's no language model here to pick out an answer, so read them yourself.", " ", kept),
       h("div.row", isnt ? h("a.t", { href: to({ add: `${q}\n` }) }, "Know the answer? Write it down") : ready() && h("button.t", { type: "button", onclick: () => ask(q) }, "Ask again"))),
     near(passages, mk));
 }
 
 /** The sentence with what it hangs on, lit, and what stands around it, dimmer, so it's read in its place. */
-const said = ({ lead, under: head, before, quote, after }, p, q) => h("li.ans.band.l4",
+const said = ({ lead, under, before, quote, after }, p, q) => h("li.ans.band.l4",
   h(`p.say.${form(p.type)}`, lead && h("mark", lead, " "), before && h("span", before, " "), h("mark", quote), after && h("span", " ", after)),
   h("div.edge", edge(p.outline, 22, [{ at: p.at / Math.max(1, p.lines), now: true }])),
-  h("p.at", head === p.title ? "" : head || under(p)),
+  h("p.at", under.split(" › ").filter((head, i) => i || head !== p.title).join(" › ")),
   h("div.src", h("a", { href: to({ doc: `${p.doc}:${p.seq}`, q }) }, h("b", p.title), h("span", two(where(p))))));
 
 function near(passages, mk) {

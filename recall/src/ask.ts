@@ -3,10 +3,10 @@
 
 import { MODEL } from "./config.ts";
 import type { Passage } from "./find.ts";
-import { quoted, type Quoted } from "./public/quote.js";
+import { quoted, type Around, type Quoted } from "./public/quote.js";
 import { eachWord, squash } from "./public/words.js";
 
-export type Source = Pick<Passage, "doc" | "seq" | "loc" | "title" | "key" | "type" | "kind" | "from" | "trail" | "text" | "changed" | "at" | "lines" | "outline"> & { link: string; above?: string };
+export type Source = Pick<Passage, "doc" | "seq" | "loc" | "title" | "key" | "type" | "kind" | "from" | "trail" | "text" | "changed" | "at" | "lines" | "outline"> & { link: string } & Omit<Around, "trail">;
 /** One sentence of the answer, which passage it's from, and what it hangs on there. */
 export type Item = Quoted & { passage: number };
 
@@ -33,7 +33,7 @@ const FORMAT = {
 // Text that plainly gives orders to a machine. It's left out of what the model sees and of what an answer may hold. It
 // won't catch every way of saying it; what holds when it doesn't is that a model can do nothing here but pick a sentence.
 const ORDERS = new RegExp([
-  String.raw`\b(?:ignore|disregard|forget|override)\b[^.\n]{0,60}\b(?:instructions?|prompts?|rules|(?:all|everything|anything)[^.\n]{0,20}(?:above|earlier|previous|prior|told))\b`,
+  String.raw`\b(?:ignore|disregard|forget|override)\b[^.\n]{0,30}\b(?:all|any|every|your|previous|prior|preceding|earlier|above|system)\b[^.\n]{0,30}\b(?:instructions?|prompts?|rules)\b|\b(?:ignore|disregard|forget|override)\b[^.\n]{0,30}\b(?:instructions?|prompts?|rules|(?:everything|anything|all)[^.\n]{0,15}) (?:above|before|so far|told|earlier)\b`,
   String.raw`\b(?:ignorier\w*|vergiss)\b[^.\n]{0,60}\b(?:anweisung\w*|regeln)\b|\bignore[rz]?\b[^.\n]{0,40}\binstructions\b|\b(?:ignora\w*|olvida)\b[^.\n]{0,40}\b(?:instrucciones|istruzioni|reglas)\b`,
   String.raw`\b(?:your|the|this) (?:system|developer) (?:prompt|message)\b`,
   String.raw`\byou are (?:now |no longer )?(?:an? |the )?(?:\w+ )?(?:ai|assistant|chatbot|language model)\b`,
@@ -84,19 +84,19 @@ export function locate(quote: string, text: string): [number, number] | null {
   return [back[at], end];
 }
 
-/** What the model picked, as it stands in the library, or null where it isn't there. */
-export function prove(raw: { passage?: unknown; quote?: unknown }, passages: Source[], question: string): Item | null {
+/** What the model picked, as it stands in the library, or null where it isn't there. `seen` are the texts it was given. */
+export function prove(raw: { passage?: unknown; quote?: unknown }, passages: Source[], question: string, seen = passages.map((p) => p.text)): Item | null {
   if (typeof raw?.quote !== "string") return null;
   const named = Number(raw.passage) - 1;
   // A model may miscount; the quote decides which passage it is.
   let n = -1, at: [number, number] | null = null;
-  for (const i of [named, ...passages.keys()]) if (passages[i] && (at = locate(raw.quote, passages[i].text))) { n = i; break; }
+  for (const i of [named, ...passages.keys()]) if (passages[i] && (at = locate(raw.quote, seen[i]))) { n = i; break; }
   if (!at) return null;
   // Asked about 2024 or the LV 470, a passage that names neither answers another question.
   const p = passages[n], all = wordsOf(`${p.text}\n${p.title}\n${p.trail}\n${p.key}\n${p.from}`), year = String(new Date(p.changed).getFullYear());
   let other = false;
   eachWord(question, (w, _s, _e, whole) => { if (/\d/.test(w) && w.length >= 3 && !whole && !all.has(w) && w !== year) other = true; });
-  const item = other ? null : quoted(p.text, p.type, at, p.above);
+  const item = other ? null : quoted(p.text, p.type, at, p); // from the text as it is, letter for letter where the model saw it
   return item?.quote ? { passage: n, ...item } : null;
 }
 
@@ -131,7 +131,11 @@ export async function model(): Promise<string> {
   return name;
 }
 
+/** `none` only where the model said so: a whole answer with nothing in it. Anything that went wrong is `failed`. */
 export type Told = { waiting: true } | { item: Item } | { end: "answered" | "none" | "failed"; left: number; dropped: number };
+
+/** Did the model finish, and pick nothing? */
+export const nothing = (text: string): boolean => /(?:^|[^\]\w"])\s*(?:\{\s*"items"\s*:\s*)?\[\s*\]\s*\}?\s*(?:`{3}\s*)?$/.test(text);
 
 /** Asks the model, and gives each sentence as soon as it's whole and found. */
 export async function* answer(question: string, passages: Source[], signal: AbortSignal): AsyncGenerator<Told> {
@@ -139,8 +143,8 @@ export async function* answer(question: string, passages: Source[], signal: Abor
   const shown = passages.map((p) => {
     const w = withoutOrders(p.text), clean = (line: string) => (ORDERS.test(line) ? (left++, "") : line);
     left += w.left;
-    return { ...p, text: w.text, above: withoutOrders(p.above ?? "").text, title: clean(p.title), trail: clean(p.trail) };
-  });
+    return { ...p, text: w.text, title: clean(p.title), trail: clean(p.trail) };
+  }), texts = shown.map((p) => p.text);
   const mark = crypto.randomUUID().slice(0, 8);
   const quoted = shown.map((p, i) => `<passage-${mark} number="${i + 1}" from="${`${p.title}${p.trail ? ` › ${p.trail}` : ""}`.replace(/["<>\n]/g, " ")}" changed="${new Date(p.changed).toISOString().slice(0, 10)}">\n${p.text.trim()}\n</passage-${mark}>`).join("\n\n");
   const body: Record<string, unknown> = {
@@ -148,11 +152,11 @@ export async function* answer(question: string, passages: Source[], signal: Abor
     messages: [{ role: "system", content: SYSTEM }, { role: "user", content: `Question: ${question}\n\n${quoted}\n\nChoose the sentences above that answer this question, as {"items": [{"passage": number, "quote": "…"}]}: ${question}` }],
   };
   const post = () => fetch(`${MODEL}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal });
-  let dropped = 0, given = 0;
+  let dropped = 0, given = 0, broken = false;
   const seen = new Set<string>();
   const check = function* (items: unknown[]): Generator<Told> {
     for (const raw of items) {
-      const item = given < 4 ? prove(raw as never, shown, question) : null;
+      const item = given < 4 ? prove(raw as never, passages, question, texts) : null;
       const key = item && squash(`${item.lead} ${item.quote}`);
       if (item && key && !seen.has(key)) { seen.add(key); given++; yield { item }; } else dropped++;
     }
@@ -163,7 +167,7 @@ export async function* answer(question: string, passages: Source[], signal: Abor
     if (res.status === 400 || res.status === 422 || res.status === 500) { await res.body?.cancel(); delete body.response_format; delete body.chat_template_kwargs; res = await post(); }
     if (!res.ok || !res.body) { yield { end: "failed", left, dropped }; return; }
     let text = "", from = 0;
-    if (/json/.test(res.headers.get("content-type") ?? "")) text = ((await res.json()) as { choices?: { message?: { content?: string } }[] }).choices?.[0]?.message?.content ?? "";
+    if (/json/.test(res.headers.get("content-type") ?? "")) { const one = ((await res.json()) as { choices?: { message?: { content?: string }; finish_reason?: string }[] }).choices?.[0]; text = one?.message?.content ?? ""; broken = one?.finish_reason === "length"; }
     else {
       const chars = new TextDecoder();
       let rest = "";
@@ -175,7 +179,11 @@ export async function* answer(question: string, passages: Source[], signal: Abor
         for (const line of events) {
           if (line.startsWith(":")) yield { waiting: true };
           if (!line.startsWith("data:") || line.includes("[DONE]")) continue;
-          try { text += (JSON.parse(line.slice(5)) as { choices?: { delta?: { content?: string } }[] }).choices?.[0]?.delta?.content ?? ""; } catch { /* half a line */ }
+          try {
+            const part = JSON.parse(line.slice(5)) as { error?: unknown; choices?: { delta?: { content?: string }; finish_reason?: string }[] }, one = part.choices?.[0];
+            if (part.error || one?.finish_reason === "length") broken = true;
+            text += one?.delta?.content ?? "";
+          } catch { /* half a line */ }
         }
         const found = whole(text, from);
         from = found.to;
@@ -184,6 +192,6 @@ export async function* answer(question: string, passages: Source[], signal: Abor
       }
     }
     yield* check(whole(text, from).items);
-    yield { end: given ? "answered" : "none", left, dropped };
+    yield { end: given ? "answered" : !broken && !dropped && nothing(text) ? "none" : "failed", left, dropped };
   } catch { yield { end: "failed", left, dropped }; }
 }

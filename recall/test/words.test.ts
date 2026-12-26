@@ -76,3 +76,9 @@ test("Markdown's marks go, and what only looks like them stays", () => {
     ["| a \\| b |  |\n|---|---|\n| c | d |", "word", "a | b · c · d"],
   ] as const) expect(excerpt(text, [], type).text).toBe(want);
 });
+
+test("a code is shown where it stands, and not at another's first letter", () => {
+  const text = `# Faults\n\n${Array.from({ length: 9 }, (_, i) => `- L-0${i + 1} Something is wrong with part ${i + 1}: ${i === 6 ? "do not reset it, call an engineer" : "press RESET and wait ten minutes for it"}.`).join("\n")}`;
+  const r = why(text, "L-07"), { text: cut, marks } = excerpt(text, r.hits, "markdown", 200);
+  expect([cut.startsWith("L-07"), cut.includes("call an engineer"), marks.map(([s, e]) => cut.slice(s, e))]).toEqual([true, true, ["L-07"]]);
+});

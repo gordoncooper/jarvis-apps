@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { VERSION } from "../src/config.ts";
-import { makeHostileFiles, pdfOf } from "./hostile.ts";
+import { makeHostileFiles, pdfForm, pdfOf } from "./hostile.ts";
 import { start, type Recall } from "./stage.ts";
 
 // What becomes of a file, from dropping it in to finding a word of it. hostile-run.ts has many more of them.
@@ -46,15 +46,43 @@ test("a PDF without what's printed on every page, but with what only looks like 
   expect(top.text.map((p: any) => p.text).join("").match(/Room \d+/g)).toHaveLength(6);
 }, 30_000);
 
+test("a form comes in with what was filled in, each answer after its question", async () => {
+  const form = pdfForm([["Name:", 60, 740], ["Date:", 300, 740], ["I was at home", 80, 700], ["The door was locked", 80, 675], ["Signed below.", 60, 500]],
+    [["text", "Ottilie Brandvold", 100, 740], ["text", "3 May 2026", 335, 740], ["box", "Yes", 60, 700], ["box", "Off", 60, 675], ["typed", "Policy 7781 typed on", 60, 600]]);
+  const { id } = await put("claim.pdf", new Blob([form]));
+  const text = (await recall.ask(`/api/doc/${id}`)).text.map((p: any) => p.text).join("").replace(/\s+/g, " ").trim();
+  expect(text).toBe("Name: Ottilie Brandvold Date: 3 May 2026 ☑ I was at home ☐ The door was locked Policy 7781 typed on Signed below.");
+  expect(await finds("Brandvold")).toBe(1);
+});
+
+test("a letter from before UTF-8 keeps its accents, and one nobody can be sure of says so", async () => {
+  const old = await put("brief.txt", new Blob([Buffer.from("Hiermit kündige ich fristgemäß. Mit freundlichen Grüßen aus München, Änne Öörlund", "latin1")]));
+  expect([old.text[0].text, old.note, await finds("München")]).toEqual(["Hiermit kündige ich fristgemäß. Mit freundlichen Grüßen aus München, Änne Öörlund", "", 1]);
+  const cyrillic = await put("pismo.txt", new Blob([Uint8Array.from("Привет, ключи у соседа.", (c) => { const n = c.codePointAt(0)!; return n > 1000 ? n - 848 : n; })]));
+  expect(cyrillic.note).toContain("Some letters may be wrong");
+});
+
+test("a page keeps the sections whose headings only sound like clutter", async () => {
+  const doc = await put("guide.html", new Blob([`<title>Guide</title><main><h1>Guide</h1><p>${"The workshop is behind the hall. ".repeat(12)}</p><section id="sharing-the-workshop"><h2>Sharing the workshop</h2><p>The lathe is shared by two at most.</p></section><section id="social-evenings"><h2>Social evenings</h2><p>Every second Friday.</p></section><div class="cookie-banner"><p>We use cookies.</p></div></main>`]));
+  const text = doc.text.map((p: any) => p.text).join("");
+  expect(["lathe", "second Friday", "cookies"].map((w) => text.includes(w))).toEqual([true, true, false]);
+});
+
 test("one that takes too long is stopped, and what broke Recall three times isn't tried again", async () => {
   const quick = await start({ RECALL_CHILD_MS: "400" });
   try {
     const [book] = await makeHostileFiles(folder, ["5000-pages.pdf"]);
     const doc = await put("book.pdf", Bun.file(book!.path), quick);
     expect(`${doc.problem}${doc.note}`).toMatch(/took too long/);
+    // Taken out while it's being read, it's in nobody's way.
+    const { id } = await quick.ask("/api/file?name=again.pdf", Bun.file(book!.path));
+    await quick.ask(`/api/doc/${id}`, undefined, "DELETE");
+    expect((await put("small.txt", new Blob(["The numbat."]), quick)).state).toBe("ready");
+    for (let i = 0; i < 40 && (await quick.ask("/api/docs?source=2")).total > 2; i++) await Bun.sleep(50);
+    expect((await quick.ask("/api/docs?source=2")).total).toBe(2);
     await quick.stop();
     const db = new Database(join(quick.data, "recall.db"));
-    db.run("UPDATE docs SET state = 'reading', tries = 3, problem = '', note = ''");
+    db.query("UPDATE docs SET state = 'reading', tries = 3, problem = '', note = '' WHERE id = ?").run(doc.id);
     db.close();
     const again = await start({}, quick.data);
     try { await again.settle(); expect((await again.ask(`/api/doc/${doc.id}`)).problem).toContain("broke down three times"); } finally { await again.stop(); }

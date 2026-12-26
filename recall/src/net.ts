@@ -1,7 +1,7 @@
 // Fetching from the internet: http and https, public addresses only, checked again at every redirect.
 
 import { open } from "node:fs/promises";
-import { NO_ROOM, TEST_HOSTS, Unreadable, noRoom } from "./config.ts";
+import { NO_ROOM, TEST_HOSTS, Unreadable, free, noRoom, spare } from "./config.ts";
 
 const PROXY = process.env.HTTPS_PROXY || process.env.https_proxy;
 const AGENT = "Recall/0.1 (a private search app; reads a page once a day)";
@@ -78,6 +78,7 @@ export async function save(path: string, body: AsyncIterable<Uint8Array>, most: 
       for await (const part of body) {
         if ((bytes += part.length) > most) throw new Unreadable(`It's bigger than ${Math.round(most / 1048576)} MB, which is more than Recall takes.`);
         heard?.(part);
+        if (free() < spare()) throw new Unreadable(NO_ROOM);
         await file.appendFile(part);
       }
     } finally { await file.close(); }

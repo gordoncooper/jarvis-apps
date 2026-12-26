@@ -1,7 +1,7 @@
 // A document, opened at the spot. It arrives lit where the words are and dim around them, and comes up as you read on.
 // Only the part around the reader is loaded; more joins at both ends, and what's far away goes again.
 
-import { $, api, away, chevron, count, draft, edge, form, go, h, here, host, marked, marker, onReturn, onState, spot, state, stay, sure, tell, to, touch, past, when, wide, calm, wrong } from "./core.js";
+import { $, api, away, chevron, count, draft, edge, form, go, h, here, host, marked, marker, onReturn, onState, put, resend, spot, state, stay, sure, tell, to, touch, past, uuid, when, wide, calm, wrong } from "./core.js";
 import { blocks } from "./text.js";
 import { excerpt } from "./rank.js";
 
@@ -60,7 +60,7 @@ function original() {
   }
   if (d.kind === "repo") {
     const [, repo, ref = "HEAD"] = /^([^@:]+)(?:@([^:]+))?/.exec(d.url) ?? [];
-    return away("a", `https://github.com/${repo}/blob/${d.commit || encodeURIComponent(ref)}/${d.key.split("/").map((s) => encodeURIComponent(s.toWellFormed())).join("/")}${d.type === "markdown" ? "?plain=1" : ""}#L${p.loc}`);
+    return away("a", `https://github.com/${repo}/blob/${d.commit || ref.split("/").map(encodeURIComponent).join("/")}/${d.key.split("/").map((s) => encodeURIComponent(s.toWellFormed())).join("/")}${d.type === "markdown" ? "?plain=1" : ""}#L${p.loc}`);
   }
   const file = d.original ? api.original(d.id) : "";
   return file ? h("a", { href: file + (d.type === "pdf" ? `#page=${p.loc}` : ""), target: "_blank", rel: "noopener" }) : null;
@@ -129,8 +129,8 @@ function render(c) {
   }));
   c.lit = lit ? at : -1;
   if (!mk.query.terms.length) return;
-  const walk = document.createTreeWalker(c.el, NodeFilter.SHOW_TEXT), hits = [];
-  while (walk.nextNode()) { const marks = mk.marks(walk.currentNode.data); if (marks.length) hits.push([walk.currentNode, marks]); }
+  const walk = document.createTreeWalker(c.el, NodeFilter.SHOW_TEXT), hits = [], strict = mk.joined(c.pieces.map((p) => p.text).join(""));
+  while (walk.nextNode()) { const marks = mk.marks(walk.currentNode.data, strict); if (marks.length) hits.push([walk.currentNode, marks]); }
   for (const [node, marks] of hits) node.replaceWith(...marked(node.data, marks));
 }
 
@@ -230,16 +230,29 @@ export function key(e) {
 // --- Changing a note -----------------------------------------------------------------------------------------------------
 
 async function edit(swap) {
-  const note = d;
-  const name = `note ${note.id}`, had = draft.get(name);
-  let text = had;
-  if (!text) for (let from = 0; from < note.pieces; from += 200) text += (await api.doc(note.id, from, 200)).text.map((p) => p.text).join("");
+  const note = d, name = `note ${note.id}`;
+  let had = null;
+  try { had = JSON.parse(draft.get(name) || "null"); } catch { /* nothing that can be read */ }
+  let { text = "", was = note.changed } = had ?? {};
+  if (!had) for (let from = 0; from < note.pieces; from += 200) text += (await api.doc(note.id, from, 200)).text.map((p) => p.text).join("");
+  const open = () => box.isConnected && document.body.dataset.view === "doc";
   const leave = () => { d = null; if (past.came) history.back(); else go({ doc: note.id, q }); };
-  const done = () => { draft.set(name, ""); leave(); };
-  const save = async () => { try { await api.note(box.value, note.id); touch(); done(); } catch (error) { wrong(error); } };
-  const box = h("textarea", { id: "note", oninput: () => draft.set(name, box.value), onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save(); if (e.key === "Escape") { e.stopPropagation(); leave(); } } });
+  const done = () => { draft.set(name, ""); if (open()) leave(); };
+  const save = async (over) => {
+    const text = box.value;
+    try { await api.note(text, note.id, over === true ? {} : { was }); touch(); done(); } catch (error) {
+      if (error.conflict) return clash(error.message);
+      if (!error.said) resend(name, () => { if (box.value === text) save(over); });
+      wrong(error);
+    }
+  };
+  const another = async () => { try { const { id } = await api.note(box.value, 0, { key: uuid() }); draft.set(name, ""); touch(); d = null; go({ doc: id }); } catch (error) { wrong(error); } };
+  // Two people had it open, or this was written before it was changed: neither is lost without someone saying so.
+  const clash = (words) => { put(other, h("p", { role: "alert" }, h("b", words)), h("div.row", h("button.t", { type: "button", onclick: another }, "Keep mine as a new note"), h("button.t", { type: "button", onclick: () => save(true) }, "Replace it with mine"), h("button.t", { type: "button", onclick: leave }, "See how it is now"))); rest.hidden = true; other.scrollIntoView({ block: "nearest" }); };
+  const box = h("textarea", { id: "note", oninput: () => draft.set(name, JSON.stringify({ text: box.value, was })), onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save(); if (e.key === "Escape") { e.stopPropagation(); leave(); } } }), other = h("div"), rest = h("div.row", h("button.solid", { type: "button", onclick: save }, "Save"), h("button.t", { type: "button", onclick: done }, "Leave it as it was"));
   box.value = text;
-  view.replaceChildren(h("div.head.band.l4.grid.sheet", h("label.big", { for: "note" }, "Change this note"), had && h("p", "This is what you wrote and didn't save."), box, h("div.row", h("button.solid", { type: "button", onclick: save }, "Save"), h("button.t", { type: "button", onclick: done }, "Leave it as it was"))));
+  view.replaceChildren(h("div.head.band.l4.grid.sheet", h("label.big", { for: "note" }, "Change this note"), had && h("p", "This is what you wrote and didn't save."), box, other, rest));
+  if (had && was !== note.changed) clash("This note was changed somewhere else since you wrote this.");
   swap();
   box.focus();
 }

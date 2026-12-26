@@ -14,6 +14,7 @@ export type Line =
   | { doc: { key: string; title: string; type: Type; hash: string; bytes: number } }
   | { rows: Row[] }
   | { end: { outline: string; lines: number; note: string } }
+  | { here: string[] }
   | { total: number }
   | { skipped: Record<string, number>; examples: Record<string, string[]>; note: string; again: boolean }
   | { problem: string };
@@ -22,8 +23,10 @@ const mb = (n: number) => `${Math.max(1, Math.round(n / 1048576))} MB`;
 
 // --- Text -----------------------------------------------------------------------------------------------------------
 
+let unsure = false;
 /** Bytes to text: its byte order mark, else what it says it is, else UTF-8, else Latin-1. */
 export function decode(bytes: Uint8Array, says = ""): string {
+  unsure = false;
   const [a, b, c] = bytes;
   let label = a === 0xff && b === 0xfe ? "utf-16le" : a === 0xfe && b === 0xff ? "utf-16be" : a === 0xef && b === 0xbb && c === 0xbf ? "utf-8" : "";
   if (!label && says) try { label = new TextDecoder(says).encoding; } catch { /* a name nobody knows */ }
@@ -31,10 +34,14 @@ export function decode(bytes: Uint8Array, says = ""): string {
   if (label && !(label === "utf-8" && !says)) return new TextDecoder(label).decode(bytes);
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* not all of it is UTF-8 */ }
   const loose = new TextDecoder("utf-8").decode(bytes);
-  let broken = 0, good = 0;
-  for (let i = 0; i < Math.min(loose.length, 500_000); i++) { const code = loose.charCodeAt(i); if (code === 0xfffd) broken++; else if (code > 127) good++; }
-  // Words with broken bytes between them stay UTF-8; accents that break inside words were Latin-1.
-  return good >= broken || !/\p{L}\ufffd|\ufffd\p{L}/u.test(loose) || /\ufffd{2}/.test(loose.slice(0, 500_000)) ? loose.replaceAll("\ufffd", " ") : new TextDecoder("latin1").decode(bytes);
+  let broken = 0, good = 0, plain = 0;
+  for (let i = 0; i < loose.length; i++) { const code = loose.charCodeAt(i); if (code === 0xfffd) broken++; else if (code > 127) good++; else if (code > 64) plain++; }
+  // Letters that are whole show it's UTF-8 with some bytes broken. Where next to none are, it's Latin-1, from before that.
+  if (good > broken || (broken * 4 < plain && !/\p{L}\ufffd|\ufffd\p{L}/u.test(loose))) return loose.replaceAll("\ufffd", " ");
+  // In the languages it was made for, few letters have accents.
+  const text = new TextDecoder("latin1").decode(bytes), some = text.slice(0, 200_000);
+  unsure = (some.match(/[\u0080-\uffff]/g) ?? []).length > (some.match(/[a-z]/gi) ?? []).length * 0.4;
+  return text;
 }
 
 /** How much of it no text would hold: control characters and zeros. */
@@ -111,6 +118,7 @@ async function file(path: string, name: string): Promise<void> {
 
 async function plain(bytes: Uint8Array, name: string, type: Type, size = bytes.length, says = "", hash = "", note = ""): Promise<void> {
   const raw = decode(bytes, says);
+  if (!note && unsure) note = "Some letters may be wrong: it doesn't say which alphabet it's written in.";
   const html = type === "html" ? readHtml(raw) : null;
   const text = clean(html ? html.text : raw);
   if (html && !/[\p{L}\p{N}]/u.test(text)) throw new Unreadable("There's no text in the page itself. It's probably put together by a script in a browser, which Recall doesn't run.");
@@ -175,7 +183,7 @@ async function pdf(data: Uint8Array, name: string): Promise<void> {
     try {
       const page = await book.getPage(n);
       const content = await page.getTextContent();
-      text = clean(layout(content.items, n, edges));
+      text = clean(layout(filled(content.items, await page.getAnnotations().catch(() => [])), n, edges));
       page.cleanup();
     } catch { broken.push(n); continue; }
     if (!/[\p{L}\p{N}]/u.test(text)) empty.push(n);
@@ -187,12 +195,40 @@ async function pdf(data: Uint8Array, name: string): Promise<void> {
   const notes = [];
   if (n <= book.numPages) notes.push(`Only the first ${n - 1} of ${book.numPages} pages were read: it's very long.`);
   if (empty.length) notes.push(`No text on ${pages(empty)}: ${empty.length > 1 ? "they're pictures" : "it's a picture"}.`);
+  if (((await book.getMetadata().catch(() => null))?.info as { IsXFAPresent?: boolean } | undefined)?.IsXFAPresent) notes.push("It's a kind of form that only Adobe's own reader shows in full, so what was filled in may be missing.");
   if (broken.length) notes.push(`Couldn't read ${pages(broken)}: damaged.`);
   await doc.end(notes.join(" "));
 }
 
 type Item = { str: string; transform: number[]; width: number; height: number };
 type Edges = Map<string, { page: number; numbers: number[]; times: number }>;
+type Mark = { subtype?: string; fieldType?: string; fieldValue?: unknown; password?: boolean; checkBox?: boolean; radioButton?: boolean; exportValue?: string; buttonValue?: string; contentsObj?: { str?: string }; rect?: number[]; hidden?: boolean; noView?: boolean };
+/** A page's words with what was filled in or typed onto it, which isn't among them: a form's fields and boxes, and notes. */
+function filled(items: Item[], marks: Mark[]): Item[] {
+  const out = [...items];
+  for (const m of marks) {
+    const [x = 0, low = 0, , high = 0] = m.rect ?? [], tall = high - low;
+    if (m.hidden || m.password) continue;
+    let text = "";
+    if (m.subtype === "Widget") {
+      const value = [m.fieldValue ?? ""].flat().filter((v) => typeof v === "string").join(", ");
+      if (m.checkBox || m.radioButton) text = value && value !== "Off" && (m.checkBox ? !m.exportValue || value === m.exportValue : value === m.buttonValue) ? "☑" : "☐";
+      else if (m.fieldType === "Tx" || m.fieldType === "Ch") text = value;
+    } else if (/^(?:FreeText|Text|Highlight|Underline|Squiggly|StrikeOut|Stamp)$/.test(m.subtype ?? "")) text = m.contentsObj?.str ?? "";
+    text = text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+    if (text && !/^(?:Widget|FreeText)$/.test(m.subtype ?? "")) text = `(Note: ${text})`;
+    if (!text) continue;
+    // Its first line stands near the top of a tall field, and in the middle of a low one. It goes after the label on its
+    // line, a box before its own, and where there's neither it has a line of its own.
+    const y = tall > 28 ? high - 12 : low + tall * 0.3, box = /^[☑☐]$/.test(text), put = (at: number, level = y) => out.splice(at, 0, { str: text, transform: [11, 0, 0, 11, x, level], width: 0, height: 11 });
+    let best = -1;
+    out.forEach((i, n) => { const at = i.transform?.[4]; if (i.str?.trim() && Math.abs(i.transform[5] - y) < 9 && (box ? at > x && at - x < 45 && (best < 0 || at < out[best].transform[4]) : at <= x && (best < 0 || at >= out[best].transform[4]))) best = n; });
+    if (best >= 0) put(box ? best : best + 1, out[best].transform[5]);
+    else { const below = out.findIndex((i) => i.str?.trim() && i.transform[5] < y); put(below < 0 ? out.length : below); }
+  }
+  return out;
+}
+
 type Printed = { text: string; x: number; right: number; y: number; size: number };
 
 /** A page's words as lines and paragraphs, as they stand on it. `edges` learns the headers and footers to leave out. */
@@ -238,7 +274,7 @@ function layout(items: Item[], page: number, edges: Edges): string {
       if (heading && wasHeading && Math.abs(before.size - line.size) < 0.5 && drop > 0 && drop < line.size * 1.6) { text += " " + words; before = line; continue; }
       if (heading || wasHeading || drop > Math.max(line.size, before.size) * 1.75 || drop < -line.size) text += "\n\n";
       else if (before.right > right * 0.86 && !/^(?:[-•▪–*]|\d+[.)])\s/.test(words)) {
-        if (/\p{Ll}-$/u.test(text) && /^\p{Ll}/u.test(words)) text = text.slice(0, -1);
+        if (/\p{Ll}[-‐]$/u.test(text) && /^\p{Ll}/u.test(words)) text = text.slice(0, -1);
         else text += " ";
       } else text += "\n";
     }
@@ -256,11 +292,13 @@ async function word(zip: Uint8Array, name: string): Promise<void> {
   const main = parts?.get("word/document.xml");
   if (!main) throw new Unreadable(damaged);
   const [xml, cut] = await unzip(zip, main);
-  let text = docx(xml);
-  for (const extra of ["word/footnotes.xml", "word/endnotes.xml"]) {
-    const part = parts!.get(extra);
-    if (part && !cut) { const notes = docx((await unzip(zip, part))[0]).trim(); if (notes) text += "\n\n" + notes; }
-  }
+  const extra = async (name: string) => { const part = parts!.get(name); return part ? (await unzip(zip, part))[0].slice(0, 4_000_000) : ""; };
+  let text = docx(xml, numbering(await extra("word/numbering.xml"), await extra("word/styles.xml")));
+  for (const name of ["word/footnotes.xml", "word/endnotes.xml"]) if (!cut) { const notes = docx(await extra(name)).trim(); if (notes) text += "\n\n" + notes; }
+  // What's printed at the top and foot of every page, once.
+  const edges = new Set<string>();
+  for (const name of [...parts!.keys()].filter((n) => /^word\/(?:header|footer)\d*\.xml$/.test(n)).slice(0, 12)) for (const line of docx(await extra(name)).split(/\n+/)) if (/\p{L}{2}/u.test(line) && line.length < 300) edges.add(line);
+  if (edges.size) text += "\n\n" + [...edges].join("\n");
   text = clean(text);
   mustRead(text);
   await say({ doc: { key: name, title: titleOf(text, "word", base(name)), type: "word", hash: Bun.hash(zip).toString(36), bytes: zip.length } });
@@ -299,9 +337,43 @@ async function unzip(zip: Uint8Array, { at, packed, method }: Entry): Promise<[s
   return [new TextDecoder().decode(bytes), cut];
 }
 
+type Level = { start: number; format: string; text: string };
+/** How Word numbers its paragraphs: a list's levels by its number, and which list a style belongs to. */
+export type Numbering = { lists: Map<string, { of: string; levels: Map<number, Level> }>; styles: Map<string, { list: string; level: number }> };
+export function numbering(numbers: string, styles: string): Numbering {
+  /** Every element of a name: its own attributes, and what's in it. */
+  const each = (xml: string, name: string) => xml.split(new RegExp(`<w:${name}(?=[ >])`)).slice(1).map((part): [string, string] => { const to = part.indexOf(">") + 1; return [part.slice(0, to), part.slice(to).split(`</w:${name}>`, 1)[0]]; });
+  const val = (xml: string, name: string) => xml.split(`<w:${name} `, 2)[1]?.match(/^[^>]*?w:val="([^"]*)"/)?.[1], id = (head: string, name: string) => head.match(new RegExp(`w:${name}="([^"]*)"`))?.[1] ?? "";
+  const out: Numbering = { lists: new Map(), styles: new Map() }, kinds = new Map<string, Map<number, Level>>();
+  for (const [head, body] of each(numbers, "abstractNum")) kinds.set(id(head, "abstractNumId"), new Map(each(body, "lvl").map(([at, inner]) => [Number(id(at, "ilvl")), { start: Number(val(inner, "start") ?? 1), format: val(inner, "numFmt") ?? "decimal", text: val(inner, "lvlText") ?? "" }])));
+  for (const [head, body] of each(numbers, "num")) { const list = id(head, "numId"), of = val(body, "abstractNumId") ?? ""; out.lists.set(list, { of: body.includes("<w:startOverride") ? `${of}/${list}` : of, levels: kinds.get(of) ?? new Map() }); }
+  for (const [head, body] of each(styles, "style")) { const list = val(body, "numId"); if (list) out.styles.set(id(head, "styleId"), { list, level: Number(val(body, "ilvl") ?? 0) }); }
+  return out;
+}
+const ROMAN: [number, string][] = [[1000, "m"], [900, "cm"], [500, "d"], [400, "cd"], [100, "c"], [90, "xc"], [50, "l"], [40, "xl"], [10, "x"], [9, "ix"], [5, "v"], [4, "iv"], [1, "i"]];
+/** A number as a list writes it. */
+function written(n: number, format: string): string {
+  if (/Letter$/.test(format)) { const s = String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.min(5, Math.ceil(n / 26))); return /^upper/.test(format) ? s.toUpperCase() : s; }
+  if (/Roman$/.test(format)) { let s = ""; for (const [v, r] of ROMAN) while (n >= v && s.length < 20) { s += r; n -= v; } return /^upper/.test(format) ? s.toUpperCase() : s; }
+  return format === "decimalZero" && n < 10 ? `0${n}` : String(n);
+}
+
 /** Word's XML as Markdown: headings, lists, tables and text; what a tracked change took out stays out. */
-export function docx(xml: string): string {
-  let text = "", para = "", style = "", list = false, table = 0, gone = 0, keep = false, deep = 0;
+export function docx(xml: string, numbers?: Numbering): string {
+  let text = "", para = "", style = "", list = false, table = 0, gone = 0, keep = false, deep = -1, listed = "";
+  const counts = new Map<string, number[]>();
+  /** The number this paragraph has, as it's printed: 4.2 or (b). Empty where it has none, a dash for a mark. */
+  const number = (): string => {
+    const own = numbers?.styles.get(style), id = listed || own?.list || "", known = numbers?.lists.get(id), at = deep >= 0 ? deep : own?.level ?? 0, level = known?.levels.get(at);
+    if (id === "0" || (!list && !own)) return "";
+    if (!level || level.format === "none" && !level.text) return list ? "-" : "";
+    const count = counts.get(known!.of) ?? [];
+    counts.set(known!.of, count);
+    for (let i = 0; i < at; i++) count[i] ??= known!.levels.get(i)?.start ?? 1;
+    count[at] = (count[at] ?? level.start - 1) + 1;
+    count.length = at + 1;
+    return level.format === "bullet" ? "-" : level.text.replace(/%(\d)/g, (_, n) => written(count[Number(n) - 1] ?? 1, known!.levels.get(Number(n) - 1)?.format ?? "decimal")).trim();
+  };
   // A table's rows, a cell that reaches down said again in each; the first is its head if it's marked or printed as one.
   let cells: string[] = [], above: string[] = [], first = true, span = 1, down = false, bold = new Set<number>(), head = false;
   const tag = /<(\/?)w:([A-Za-z]+)\b([^>]{0,2000})>|<[^>]*>|([^<]+)/g;
@@ -311,7 +383,8 @@ export function docx(xml: string): string {
     if (!body) return;
     if (cells.length) { cells.push(`${cells.pop()} ${body.replaceAll("|", "\\|")}`.trim()); return; }
     const level = /^(?:heading|berschrift|titre|t[ií]tulo)\s?([1-6])$/i.exec(style.replace(/^[^a-z]*/i, ""))?.[1] ?? (/^title$/i.test(style) ? "1" : "");
-    text += (list && !level ? `\n${"  ".repeat(deep)}- ` : "\n\n") + (level ? "#".repeat(Number(level)) + " " : "") + body;
+    const n = number(), mark = n === "-" && !level;
+    text += (mark ? `\n${"  ".repeat(Math.max(0, deep))}- ` : "\n\n") + (level ? "#".repeat(Number(level)) + " " : "") + (n && n !== "-" ? `${n} ` : "") + body;
   };
   const row = () => {
     const line = (some: string[]) => `\n| ${some.join(" | ")} |`;
@@ -328,10 +401,11 @@ export function docx(xml: string): string {
     if (!name) continue;
     if (name === "t") keep = open && !empty;
     else if (name === "del" || name === "moveFrom") { if (!empty) gone = Math.max(0, gone + (open ? 1 : -1)); }
-    else if (name === "p") { if (!open || empty) flush(); if (open) { style = ""; list = false; deep = 0; } }
+    else if (name === "p") { if (!open || empty) flush(); if (open) { style = ""; list = false; deep = -1; listed = ""; } }
     else if (name === "pStyle") style = /w:val="([^"]*)"/.exec(m[3])?.[1] ?? "";
     else if (name === "numPr") { if (open) list = true; }
     else if (name === "ilvl") deep = Math.min(8, Number(/w:val="(\d+)"/.exec(m[3])?.[1] ?? 0));
+    else if (name === "numId") listed = /w:val="(\d+)"/.exec(m[3])?.[1] ?? "";
     else if (name === "tab") para += " ";
     else if (name === "br" || name === "cr") para += " ";
     else if (name === "tbl" && !empty) { table = Math.max(0, table + (open ? 1 : -1)); if (open && table === 1) { text += "\n"; first = true; above = []; } }
@@ -387,14 +461,15 @@ async function* untar(path: string, want: (entry: Entry2) => boolean): AsyncGene
   try {
     for (;;) {
       const head = await take(512);
-      if (!head || head.every((b) => b === 0)) return;
+      if (!head) throw new Unreadable("damaged"); // a whole one ends in zeros
+      if (head.every((b) => b === 0)) return;
       const field = (from: number, to: number) => { const end = head.indexOf(0, from); return new TextDecoder().decode(head.subarray(from, end >= from && end < to ? end : to)); };
       const size = head[124] & 0x80 ? Infinity : parseInt(field(124, 136).trim() || "0", 8);
       if (!(size >= 0)) throw new Unreadable("damaged");
       const kind = String.fromCharCode(head[156]), pad = (512 - (size % 512)) % 512;
       if ((kind === "x" || kind === "L") && size < 1_000_000) {
         const body = await take(size + pad);
-        if (!body) return;
+        if (!body) throw new Unreadable("damaged");
         const words = new TextDecoder().decode(body.subarray(0, size));
         long = kind === "L" ? words.replace(/\0+$/, "") : /(?:^|\n)\d+ path=([^\n]*)\n/.exec(words)?.[1] ?? long;
         continue;
@@ -403,10 +478,10 @@ async function* untar(path: string, want: (entry: Entry2) => boolean): AsyncGene
       long = "";
       if ((kind === "0" || kind === "\0") && want({ name, size })) {
         const bytes = await take(size);
-        if (!bytes) return;
+        if (!bytes) throw new Unreadable("damaged");
         yield { name, bytes };
-        if (!(await take(pad, true)) && pad) return;
-      } else if (!(await take(size + pad, true)) && size) return;
+        if (pad && !(await take(pad, true))) throw new Unreadable("damaged");
+      } else if (size && !(await take(size + pad, true))) throw new Unreadable("damaged");
     }
   } finally { stream.destroy(); }
 }
@@ -440,14 +515,16 @@ async function repo(path: string, under: string): Promise<void> {
     return true;
   };
   // Once to count, so there is a number to be read against, then once to read.
-  let total = 0, bytes = 0, seen = false;
+  let total = 0, bytes = 0, seen = false, all = false;
+  const here: string[] = [];
   const count = wanted(true);
   try {
     for await (const _ of untar(path, (entry) => {
       if (inside(entry.name)) seen = true;
-      if (count(entry)) { total++; bytes += entry.size; }
+      if (count(entry)) { total++; bytes += entry.size; here.push(inside(entry.name)); }
       return false;
     })) { /* nothing is read yet */ }
+    all = true;
   } catch (error) {
     if (!seen) throw new Unreadable("What came back isn't a repository's archive.");
     again = (error as Error).message !== "too much";
@@ -456,6 +533,8 @@ async function repo(path: string, under: string): Promise<void> {
   if (!seen) throw new Unreadable(under ? `There's nothing under ${under} in that repository.` : "What came back isn't a repository's archive.");
   if (!total) throw new Unreadable("There's no text or code in it that Recall reads.");
   if (total > MAX_REPO_FILES || bytes > MAX_REPO_TEXT) note = `It's very big: only the first ${Math.min(total, MAX_REPO_FILES).toLocaleString("en")} files or ${mb(MAX_REPO_TEXT)} were read. Add a folder of it instead, such as …/tree/main/docs.`;
+  // Its whole list, so what was deleted there goes here too, whatever is left unread.
+  if (all) for (let i = 0; i < here.length; i += 2000) await say({ here: here.slice(i, i + 2000) });
   await say({ total: Math.min(total, MAX_REPO_FILES) });
   let files = 0, read = 0;
   try {

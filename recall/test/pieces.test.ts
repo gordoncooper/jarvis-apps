@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { relative } from "node:path";
-import { docx, decode } from "../src/extract.ts";
+import { docx, decode, numbering } from "../src/extract.ts";
 import { readHtml } from "../src/html.ts";
 import { Outline, clean, split, typeOf } from "../src/pieces.ts";
 import { LIBRARY, walk } from "./stage.ts";
@@ -79,4 +79,13 @@ test("bytes in any of the usual ways of writing text", () => {
   expect(decode(new Uint8Array([0x63, 0x61, 0x66, 0xe9, 0x20, 0x61]))).toBe("café a");
   expect(decode(new TextEncoder().encode("Straße"))).toBe("Straße");
   expect(() => decode(new Uint8Array([0x89, 0x50, 0, 0, 0, 1, 2, 3]))).toThrow("isn't text");
+});
+
+test("a contract's clauses keep their numbers", () => {
+  const level = (at: number, format: string, text: string) => `<w:lvl w:ilvl="${at}"><w:start w:val="1"/><w:numFmt w:val="${format}"/><w:lvlText w:val="${text}"/></w:lvl>`;
+  const numbers = numbering(`<w:abstractNum w:abstractNumId="7">${level(0, "decimal", "%1.")}${level(1, "decimal", "%1.%2")}${level(2, "lowerLetter", "(%3)")}</w:abstractNum><w:abstractNum w:abstractNumId="8">${level(0, "bullet", "·")}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="7"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="8"/></w:num>`,
+    `<w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>`);
+  const p = (text: string, at = -1, list = 1, style = "") => `<w:p><w:pPr>${style && `<w:pStyle w:val="${style}"/>`}${at < 0 ? "" : `<w:numPr><w:ilvl w:val="${at}"/><w:numId w:val="${list}"/></w:numPr>`}</w:pPr><w:r><w:t>${text}</w:t></w:r></w:p>`;
+  expect(docx([p("The lease", -1, 1, "Heading1"), p("It begins in June.", 1), p("It ends when", 1), p("the tenant leaves; or", 2), p("the roof falls in.", 2), p("The rent", -1, 1, "Heading1"), p("Due on the first.", 1), p("Cash", 0, 2), p("Card", 0, 2), p("Nothing else.")].join(""), numbers))
+    .toBe("# 1. The lease\n\n1.1 It begins in June.\n\n1.2 It ends when\n\n(a) the tenant leaves; or\n\n(b) the roof falls in.\n\n# 2. The rent\n\n2.1 Due on the first.\n- Cash\n- Card\n\nNothing else.");
 });
