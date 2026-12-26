@@ -8,9 +8,11 @@ spec:
     web:
       - service: hermes
         port: 9120
-    # An OpenAI-compatible model server, such as llama-cpp:api.
     needs:
+      # An OpenAI-compatible model server, such as llama-cpp:api.
       - model
+      # Optional: the same model for work nobody waits for, such as switchboard:background.
+      - background
     egress:
       # Web search, chat platforms and plugins; the env decides.
       internet: true
@@ -28,13 +30,13 @@ spec:
   # Upstream's community chart, pinned by digest. The chart and the image move together.
   chart:
     url: oci://ghcr.io/jyje/hermes-agent-helm/hermes-agent
-    version: 1.36.0
-    digest: sha256:3091c342b9680129492da90cc109bb34f07ce6b87d338be39c20769e865ccf8b
+    version: 1.37.1
+    digest: sha256:2d5a736b1daaf0bb8c8cedf3f62821f756e3f4590c7746ef45b9c0786c814887
     values:
       fullnameOverride: hermes
       image:
         repository: nousresearch/hermes-agent
-        tag: v1.1.0@sha256:33935c28e77a282086c6e976adb9887221b846fa7f8ef775a93b8b5d47f0c84e
+        tag: v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
       # What Git decides. The chart alone copies this into the volume once, on its first start; the
       # hermes-managed ConfigMap below lays it over the volume's own settings at every start, and
       # Hermes refuses to change it. All but `model`, which is only a new volume's first choice.
@@ -141,7 +143,7 @@ spec:
       # without root, so it skips this: matching a plugin's Python packages to a new image.
       extraInitContainers:
         - name: refresh-deps
-          image: nousresearch/hermes-agent:v1.1.0@sha256:33935c28e77a282086c6e976adb9887221b846fa7f8ef775a93b8b5d47f0c84e
+          image: nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
           command:
             - /opt/hermes/.venv/bin/python
             - -c
@@ -185,7 +187,7 @@ spec:
       # copy goes beside them every hour, keeping three; snapshots made by hand are left alone.
       extraContainers:
         - name: state-snapshot
-          image: nousresearch/hermes-agent:v1.1.0@sha256:33935c28e77a282086c6e976adb9887221b846fa7f8ef775a93b8b5d47f0c84e
+          image: nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
           command:
             - /bin/sh
             - -c

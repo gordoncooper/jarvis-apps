@@ -19,7 +19,7 @@ An env can run several copies side by side, each with its own web address, login
 
 ## What an env gives it
 
-- **A model:** `provide model <app>:<port>`, any OpenAI-compatible server. Name the model it serves in `config.model.default`. If the model reads images, say so with `supports_vision` (below), or Hermes turns each picture into text first.
+- **A model:** `provide model <app>:<port>`, any OpenAI-compatible server. Name the model it serves in `config.model.default`. If the model reads images, say so with `supports_vision` (below), or Hermes turns each picture into text first. With the `switchboard` app in front of the model, the line is `provide model switchboard:chat`, and [Hermes's own background work](#behind-a-queue) can go to `switchboard:background`.
 - **The internet:** `internet`, for web search, chat platforms and plugins. Without it Hermes still chats.
 - **A login:** the web app doesn't start without one, so until then the pod runs but isn't Ready. Seal a Secret named `hermes-credentials` into the app's namespace, with `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`, `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` and `HERMES_DASHBOARD_BASIC_AUTH_SECRET` (a long random string that signs the session cookie). It can also hold a chat platform's token.
 
@@ -30,7 +30,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.1.0
+    version: v0.2.0
     grants:
       - provide model llama-cpp:api
       - internet
@@ -49,6 +49,36 @@ apps:
 
 A model server that answers one request at a time serves a chat better with `config.delegation.max_concurrent_children: 1`. Otherwise Hermes starts up to ten helpers at once, and the chat waits behind them.
 
+## Behind a queue
+
+Hermes also works when nobody is waiting: it reviews the conversation every ten turns, runs its schedules, and hands jobs to helpers. On a model server with one slot, whoever is chatting waits behind that. With the `switchboard` app in front of the model, a second need sends that work to the lane that gives way:
+
+```yaml
+  hermes:
+    version: v0.2.0
+    grants:
+      - provide model switchboard:chat
+      - provide background switchboard:background
+      - internet
+    values:
+      config:
+        agent: {local_stream_stale_timeout: 14400}
+        providers:
+          background:
+            base_url: http://${need_background}/v1
+            models:
+              <model id>: {supports_vision: true}
+        auxiliary:
+          background_review: {provider: background, model: <model id>}
+        cron: {model_provider: background, model: <model id>}
+        delegation: {provider: background, model: <model id>}
+```
+
+- **Name the model each time.** Without it, the review stays with the chat.
+- **`local_stream_stale_timeout` is how many seconds Hermes waits for a first word.** That lane sends none until the answer is whole, and Hermes's own 900 can run out on a busy evening. After a few of those it stops asking and the job fails.
+
+A copy that nobody chats with, such as a [code factory](#a-code-factory), needs no second need: `provide model switchboard:background` puts all of it in that lane. Give it the same timeout, and `auxiliary: {compression: {timeout: 3600}}`, since shortening a long conversation waits there too.
+
 ## Two copies
 
 `app: hermes` makes an entry a copy of this folder. Its name starts with `hermes-`, and it gets that name as its web address and namespace.
@@ -57,11 +87,11 @@ A model server that answers one request at a time serves a chat better with `con
 apps:
   hermes-chat:
     app: hermes
-    version: v0.1.0
+    version: v0.2.0
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.1.0
+    version: v0.2.0
     resources: {cpu: "9", memory: 13Gi}
     grants:
       - provide model llama-cpp:api
