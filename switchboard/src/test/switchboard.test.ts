@@ -1,4 +1,4 @@
-// Switchboard in front of a stand-in model: bun test switchboard
+// Switchboard in front of a stand-in model: bun test ./switchboard/src/test/
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { Model } from "./model.ts";
 
@@ -20,7 +20,7 @@ async function start({ slots = 1, loading = false, keep = KEEP_MS }) {
   model = new Model();
   Object.assign(model, { slots, loading });
   const env = { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: `${keep}`, PING_MS: `${PING_MS}`, HOLD_BYTES: `${HOLD_BYTES}`, LOOK_MS: "100" };
-  switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../deploy/server.ts`], { env, stdout: "ignore", stderr: "ignore" });
+  switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../src/server.ts`], { env, stdout: "ignore", stderr: "ignore" });
   const wanted = loading ? "loading" : "ready";
   await until(async () => (await state()).model.state === wanted);
 }

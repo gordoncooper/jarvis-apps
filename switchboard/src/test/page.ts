@@ -1,5 +1,5 @@
 // The page in a headless browser, on a real Switchboard with a stand-in model behind it:
-//   bun switchboard/test/page.ts [folder for screenshots]      needs Playwright and its Chromium
+//   bun switchboard/src/test/page.ts [folder for screenshots]      needs Playwright and its Chromium
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
@@ -11,7 +11,7 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 const model = new Model();
 const env = { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: "2500", LOOK_MS: "200" };
-const switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../deploy/server.ts`], { env, stdout: "ignore", stderr: "ignore" });
+const switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../src/server.ts`], { env, stdout: "ignore", stderr: "ignore" });
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
 const broken: string[] = [];
@@ -70,7 +70,7 @@ await says("#now", "Switchboard isn't answering this page.");
 for (const [name, width, height] of [["6-sample", 1280, 860], ["7-sample-phone", 390, 844], ["8-sample-small-phone", 320, 640]] as const) {
   const sample = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
   sample.on("pageerror", (error) => broken.push(error.message));
-  await sample.goto(`file://${import.meta.dir}/../deploy/page.html?source=sample`);
+  await sample.goto(`file://${import.meta.dir}/../src/page.html?source=sample`);
   await sample.locator(".on").first().waitFor();
   await shot(name, sample);
   await sample.waitForTimeout(12_000); // long enough for a chat to arrive and a job to give way

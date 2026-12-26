@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Does the real llama-server still do what Switchboard rests on? Run it when llama-cpp's pin moves, at that version.
 
-  python3 switchboard/test/llama.py <llama.cpp's source> -- <command that runs its llama-server>
+  python3 switchboard/src/test/llama.py <llama.cpp's source> -- <command that runs its llama-server>
 
 with, for example, this command (the folder holds the model this script makes):
 
@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 FOLDER = Path("/tmp/switchboard-llama")
-SERVER = Path(__file__).resolve().parents[1] / "deploy" / "server.ts"
+SERVER = Path(__file__).resolve().parents[1] / "src" / "server.ts"
 LLAMA, PAGE = 18190, 18180
 CHAT, BACKGROUND = PAGE + 1, PAGE + 2
 failed = []

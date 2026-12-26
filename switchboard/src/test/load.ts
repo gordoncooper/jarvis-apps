@@ -1,4 +1,4 @@
-// Switchboard under load, on a stand-in model. Run by hand, on a quiet machine: bun switchboard/test/load.ts
+// Switchboard under load, on a stand-in model. Run by hand, on a quiet machine: bun switchboard/src/test/load.ts
 //   the delay it adds to each token · bodies sent in pieces, byte for byte · random callers, and every slot free
 //   after them · its memory in a burst of large jobs, against what the pod has
 import { readFileSync } from "node:fs";
@@ -19,7 +19,7 @@ function check(what: string, good: boolean, detail: string) {
 async function fresh(slots: number, work: (model: Model, pid: number) => Promise<void>, env: Record<string, string> = {}) {
   const model = new Model();
   model.slots = slots;
-  const switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../deploy/server.ts`], {
+  const switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../src/server.ts`], {
     env: { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: "30", LOOK_MS: "500", ...env },
     stdout: "ignore",
     stderr: "ignore",

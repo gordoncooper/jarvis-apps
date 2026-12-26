@@ -2,7 +2,7 @@
 
 One queue in front of your cluster's language model, so a person chatting never waits behind a background job. `llama-server` has slots but no priority: whoever asks first is answered first. Switchboard stands between it and your apps, answers chats first, and has a background job step aside when a chat finds every slot taken.
 
-![The board: two lines in use, a chat's cord and a background job's, and two jobs in line](board.webp)
+![The board: two lines in use, a chat's cord and a background job's, and two jobs in line](picture.webp)
 
 ## Put it in, and take it out
 
@@ -69,16 +69,17 @@ Only what takes a slot waits. `/v1/models`, `/props`, `/health` and the rest go 
 
 ## Developing
 
-`deploy/server.ts` and `deploy/page.html` ship as they are. Open `deploy/page.html?source=sample` for a busy day with nothing behind it.
+What's in `src/src/` ships as it is. Open `src/src/page.html?source=sample` for a busy day with nothing behind it.
 
 With Bun 1.5.0, the image's version (an older one ends a cut stream as if it were whole):
 
 ```bash
-bun test switchboard                       # the queue, against a stand-in model
-bun switchboard/test/page.ts /tmp/shots    # the page in a headless browser; needs Playwright
-bun switchboard/test/load.ts               # delay, random callers and memory; on a quiet machine
-python3 switchboard/test/llama.py          # says how: what Switchboard needs of the real llama-server
-python3 switchboard/tools/picture.py       # makes board.webp again
+bun test ./switchboard/src/test/               # what CI runs: the queue, against a stand-in model
+bun switchboard/src/test/page.ts /tmp/shots    # the page in a headless browser; needs Playwright
+bun switchboard/src/test/load.ts               # delay, random callers and memory; on a quiet machine
+python3 switchboard/src/test/llama.py          # says how: what Switchboard needs of the real llama-server
+python3 switchboard/src/tools/picture.py       # makes picture.webp again
+ci/pack switchboard                            # then commit deploy/
 ```
 
 Run `llama.py` when `llama-cpp` moves to a new version: the rules rest on what it checks.

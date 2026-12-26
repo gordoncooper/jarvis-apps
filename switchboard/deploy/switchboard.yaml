@@ -22,6 +22,29 @@ spec:
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        # Volume bundle is src/src/, which ci/pack adds in kustomization.yaml.
+        - name: unpack
+          image: docker.io/oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: ["sh", "-c", "cat /bundle/* | tar -x -C /app"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 32Mi
+          volumeMounts:
+            - name: bundle
+              mountPath: /bundle
+              readOnly: true
+            - name: app
+              mountPath: /app
       containers:
         - name: switchboard
           # Runs server.ts as it is.
@@ -75,8 +98,8 @@ spec:
               readOnly: true
       volumes:
         - name: app
-          configMap:
-            name: switchboard
+          emptyDir:
+            sizeLimit: 1Mi
 ---
 apiVersion: v1
 kind: Service
