@@ -53,6 +53,8 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: db-check
+          # At a new version, check that db.py still names Paperless's files right: index/.index_settings.json and
+          # llm_index/llmindex.db. It deletes them after going back to a copy, and a new name would pass unseen.
           image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
           command: [python3, /app/db.py, check]
           securityContext: &locked

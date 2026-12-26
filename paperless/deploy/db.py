@@ -38,10 +38,6 @@ def written(path):
     return path.stat().st_mtime
 
 
-def filled(path):
-    return path.exists() and path.stat().st_size > 0
-
-
 def connect(path):
     """Open an existing database; sqlite3 alone would make a missing one."""
     db = sqlite3.connect(f"file:{path}?mode=rw", uri=True, timeout=30)
@@ -66,11 +62,21 @@ def false_if_broken(work):
 
 
 @false_if_broken
-def sound(path):
-    """Whether path passes SQLite's own check, which an empty file would."""
-    if not filled(path):
+def readable(path):
+    """Whether path is there and its list of tables can be read, with something in it."""
+    if not path.exists():
         return False
     with connect(path) as db:
+        return bool(db.execute("SELECT 1 FROM sqlite_master").fetchone())
+
+
+@false_if_broken
+def sound(path):
+    """Whether path passes SQLite's own check, which an empty one would, and can be written, which that doesn't show."""
+    if not readable(path):
+        return False
+    with connect(path) as db:
+        db.execute("BEGIN IMMEDIATE")
         return db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
 
 
@@ -148,8 +154,9 @@ def swap():
 
 
 def repair(asked):
-    gone = not filled(DB)
-    last = max((written(part) for part in (DB, Path(f"{DB}-wal")) if filled(part)), default=0)
+    gone = not readable(DB)  # nothing in it is newer than a copy, whatever its age
+    parts = [part for part in (DB, Path(f"{DB}-wal")) if part.exists() and part.stat().st_size]
+    last = max(map(written, parts), default=0)
     good = asked or newest_sound_copy()
     # The copies stop when a database breaks in use, so going back to an old one would drop all that came after.
     fits = good and (gone or asked or last - written(good) < 2 * HOUR)
@@ -163,11 +170,11 @@ def repair(asked):
         (DATA / "index" / ".index_settings.json").unlink(missing_ok=True)  # Paperless then makes its search index again
     elif mended:
         done = "the database is mended, but rows are missing, and there is no copy to use unasked (README.md)"
-    elif gone:
+    elif DB not in parts:
         return say("no database and no copy: a first start")
     else:
         why = f"{good.name} is too old to use unasked (README.md)" if good else "there is no good copy"
-        return say(f"the database is broken, and {why}")
+        return say(f"the database is broken or empty, and {why}")
     UNFINISHED.rename(NEW)
     swap()
     say(done)
@@ -188,7 +195,7 @@ def check():
         say("there is no good copy to start from")
     if AI_INDEX.exists() and not sound(AI_INDEX):
         drop_ai_index()
-        say("the AI index was broken, and Paperless makes it again")
+        say("the AI index was broken or empty, and Paperless makes it again")
 
 
 if __name__ == "__main__":

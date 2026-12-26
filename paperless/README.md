@@ -2,7 +2,7 @@
 
 Every bill, manual and warranty scanned once, then found by any word in it: [Paperless-ngx](https://docs.paperless-ngx.com), unchanged from upstream.
 
-- **It reaches the model you grant it and nothing else,** never the internet. So nothing typed into its settings, a paid service's address and key included, can send your documents out or cost you anything.
+- **It reaches the apps you grant it and nothing else,** never the internet. So nothing typed into its settings, a paid service's address and key included, can send your documents out or cost you anything.
 - **It can use your own model** to suggest a title, a sender and tags, and to answer "when does the dishwasher warranty end?". Without one, scanning, reading, search and its own suggestions work as ever.
 
 ## Turn it on
@@ -68,7 +68,18 @@ Where Switchboard runs, make the first one `provide model switchboard:background
 - **Suggestions:** open a document and press **Suggest**. For every new document, add a workflow with the trigger "Document Added" and the action "Apply AI Suggestions". It fills empty fields from the tags and senders you already have, unless you tell it to make new ones or to overwrite.
 - **Questions:** the speech bubble at the top. Documents from before the grant are read in the following night, or at once with `python3 manage.py document_llmindex update` in the `paperless` container.
 - **A model server that checks names** needs the model's name under Configuration → AI Settings → LLM Model. Leave the endpoints and keys there empty: what you type wins over the grants.
+- **After the model behind `embeddings` changes,** answers come from the wrong documents or fail, and Paperless doesn't notice. Run `python3 manage.py document_llmindex rebuild` in the `paperless` container.
 - **A server on your LAN** can be granted too, but Paperless isn't told its address. Type that under LLM Endpoint, as `http://<address>:<port>/v1`, and switch AI on there.
+
+### Hear about a new document
+
+With [ntfy](../ntfy/README.md) on, add `provide notify ntfy:http` to the grants. Then add a workflow with the trigger "Document Added" and the action "Webhook":
+
+| Field | Value |
+| --- | --- |
+| Webhook url | `http://ntfy.app-ntfy.svc.cluster.local/home` |
+| Webhook body | `{{ doc_title }} is in` |
+| Webhook headers | `Title`: `Paperless` |
 
 ## Use it
 
@@ -144,4 +155,5 @@ A newer Paperless changes the database, and an older one may not read it. So tak
 - **It reads two documents at a time,** and AI work from workflows and `embeddings` takes its turn among them. While a model server hangs, each new document with the "Apply AI Suggestions" workflow holds up one of the two for half an hour, so a pile of uploads can wait for hours. Nothing is lost.
 - **A scan gets half an hour,** some 300 pages, and is then given up. Split a longer one.
 - **A download of many documents is put together in memory.** Keep one under about 1 GB, or Paperless restarts.
+- **Leave `resources` as they are.** More makes nothing faster, and the exact fit keeps a second pod from starting on the same database while the first is still stopping.
 - **`data` can't be on a network share,** if your env uses its own storage class: SQLite's write-ahead log doesn't work there.
