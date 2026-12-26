@@ -23,6 +23,14 @@ describe("someone who explains what they need", () => {
     const said = ["What can I make for dinner?", "I've got some chicken.", "And it has to be quick.", "There'll be four of us.", "Oh, and no nuts."];
     for (const gap of [450, 600, 700]) { const it = await room({ reply: (text) => (/nuts/.test(text) ? "A stir fry." : "Roast it.") }); await it.say(...said.flatMap((each) => [each, gap])); await it.quiet(); expect([gap, it.log]).toEqual([gap, [[said.join(" "), "A stir fry."]]]); }
   });
+  test("isn't answered early because the model takes their opening words for somebody else's", async () => {
+    const OPENING = "My sister said it's too hot to cook.", said = [OPENING, "So we've got friends coming over on Saturday,", "there'll be six of us,", "one of them doesn't eat meat,", "and I was thinking of doing something in the oven,", "but the oven is small,", "and I'd like to have it ready before they come.", "What would you make?"];
+    for (const gap of [200, 300, 400, 600]) for (const first of [150, 400, 900, 2000]) {
+      const it = await room({ reply: (text) => { const words = text.replace(/^\[.*?\] /, "").trim(); return words === OPENING ? "[pass]" : /What would you make\?/.test(words) ? "A tray of roast vegetables." : "That sounds nice."; }, pace: { first } }), from = at();
+      await it.say(...said.flatMap((each) => [each, gap]).slice(0, -1)); const done = at(); await it.quiet(60_000);
+      expect([gap, first, it.audio.sounds.some(({ at: start, until }: any) => until > start + 0.001 && start * 1000 > from && start * 1000 < done), it.log.at(-1)?.[1]]).toEqual([gap, first, false, "A tray of roast vegetables."]);
+    }
+  });
   test("a minute of it isn't lost either", async () => {
     const said = Array.from({ length: 22 }, (_, n) => `And then number ${["one", "two", "three", "four", "five"][n % 5]} said something else about it.`); said[0] = "Can you make sense of this?"; said.push("So who was right?");
     const it = await room({ reply: (text) => (/who was right\?/.test(text) ? "The last one." : "Go on.") }); await it.say(...said.flatMap((each) => [each, 300]).slice(0, -1)); const done = at(); await it.quiet(60_000); expect([it.log.at(-1)?.[1], first(it) > done]).toEqual(["The last one.", true]);

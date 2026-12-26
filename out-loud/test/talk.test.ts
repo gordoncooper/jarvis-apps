@@ -131,18 +131,20 @@ describe("asleep", () => {
 test("no conversation hangs, wastes the model or leaves a question hanging", async () => {
   let seed = 11; const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
   for (let round = 0; round < Number(process.env.ROUNDS ?? 150); round++) {
-    const passes = random() < 0.15, trail: string[] = [];
+    const passes = random() < 0.4, telly = random() < 0.3, trail: string[] = [];
     const it = await room({ doze: pick([3000, 60_000]), reply: () => pick([LONG, "Yes.", "It's ten past nine, and it looks like rain. Shall I go on?", "  ", ...(passes ? ["[pass]"] : [])]), pace: { hear: pick([80, 300, 1400, 4000, 8000]), first: pick([150, 900, 4000, 9000]), words: pick([10, 45]), speak: pick([0.15, 0.5, 1.2]), delay: pick([3, 60, 200]) } });
     let wasted = 0, longest = 0; setInterval(() => { const { floor, state } = it.talk.now; wasted = floor === "free" && state !== "hearing" && (it.busy.model || it.busy.voice) ? wasted + 50 : 0; longest = Math.max(longest, wasted); }, 50);
     const events: Record<string, () => unknown> = {
       hold: async () => { it.talk.press(); await it.say(pick([0, 300]), pick(["Yeah.", "What time is it?"])); it.talk.release(); }, touch: async () => { it.talk.press(); await pass(80); it.talk.release(); },
       type: () => it.talk.type("What's for dinner?"), hush: () => it.talk.hush(), sleep: () => it.talk.sleep(), wake: () => it.talk.wake(),
       drop: async () => { it.line.drop(); await pass(pick([100, 3000])); it.line.back(); }, mode: async () => { it.talk.mode("hold"); await pass(500); it.talk.mode("open"); }, deaf: async () => { it.talk.deafen(true); await pass(700); it.talk.deafen(false); },
+      ...(telly ? { tv: async () => { it.tv(pick([150, 300, 600, 1500])); await pass(pick([2000, 12_000])); if (random() < 0.5) it.tv(null); } } : {}),
     };
     for (let i = 0; i < 16; i++) {
       if (random() < 0.6) { const words = pick(["What time is it?", "And tomorrow?", "Mm-hmm.", "Stop.", "Tell me about the", "No, the other one.", "Okay, thanks.", "Never mind.", "Yeah.", "That's it.", "Jarvis, are you there?", -200, -600, -1500]); trail.push(String(words)); await it.say(pick([60, 300, 800, 1400, 3000, 9000]), words); }
       else { const event = pick(Object.keys(events)); trail.push(event); await pass(pick([0, 230, 350, 500, 900, 1600])); await events[event](); }
     }
+    it.tv(null);
     const rested = (await it.until(() => it.talk.now.online)) && (await it.quiet(180_000)) && (await pass(9000), await it.quiet(180_000));
     const sounds = it.audio.sounds.filter(({ at, until }) => until > at + 0.001).sort((a, b) => a.at - b.at), both = sounds.some(({ at }, n) => n > 0 && at < sounds[n - 1].until - 0.016), hanging = it.log.filter(([, answer]) => !answer);
     expect({ round, trail, rested, both, hanging, wasted: longest > 2 * it.pace.delay + 150 }).toEqual({ round, trail, rested: true, both: false, hanging: [], wasted: false });

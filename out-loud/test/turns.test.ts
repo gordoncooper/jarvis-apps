@@ -153,6 +153,7 @@ describe("talking over Jarvis", () => {
 describe("others in the room", () => {
   // Twice that wasn't for Jarvis, over the same answer.
   const others = (it: ReturnType<typeof play>) => { it.take(it.turns.pass(it.turns.state.turn!.id)); it.run(-300); it.run(1200); it.run(-300); it.take(it.turns.pass(it.turns.state.turn!.id)); };
+  const company = (it: ReturnType<typeof play>) => { it.take(it.turns.company()); it.take(it.turns.company()); };
   const tv = (it: ReturnType<typeof play>, sentences: number, gap = 350) => { for (let i = 0; i < sentences; i++) { it.run(2200); it.run(-gap); } };
   test("what wasn't for Jarvis gives the answer back, which then goes on whatever they say", () => {
     const it = started([{}]); it.run(1200); it.run(-300); others(it); expect(it.did()).toBe("duck hold open pause cut takeUp duck hold open pause cut takeUp"); expect(it.turns.state.floor).toBe("sounding");
@@ -176,13 +177,13 @@ describe("others in the room", () => {
     }
   });
   test("nor can they put off an answer by talking into every silence", () => {
-    const it = play(undefined, [{ asks: true }, {}]); it.run(1000); it.run(-700); let asked = 0; it.take(it.turns.company()); tv(it, 20, 700); for (const act of it.acts) if (act.do === "cut") asked++; expect(asked).toBeLessThanOrEqual(5); expect(it.turns.state.floor).toBe("asked");
+    const it = play(undefined, [{ asks: true }, {}]); it.run(1000); it.run(-700); let asked = 0; company(it); tv(it, 20, 700); for (const act of it.acts) if (act.do === "cut") asked++; expect(asked).toBeLessThanOrEqual(5); expect(it.turns.state.floor).toBe("asked");
   });
   test("a minute after the last sign of others, someone is waited for as if they were alone", () => {
-    for (const [since, most] of [[1000, 12_000], [61_000, 24_000]]) { const it = play(undefined, [{}]); it.take(it.turns.company()); it.run(-since); const from = it.now; tv(it, 16); const { at } = it.acts.find((act) => act.do === "commit")!; expect([since, at - from > most / 2, at - from < most]).toEqual([since, true, true]); }
+    for (const [since, most] of [[1000, 12_000], [61_000, 24_000]]) { const it = play(undefined, [{}]); company(it); it.run(-since); const from = it.now; tv(it, 16); const { at } = it.acts.find((act) => act.do === "commit")!; expect([since, at - from > most / 2, at - from < most]).toEqual([since, true, true]); }
   });
   test("among others, what was asked is answered over whoever is still talking", () => {
-    const it = play(undefined, [{}]); it.take(it.turns.company()); tv(it, 8); expect(it.did()).toContain("commit open"); expect(it.did()).not.toContain("hold");
+    const it = play(undefined, [{}]); company(it); tv(it, 8); expect(it.did()).toContain("commit open"); expect(it.did()).not.toContain("hold");
   });
   test("that others are there shows in the answer too, and then it doesn't wait for them", () => {
     const it = play(undefined, [{}]); it.run(1000); it.run(-1000); it.run(1000); it.acts.length = 0; it.take(it.turns.company(1)); it.run(3000); expect(it.did()).toStartWith("carryOn"); expect(it.did()).not.toMatch(/hold|cut/);
@@ -192,21 +193,32 @@ describe("others in the room", () => {
     const over = started([{}]); over.run(1200); over.run(-300); over.run(300); over.acts.length = 0; over.take(over.turns.pass(2)); expect(over.did()).toBe("open"); over.run(500); over.run(-700); expect(over.did()).toBe("open pause commit");
   });
   test("a question over an answer that goes on is looked into, but not every one in a quiz show", () => {
-    const it = play(undefined, [{ asks: true }]); it.take(it.turns.company()); it.take(it.turns.typed()); it.run(-300); it.take(it.turns.sounding(false)); let asked = 0;
+    const it = play(undefined, [{ asks: true }]); company(it); it.take(it.turns.typed()); it.run(-300); it.take(it.turns.sounding(false)); let asked = 0;
     for (let i = 0; i < 15; i++) { it.acts.length = 0; it.run(1500); it.run(-300); if (it.did().includes("cut")) { asked++; it.take(it.turns.pass(it.turns.state.turn!.id)); } it.run(-300); } expect(asked).toBeLessThan(6);
   });
   test("a model that's been asked about more and more is given time to answer before there's more still", () => {
-    const it = started([{}]); for (let i = 0; i < 13; i++) { it.run(1200); it.run(-700); } expect(it.turns.state).toMatchObject({ floor: "asked", turn: { over: true, cut: false } }); const asked = it.acts.findLast((act) => act.do === "commit")!.id; it.acts.length = 0; it.take(it.turns.ready(asked)); expect(it.did()).toBe("cut commit");
+    const it = play(undefined, [{}]); let asked = 0;
+    for (let i = 0; i < 9; i++) { it.run(1200); it.run(-700); if (it.turns.state.turn) break; asked = it.acts.findLast((act) => act.do === "commit")!.id!; }
+    expect(it.acts.filter((act) => act.do === "commit")).toHaveLength(4); expect(it.turns.state).toMatchObject({ floor: "asked", turn: { over: true, cut: false } }); it.acts.length = 0; it.take(it.turns.ready(asked)); expect(it.did()).toBe("cut commit");
+  });
+  test("one thing that wasn't for Jarvis isn't company yet: that may be how somebody begins", () => {
+    for (const [signs, least, most] of [[1, 19_500, 24_000], [2, 6500, 12_000]]) { const it = play(undefined, [{}]); for (let i = 0; i < signs; i++) it.take(it.turns.company()); tv(it, 16); const { at } = it.acts.find((act) => act.do === "commit")!; expect([signs, at > least, at < most]).toEqual([signs, true, true]); }
+    const typed = play(undefined, [{}]); typed.take(typed.turns.company()); typed.take(typed.turns.typed()); typed.acts.length = 0; tv(typed, 2); expect(typed.did()).not.toMatch(/hold|cut/);
+  });
+  test("another Jarvis doesn't hold up an answer, and isn't told \"sorry\"", () => {
+    const it = started([null]); it.run(1200); it.run(-300); const { id } = it.turns.state.turn!; it.take(it.turns.words({ id, kind: "nothing", another: true, quietly: true })); expect(it.did()).toBe("duck hold open pause carryOn drop");
+    it.acts.length = 0; it.run(1200); expect(it.did()).toBe("open"); expect(it.turns.state.floor).toBe("sounding");
+    const free = play(undefined, [null]); free.run(1200); free.run(-300); free.take(free.turns.words({ id: 1, kind: "nothing", another: true, quietly: true })); expect(free.did()).toBe("open pause drop");
   });
   test("a typed question is only waiting for its answer", () => {
     const it = play(undefined, [{}]); it.run(1000); it.take(it.turns.typed()); it.acts.length = 0; tv(it, 1); it.take(it.turns.sounding()); tv(it, 3); expect(it.did()).not.toMatch(/hold|cut|duck/);
   });
   test("not even by talk that starts as the answer does", () => {
-    const it = play(undefined, [{}]); it.take(it.turns.company()); it.take(it.turns.typed()); it.run(-600); it.take(it.turns.sounding()); it.run(-200); it.run(700); it.run(-300); expect(it.did()).not.toMatch(/hold|cut/);
+    const it = play(undefined, [{}]); company(it); it.take(it.turns.typed()); it.run(-600); it.take(it.turns.sounding()); it.run(-200); it.run(700); it.run(-300); expect(it.did()).not.toMatch(/hold|cut/);
     it.run(-900); it.run(700); expect(it.did()).toContain("hold");
   });
   test("an answer that was set aside isn't gone back to once it's known that its question wasn't for Jarvis", () => {
-    const it = play(undefined, [{}]); it.run(1000); it.run(-1000); it.take(it.turns.company()); it.run(-8000); it.run(1000); it.run(-700); it.take(it.turns.pass(1)); it.acts.length = 0; it.take(it.turns.pass(2)); expect([it.did(), it.turns.state.floor]).toEqual(["linger", "free"]);
+    const it = play(undefined, [{}]); it.run(1000); it.run(-1000); company(it); it.run(-8000); it.run(1000); it.run(-700); it.take(it.turns.pass(1)); it.acts.length = 0; it.take(it.turns.pass(2)); expect([it.did(), it.turns.state.floor]).toEqual(["linger", "free"]);
   });
   test("a remark that isn't for Jarvis makes it wary, and enough of them put it to sleep", () => {
     const it = play(undefined, [{}]), did: any[] = []; for (let n = 1; n < 5; n++) { it.run(1000); it.run(-700); it.acts.length = 0; it.take(it.turns.pass(n)); did.push([it.did(), (it.acts[0] as any).long]); }

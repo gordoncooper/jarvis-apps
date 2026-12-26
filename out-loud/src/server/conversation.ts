@@ -2,6 +2,7 @@
 // whose turn it is (page/turns.js); this turns sound into words, words into an answer, and the answer into speech,
 // and drops each the moment it isn't wanted.
 import { invites, LINES } from "../page/lines.js";
+import { type Aloud, createAloud } from "./aloud.ts";
 import { bare, type Heard, understand } from "./heard.ts";
 import { type Call, type Message, type Model, ModelError } from "./model.ts";
 import { createPieces } from "./pieces.ts";
@@ -50,9 +51,11 @@ export interface Parts {
   tools: Tool[];
   send(message: Record<string, unknown>, sound?: Sound | null): void;
   waits?: { still: number; late: number };
+  aloud?: Aloud;                                              // what the open pages say, shared by all of them
 }
 
-export function createConversation({ voice, model, tools, send, waits = { still: STILL, late: LATE } }: Parts) {
+export function createConversation({ voice, model, tools, send, waits = { still: STILL, late: LATE }, aloud = createAloud() }: Parts) {
+  const me = {};
   let history: Exchange[] = [], current: Utterance | null = null, answer: Answer | null = null;
   // An answer someone cut into. If that wasn't for Jarvis it goes on, when the page says so: only the page knows what has
   // been heard meanwhile. It's kept until what the page says shows that the talk has moved on.
@@ -64,13 +67,14 @@ export function createConversation({ voice, model, tools, send, waits = { still:
   let wary = false;                               // the last thing they said wasn't for Jarvis, so the next may not be
   let zone = "UTC", quiet = false, voiceFailed = false, trying = false, closed = false;
 
-  const line = (id: number, name: Line, more = {}) => send({ t: "line", id, name, ...more });
+  const told = (name: Line) => { if (!quiet) aloud.add(me, LINES[name], LINES[name].length / 15); };
+  const line = (id: number, name: Line, more = {}) => { told(name); send({ t: "line", id, name, ...more }); };
   const stamp = () => new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date()).replace(" at ", ", ");
   const forget = (id: number) => { history = history.filter((each) => each.id !== id); };
   const remember = (exchange: Exchange) => { history = [...history, exchange].slice(-2 * TURNS_KEPT); };
 
   function cancel(id?: number) {
-    if (answer && (id === undefined || answer.id === id)) { answer.stop.abort(); answer = null; }
+    if (answer && (id === undefined || answer.id === id)) { answer.stop.abort(); answer = null; aloud.stop(me); }
   }
   function endOf(u?: Utterance) {
     if (!u) return;
@@ -112,11 +116,11 @@ export function createConversation({ voice, model, tools, send, waits = { still:
     }
     // They may have gone on since. What they said up to then still tells whether a question is complete.
     if (u.pass !== mine || !utterances.has(u.id)) return;
-    const sofar = (peek || round !== u.round) && !u.late, heard = { ...understand(text, u), upTo };
+    const sofar = (peek || round !== u.round) && !u.late, another = aloud.was(text, me), heard = { ...understand(another ? "" : text, u), upTo };
     u.told = upTo;
     if (!sofar) { clearTimeout(u.slow); u.heard = heard; }
     if (heard.kind === "words") { u.sofar = heard; u.named = true; }
-    send({ t: "heard", id: u.id, text: heard.text, kind: heard.kind, wait: heard.wait, complete: heard.complete, asks: heard.asks, called: heard.called, stops: heard.stops, others: u.asleep && heard.kind === "nothing" && bare(text).split(" ").length > 2, sofar, ms: Math.round(performance.now() - began) });
+    send({ t: "heard", id: u.id, text: heard.text, kind: heard.kind, wait: heard.wait, complete: heard.complete, asks: heard.asks, called: heard.called, stops: heard.stops, others: u.asleep && !another && heard.kind === "nothing" && bare(text).split(" ").length > 2, another, quietly: another, sofar, ms: Math.round(performance.now() - began) });
     // Words that sound finished are answered before the silence is long enough to be sure: that saves half a second,
     // and what was started is dropped if they go on. But someone cutting in first has to be told apart from a nod,
     // and what they heard has to be known: see cut().
@@ -170,6 +174,7 @@ export function createConversation({ voice, model, tools, send, waits = { still:
       if (voiceFailed && piece === mine.pieces[0]) tryVoice();
       if (gone()) return;
       piece.sent = true;
+      if (sound) aloud.add(me, piece.spoken, sound.pcm.length / sound.rate);
       send({ t: "piece", id: mine.id, text: piece.text }, sound);
       more.sent?.();
     });
@@ -321,6 +326,8 @@ export function createConversation({ voice, model, tools, send, waits = { still:
       if (Array.isArray(before)) history = before.slice(-TURNS_KEPT).map((each, n) => ({ id: -1 - n, user: String(each.user).slice(0, 1000), assistant: String(each.assistant).slice(0, 1000) }));
     },
     quiet({ on }) { quiet = Boolean(on); },
+    // A recorded line it says of its own accord.
+    says({ name }) { if (Object.hasOwn(LINES, name)) told(name as Line); },
     // `on`: they were speaking already, for a turn that has just ended.
     open({ id, over = false, cut = false, asleep = false, asked = false, held = false, on = false }) {
       const chunks = on && rest ? rest.u.chunks.slice(Math.max(0, rest.from - rest.u.skipped)) : [];
@@ -408,7 +415,7 @@ export function createConversation({ voice, model, tools, send, waits = { still:
       // With ears that slow, the oldest goes.
       while (u.samples > 3 * LONG) { u.samples -= u.chunks.shift()!.length; u.skipped++; }
     },
-    close() { closed = true; aside = null; for (const u of utterances.values()) endOf(u); cancel(); },
+    close() { closed = true; aloud.stop(me); aside = null; for (const u of utterances.values()) endOf(u); cancel(); },
     get history() { return history; },
   };
 }

@@ -1,6 +1,7 @@
 // A room with a television on, or with other people in it (room.ts).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chance, madeUpTime, pass, realTime, room, THINGS } from "./room.ts";
+import { createAloud } from "../src/server/aloud.ts";
 
 const { error } = console;
 beforeAll(() => { madeUpTime(); console.error = () => {}; });
@@ -34,6 +35,9 @@ describe("with a television on", () => {
   });
   test("nor is it lost while a slow model makes up its mind about the talk", async () => {
     for (const first of [2500, 5000, 8000]) for (const gap of [350, 700, 1200]) { const it = await room({ reply: sensible, pace: { first } }); await it.say("How do I make eggs?"); it.tv(gap); expect([first, gap, await it.until(() => it.log.some(([asked, answer]) => /eggs/.test(asked) && /First you warm.*(?:Keep stirring|to the end)\.$/.test(answer)), 90_000)]).toEqual([first, gap, true]); }
+  });
+  test("a model that takes eight seconds to begin gets to, before there's more for it to read", async () => {
+    for (const gap of [700, 1200]) { const it = await room({ reply: sensible, pace: { first: 8000 } }); await it.say("How do I make eggs?"); it.tv(gap); const from = at(); expect([gap, await it.until(() => it.log.some(([asked, answer]) => /eggs/.test(asked) && /First you warm.*Keep stirring\.$/.test(answer)), 45_000), Math.round(at() - from)]).toEqual([gap, true, expect.any(Number)]); }
   });
   test("\"stop\" is heard over it", async () => {
     let missed = 0; for (const gap of [150, 350, 900]) for (let off = 0; off < 3000; off += 500) { const it = await room({ reply: (said) => (/eggs/.test(said) ? `${LONG} ${LONG}` : "[pass]") }); await it.say("How do I make eggs?"); await it.speaks(); it.tv(gap); await pass(14_000 + off); if (it.talk.now.state !== "speaking") continue; await it.say("Stop."); await pass(4500); if (it.talk.now.state === "speaking") missed++; }
@@ -114,6 +118,30 @@ describe("over an answer", () => {
   test("words before any of it was heard belong to the question", async () => {
     const it = await room({ reply: sensible, pace: { first: 5000 } }); await it.say("What time is it?", 3000, "Hello?"); await it.quiet(); expect(it.log).toEqual([["What time is it? Hello?", "It's ten past nine."]]);
   });
+});
+
+// Two devices with Jarvis open, side by side: both hear the person, and each hears the other.
+test("two in one room both answer, and neither answers the other", async () => {
+  const REPLIES = ["It's ten past nine.", "That's right, and it's getting late. Anything else?", LONG, "Not really, but I can look at the machines, if you like."];
+  for (let round = 0; round < Number(process.env.ROUNDS ?? 48); round++) {
+    const { pick } = chance(round * 7919 + 13), pace = () => ({ delay: pick([3, 30, 80]), hear: pick([80, 200, 500]), first: pick([150, 400, 900]), speak: pick([0.15, 0.45]) }); let next = round; const reply = () => REPLIES[next++ % 4];
+    const one = await room({ reply, pace: pace() }), two = await room({ reply, pace: pace(), beside: one }), rest = () => one.until(() => [one, two].every(({ talk }) => talk.now.floor === "free" && !talk.said), 20_000);
+    if (round % 3 === 1) two.talk.sleep(); if (round % 3 === 2) { one.talk.hello(); await pass(5000); expect([round, two.asked.length]).toEqual([round, 0]); }
+    for (const ask of ["What time is it?", "Jarvis, is that late for a Tuesday?"]) {
+      const before = one.asked.length + two.asked.length; await one.say(ask, 2500); expect([round, ask, await rest()]).toEqual([round, ask, true]); await pass(9000); expect([round, ask, await rest()]).toEqual([round, ask, true]);
+      const asked = one.asked.length + two.asked.length - before; expect([round, ask, asked > 0 && asked < 5, [...one.log, ...two.log].some(([said, answer]) => said.includes(ask) && REPLIES.includes(answer))]).toEqual([round, ask, true, true]);
+    }
+    expect([round, [one, two].some(({ audio }) => audio.sounds.some(({ name }) => name === "again"))]).toEqual([round, false]);
+  }
+}, 60_000);
+test("what another page said is known again, in figures or with a word misheard, but not what a person says", async () => {
+  const aloud = createAloud(), one = {}, two = {}; aloud.add(one, "It's ten past nine, and all five machines are up.", 3);
+  for (const heard of ["It's 10 past 9, and all 5 machines are up.", "It's ten past nine and all five machines are off.", "all five machines are up"]) expect([heard, aloud.was(heard, two), aloud.was(heard, one)]).toEqual([heard, true, false]);
+  for (const heard of ["What time is it?", "Is it past nine?", "How are the machines?", "It's ten past nine. So when do we have to leave for the station?", ""]) expect([heard, aloud.was(heard, two)]).toEqual([heard, false]);
+  aloud.add(one, "Yes.", 0.5); expect(aloud.was("Yes.", two)).toBe(true); await pass(10_000); expect([aloud.was("Yes.", two), aloud.was("all five machines are up", two)]).toEqual([false, true]);
+  await pass(25_000); expect(aloud.was("all five machines are up", two)).toBe(false);
+  // What it never got to say doesn't put off what it says next.
+  aloud.add(one, "This one is long.", 60); aloud.stop(one); aloud.add(one, "Yes, it's late.", 1); expect(aloud.was("Yes, it's late.", two)).toBe(true); await pass(35_000); expect(aloud.was("Yes, it's late.", two)).toBe(false);
 });
 
 // Two or three people at home, at random, for hours: one of them asks Jarvis something, and in between they talk to each

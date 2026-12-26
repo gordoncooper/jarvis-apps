@@ -36,6 +36,13 @@ test("what's wrong comes in words", () => {
   const text = tell(shape([...cluster.items, ill("photos", "CrashLoopBackOff", 12), ill("mail", "ImagePullBackOff")]), down);
   expect(text).toContain("1 down: node5"); expect(text).toContain("photos keeps crashing, 12 restarts on node4"); expect(text).toContain("mail can't fetch its image"); expect(text).not.toContain("Nothing is failing");
 });
+test("an app with no pod isn't unknown, and isn't well either, unless that's how it's meant to be", () => {
+  const app = (name: string) => ({ kind: "App", metadata: { name } }), work = (kind: string, name: string, replicas?: number) => ({ kind, metadata: { namespace: `app-${name}`, name }, spec: { replicas } });
+  const older = shape([...cluster.items, app("ledger")]); expect(tell(older, stats, "ledger")).toBe("ledger: not running."); expect(tell(older, stats)).toContain("Not right: ledger isn't running.");
+  const all = shape([...cluster.items, app("ledger"), work("Deployment", "ledger", 1), app("cinema"), work("Deployment", "cinema", 0), work("StatefulSet", "cinema", 0), app("sweeper"), work("CronJob", "sweeper")]);
+  expect(["ledger", "cinema", "sweeper"].map((name) => tell(all, stats, name))).toEqual(["ledger: not running.", "cinema: turned off.", "sweeper: resting until its next run."]);
+  expect(tell(all, stats)).toContain("Not right: ledger isn't running."); expect(tell(all, stats)).toContain("cinema (turned off)"); expect(tell(shape([...cluster.items, app("cinema"), work("Deployment", "cinema", 0)]), stats)).toContain("Nothing is failing.");
+});
 test("nothing a pod is configured with gets out", () => {
   const secretive = { ...ill("safe", "CrashLoopBackOff"), spec: { nodeName: "node1", containers: [{ env: [{ name: "PASSWORD", value: "hunter2" }] }] } };
   expect(JSON.stringify(shape([secretive]))).not.toContain("hunter2");

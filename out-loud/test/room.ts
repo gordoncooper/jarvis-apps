@@ -29,26 +29,28 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((done, gone)
 const param = () => ({ value: 1, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
 const node = () => ({ gain: param(), frequency: param(), out: null as unknown, connect(to: any) { this.out = to; return to; }, disconnect() { this.out = null; }, start() {}, stop() {}, getFloatTimeDomainData(wave: Float32Array) { wave.fill(0); } });
 function speaker() {
-  const sounds: { at: number; from: number; until: number; name: string }[] = [], taps: number[] = [];
+  const sounds: { at: number; from: number; until: number; name: string; long: number; text: number; words?: number[] }[] = [], taps: number[] = [];
   return {
     sounds, taps, destination: node(), outputLatency: 0,
     get currentTime() { return now / 1000; },
     createGain: node, createAnalyser: node,
     createOscillator: () => ({ ...node(), start: () => taps.push(now) }),
-    createBuffer: (_: number, length: number, rate: number) => ({ duration: length / rate, name: "", getChannelData: () => new Float32Array(length) }),
-    createBufferSource() { let sound: (typeof sounds)[number]; const it = { ...node(), buffer: null as any, start: (at: number, from = 0) => { sounds.push((sound = { at, from, until: at + it.buffer.duration - from, name: it.buffer.name })); }, stop: (at: number) => { sound.until = Math.min(sound.until, at); } }; return it; },
+    createBuffer: (_: number, length: number, rate: number) => { const data = new Float32Array(length); return { duration: length / rate, name: "", data, getChannelData: () => data }; },
+    createBufferSource() { let sound: (typeof sounds)[number]; const it = { ...node(), buffer: null as any, start: (at: number, from = 0) => { sounds.push((sound = { at, from, until: at + it.buffer.duration - from, name: it.buffer.name, long: it.buffer.duration, text: Math.round((it.buffer.data?.[0] ?? 0) * 32768) })); }, stop: (at: number) => { sound.until = Math.min(sound.until, at); } }; return it; },
   };
 }
 
 // ---- the room
 
 export interface Pace { delay: number; hear: number; first: number; words: number; speak: number }
-export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, doze = 60_000, waits = undefined as undefined | { still: number; late: number } } = {}) {
-  now += 1000; timers = [];
-  const { createConversation } = await import("../src/server/conversation.ts"), { createTalk } = await import("../src/page/talk.js"), { createLink } = await import("../src/page/link.js"), { LINES } = await import("../src/page/lines.js");
-  const pace: Pace = { delay: 10, hear: 120, first: 250, words: 45, speak: 0.35, ...given }, words = [""], lengths = [0], whole: number[] = [], asked: string[][] = [], voice = { off: false }, busy = { model: 0, voice: 0 }, theirs = new Set<number>(), line = { up: true, frozen: false };
+export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, doze = 60_000, waits = undefined as undefined | { still: number; late: number }, beside = null as any } = {}) {
+  if (!beside) { now += 1000; timers = []; }
+  const { createConversation } = await import("../src/server/conversation.ts"), { createTalk } = await import("../src/page/talk.js"), { createLink } = await import("../src/page/link.js"), { LINES } = await import("../src/page/lines.js"), { createAloud } = await import("../src/server/aloud.ts");
+  // `beside`: another device in the same room, on the same server. Each hears the person, and the other.
+  const shared = beside?.shared ?? { words: [""], lengths: [0], whole: [], theirs: new Set(), script: [], speakers: [], aloud: createAloud(), texts: [""] };
+  const pace: Pace = { delay: 10, hear: 120, first: 250, words: 45, speak: 0.35, ...given }, { words, lengths, whole, theirs, texts, aloud } = shared as { words: string[]; lengths: number[]; whole: number[]; theirs: Set<number>; texts: string[]; aloud: any }, asked: string[][] = [], voice = { off: false }, busy = { model: 0, voice: 0 }, line = { up: true, frozen: false };
   const talks = (send: any) => createConversation({
-    waits, tools: [], send,
+    waits, tools: [], send, aloud,
     voice: {
       get pace() { return pace.speak; }, up: async () => true,
       // It hears a word when most of it is there: each sample is the number of the word it belongs to.
@@ -59,7 +61,7 @@ export async function room({ reply = (_said: string): string => "Right you are. 
         const said = [...heard].filter(([word, ms]) => ms >= lengths[word] / 2).map(([word]) => word);
         return said.map((word, n) => words[word] + (n + 1 < said.length && theirs.has(word) !== theirs.has(said[n + 1]) && !/[.!?]$/.test(words[word]) ? "." : "")).join(" ").replace(/,\./g, ".");
       },
-      async speak(text: string, signal: AbortSignal) { const seconds = Math.max(0.4, text.length / 15); busy.voice++; try { await wait(seconds * pace.speak * 1000, signal); } finally { busy.voice--; } return { rate: 16000, pcm: new Int16Array(seconds * 16000) }; },
+      async speak(text: string, signal: AbortSignal) { const seconds = Math.max(0.4, text.length / 15); busy.voice++; try { await wait(seconds * pace.speak * 1000, signal); } finally { busy.voice--; } const pcm = new Int16Array(seconds * 16000); pcm[0] = texts.push(text) - 1; return { rate: 16000, pcm }; },
     },
     model: { up: async () => "ok", async *think(messages, _, signal) {
       asked.push(messages.map(({ content }) => content ?? "")); const answer = reply(asked.at(-1)!.at(-1)!);
@@ -81,25 +83,34 @@ export async function room({ reply = (_said: string): string => "Right you are. 
   const link = createLink((message: any) => talk.receive(message), (up: boolean) => talk.line(up));
   const talk = createTalk({ audio, link, clips, doze } as any);
   talk.deafen(false); link.start(talk.greeting); setInterval(() => talk.tick(), 100);
-  let script: { until: number; word: number; p: number }[] = [];
+  type Script = { until: number; word: number; p: number }[];
   // A television, which talks whenever nobody else does.
   const NEWS = ["In other news the prime minister said nothing new today.", "Rain is moving in from the west, with gales later on.", "She never told him where the letter was.", "And that brings us to the football."];
-  let tv: { gap: number; loud: number; said: number; script: typeof script } | null = null;
-  const lay = (to: typeof script, at: number, words_: string) => { for (const word of words_.split(" ")) { words.push(word); theirs.add(words.length - 1); lengths.push(Math.max(160, 60 * word.length)); to.push({ until: (at += lengths.at(-1)!), word: words.length - 1, p: 0.95 }); } return at; };
+  let tv: { gap: number; loud: number; said: number; script: Script } | null = null;
+  const lay = (to: Script, at: number, words_: string) => { for (const word of words_.split(" ")) { words.push(word); theirs.add(words.length - 1); lengths.push(Math.max(160, 60 * word.length)); to.push({ until: (at += lengths.at(-1)!), word: words.length - 1, p: 0.95 }); } return at; };
   const telly = () => {
     if (!tv) return undefined;
     while (tv.script.length && tv.script[0].until <= now) tv.script.shift();
     if (!tv.script.length) { const end = lay(tv.script, now, NEWS[tv.said++ % NEWS.length]); tv.script.push({ until: end + tv.gap, word: 0, p: 0.02 }); }
     return tv.script[0];
   };
-  setInterval(() => { while (script.length && script[0].until <= now) script.shift(); const news = telly(), bit = script[0]?.word || (script[0]?.p ?? 0) > 0.5 ? script[0] : news ?? script[0]; talk.frame({ p: bit?.p ?? 0.02, echo: false, level: bit?.word ? (bit === news ? tv!.loud : 0.1) : 0.001, pcm: new Int16Array(512).fill(bit?.word ?? 0) }); }, 32);
+  // What the other device is saying just now, word by word.
+  shared.speakers.push(audio);
+  const other = () => {
+    for (const each of shared.speakers) if (each !== audio) for (const sound of each.sounds) if (sound.at <= now / 1000 && now / 1000 < sound.until) {
+      const text: string = LINES[sound.name as "hello"] ?? texts[sound.text], [part, letters] = [(now / 1000 - sound.at + sound.from) / sound.long, text.length];
+      sound.words ??= text.split(" ").map((word) => { lengths.push(Math.max(60, ((word.length / letters) * sound.long) * 1000)); return words.push(word) - 1; });
+      let so = 0; const at = text.split(" ").findIndex((word) => (so += word.length + 1) / (letters + 1) > part); return { word: sound.words[at], p: 0.95 };
+    }
+  };
+  setInterval(() => { const script: Script = shared.script; while (script.length && script[0].until <= now) script.shift(); const news = other() ?? telly(), bit = script[0]?.word || (script[0]?.p ?? 0) > 0.5 ? script[0] : news ?? script[0]; talk.frame({ p: bit?.p ?? 0.02, echo: false, level: bit?.word ? (bit === news ? tv?.loud ?? 0.1 : 0.1) : 0.001, pcm: new Int16Array(512).fill(bit?.word ?? 0) }); }, 32);
   const until = async (what: () => unknown, most = 30_000) => { for (const end = now + most; now < end; ) { if (what()) return true; await pass(16); } return false; };
   await pass(200);
   return {
-    talk, audio, asked, pace, voice, busy, until,
+    talk, audio, asked, pace, voice, busy, until, shared,
     // Words at about the speed people say them; a number is that many ms of quiet, a negative one of noise.
     async say(...bits: (string | number)[]) {
-      let at = now; script = [];
+      let at = now; const script: Script = (shared.script = []);
       const add = (ms: number, p: number, word = 0) => { at += ms; script.push({ until: at, word, p }); };
       for (const bit of bits) if (typeof bit === "number") add(Math.abs(bit), bit < 0 ? 0.95 : 0.02); else for (const word of bit.split(" ")) { words.push(word); lengths.push(Math.max(160, 60 * word.length)); add(lengths.at(-1)!, 0.95, words.length - 1); }
       await pass(at - now);

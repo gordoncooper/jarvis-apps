@@ -1,4 +1,5 @@
 // Jarvis out loud: serves the page, and holds one conversation per open page over a WebSocket.
+import { createAloud } from "./server/aloud.ts";
 import { createCluster } from "./server/cluster.ts";
 import { createConversation } from "./server/conversation.ts";
 import { createModel } from "./server/model.ts";
@@ -9,6 +10,7 @@ import { createVoice, type Sound } from "./server/voice.ts";
 const need = (name: string) => { const at = process.env[name]; return at && !/\.invalid(:|$)/.test(at) ? `http://${at}` : null; };
 const at = { model: need("MODEL"), voice: need("VOICE"), cluster: need("CLUSTER") };
 const voice = at.voice ? createVoice(at.voice) : null, model = at.model ? createModel(at.model) : null;
+const aloud = createAloud();
 const tools = createTools({ cluster: at.cluster ? createCluster(at.cluster) : null });
 
 // ---- the page
@@ -16,8 +18,12 @@ const tools = createTools({ cluster: at.cluster ? createCluster(at.cluster) : nu
 const PAGE = `${import.meta.dir}/page`;
 const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", json: "application/json", svg: "image/svg+xml", png: "image/png", mp3: "audio/mpeg", woff2: "font/woff2", bin: "application/octet-stream", webmanifest: "application/manifest+json" };
 const files = new Map<string, { headers: Record<string, string>; body: Uint8Array; small: Uint8Array | null }>();
-for (const path of ["../icon.svg", ...new Bun.Glob("**/*").scanSync(PAGE)]) {
-  const body = await Bun.file(`${PAGE}/${path}`).bytes(), kind = path.split(".").at(-1)!;
+const paths = ["../icon.svg", ...new Bun.Glob("**/*").scanSync(PAGE)].sort(), bytes = (path: string) => Bun.file(`${PAGE}/${path}`).bytes();
+// The page knows which one it is, so one that stays open for months can tell when there's a newer.
+let version = 0n; for (const path of paths) version = Bun.hash(await bytes(path), version) as bigint;
+const edition = version.toString(36);
+for (const path of paths) {
+  const body = path === "index.html" ? new TextEncoder().encode((await Bun.file(`${PAGE}/${path}`).text()).replace('data-edition=""', `data-edition="${edition}"`)) : await bytes(path), kind = path.split(".").at(-1)!;
   files.set(`/${path === "index.html" ? "" : path.replace("../", "")}`, {
     body, small: /^(html|js|css|json|svg|bin)$/.test(kind) ? Bun.gzipSync(body, { level: 9 }) : null,
     headers: { "content-type": TYPES[kind] ?? "application/octet-stream", etag: `"${Bun.hash(body).toString(36)}"`, "cache-control": "no-cache" },
@@ -74,10 +80,10 @@ const server = Bun.serve<Socket>({
         if (sound) socket.sendBinary(new Uint8Array(sound.pcm.buffer, sound.pcm.byteOffset, sound.pcm.byteLength));
       };
       open.add(socket);
-      socket.data.talk = createConversation({ voice, model, tools, send });
+      socket.data.talk = createConversation({ voice, model, tools, send, aloud });
       socket.subscribe("needs");
       await check();
-      if (socket.readyState === WebSocket.OPEN) send({ t: "needs", needs });
+      if (socket.readyState === WebSocket.OPEN) send({ t: "needs", needs, edition });
     },
     pong(socket) { socket.data.heard = performance.now(); },
     message(socket, message) {
@@ -92,7 +98,7 @@ const server = Bun.serve<Socket>({
 setInterval(async () => {
   for (const socket of open) if (performance.now() - socket.data.heard > GONE) { open.delete(socket); socket.terminate(); } else socket.ping();
   if (!server.subscriberCount("needs")) return;
-  await check(); server.publish("needs", JSON.stringify({ t: "needs", needs }));
+  await check(); server.publish("needs", JSON.stringify({ t: "needs", needs, edition }));
 }, 10_000);
 process.on("SIGTERM", () => { void server.stop(true); process.exit(0); });
 console.log(`listening on ${server.port}: model ${at.model ?? "none"}, voice ${at.voice ?? "none"}, cluster ${at.cluster ?? "none"}`);

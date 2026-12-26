@@ -5,8 +5,9 @@ import { createModel, createUnthink } from "../src/server/model.ts";
 import { createVoice, trim, unwav, wav } from "../src/server/voice.ts";
 import { createEcho, SAME } from "../src/page/echo.js";
 
+const MODELS: { id: string; status?: { value: string } }[] = [{ id: "asleep", status: { value: "unloaded" } }, { id: "awake", status: { value: "loaded" } }]; let models = MODELS;
 let answers: (request: Request, path: string) => Response | Promise<Response> = () => new Response();
-const server = Bun.serve({ port: 0, fetch: (request) => { const { pathname } = new URL(request.url); return pathname === "/v1/models" ? Response.json({ data: [{ id: "asleep", status: { value: "unloaded" } }, { id: "awake", status: { value: "loaded" } }] }) : answers(request, pathname); } });
+const server = Bun.serve({ port: 0, fetch: (request) => { const { pathname } = new URL(request.url); return pathname === "/v1/models" ? Response.json({ data: models }) : answers(request, pathname); } });
 afterAll(() => { void server.stop(true); });
 const at = `http://127.0.0.1:${server.port}`, never = new AbortController().signal;
 const data = (delta: object) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
@@ -22,6 +23,15 @@ test("words come through however the line cuts them, and nothing else does", asy
   for (const size of [1, 7, 50, 10_000]) { const { text } = await think(whole.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"))!); expect(text).toBe("Ten past nine, café."); }
 });
 test("it asks the loaded model, for a short answer without thinking out loud", async () => { expect((await think([data({ content: "Hi." })])).asked).toMatchObject({ model: "awake", stream: true, max_tokens: 260, chat_template_kwargs: { enable_thinking: false } }); });
+test("it never asks one that's named for another job, and knows when the model was swapped", async () => {
+  const asked: string[] = [], model = createModel(at), ask = async () => { for await (const _ of model.think([{ role: "user", content: "hello" }], [], never)); return asked.at(-1); };
+  answers = async (request, path) => { if (path === "/health") return new Response("ok"); asked.push(((await request.json()) as any).model); return new Response(data({ content: "Hi." })); };
+  try {
+    models = [{ id: "embeddings" }, { id: "speak" }, { id: "chat" }, { id: "transcribe" }, { id: "picture" }]; expect(await ask()).toBe("chat");
+    models = [{ id: "another" }]; expect(await model.up()).toBe("ok"); expect(await ask()).toBe("another");
+    models = [{ id: "speak" }]; expect(await model.up()).toBe("down"); await expect(ask()).rejects.toMatchObject({ why: "nomodel" });
+  } finally { models = MODELS; }
+});
 test("a tool call in fragments is one call", async () => {
   const { calls } = await think([data({ tool_calls: [{ index: 0, id: "a", function: { name: "look_at_machines", arguments: "" } }] }), data({ tool_calls: [{ index: 0, function: { arguments: '{"about":' } }] }), data({ tool_calls: [{ index: 0, function: { arguments: '"node3"}' } }, { index: 1, id: "b", function: { name: "time_elsewhere", arguments: "{}" } }] })]);
   expect(calls).toEqual([{ id: "a", name: "look_at_machines", args: '{"about":"node3"}' }, { id: "b", name: "time_elsewhere", args: "{}" }]);

@@ -2,13 +2,22 @@
 
   python tools/clips.py <kokoro onnx> <voices npz> [part of a file name]     needs kokoro-onnx, numpy, and ffmpeg
 
-Kokoro-82M (Apache-2.0) speaks all of it, Jarvis as af_heart, the voice localai's README picks for `speak`.
+Kokoro-82M (Apache-2.0) speaks all of it, Jarvis as af_heart, the voice localai's README picks for `speak`. What's here
+was made with kokoro-onnx 0.6.1 and two npm packages, one after the other:
+
+  npm pack kokoro-q8-shards@1.0.0     its kokoro-q8.part*.bin joined are the model
+                                      (sha256 fbae9257e1e05ffc727e951ef9b9c98418e6d79f1c9b6b13bd59f5c9028a1478)
+  npm pack kokoro-js@1.2.1            its voices/*.bin are the voices, in one file by
+                                      np.savez("voices.npz", **{p.stem: np.fromfile(p, "<f4").reshape(-1, 1, 256) for p in ...})
+
+After a change to vad.wav, run vad-weights.py: the test compares with what upstream makes of that very recording.
 """
 
 import json
 import re
 import subprocess
 import sys
+import wave
 from pathlib import Path
 
 import numpy as np
@@ -40,6 +49,21 @@ def write(path, kokoro, text, voice, *how):
     subprocess.run(command, input=raw, check=True)
 
 
+def detector_test():
+    """vad.wav: three of the clips over a faint hiss, one of them at a quarter of its loudness, with quiet around them."""
+    parts = []
+    for quiet, name, gain in [(0.5, "egg", 1), (1.05, "runny", 0.25), (0.5, "mmhm", 1), (0.3, None, 0)]:
+        parts.append(np.zeros(int(quiet * 16000)))
+        if name:
+            with wave.open(str(APP / f"test/clips/{name}.wav")) as clip:
+                parts.append(gain * np.frombuffer(clip.readframes(clip.getnframes()), "<i2"))
+    sound = np.concatenate(parts)
+    sound += np.random.default_rng(6).normal(0, 60, len(sound))
+    with wave.open(str(APP / "test/clips/vad.wav"), "wb") as out:
+        out.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        out.writeframes(np.clip(sound, -32768, 32767).astype("<i2").tobytes())
+
+
 def main():
     kokoro = Kokoro(sys.argv[1], sys.argv[2])
     mp3 = ["-c:a", "libmp3lame", "-b:a", "40k"]
@@ -54,6 +78,8 @@ def main():
             write(APP / f"src/page/sound/sample/{turn['clip']}-{number}.mp3", kokoro, piece, JARVIS, *mp3)
     for name, (voice, text) in json.loads((APP / "test/clips/said.json").read_text(encoding="utf-8")).items():
         write(APP / f"test/clips/{name}.wav", kokoro, text, voice, "-ar", "16000", "-c:a", "pcm_s16le")
+    if len(sys.argv) < 4 or sys.argv[3] in "vad.wav":
+        detector_test()
 
 
 if __name__ == "__main__":

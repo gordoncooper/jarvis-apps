@@ -197,6 +197,15 @@ await scene('asleep', { query: '?timings&doze=2' }, async (v, h, m) => {
   assert.equal((await v.now()).state, 'asleep'); assert.equal((await h.log()).some(({ what }) => what === 'think'), false); assert.equal(answers(await v.log()).length, 0);
   m.gap = await gapAfter(v, 'jarvis-time'); await v.quiet(); assert.match(answers(await v.log())[0][0], /^Jarvis, what time/);
 });
+await scene('a newer page on the server', { query: '?timings&doze=2' }, async (v, h, m) => {
+  await v.page.evaluate(() => { document.documentElement.dataset.edition = 'older'; }); await v.state('asleep', 6000); await v.page.waitForFunction(() => /newer me/.test(document.getElementById('hint').textContent), null, { timeout: 12_000 });
+  // It still answers to its name, and offers again when it's back asleep.
+  await v.say('jarvis-time'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /It's/); await v.state('asleep', 6000);
+  const loads = async () => { await v.page.evaluate(() => { window.old = true; }); await v.page.click('#touch'); await v.page.waitForFunction(() => !window.old && document.body.dataset.started === 'no'); assert.notEqual(await v.page.evaluate(() => document.documentElement.dataset.edition), 'older'); };
+  await loads(); await v.start(); await v.quiet(); await sleep(11_000); assert.doesNotMatch(await v.page.textContent('#hint'), /newer/);
+  // On Hold to talk it never sleeps, so it offers whenever it's free, and holding still talks.
+  await v.page.click('#touch'); await v.page.click('#mic'); await v.page.evaluate(() => { document.documentElement.dataset.edition = 'older'; }); await v.page.waitForFunction(() => /newer me/.test(document.getElementById('hint').textContent), null, { timeout: 12_000 }); await loads();
+});
 await scene('goodbye', {}, async (v, h, m) => { await v.say('thanks'); await v.talks(); await v.state('asleep', 5000); assert.match((await v.log()).at(-1)[1], /Any time/); assert.equal((await h.log()).some(({ what }) => what === 'think'), false); });
 await scene('talk that isn\'t for it', {}, async (v, h, m) => { await h.says('[pass]', '[pass]', '[pass]'); await v.say('news'); await v.quiet(); assert.equal((await v.now()).asleep, false); await v.state('asleep', 12_000); assert.equal(answers(await v.log()).length, 0); });
 await scene('the line drops', { expect: /WebSocket/ }, async (v, h, m) => {

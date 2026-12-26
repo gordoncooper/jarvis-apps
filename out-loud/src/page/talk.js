@@ -218,6 +218,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       if (turns.state.turn || turns.state.asleep) return 0;
       does.stop();
       const id = turns.announce();
+      link.message({ t: 'says', name });            // for others in the same room
       mouth.add(id, LINES[name], clips[name] ?? null); mouth.end(id); mouth.release(id);
       return id;
     },

@@ -15,6 +15,8 @@ Talk to Jarvis from a phone, or from a tablet on the wall. It answers in a voice
 - **After a quiet minute it sleeps,** or sooner once it hears that people are talking to each other. Then only its name wakes it ("Jarvis, what time is it?"), or a tap, so it stays out of a room's conversation. "Thanks, that's all" sends it to sleep. To hear its name it still sends what's said in the room to `voice`, and drops the words; **Hold to talk** sends nothing until it's held.
 - **Hold it to talk** instead, with a finger on the figure or the button, or with the space bar. That's how it works on a device whose microphone hears its own speaker, which it finds out as it says hello.
 - **Without speaking or hearing:** type instead, and read along. **Read back** shows everything said since the page opened.
+- **On two devices in one room,** both answer you, and neither answers the other.
+- **After an update,** a page that was left open says so once it's asleep. Tap it to load the new one.
 - **`?source=sample`** plays a whole conversation, sound included, with no model or voice server.
 
 ## What it needs
@@ -32,16 +34,24 @@ apps:
   out-loud:
     version: v0.1.0
     grants:
-      - provide model llama-cpp:api         # or switchboard:chat, so it never waits behind a background job
+      - provide model llama-cpp:api
       - provide voice localai-voice:api     # the copy of localai that its README sets up for speech
       - provide cluster cluster-read:http
 ```
+
+Where Switchboard runs, make the first one `provide model switchboard:chat`: someone is waiting for the answer.
 
 Each is an app in the cluster. A model or voice server on the LAN can be granted too, but the grant gives this app no address to find it at.
 
 A browser gives a page its microphone only on a certificate it trusts, so each device needs the env's CA. There is no login: whoever reaches the page can talk to it, and ask about the machines.
 
 It speaks English. The fixed lines ("Let me look", "My voice is out") are recordings in Kokoro's `af_heart`, so it can say that its voice server is missing; a `speak` model with another voice will sound different from them.
+
+Whether a model can tell what's meant for Jarvis decides how this works in a full room. To find out, this asks the one you granted forty sentences, and says which it got wrong:
+
+```sh
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-out-loud exec -i deploy/out-loud -- bun run - < out-loud/test/judge.ts
+```
 
 ## How quick it is
 
@@ -59,9 +69,10 @@ Your words are sent before it's certain you've finished, and the model may be as
 ```sh
 bun test out-loud/test                                          # turns, whole conversations in made-up time, words, the server
 NODE_PATH=$(npm root -g) node out-loud/test/e2e/run.mjs         # whole conversations in a browser, needs playwright
+NODE_PATH=$(npm root -g) node out-loud/test/e2e/times.mjs       # how long the first word takes
 NODE_PATH=$(npm root -g) node out-loud/test/e2e/figure.mjs      # redraws figure.jpg, and times it
 PORT=9000 bun out-loud/test/standin.ts                          # plays all three needs
 MODEL=localhost:9000 VOICE=localhost:9000 CLUSTER=localhost:9000 bun out-loud/src/server.ts     # http://localhost:8080
 ```
 
-Shipped from elsewhere: [Silero VAD](https://github.com/snakers4/silero-vad)'s weights (MIT, `src/page/vad.LICENSE.txt`; `tools/vad-weights.py`), recordings made with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0; `tools/clips.py`), and the typeface [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) (OFL, `src/page/font/LICENSE.txt`).
+Shipped from elsewhere: [Silero VAD](https://github.com/snakers4/silero-vad)'s weights (MIT, `src/page/vad.LICENSE.txt`; `tools/vad-weights.py`), recordings made with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0; `tools/clips.py`), and the typeface [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) (OFL, `src/page/font/LICENSE.txt`; the file `latin-wght-normal` of npm's `@fontsource-variable/atkinson-hyperlegible-next` 5.3.1, unchanged). `tools/icon.mjs` draws `icon.png` from `icon.svg`.

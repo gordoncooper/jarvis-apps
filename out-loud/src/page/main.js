@@ -17,6 +17,7 @@ $('caption').checked = captions;
 
 let audio = null, talk = null, ear = null, sample = null, needs = null, lost = 0;
 let canHear = false, granted = false;              // whether there's a microphone now, and whether there has been one
+let newer = false;                                // whether the server has a newer page than this
 // Before the tap there is only the figure, resting.
 const still = { state: 'asleep', user: 0, voice: 0 };
 const stage = createStage($('figure'), () => talk?.now ?? still);
@@ -75,6 +76,7 @@ function receive(message) {
   talk.receive(message);
   if (message.t !== 'needs') return;
   const before = needs; needs = message.needs;
+  newer = Boolean(message.edition) && message.edition !== document.documentElement.dataset.edition;
   settle();
   // An answer on its way finds out for itself what's missing, and a page nobody sees says nothing.
   if (document.hidden || talk.now.floor !== 'free') return;
@@ -104,14 +106,16 @@ document.addEventListener('visibilitychange', () => {
 
 // ---- touching, holding, typing
 
-let pressed = 0, finger = null;
+let pressed = 0, finger = null, offered = false;
 const holds = () => talk && canHear;
-const tapped = () => { if (talk.now.asleep) talk.wake(); else if (talk.now.floor !== 'free' && !sample) talk.hush(); };
+// It's never loaded unasked: a new page needs a tap before it can listen. Where it doesn't sleep, any lull will do.
+const offers = () => newer && (talk.now.asleep || (talk.now.state === 'ready' && (talk.now.mode === 'hold' || talk.now.deaf)));
+const tapped = () => { if (offered || offers()) location.reload(); else if (talk.now.asleep) talk.wake(); else if (talk.now.floor !== 'free' && !sample) talk.hush(); };
 $('touch').addEventListener('pointerdown', event => {
   if (!talk || pressed) return;
   // After a call or a lock the first touch only brings the sound back.
   if (audio.state !== 'running') { void audio.resume(); return; }
-  finger = event.pointerId; $('touch').setPointerCapture(finger);
+  finger = event.pointerId; $('touch').setPointerCapture(finger); offered = offers();
   pressed = performance.now();
   // Held, it listens for as long as it's held. A tap is something else, unless holding is how one talks here.
   if (holds() && talk.now.mode === 'hold') talk.press(); else setTimeout(() => { if (pressed && holds() && performance.now() - pressed > 240) talk.press(); }, 250);
@@ -212,6 +216,7 @@ function hint(room = true) {
   if (!talk) text = audio ? 'One moment' : 'Tap to start';
   else if (audio.state !== 'running') text = 'Tap to go on';
   else if (!now.online) text = talk.waiting ? 'Looking for home, then I\u2019ll ask' : 'Looking for home\u2026';
+  else if (room && offers()) text = 'There\u2019s a newer me. Tap to load it';
   else if (room && now.state === 'trouble') text = needs?.model === 'waking' ? LINES.waking : LINES.nomodel;
   else if (room && now.state === 'ready') text = !canHear || now.deaf ? 'Type to me' : now.mode === 'hold' ? 'Hold me while you talk' : talk.log.some(({ asked }) => asked) ? '' : 'Go ahead, I\u2019m listening';
   else if (now.state === 'asleep') text = now.mode === 'hold' || now.deaf ? 'Tap me' : 'Say \u201cJarvis\u201d, or tap me';

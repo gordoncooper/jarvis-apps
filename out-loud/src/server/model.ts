@@ -28,15 +28,19 @@ export function createUnthink() {
 const refusal = async (answer: Response) => new ModelError(answer.status === 503 && /loading/i.test(await answer.text().catch(() => "")) ? "waking" : "nomodel", `model said ${answer.status}`);
 
 export function createModel(address: string) {
-  let name = "";
+  let name = "", readAt = 0;
+  // One server may hold several, in any order, and those named for another job can't talk.
+  async function read(answer: Response): Promise<string> {
+    const { data = [] } = (await answer.json()) as { data?: { id: string; status?: { value?: string } }[] }, able = data.filter(({ id }) => !/^(?:transcribe|speak|embeddings|picture)$/.test(id));
+    readAt = performance.now();
+    return (name = (able.find((each) => each.status?.value === "loaded") ?? able[0])?.id ?? "");
+  }
   async function whichModel(signal: AbortSignal): Promise<string> {
-    if (name) return name;
+    if (name && performance.now() - readAt < 60_000) return name;
     const answer = await fetch(`${address}/v1/models`, { signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]) });
     if (!answer.ok) throw await refusal(answer);
-    const { data = [] } = (await answer.json()) as { data?: { id: string; status?: { value?: string } }[] };
-    const pick = data.find((each) => each.status?.value === "loaded") ?? data[0];
-    if (!pick) throw new ModelError("nomodel", "no model listed");
-    return (name = pick.id);
+    if (!(await read(answer))) throw new ModelError("nomodel", "no model listed that can talk");
+    return name;
   }
 
   return {
@@ -90,7 +94,8 @@ export function createModel(address: string) {
       try {
         const [health, list] = await Promise.all(["/health", "/v1/models"].map((path) => fetch(address + path, { signal: AbortSignal.timeout(3000) })));
         const no = [health, list].find((each) => each.status === 503);
-        return no ? ((await refusal(no)).why === "waking" ? "waking" : "down") : list.ok ? "ok" : "down";
+        // This is asked every ten seconds while a page is open, so a model that was swapped is known before the next question.
+        return no ? ((await refusal(no)).why === "waking" ? "waking" : "down") : list.ok && (await read(list)) ? "ok" : "down";
       } catch { return "down"; }
     },
   };
