@@ -1,0 +1,134 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: arcade
+spec:
+  replicas: 1
+  # One database and one line of builds: the old server closes before the new one opens.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: arcade
+  template:
+    metadata:
+      labels:
+        app: arcade
+    spec:
+      priorityClassName: hosted-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Unpacks src/, which ci/pack put in the ConfigMaps of volume bundle.
+        - name: unpack
+          # oven/bun 1.5.0-slim, used here for its shell and tar.
+          image: docker.io/oven/bun@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [sh, -ec, "cat /bundle/* | tar -x -C /app"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 32Mi
+          volumeMounts:
+            - name: bundle
+              mountPath: /bundle
+              readOnly: true
+            - name: app
+              mountPath: /app
+      containers:
+        - name: arcade
+          # oven/bun 1.5.0-slim: runs server.ts as it is, with SQLite built in.
+          image: docker.io/oven/bun@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [bun, --smol, /app/server.ts]
+          env:
+            - name: MODEL_URL
+              value: "http://${need_model:=model.invalid}"
+            - name: DATA_DIR
+              value: /data/arcade
+            # Bun would keep compiled files in a home it can't write to.
+            - name: BUN_RUNTIME_TRANSPILER_CACHE_PATH
+              value: "0"
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: app
+          emptyDir:
+            sizeLimit: 32Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: arcade
+spec:
+  selector:
+    app: arcade
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

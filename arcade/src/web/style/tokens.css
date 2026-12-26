@@ -1,0 +1,35 @@
+/* Type: Chicle and Shrikhand paint the signs, Jost is for reading. All open licences, in fonts/. */
+@font-face { font-family: Chicle; src: url(../fonts/chicle.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: Shrikhand; src: url(../fonts/shrikhand.woff2) format("woff2"); font-display: block; }
+@font-face { font-family: Jost; src: url(../fonts/jost.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+
+/* Everything is measured in rem, and one rem is a share of the glass: a phone upright is about 24 by 53
+   of them, a television 120 by 67. So a small telly and a big one show the same room, and a tablet
+   shows a phone's room larger, while on a small phone the words and buttons keep their size. */
+:root { font-size: clamp(16px, min(100vw / 24.4, 100dvh / 52), 25px); }
+@media (min-width: 1000px) and (min-aspect-ratio: 5/4) and (min-height: 521px) { :root { font-size: max(10.5px, min(100vw / 120, 100dvh / 67.5));
+  } }
+@media (orientation: landscape) and (max-height: 520px) { :root { font-size: 16px; } }
+
+:root {
+  /* paint */
+  --yolk: #F3B93A; --yolk-light: #F8CA5E;
+  --lagoon: #9CCFCB; --coral: #F0A08A; --coral-dark: #C9705A; --leaf: #7DB391;
+  --teal: #17595F; --teal-light: #1C656B; --teal-dark: #0F474C;
+  --red: #C2331F; --red-dark: #8E2113; --orange: #D9502F;
+  /* timber, paper, ink */
+  --ply: #E6BC7E; --ply-light: #F1D3A0; --ply-dark: #B97F45; --ply-edge: #8E5B2C; --birch: #E9C792; --birch-line: #DDB478;
+  --paper: #FFF6E3; --sheet: #FFFDF6; --ink: #26203A; --ink-soft: #4B4460;
+  --shade: rgba(38, 32, 58, .18);
+
+  --sign: Chicle, "Arial Black", "Noto Sans", sans-serif;
+  --text: Jost, "Trebuchet MS", "Noto Sans", sans-serif;
+  /* depth runs up and to the right at this angle, everywhere: see DX and DY in draw/cabinet.js */
+  --lay: 113.7deg;
+  --gut: 1.25rem;
+  --slow: cubic-bezier(.3, .8, .3, 1);
+  --pop: cubic-bezier(.3, 1.5, .5, 1);
+  --t: env(safe-area-inset-top, 0px); --b: env(safe-area-inset-bottom, 0px); --l: env(safe-area-inset-left, 0px);
+    --r: env(safe-area-inset-right, 0px);
+}
+@media (min-width: 1000px) and (min-aspect-ratio: 5/4) and (min-height: 521px) { :root { --gut: 4rem; } }
