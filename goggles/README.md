@@ -61,7 +61,8 @@ A lamp looks the same from every side. So how far a code is turned, which a flat
 - Readings come every 15 seconds. The list of pods, and whether a machine is Ready or a GPU is held, comes every minute, and with core up to v0.14.0 every five. Bad news from it says how old it is, and the page says so when the list is two minutes overdue.
 - No temperatures and no switch ports: `cluster-read` has none.
 - From 2 m, the lamp the phone points at covers part of its neighbours, so that it can be read. Twelve codes at once is the most.
-- Measured in headless Chrome on a rendered film, not yet on a real phone. The lens is taken to be an ordinary main camera's.
+- A phone that can't keep up draws a coarser picture, down to half as fine, and a finer one again after ten quick seconds.
+- Measured in headless Chrome on a rendered film, not yet on a real phone: `/?timings` shows how yours keeps up. The lens is taken to be an ordinary main camera's.
 
 The camera's picture never leaves the phone.
 
@@ -71,7 +72,7 @@ The camera's picture never leaves the phone.
 
 ```bash
 node goggles/test/serve.mjs                  # http://localhost:8000/?source=sample
-node --test goggles/test/*.test.mjs          # the rates, the pose, the lock, the wax, the data's age
+node --test goggles/test/*.test.mjs          # the rates, the pose, the lock, the wax, the data's age, the picture's fineness
 node goggles/test/reach.mjs                  # how often a code is read, by distance and angle: the print size's reason
 ci/pack goggles                              # then commit deploy/
 ```

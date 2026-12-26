@@ -2,6 +2,7 @@
 // and the lamps where that picture had them.
 import { createEye } from './gfx/eye.js';
 import { createLamps } from './gfx/lamp.js';
+import { createPace } from './gfx/pace.js';
 import { BASE, CAP, GLASS, glassAt } from './gfx/shape.js';
 import { createWax } from './gfx/wax.js';
 import { createWords } from './gfx/words.js';
@@ -40,7 +41,7 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: !!probe });
   if (!gl) return null;
   const eye = createEye(gl), lamps = createLamps(gl), words = createWords(gl), watcher = createWatcher(eye, { onError });
-  let source = null, machines = new Map(), read = false, raf = 0, prev = 0, seenAt = 0, down = 0, shown = [], pick = null, ratio = 1, slow = 0, cost = [];
+  let source = null, machines = new Map(), read = false, raf = 0, prev = 0, seenAt = 0, down = 0, shown = [], pick = null, pace = createPace(), taken = 0;
   const kept = new Map(), others = new Map();                // lamps by machine; stand-ins for codes with no machine
 
   const who = (text) => {
@@ -63,8 +64,11 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
     }
   }
 
+  const full = () => Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+  /** The part of that it draws at, never less than a pixel for each of the page's own. */
+  const fine = () => Math.max(1 / full(), pace.ratio);
   function size() {
-    const r = Math.max(1, Math.min(window.devicePixelRatio || 1, 2) * ratio), w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r);
+    const r = full() * fine(), w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     return r;
   }
@@ -120,24 +124,16 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
     };
     paint();
     onSeen?.(shown, list);
-    const took = performance.now() - t0;
-    pace(took);
-    if (fresh) probe?.({ gl, eye, watcher, shown, fit, view, paint, track: t1 - t0, took });
-  }
-
-  // a phone that can't keep up draws fewer pixels: that is all that is given up
-  function pace(ms) {
-    cost.push(ms);
-    if (cost.length < 45) return;
-    const mean = [...cost].sort((a, b) => a - b)[22];
-    cost = [];
-    slow = mean > 22 ? slow + 1 : 0;
-    if (slow >= 2 && ratio > 0.5) { ratio *= 0.8; slow = 0; }
+    if (!fresh) return;
+    const done = performance.now(), took = done - t0;
+    pace.push(took, done);
+    taken++;
+    probe?.({ gl, eye, watcher, shown, fit, view, paint, track: t1 - t0, took });
   }
 
   return {
     gl, watcher, eye,
-    set source(s) { source = s; seenAt = 0; watcher.forget(); }, get source() { return source; },
+    set source(s) { source = s; seenAt = 0; watcher.forget(); pace = createPace(); }, get source() { return source; },
     start() { if (!raf) { prev = performance.now(); raf = requestAnimationFrame(frame); } },
     pause() { cancelAnimationFrame(raf); raf = 0; },
     setMachines(list) {
@@ -147,6 +143,8 @@ export function createView(canvas, { host, onPick, onSeen, onError, probe }) {
     },
     set pick(p) { pick = p; },
     repaint: () => words.stale(),
+    /** How it keeps up: pictures since it opened, ms for one on the page and in the reader, and the part of the width drawn. */
+    timings: () => ({ taken, page: pace.ms, reader: watcher.readMs, fine: fine() }),
     /** One lamp by itself, for the list: onto a 2D canvas. */
     portrait(ctx, lamp, t, dt, pick) {
       const { width: w, height: h } = ctx.canvas, px = h / (CAP.hi - BASE.lo + 0.3);

@@ -31,6 +31,8 @@ body:not([data-mode="on"]) :is(#cam, #view) { visibility: hidden; }
 [data-mode=list] .news { top: auto; bottom: calc(16px + env(safe-area-inset-bottom)); }
 .news { top: calc(66px + env(safe-area-inset-top)); z-index: 3; background: var(--cream); color: #1c1226; border-radius: 16px; }
 
+.timings { position: fixed; z-index: 5; left: env(safe-area-inset-left); bottom: 0; padding: 2px 8px calc(2px + env(safe-area-inset-bottom)); background: var(--night); font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
+
 .welcome { position: fixed; inset: 0; display: grid; place-content: start center; gap: 12px; padding: 9dvh 24px 0; text-align: center; background: radial-gradient(90% 60% at 50% 108%, #7d1d63 0, #35104f 45%, var(--night) 100%); }
 .welcome h1 { font-size: clamp(56px, 18vw, 104px); }
 .welcome p { font-size: 19px; }

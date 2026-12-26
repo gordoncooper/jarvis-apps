@@ -127,6 +127,20 @@ await way('behind another page for a minute, it lets go of the camera, and has i
   await page.waitForFunction(() => window.tracks.length === 2 && window.tracks[1].readyState === 'live');
 });
 await way('a list that is not renewed says so by the time the feed gives it', { api: (() => { const t = Date.now() / 1000, at = new Date((t - 200) * 1000).toISOString(); return (name) => ({ cluster: () => ({ fetchedAt: at, ttlSeconds: 60, items: sampleItems() }), stats: () => sampleStats(Date.now() / 1000 - t, t) })[name]?.() ?? 404; })() }, async ({ see }) => { await see('Ready, GPUs and the list of pods are from 3 min ago: cluster-read can’t renew them.'); });
+await way('?timings says how the phone keeps up, and nothing else does', { url: '/?source=sample&timings', dpr: 2 }, async ({ page, lamps, shot }) => {
+  await lamps(2);
+  const line = page.locator('.timings');
+  // a processor plays graphics card here, so the picture gets coarser while one looks on
+  await page.waitForFunction(() => /^\d+ pictures\/s · page \d+ ms · reader \d+ ms · resolution (80|64|51)%$/.test(document.querySelector('.timings').textContent), null, { timeout: 60_000 });
+  const box = await line.boundingBox();
+  assert.ok(box.width <= 390 && box.height < 24, 'one line on a phone');
+  await shot('timings');
+  await page.getByRole('button', { name: 'List' }).click();
+  await line.waitFor({ state: 'hidden' });
+  await page.goto(page.url().replace('&timings', ''));
+  await lamps(1);
+  assert.equal(await line.count(), 0);
+});
 await way('back from the list, no lamp stands where one was before', { url: '/?source=sample' }, async ({ page, lamps }) => {
   await lamps(2);
   await page.getByRole('button', { name: 'List' }).click();

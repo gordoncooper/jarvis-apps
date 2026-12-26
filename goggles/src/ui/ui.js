@@ -19,7 +19,7 @@ const LEGEND = 'Each blob is a pod. Bigger holds more memory, hotter and higher 
 
 const swatch = (v) => { const stops = [[0, [92, 33, 219]], [0.38, [237, 33, 128]], [0.7, [255, 102, 26]], [1, [255, 219, 97]]], i = Math.max(1, stops.findIndex(([s]) => s >= v)), [[a, p], [b, q]] = [stops[i - 1], stops[i]], k = (v - a) / (b - a); return `rgb(${p.map((c, j) => Math.round(c + (q[j] - c) * k)).join()})`; };
 
-export function createUi(root, { sample, look, leave, pick }) {
+export function createUi(root, { sample, timings, look, leave, pick }) {
   let machines = null, mode = 'welcome', chosen = null, view = null, seen = false, empty = 0, raf = 0, told = false, blind = false, first = null, from = null;
   const cards = new Map(), paper = sample ? '/tags?source=sample' : '/tags';
 
@@ -31,10 +31,22 @@ export function createUi(root, { sample, look, leave, pick }) {
   const start = h('button.go', { onclick: () => { cover.hidden = true; look(); } }, sample ? 'Look at the shelf' : 'Open the camera');
   cover.append(h('header.top', null, h('h1', null, 'Goggles')), notice, h('div.top', null, h('p', null, `${sample ? 'A made-up cluster. ' : ''}Each lamp is a machine. ${LEGEND}`), h('div.acts', null, start, h('a.plain', { href: paper }, 'Print the codes'))), rows);
   root.append(bar, tip, news, welcome, sheet, cover);
+  if (timings) time(root.appendChild(h('p.timings', { hidden: true })));
   bar.hidden = tip.hidden = true;
   sheet.addEventListener('keydown', (e) => e.key === 'Escape' && choose(null));
   // on a phone, Back closes a card
   window.addEventListener('popstate', () => { if (!sheet.hidden && !history.state?.card) choose(null); });
+
+  /** ?timings: how this phone keeps up, once a second. */
+  function time(line) {
+    let was = 0, at = performance.now();
+    setInterval(() => {
+      const now = performance.now(), { taken = 0, page, reader, fine } = view?.timings() || {}, ms = (v) => (v ? `${Math.round(v)} ms` : '–');
+      line.hidden = mode !== 'on';
+      line.textContent = `${Math.round(((taken - was) * 1000) / (now - at))} pictures/s · page ${ms(page)} · reader ${ms(reader)} · resolution ${percent(fine)}`;
+      was = taken; at = now;
+    }, 1000);
+  }
 
   const show = (m) => { mode = m; welcome.hidden = m !== 'welcome'; bar.hidden = tip.hidden = m !== 'on'; cover.hidden = m !== 'list'; document.body.dataset.mode = m; if (m !== 'on') choose(null); };
 

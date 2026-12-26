@@ -6,7 +6,7 @@ import { createView } from './view.js';
 import { createUi } from './ui/ui.js';
 import { printPage } from './ui/tags.js';
 
-const query = new URLSearchParams(location.search), sample = query.get('source') === 'sample', host = sample ? 'sample.goggles' : location.host;
+const query = new URLSearchParams(location.search), sample = query.get('source') === 'sample', timings = query.has('timings'), host = sample ? 'sample.goggles' : location.host;
 const $ = (id) => document.getElementById(id);
 
 if (/^\/tags\/?$/.test(location.pathname)) printPage($('page'), { sample });
@@ -15,7 +15,7 @@ else goggles();
 function goggles() {
   let machines = null, view = null, camera = null, room = null, waiting = false, dead = '', lock = null, turn = 0;
   const ui = createUi($('page'), {
-    sample,
+    sample, timings,
     look: () => look(),
     leave: () => { turn++; waiting = false; view?.pause(); camera?.close(); camera = null; free(); if (view) view.source = null; },
     pick: (p) => { if (view) view.pick = p; },
