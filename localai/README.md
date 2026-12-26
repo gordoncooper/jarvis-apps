@@ -4,7 +4,7 @@ One [LocalAI](https://localai.io) 5.3.1 server that your other apps call for spe
 
 ## Turn it on
 
-Paste one of these entries under `apps:` in `envs/<env>/values/apps.yaml`, then render and push as for [any app](https://github.com/gordoncooper/jarvis/blob/main/docs/add-a-hosted-app.md). The first start downloads the server and its models: about 4 GB on a CPU, 8 GB for speech on a card, 10 GB for pictures.
+Add one of these entries to `apps:` in `envs/<env>/values/apps.yaml`, then render and push as for [any app](https://github.com/gordoncooper/jarvis/blob/main/docs/add-a-hosted-app.md). The first start downloads the server and its models: about 4 GB on a CPU, 8 GB for speech on a card, 10 GB for pictures.
 
 On a card, the env needs the feature `gpu`, and `<node>` is the card's node, by its name in the inventory. A copy takes a whole card, so speech and pictures need one each. On a CPU, a copy needs the grant `gpu` too, because the app's file asks for a card, but it never takes one.
 
@@ -13,6 +13,7 @@ On a card, the env needs the feature `gpu`, and `<node>` is the card's node, by 
 Parakeet v3 (by NVIDIA, CC BY 4.0) and Qwen3-Embedding 0.6B on the card, Kokoro on the CPU.
 
 ```yaml
+apps:
   localai-voice:
     app: localai
     version: v0.1.0
@@ -72,13 +73,14 @@ Parakeet v3 (by NVIDIA, CC BY 4.0) and Qwen3-Embedding 0.6B on the card, Kokoro 
 
 ### Pictures on an 8 GB card
 
-FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what the card isn't using.
+FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what the card isn't using. A picture larger than 512×512 is finished in tiles, or it wouldn't fit the card; upstream warns that they can leave faint seams.
 
 ```yaml
+apps:
   localai-studio:
     app: localai
     version: v0.1.0
-    resources: {cpu: "2", memory: 10Gi}
+    resources: {cpu: "4", memory: 10Gi}
     grants:
       - gpu 8G <node>
       - internet
@@ -89,6 +91,7 @@ FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what t
             localai:
               resources:
                 limits:
+                  cpu: "4"
                   memory: 10Gi
                   nvidia.com/gpu: 1
       models:
@@ -105,6 +108,8 @@ FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what t
             - llm_path:flux.2-klein-4b/Qwen3-4B-Q4_K_M.gguf
             - sampler:euler
             - offload_params_to_cpu:true
+            - vae_tiling:true
+            - vae_tile_size:512
           download_files:
             - filename: flux.2-klein-4b/flux-2-klein-4b-Q4_0.gguf
               uri: https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf
@@ -122,6 +127,7 @@ FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what t
 Qwen3.5 2B to chat with, and the speech and embeddings above.
 
 ```yaml
+apps:
   localai:
     version: v0.1.0
     resources: {cpu: "2", memory: 8Gi}
@@ -204,11 +210,11 @@ In that app's entry, grant one of the `needs` its file names: `provide <need> lo
 For `speak`:
 
 - **Send `stream: true`.** Without it, requests that overlap can share a file, and one with nothing to say empties another's answer. A streamed answer is always WAV, with no length in its header.
-- **Leave `voice` out,** or name one of Kokoro's, such as `af_heart`. OpenAI's own, such as `alloy`, are errors.
+- **Leave `voice` out,** or name one of Kokoro's, such as `af_heart`. Any other, such as OpenAI's `alloy`, is silence with `stream: true`, and an error without it.
 - **Send a sentence at a time,** never an empty text. No sound comes until all of it is spoken, streamed or not.
 - **Write decimals and prices out in words.** Every full stop ends a sentence, the one in 21.5 too.
 
-Keep these names when you put another model behind one, and no app that calls it needs a change.
+Keep these names when you put another model behind one, and no app that calls it needs a change. Paperless is the exception: after another model goes behind `embeddings`, run `python3 manage.py document_llmindex rebuild` in its `paperless` container, because it can't notice by itself.
 
 ## Change its models
 
