@@ -11,7 +11,7 @@ spec:
     needs:
       # An OpenAI-compatible model server, such as llama-cpp:api.
       - model
-      # Optional: the same model for work nobody waits for, such as switchboard:background.
+      # Optional: the same model again, for work nobody waits for, such as switchboard:background.
       - background
     egress:
       # Web search, chat platforms and plugins; the env decides.
@@ -80,13 +80,26 @@ spec:
           value: /work/.cache/npm
       extraResources:
         - |
+          {{- $config := omit (include "hermes-agent.effectiveConfig" . | fromYaml) "model" }}
+          {{- /* With the need background provided, the review after a chat, schedules and helpers go there. The
+                 review needs the model by name, or it stays with the chat. A queue can be silent for longer
+                 than Hermes's 900 seconds. The env's own settings win. */}}
+          {{- with "${need_background:=}" }}
+          {{- $model := $.Values.config.model.default }}
+          {{- $config = merge $config (dict
+                "providers" (dict "background" (dict "base_url" (printf "http://%s/v1" .) "models" (dig "providers" "model" "models" dict $config)))
+                "auxiliary" (dict "background_review" (dict "provider" "background" "model" $model))
+                "cron" (dict "model_provider" "background" "model" $model)
+                "delegation" (dict "provider" "background" "model" $model)
+                "agent" (dict "local_stream_stale_timeout" 14400)) }}
+          {{- end }}
           apiVersion: v1
           kind: ConfigMap
           metadata:
             name: hermes-managed
           data:
             config.yaml: |
-              {{- omit (include "hermes-agent.effectiveConfig" . | fromYaml) "model" | toYaml | nindent 4 }}
+              {{- toYaml $config | nindent 4 }}
         - apiVersion: v1
           kind: PersistentVolumeClaim
           metadata:
@@ -98,6 +111,9 @@ spec:
             resources:
               requests:
                 storage: 20Gi
+      # Hermes reads the pinned settings when it starts, so a need given or taken restarts it.
+      podAnnotations:
+        background: "${need_background:=}"
       serviceAccount:
         create: false
       persistence:
