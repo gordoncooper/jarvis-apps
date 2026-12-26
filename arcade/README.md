@@ -41,7 +41,7 @@ No game's code runs on the cluster: the server only reads it. In the browser the
 - **The frame.** A game's page is served with an origin of its own and a policy that allows no request, image, form, frame, worker or window, and one script, named by its hash. The arcade's page may frame nothing but games, so a game that sends itself elsewhere is stopped before a byte leaves.
 - **The lock.** No policy covers everything: WebRTC sends packets whatever it says, in Chrome at least. So before the game's first line runs, the kit removes the browser from under it. What's left is the JavaScript language and the kit.
 
-Two things are left. A game can send its page a score, and the page believes any number: someone who wants to cheat at the family arcade can. And a game written to hang, or to use up all the memory, takes its own frame with it. In Chrome the arcade's page carries on and you leave as usual; in a browser that runs both together, close the tab.
+Two things are left. A game can send its page a score, and the page believes any number: someone who wants to cheat at the family arcade can. And a game written to hang will hang its own frame. In Chrome the arcade's page carries on and you leave as usual; in a browser that runs both together, close the tab. One that takes all the memory can bring the tab down.
 
 ## What it keeps
 
