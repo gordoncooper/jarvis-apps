@@ -184,7 +184,7 @@
 .atlas-faceplate .layerg>button{display:flex;justify-content:space-between;width:100%;padding:3px 0;font-size:14.5px;font-weight:600;text-align:left}
 .atlas-faceplate .layerg>button span{font-weight:500;color:var(--pick)}
 .atlas-faceplate .layerg>button:hover span{text-decoration:underline;text-underline-offset:3px}
-.atlas-faceplate .sw{display:grid;grid-template-columns:auto 1fr;gap:10px;margin:0 -8px;padding:6px 8px;border-radius:5px;font:500 15px/1.3 var(--letter);cursor:pointer}
+.atlas-faceplate .sw{position:relative;display:grid;grid-template-columns:auto 1fr;gap:10px;margin:0 -8px;padding:6px 8px;border-radius:5px;font:500 15px/1.3 var(--letter);cursor:pointer}
 .atlas-faceplate .sw:hover{background:var(--face)}
 .atlas-faceplate .sw input{position:absolute;opacity:0;pointer-events:none}
 .atlas-faceplate .sw>i{margin-top:2px}

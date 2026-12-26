@@ -83,6 +83,14 @@ for (const t of THEMES) {
     assert.doesNotMatch(bare, /\.(stage|labels|lb|tip|load)\b/, 'the world and its labels are not the theme\'s');
   });
 
+  test(`theme ${t.id}: a hidden checkbox stays with its label`, () => {
+    // without a positioned label the browser scrolls the whole panel to reach the box it focuses
+    const css = read(`themes/${t.id}/theme.css`).replace(/\/\*[^]*?\*\//g, ''), rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].flatMap(([, sel, body]) => selectors(sel).map((s) => [s, body]));
+    const hidden = rules.filter(([s, body]) => / input$/.test(s) && /position:\s*absolute/.test(body)).map(([s]) => s.replace(/ input$/, ''));
+    assert.ok(hidden.length);
+    for (const label of hidden) assert.ok(rules.some(([s, body]) => s === label && /position:\s*relative/.test(body)), `${label} needs position:relative`);
+  });
+
   test(`theme ${t.id}: it only draws`, () => {
     const dir = new URL(`../src/themes/${t.id}/`, import.meta.url), js = fs.readdirSync(dir).filter((f) => f.endsWith('.js')).map((f) => read(`themes/${t.id}/${f}`)).join('\n');
     for (const [, from] of js.matchAll(/^(?:import\b|export\s*[{*])[^'";]*['"]([^'"]+)['"]/gm)) assert.match(from, /^(\.\/|\.\.\/default\/|\.\.\/shared\.js$|\.\.\/\.\.\/core\/util\.js$)/, `imports ${from}: a theme is handed all it needs`);
