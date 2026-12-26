@@ -1,6 +1,7 @@
 // What the page knows: the shelf, the builds, and whether the arcade can be reached. Screens listen for
 // what they show and are told only what changed. It also sees to it that a finished file gets tried.
-import { api, isSample, me } from './api.js';
+import { api, me } from './api.js';
+import { isSample, kept } from './kept.js';
 import { tryOut } from './trial.js';
 
 export const state = {
@@ -75,23 +76,20 @@ const refreshSoon = () => {
 };
 
 /* ---------- builds ---------- */
+/** What the server says of a build. News can overtake other news on the way, so older news is dropped. */
 export function hear(job) {
   const was = state.jobs.get(job.id);
+  if (was?.stamp > job.stamp) return;
   state.jobs.set(job.id, job);
   tell('job', { job, was });
   offer(job);
 }
 /** A build on the way, my own first, then the one nearest its end. Finished ones of mine count until looked at. */
-const seen = new Set();
-try {
-  for (const id of JSON.parse(localStorage.getItem('arcade.seen') ?? '[]')) seen.add(id);
-} catch {} // no storage, or not ours: nothing has been looked at
+const seen = new Set(kept.get('seen', []));
 export const look = (id) => {
   if (!seen.has(id)) {
     seen.add(id);
-    try {
-      localStorage.setItem('arcade.seen', JSON.stringify([...seen].slice(-60)));
-    } catch {}
+    kept.set('seen', [...seen].slice(-60));
     tell('job', { job: state.jobs.get(id), was: null });
   }
 };
@@ -146,7 +144,11 @@ export function begin() {
     if (type === 'hello') {
       const here = new Set(d.jobs.map((j) => j.id));
       for (const id of state.jobs.keys()) if (!here.has(id)) state.jobs.delete(id);
-      d.jobs.forEach(hear);
+      for (const j of d.jobs) {
+        const was = state.jobs.get(j.id);
+        if (was) was.stamp = 0; // a server that started again may count from an earlier time
+        hear(j);
+      }
     } else if (type === 'job') {
       const was = state.jobs.get(d.id);
       hear(d);

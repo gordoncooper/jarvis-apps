@@ -2,7 +2,7 @@
 let look = 0
 let goX = 0
 let goY = 0
-function pilot(input, dt) {
+function $pilot(input, dt) {
   const wild = moths.filter((m) => !m.lit)
   // How many would burn if it flared now?
   const lit = wild.filter((m) => dist(m, me) < reach() - 6)

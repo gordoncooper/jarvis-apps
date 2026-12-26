@@ -13,6 +13,7 @@ K.random = (seed) => {
 // The closest name in a list, or null: 'hedgehogs' finds 'hedgehog', 'red car' finds 'car'.
 K.near = (word, list, slips) => {
   const w = String(word)
+    .slice(0, 40)
     .toLowerCase()
     .replace(/[^a-z0-9 ]/g, '');
   if (!w) return null;

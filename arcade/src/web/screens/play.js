@@ -6,7 +6,7 @@ import { cabinet } from '../draw/cabinet.js';
 import { icon } from '../draw/icons.js';
 import { specOf, stand } from '../draw/mount.js';
 import { reels } from '../draw/reels.js';
-import { html, listen, make, put, raw, say } from '../dom.js';
+import { big, html, listen, make, put, raw, say } from '../dom.js';
 import { open } from '../frame.js';
 import { askName, hearName } from '../names.js';
 import { back } from '../nav.js';
@@ -43,11 +43,24 @@ export const play = {
 
     put(
       el,
-      html`<h1 class="sr">Playing</h1><div class="inside"><svg class="flank" aria-hidden="true"></svg><div class="slot"></div><svg class="flank
-        right" aria-hidden="true"></svg></div>
-      <div class="chrome"><button type="button" class="knob leave" aria-label="Leave">${icon.back}</button><p class="beat"></p>
-        <button type="button" class="knob mute" aria-label="Sound" aria-pressed="${!me.muted}">${me.muted ? icon.hush : icon.sound}</button>
-        <button type="button" class="knob hold" aria-label="Pause">${icon.pause}</button></div>`,
+      html`<h1 class="sr">Playing</h1>
+        <div class="inside">
+          <svg class="flank" aria-hidden="true"></svg>
+          <div class="slot"></div>
+          <svg
+            class="flank
+        right"
+            aria-hidden="true"
+          ></svg>
+        </div>
+        <div class="chrome">
+          <button type="button" class="knob leave" aria-label="Leave">${icon.back}</button>
+          <p class="beat"></p>
+          <button type="button" class="knob mute" aria-label="Sound" aria-pressed="${!me.muted}">
+            ${me.muted ? icon.hush : icon.sound}
+          </button>
+          <button type="button" class="knob hold" aria-label="Pause">${icon.pause}</button>
+        </div>`,
     );
     $('.leave').onclick = leave;
     $('.mute').onclick = () => {
@@ -107,7 +120,8 @@ export const play = {
         title: g.title,
         muted: me.muted,
         rivals: rivals(),
-        top: sides ? 0 : Math.ceil($('.knob').getBoundingClientRect().bottom + 4),
+        // the score hangs under the knobs, or between them where there's room
+        top: sides || innerWidth >= (big.matches ? 1300 : 640) ? 0 : Math.ceil($('.knob').getBoundingClientRect().bottom + 4),
         bottom: Math.ceil(parseFloat(css.getPropertyValue('padding-bottom')) || 0),
         hear,
       });
@@ -156,20 +170,37 @@ export const play = {
       busy(false);
       const name = me.name,
         worth = got > 0;
-      const door = make(html`<div class="board door" data-top role="dialog" aria-label="Your score">
-        <div class="through" aria-hidden="true"><span class="wall-name">Arcade</span><div class="mount"></div></div><div class="jamb"></div>
-        <header class="tally"><p class="which">${g.title}</p><h2 class="got" style="--n:${number(got).length}">${number(got)}</h2><p class="chase"
-        role="status"></p></header>
-        <form class="ask-name" hidden></form>
-        <nav class="then" aria-label="What next"><button type="button" class="btn big again" ${raw('data-first')}>${icon.again}Again</button><a
-        class="btn ply" href="#/change/${id}">${icon.brush}Change it</a><button type="button" class="btn ply out">Leave</button></nav></div>`);
+      const door = make(
+        html`<div class="board door" data-top role="dialog" aria-label="Your score">
+          <div class="through" aria-hidden="true">
+            <span class="wall-name">Arcade</span>
+            <div class="mount"></div>
+          </div>
+          <div class="jamb"></div>
+          <header class="tally">
+            <p class="which">${g.title}</p>
+            <h2 class="got" style="--n:${number(got).length}">${number(got)}</h2>
+            <p class="chase" role="status"></p>
+          </header>
+          <form class="ask-name" hidden></form>
+          <nav class="then" aria-label="What next">
+            <button type="button" class="btn big again" ${raw('data-first')}>${icon.again}Again</button
+            ><a class="btn ply" href="#/change/${id}">${icon.brush}Change it</a><button type="button" class="btn ply out">Leave</button>
+          </nav>
+        </div>`,
+      );
       const marks = jamb(door.querySelector('.jamb'), signal),
         q = (s) => door.querySelector(s),
         form = q('form');
+      let sign = '';
       const show = () => {
-        const rows = withMe(board, got, me.name);
+        const rows = withMe(board, got, me.name),
+          top = rows[0].score > 0 ? { name: rows[0].name || 'you', score: rows[0].score } : null;
         marks(rows);
         say(q('.chase'), worth ? chase(rows, me.name) : 'No points this time.');
+        if (!spec || JSON.stringify(top) === sign) return;
+        sign = JSON.stringify(top);
+        stand(q('.mount'), { ...spec, top }, { picture: 'still' }); // the cabinet's own sign says the same as the frame
       };
       el.append(door);
       q('.again').onclick = again;
@@ -181,7 +212,6 @@ export const play = {
         if (over) q('.again')?.focus({ preventScroll: true });
       }, 340); // a thumb still tapping must not choose
       show();
-      if (spec) stand(q('.mount'), { ...spec, top: board[0] ?? null }, { picture: 'still' });
       const ask = (question) => {
         put(form, askName(question, { chosen: null }));
         form.hidden = false;
@@ -237,11 +267,13 @@ export const play = {
     function broke(m) {
       over = Date.now() - 400;
       busy(false);
-      const s =
-        sign(html`<h2>Oh no, it broke</h2><p>That's the game's fault, not yours.</p><p class="exact">${m.message}${m.line ? ` (line ${m.line})` :
-          ''}</p>
-        <button type="button" class="btn big again" ${raw('data-first')}>${icon.again}Again</button><button type="button" class="btn ply mend">Ask
-        for a repair</button><button type="button" class="link out">Leave</button>`);
+      const s = sign(
+        html`<h2>Oh no, it broke</h2>
+          <p>That's the game's fault, not yours.</p>
+          <p class="exact">${m.message}${m.line ? ` (line ${m.line})` : ''}</p>
+          <button type="button" class="btn big again" ${raw('data-first')}>${icon.again}Again</button
+          ><button type="button" class="btn ply mend">Ask for a repair</button><button type="button" class="link out">Leave</button>`,
+      );
       s.querySelector('.again').onclick = again;
       s.querySelector('.out').onclick = leave;
       const mend = s.querySelector('.mend');
@@ -250,7 +282,7 @@ export const play = {
         try {
           const j = await api.make({
             request: '',
-            maker: me.name || state.names[0] || 'Someone',
+            maker: me.name || 'Someone',
             parent: id,
             broke: { message: m.message, line: m.line },
           });
@@ -266,8 +298,16 @@ export const play = {
       busy(false);
       over = 0;
       const s = sign(
-        html`<h2>Stopped</h2><p>This game tried to leave its cabinet, so it was switched off. Nothing got out.</p><button type="button" class="btn
-          big out" ${raw('data-first')}>Leave</button>`,
+        html`<h2>Stopped</h2>
+          <p>This game tried to leave its cabinet, so it was switched off. Nothing got out.</p>
+          <button
+            type="button"
+            class="btn
+          big out"
+            ${raw('data-first')}
+          >
+            Leave
+          </button>`,
       );
       s.querySelector('.out').onclick = leave;
     }
@@ -291,8 +331,14 @@ export const play = {
           if (signal.aborted || g) return;
           const no = e.status === 404;
           const s = sign(
-            html`<h2>${no ? "That game isn't here any more" : "Can't reach the arcade"}</h2><button type="button" class="btn big
-              out">Leave</button>`,
+            html`<h2>${no ? "That game isn't here any more" : "Can't reach the arcade"}</h2>
+              <button
+                type="button"
+                class="btn big
+              out"
+              >
+                Leave
+              </button>`,
           );
           s.querySelector('.out').onclick = leave;
           if (!no)

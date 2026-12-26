@@ -16,14 +16,28 @@ const by = (g) => {
   const from = g.parent && state.byId.get(g.parent);
   return html`${fresh(g) && html`<b>New.</b> `}By ${maker(g)}${from ? `, from ${from.title}` : `. ${CONTROLS[g.controls] ?? ''}`}`;
 };
-const bay = (
-  g,
-) => html`<li class="bay" data-id="${g.id}" data-view="${g.view}" style="--span:${spanOf(g, state.byId) + (fresh(g) ? 22 : 0)}">
-  <a class="stand" href="#/game/${g.id}" ${raw('data-first')} aria-label="${g.title}. ${g.top ? `Top score ${number(g.top.score)}, by
-  ${g.top.name}` : 'No scores yet'}"></a>
-  <div class="notes"><h2>${g.title}</h2><p class="how">${g.how}</p><p class="by">${by(g)}</p>
-    <div class="acts"><a class="btn" href="#/play/${g.id}">${icon.play}Play</a><a class="btn ply" href="#/change/${g.id}">${icon.brush}Change
-    it</a></div></div></li>`;
+const bay = (g) =>
+  html`<li class="bay" data-id="${g.id}" data-view="${g.view}" style="--span:${spanOf(g, state.byId) + (fresh(g) ? 22 : 0)}">
+    <a
+      class="stand"
+      href="#/game/${g.id}"
+      ${raw('data-first')}
+      aria-label="${g.title}. ${
+        g.top
+          ? `Top score ${number(g.top.score)}, by
+  ${g.top.name}`
+          : 'No scores yet'
+      }"
+    ></a>
+    <div class="notes">
+      <h2>${g.title}</h2>
+      <p class="how">${g.how}</p>
+      <p class="by">${by(g)}</p>
+      <div class="acts">
+        <a class="btn" href="#/play/${g.id}">${icon.play}Play</a><a class="btn ply" href="#/change/${g.id}">${icon.brush}Change it</a>
+      </div>
+    </div>
+  </li>`;
 
 /** What the workshop is busy with, seen through its open door. */
 function works(el) {
@@ -50,7 +64,8 @@ function works(el) {
   put(
     door,
     html`<div class="pane">${raw(WINDOW)}</div>
-      <div class="mount"></div><svg class="helper" viewBox="-110 -226 230 232" aria-hidden="true">${raw(biscuit(quiet ? 'sip' : pose))}</svg>`,
+      <div class="mount"></div>
+      <svg class="helper" viewBox="-110 -226 230 232" aria-hidden="true">${raw(biscuit(quiet ? 'sip' : pose))}</svg>`,
   );
   if (spec && job.state !== 'queued') {
     const m = door.querySelector('.mount');
@@ -64,11 +79,19 @@ function works(el) {
   put(
     notes,
     job
-      ? html`<h2>${jobTitle(job)}</h2><p class="how">${doing(job, quiet)} for ${job.maker}.${more}</p><p class="by"><time>${time()}</time> so far</p>
-      <div class="acts"><a class="btn ply" href="#/build/${job.id}">Watch</a></div>`
-      : html`<h2>The bench is free</h2><p class="how">${away ? 'Biscuit is out just now. Order anyway, and he starts when he is back.' :
-        'Say what you want to play, and Biscuit builds it.'}</p>
-      <div class="acts"><a class="btn" href="#/make">Make a game</a></div>`,
+      ? html`<h2>${jobTitle(job)}</h2>
+          <p class="how">${doing(job, quiet)}${job.note === 'away' ? '. This one is' : ''} for ${job.maker}.${more}</p>
+          <p class="by"><time>${time()}</time> so far</p>
+          <div class="acts"><a class="btn ply" href="#/build/${job.id}">Watch</a></div>`
+      : html`<h2>The bench is free</h2>
+          <p class="how">
+            ${
+              away
+                ? 'Biscuit is out just now. Order anyway, and he starts when he is back.'
+                : 'Say what you want to play, and Biscuit builds it.'
+            }
+          </p>
+          <div class="acts"><a class="btn" href="#/make">Make a game</a></div>`,
   );
 }
 
@@ -79,10 +102,13 @@ export const shelf = {
     put(
       el,
       html`<div class="mural" aria-hidden="true"></div>
-      <div class="stroll" tabindex="-1"><ol class="row"></ol></div>
-      <header class="head"><h1 class="brand">Arcade</h1><nav class="rail" aria-label="Go to a game"><ol></ol></nav>
-        <a class="btn ply all" href="#/room"></a></header>
-      <div class="counter"><a class="btn order" href="#/make">${icon.hand}Make a game</a></div>`,
+        <div class="stroll" tabindex="-1"><ol class="row"></ol></div>
+        <header class="head">
+          <h1 class="brand">Arcade</h1>
+          <nav class="rail" aria-label="Go to a game"><ol></ol></nav>
+          <a class="btn ply all" href="#/room"></a>
+        </header>
+        <div class="counter"><a class="btn order" href="#/make">${icon.hand}Make a game</a></div>`,
     );
     const $ = (q) => el.querySelector(q),
       stroll = $('.stroll'),
@@ -197,11 +223,19 @@ export const shelf = {
     const lay = () => {
       const stay = bays[at]?.dataset.id ?? last,
         worksNow = bays[0];
-      put(row, html`<li class="bay works"><div class="opening"></div><div class="notes"></div></li>${state.games.map(bay)}`);
+      put(
+        row,
+        html`<li class="bay works">
+            <div class="opening"></div>
+            <div class="notes"></div>
+          </li>
+          ${state.games.map(bay)}`,
+      );
       put(
         rail,
-        html`${state.games.map((g) => html`<li data-id="${g.id}"><button type="button" tabindex="-1"
-          aria-label="Go to ${g.title}"></button></li>`)}`,
+        html`${state.games.map(
+          (g) => html`<li data-id="${g.id}"><button type="button" tabindex="-1" aria-label="Go to ${g.title}"></button></li>`,
+        )}`,
       );
       if (worksNow) row.firstElementChild.dataset.key = '';
       bays = [...row.children];

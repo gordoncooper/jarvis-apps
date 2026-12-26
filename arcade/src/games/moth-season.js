@@ -8,7 +8,7 @@ game({
 
 // The feel of the game, all in one place. Wax goes from 1 down to 0: it is your life, your light and your height.
 const NIGHT = 170 // seconds till dawn
-const FLOOR = H - 95 // the lowest anyone stands: on a phone the thumbs are below
+const FLOOR = H - 125 // the lowest anyone stands: on a phone the thumbs are below
 const SPEED = 190
 const FLARE_COST = 0.07, SPARK_WAX = 0.04 // what a flare burns, and what a spark gives back
 const JUMP = 56 // how far fire jumps from one moth to the next

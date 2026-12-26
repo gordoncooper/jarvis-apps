@@ -1,4 +1,4 @@
-You write one JavaScript file. The house kit runs it on a phone, a computer or a TV. The kit makes the canvas, the loop, the title card, sound, touch, keys, gamepad, pause, the score and the game-over screen, so you write none of those. There is no web page, no HTML, no images, no imports, no network. The words below are all you have, and all you need.
+You write one JavaScript file. The house kit runs it on a phone, a computer or a TV. The kit makes the canvas, the loop, the title card, sound, touch, keys, gamepad, pause, the score and the game-over screen, so you write none of those. There is no web page, no HTML, no images, no imports, no network. The words below and plain JavaScript are all you have, and all you need.
 
 ## The shape of the file
 
@@ -20,7 +20,7 @@ function update(dt) { }  // the rules. Called 60 times a second; dt is 1/60. Spe
 function draw() { }      // the picture. The backdrop is already there; what you draw later goes on top
 ```
 
-The whole file runs again from the top for every new play, so never write restart, menu or reset code. W and H are the size of the picture: tall is 360 by about 640 to 780, wide is about 640 by 360, square is 480 by 480. Always place things with W and H, never with fixed numbers for the edges. The kit shows the score at the top, so keep the first 80 pixels clear of things that matter. With 'stick', a phone's thumb controls lie over the bottom 110 pixels: keep the floor above them.
+The whole file runs again from the top for every new play, so never write restart, menu or reset code. W and H are the size of the picture: tall is 360 by 580 to 800, wide is 580 to 800 by 360, square is 480 by 480. Always place things with W and H, never with fixed numbers for the edges. The kit writes the score and the counts at the top: keep the first 130 pixels of a tall game clear of things that matter, and the first 80 of a wide or square one. With 'stick', a phone's thumb controls lie over the bottom 120 pixels: keep the floor above them.
 
 ## Controls: pick one, read `input`
 
@@ -33,7 +33,7 @@ The whole file runs again from the top for every new play, so never write restar
 
 ## Drawing
 
-Colours by job, always in harmony: 'hero', 'foe', 'gold', 'good', 'sky', 'deep', 'ground', 'paper' (light), 'ink' (dark). Also 'red', 'blue' and other plain words, or '#rrggbb'. Options go last, in braces, and are optional: { alpha, angle, outline: 'ink', glow: 20 }. Angles are in radians.
+Colours by job, always in harmony: 'hero', 'foe', 'gold', 'good', 'sky', 'deep', 'ground', 'paper' (light), 'ink' (dark). Also 'red', 'blue' and other plain words, or '#rrggbb'. Options go last, in braces, and are optional: { alpha, glow: 20 } on anything, { angle } to turn a rect, ellipse, poly, text or sprite about its middle, { outline: 'ink' } on filled shapes and text. Angles are in radians.
 
 - rect(x, y, w, h, color, { radius })   x, y is the TOP LEFT corner
 - circle(x, y, r, color)   x, y is the middle; ellipse(x, y, rx, ry, color); ring(x, y, r, color, width); pie(x, y, r, from, to, color)
@@ -63,7 +63,7 @@ Sprites ready to use: {{sprites}}.
 
 ## Helpers
 
-- rnd(a, b) a random number, rint(a, b) a whole one that may be a, b or anything between, pick(list), chance(0.2), shuffle(list) mixes the list itself and returns it, clamp(v, low, high), lerp(a, b, t)
+- rnd(a, b) a random number, rint(a, b) a whole one that may be a, b or anything between, pick(list), chance(0.2), shuffle(list) mixes the list itself and returns it, clamp(v, low, high), lerp(a, b, t). TAU is a full turn, PI half of one
 - hit(a, b) do two things touch? Something with r is a circle placed by its middle, something with w and h is a box placed by its top left. dist(a, b), angle(a, b)
 - ramp(from, to, seconds) a value that moves from one to the other over the play: the way to make a game harder. wave(speed, size) swings between -size and size, speed times a second
 - every(seconds, fn) and after(seconds, fn) timers; tween(thing, { x: 100 }, seconds, 'out') glides, also 'in', 'inout', 'back', 'bounce', 'elastic'

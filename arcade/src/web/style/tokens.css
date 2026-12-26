@@ -13,8 +13,8 @@
 
 :root {
   /* paint */
-  --yolk: #F3B93A; --yolk-dark: #EBAB24; --yolk-light: #F8CA5E;
-  --lagoon: #9CCFCB; --lagoon-light: #B4DEDA; --coral: #F0A08A; --coral-dark: #C9705A; --leaf: #7DB391;
+  --yolk: #F3B93A; --yolk-light: #F8CA5E;
+  --lagoon: #9CCFCB; --coral: #F0A08A; --coral-dark: #C9705A; --leaf: #7DB391;
   --teal: #17595F; --teal-light: #1C656B; --teal-dark: #0F474C;
   --red: #C2331F; --red-dark: #8E2113; --orange: #D9502F;
   /* timber, paper, ink */

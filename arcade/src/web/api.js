@@ -1,45 +1,28 @@
 // The arcade's server, or with ?source=sample a stand-in made in this page (sample.js).
 import { sample } from './sample.js';
+import { isSample, kept } from './kept.js';
 
-const store = {
-  get(k) {
-    try {
-      return localStorage.getItem(`arcade.${k}`);
-    } catch {
-      return null;
-    }
-  },
-  set(k, v) {
-    try {
-      localStorage.setItem(`arcade.${k}`, v);
-    } catch {}
-  },
-};
-export const isSample = new URLSearchParams(location.search).get('source') === 'sample';
 const fresh = () => [...crypto.getRandomValues(new Uint8Array(24))].map((b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 /** This device: its id (others see only `shown`, so nobody else can stop its builds), the name its player picked, and whether it's muted. */
 export const me = {
-  device:
-    store.get('device') ??
-    (() => {
-      const d = fresh();
-      store.set('device', d);
-      return d;
-    })(),
+  get device() {
+    if (!kept.get('device')) kept.set('device', fresh());
+    return kept.get('device');
+  },
   get shown() {
     return this.device.slice(0, 8);
   },
   get name() {
-    return store.get('name') ?? '';
+    return kept.get('name', '');
   },
   set name(v) {
-    store.set('name', v);
+    kept.set('name', v);
   },
   get muted() {
-    return store.get('muted') === '1';
+    return kept.get('muted', false);
   },
   set muted(v) {
-    store.set('muted', v ? '1' : '0');
+    kept.set('muted', v);
   },
 };
 

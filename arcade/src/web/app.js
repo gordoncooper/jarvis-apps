@@ -1,6 +1,6 @@
 // The front door. The address says which room you're in (#/, #/room, #/make, #/build/<id>, #/game/<id>,
 // #/play/<id>), so the back button and a shared link both work.
-import { isSample } from './api.js';
+import { isSample } from './kept.js';
 import * as nav from './nav.js';
 import { begin, on } from './state.js';
 import { flush } from './scores.js';
@@ -22,9 +22,9 @@ let here = null;
 
 function route() {
   const [, name = '', ...rest] = location.hash.split('/'),
-    key = name in ROOMS ? name : '',
+    key = Object.hasOwn(ROOMS, name) ? name : '',
     screen = ROOMS[key];
-  const arg = rest.length ? decodeURIComponent(rest.join('/')) : '',
+  const arg = rest.join('/'), // ids are plain letters and dashes
     old = here,
     ended = new AbortController();
   const el = document.createElement('section');

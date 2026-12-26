@@ -8,20 +8,23 @@ const STYLE =
   "html,body{margin:0;height:100%;overflow:hidden;background:#150f2e;overscroll-behavior:none}canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;outline:0}";
 const digest = (text: string) => `'sha256-${new Bun.CryptoHasher("sha256").update(text).digest("base64")}'`;
 
+/** A game's text is written into a page: nothing in it may end the script, or open a comment that would swallow the end. */
+export const tame = (code: string) => code.replace(/<(?=\/script|!--)/gi, "\\x3C");
+
 export type Playable = { title: string; view: string; code: string; kit: string };
 
 /** One HTML file holding the lock, the kit and the game as a single script. The policy names that
  *  script by its hash, so no other can run: a game can't start a fresh realm that skips the lock. */
 export function page(game: Playable): Response {
   if (!wordCache.has(game.kit)) wordCache.set(game.kit, wordsOf(game.kit));
-  const code = game.code.replace(/<(?=\/script|script|!--)/gi, "\\x3C");
+  const code = tame(game.code);
   const words = wordCache.get(game.kit)!;
   const head = (line: number) =>
     `(()=>{"use strict";const {AudioContext,Path2D,FontFace,CanvasRenderingContext2D}=window;const K={};\n${game.kit}\n${LOCK}\n` +
     `const META=${JSON.stringify({ title: game.title, view: game.view, line, lines: code.split("\n").length }).replaceAll("<", "\\u003C")};return (f)=>K.main(META,f,LOCK)})()(function($k,$loop,${GONE.join(",")}){"use strict";` +
     `let score=0,time=0,beat=0;$k.wire({getScore:()=>score,setScore:(v)=>{score=v},setTime:(v)=>{time=v},setBeat:(v)=>{beat=v}});const{${words.join(",")}}=$k;return(()=>{\n`;
   const line = head(0).split("\n").length - 1;
-  const script = `${head(line)}${code}\n;return{update:typeof update==="function"?update:null,draw:typeof draw==="function"?draw:null,start:typeof start==="function"?start:null,pilot:typeof pilot==="function"?pilot:null,score:()=>score}})()});`;
+  const script = `${head(line)}${code}\n;return{update:typeof update==="function"?update:null,draw:typeof draw==="function"?draw:null,pilot:typeof $pilot==="function"?$pilot:null,score:()=>score}})()});`;
   const title = game.title.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`).replace(/\s+/g, " ");
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"><title>${title}</title><style>${STYLE}</style><body><script>${script}</script></body></html>`;
   return new Response(html, {

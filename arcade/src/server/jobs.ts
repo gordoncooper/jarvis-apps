@@ -47,8 +47,8 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
       if (!n) now.set(id, (n = { text: "", heard: 0, reading: null, lease: null, leased: 0, lost: 0, fell: 0, stop: null }));
       return n;
     };
-  let away: string | null = null,
-    closed = false;
+  let closed = false,
+    stamp = 0; // counts up with every telling, so a page can drop news that arrives late
 
   const line = () =>
     [...jobs.values()].filter(needsModel).sort((a, b) => Number(b.state === "mending") - Number(a.state === "mending") || a.made - b.made);
@@ -79,11 +79,11 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
       game: j.game,
       plate: j.plate,
       note: j.note,
+      stamp: (stamp = Math.max(stamp + 1, Date.now())),
       place: i,
       line: i ? line().length : 0,
       heard: n.heard || null,
       reading: n.reading,
-      lines: (j.state === "writing" ? n.text : j.code || "").split("\n").length - 1,
       tried: !!n.lease && Date.now() - n.leased < waits.lease,
     };
   };
@@ -213,12 +213,10 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
           if (!(await model.look())) throw new Away("no model answers"); // so a build doesn't seem to start, over and over
           await work(j);
           n.fell = 0;
-          away = null;
         } catch (e) {
           if (closed) return;
           if (!live(j)) continue; // stopped by its maker
           if (e instanceof Away && !(model.name && ++n.fell > FALLS)) {
-            away = e.message;
             j.state = was === "mending" ? "mending" : "queued";
             j.note = "away";
             n.text = "";
@@ -252,9 +250,6 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
   const api = {
     show,
     turn,
-    get away() {
-      return away;
-    },
     all: () =>
       [...jobs.values()]
         .filter((j) => live(j) || Date.now() - (j.ended ?? 0) < 24 * 3_600_000)

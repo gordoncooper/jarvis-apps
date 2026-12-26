@@ -1,7 +1,7 @@
 // A decent singer: some 40 ms off the beat, worse when it's fast, and now and then asleep.
 const SLOPPY = 0.05, DOZE = 0.004
 let aim = null, slip = 0, asleep = false, daring = true
-function pilot(input, dt) {
+function $pilot(input, dt) {
   const n = song.find((n) => !n.sung && !n.left)
   if (!n || start > beat) return
   if (n !== aim) {

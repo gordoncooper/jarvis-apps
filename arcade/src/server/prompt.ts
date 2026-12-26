@@ -3,7 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { GUIDE, lists } from "./kit.ts";
-import { inspect, type Problem, type Settings } from "./inspect.ts";
+import { inspect, thought, type Problem, type Settings } from "./inspect.ts";
 import type { Message } from "./model.ts";
 
 const list = (names: string[]) => names.join(", ");
@@ -116,7 +116,7 @@ const RULES = `Write the whole game now, in one \`\`\`js block and nothing else.
 - The first ten seconds are easy: a beginner lasts at least 20 seconds, a good player a few minutes. ramp() makes it harder.
 - Nothing dangerous appears on top of the player or without a moment's warning, and there is always a way through.
 - Every single thing the player does is answered: a sound, a burst, a squash, a word that floats up.
-- Big and clear, since it's played on a phone: the hero is 56 to 72 pixels across, foes and prizes 44 or more. Nothing that matters is smaller, and the hero is easy to tell from the rest.
+- Big and clear, since it's played on a phone: the hero is about 56 to 72 pixels across, foes and prizes 44 or more, and only a swarm is smaller. The hero is easy to tell from the rest.
 - Drop what has left the screen (it.gone = true inside each()).
 - Give points with addScore for doing well, and more for doing something risky or clever. End with gameOver() or win().
 - Use only the kit's words and plain JavaScript. Declare every variable you use.`;
@@ -206,23 +206,54 @@ If most of the file has to change, send the whole file in one \`\`\`js block ins
   ];
 }
 
+/** The OLD and NEW lines of each change in a reply, without the blank lines round them. Null when the last one never ends. */
+function readEdits(reply: string): { old: string[]; now: string[] }[] | null {
+  const edits: { old: string[]; now: string[] }[] = [],
+    trim = (ls: string[]) => {
+      const a = ls.findIndex((l) => l.trim()),
+        b = ls.findLastIndex((l) => l.trim());
+      return a < 0 ? [] : ls.slice(a, b + 1);
+    };
+  let into: "old" | "now" | null = null,
+    e = { old: [] as string[], now: [] as string[] };
+  for (const l of reply.replaceAll("\r", "").split("\n")) {
+    const mark = l.trimStart().match(/^(<{5}|={5}|>{5})/)?.[1][0];
+    if (mark === "<") {
+      into = "old";
+      e = { old: [], now: [] };
+    } else if (mark === "=" && into === "old") into = "now";
+    else if (mark === ">" && into === "now") {
+      edits.push({ old: trim(e.old), now: trim(e.now) });
+      into = null;
+    } else if (into) e[into].push(l);
+  }
+  return into ? null : edits;
+}
+
 /** Lay the model's changes over the file. Null when one doesn't fit. */
 export function applyEdits(code: string, reply: string): string | null {
-  const edits = [...reply.replace(/\r/g, "").matchAll(/<{5,}[^\n]*\n([\s\S]*?)\n?={5,}[^\n]*\n([\s\S]*?)\n?>{5,}/g)];
-  if (!edits.length) return null;
-  let lines = code.split("\n");
-  const key = (l: string) => l.trim().replace(/\s+/g, " ").replace(/;$/, "");
-  for (const [, was, now] of edits) {
-    const old = was
-        .replace(/^\n+|\s+$/g, "")
-        .split("\n")
-        .map((l) => l.replace(/^\s*>?\s*\d+: /, "")),
-      find = old.map(key),
-      hits: number[] = [];
-    if (!find.some(Boolean)) return null;
-    for (let i = 0; i + find.length <= lines.length; i++) if (find.every((l, k) => key(lines[i + k]) === l)) hits.push(i);
+  const edits = readEdits(reply);
+  if (!edits?.length) return null;
+  const key = (l: string) => l.trim().replace(/\s+/g, " ").replace(/;$/, ""),
+    lines = code.split("\n"),
+    keys = lines.map(key),
+    fits = (old: string[]) => {
+      const find = old.map(key),
+        hits: number[] = [];
+      if (find.length) for (let i = 0; i + find.length <= keys.length; i++) if (find.every((l, k) => keys[i + k] === l)) hits.push(i);
+      return hits;
+    };
+  // askMend shows lines as "> 19: goat.y = 1", and some come back that way.
+  const NUMBER = /^\s*>?\s*\d+:( |$)/,
+    numbered = (ls: string[]) => ls.length > 0 && ls.every((l) => !l.trim() || NUMBER.test(l)),
+    bare = (ls: string[]) => ls.map((l) => l.replace(NUMBER, ""));
+  for (let { old, now } of edits) {
+    let hits = fits(old);
+    if (!hits.length && numbered(old)) hits = fits((old = bare(old)));
     if (hits.length !== 1) return null;
-    lines = [...lines.slice(0, hits[0]), ...now.replace(/\s+$/, "").split("\n"), ...lines.slice(hits[0] + find.length)];
+    if (numbered(now) && !numbered(old)) now = bare(now);
+    lines.splice(hits[0], old.length, ...now);
+    keys.splice(hits[0], old.length, ...now.map(key));
   }
   return lines.join("\n");
 }
@@ -230,7 +261,7 @@ export function applyEdits(code: string, reply: string): string | null {
 /** Read a plan leniently: whatever is missing or odd gets a sensible value. */
 export function readPlan(text: string, request: string, near: (w: string, l: string[]) => string | null): Plan {
   let raw: any = {};
-  const t = text.replace(/<think>[\s\S]*?<\/think>/g, ""),
+  const t = thought(text),
     a = t.indexOf("{"),
     b = t.lastIndexOf("}");
   try {

@@ -1,20 +1,12 @@
 // Scores are kept by themselves once this device has a name. One made before that, or while the arcade
-// couldn't be reached, waits here and goes up later.
+// couldn't take it, waits here and goes up later.
 import { api, me } from './api.js';
+import { kept } from './kept.js';
 
-const KEY = 'arcade.owed',
-  owed = () => {
-    try {
-      return JSON.parse(localStorage.getItem(KEY)) ?? [];
-    } catch {
-      return [];
-    }
-  };
-const owe = (list) => {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(list.slice(-40)));
-  } catch {}
-};
+const owed = () => kept.get('owed', []),
+  owe = (list) => kept.set('owed', list.slice(-40));
+/** The arcade said no for good, as it does for a game that's gone. Anything else is worth another try. */
+const refused = (e) => e.status >= 400 && e.status < 500 && e.status !== 429;
 
 /** The board with this score on it, or null when it has to wait. */
 export async function keep(id, score) {
@@ -26,7 +18,7 @@ export async function keep(id, score) {
   try {
     return (await api.score(id, name, score)).board;
   } catch (e) {
-    if (!e.status) owe([...owed(), { id, score, name }]);
+    if (!refused(e)) owe([...owed(), { id, score, name }]);
     return null;
   }
 }
@@ -40,7 +32,7 @@ export async function flush() {
     try {
       await api.score(s.id, name, s.score);
     } catch (e) {
-      if (!e.status) break;
+      if (!refused(e)) break;
     }
     owe(owed().filter((o) => JSON.stringify(o) !== JSON.stringify(s)));
   }

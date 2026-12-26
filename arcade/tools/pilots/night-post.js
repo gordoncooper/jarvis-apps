@@ -11,7 +11,7 @@ function flight() { // where would it fly from here, and what is that worth?
   }
   return { to, worth: to ? worth + to.n - rope.lamp.n - 1 : -1 }
 }
-function pilot(input, dt) {
+function $pilot(input, dt) {
   wait -= dt
   held = rope ? held + dt : 0
   if (rope && !last && time < 1) input.hold = time > 0.5

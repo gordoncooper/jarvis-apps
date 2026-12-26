@@ -1,9 +1,9 @@
-// The check a game passes before a browser sees it (src/server/inspect.ts), and the page it becomes (kit.ts).
+// The check a game passes before a browser sees it (src/server/inspect.ts), and the page it becomes (wall.ts).
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { inspect, unwrap, words } from "../src/server/inspect.ts";
 import { kit, KIT, WORDS } from "../src/server/kit.ts";
-import { house } from "../src/server/prompt.ts";
+import { applyEdits, askGame, house, readPlan, weigh } from "../src/server/prompt.ts";
 import { page } from "../src/server/wall.ts";
 
 const game = (body = "", top = "") =>
@@ -42,7 +42,20 @@ describe("what a browser would have tripped over", () => {
   });
   test("a slip in the writing, with its line", () => expect(said(game("if (x > ) {}"))[0]).toStartWith("6 SyntaxError"));
   test("a file that stops half-way", () => expect(inspect(game().slice(0, -20)).problems[0].kind).toBe("cut"));
-  test("no game at all", () => expect(inspect("Sorry, I can't do that.").problems[0].kind).toBe("empty"));
+  test("no game at all", () => {
+    expect(inspect("Sorry, I can't do that.").problems[0].kind).toBe("empty");
+    expect(inspect("I would love to make this, but first tell me more about the goat you have in mind. ".repeat(4)).problems[0].kind).toBe(
+      "empty",
+    );
+  });
+  test("what only a strict script refuses, since the page's is one", () => {
+    for (const slip of ["let package = 1", "x = 010", "const f = (a, a) => a", "delete x"])
+      expect(said(game(slip))[0]).toStartWith("6 SyntaxError");
+  });
+  test("a word in a class's field or method", () => {
+    expect(said(game("", "class Fox { legs = paws }"))[0]).toContain('"paws" is not defined');
+    expect(said(game("", "class Fox { run() { return paws } }"))[0]).toContain('"paws" is not defined');
+  });
   test("no end, and nothing to score", () => {
     expect(inspect(game().replace("gameOver()", "")).problems[0].kind).toBe("endless");
     expect(inspect(game().replace("addScore(1);", "")).problems[0].kind).toBe("scoreless");
@@ -73,6 +86,7 @@ describe("what is fine is left alone", () => {
       "burst(); time += dt",
     ],
     ["words from other kits", "", "x += randInt(1, 3) + random(2); playSound('coin'); drawText('hi', 1, 2)"],
+    ["comparing with something called script", "const script = 'abc'", "for (let i = 0; i<script.length; i++) x++"],
     ["default values that use other parameters", "const f = (a, b = a * 2) => a + b", "x += f(1)"],
   ])
     test(what, () => expect(said(game(body, top))).toEqual([]));
@@ -128,6 +142,8 @@ describe("the page a game becomes", () => {
       "form-action 'none'",
       "sandbox allow-scripts",
       "require-trusted-types-for 'script'",
+      "base-uri 'none'",
+      "frame-ancestors 'self'",
     ])
       expect(policy).toContain(rule);
     expect(policy).not.toContain("unsafe");
@@ -135,7 +151,9 @@ describe("the page a game becomes", () => {
   });
   test("a game's text can't end the script or start another", async () => {
     const html = await made(game("text('</script><script>alert(1)</script><!--', 1, 2)"), "</title><script>1</script>").text();
-    expect(html.match(/<script/gi)!.length).toBe(1);
+    let found = 0;
+    new HTMLRewriter().on("script, img", { element: () => void found++ }).transform(html);
+    expect(found).toBe(1);
     expect(html.match(/<\/script/gi)!.length).toBe(1);
     expect(html).not.toContain("<!--");
   });
@@ -159,4 +177,83 @@ test("names and titles lose what could hide or turn text round, and nothing else
   expect(words("Zoë 👩‍🚀 東京", 16)).toBe("Zoë 👩‍🚀 東京");
   expect(words("👾".repeat(20), 16)).toBe("👾".repeat(16));
   expect(unwrap("```js\nlet a\n```")).toBe("let a\n");
+});
+
+describe("a mend that names only the lines it changes", () => {
+  const file = "let a = 1\nif (a) {\n  goat.y = 2;\n}\nif (b) {\n  goat.y = 2;\n}\n",
+    edit = (old: string, now: string) => `<<<<<<< OLD\n${old}\n=======\n${now}\n>>>>>>> NEW\n`;
+  test("goes where its old lines are, whatever their spaces", () => {
+    expect(applyEdits(file, `Here:\n${edit("let a  = 1;", "let a = 5\nlet c = 6")}Done.`)).toBe(
+      file.replace("let a = 1", "let a = 5\nlet c = 6"),
+    );
+    expect(applyEdits(file, edit("let a = 1", "") + edit("if (b) {\n  goat.y = 2", "if (b) {\n  goat.y = 3"))).toBe(
+      file.replace("let a = 1\n", "").replace("b) {\n  goat.y = 2;", "b) {\n  goat.y = 3"),
+    );
+  });
+  test("isn't laid down when it fits nowhere, twice, or never ends", () => {
+    for (const bad of [
+      edit("goat.y = 2", "goat.y = 3"),
+      edit("goat.z = 2", "goat.y = 3"),
+      edit("", "goat.y = 3"),
+      edit("let a = 1", "let a = 2").slice(0, -12),
+      "no change",
+    ])
+      expect(applyEdits(file, bad)).toBeNull();
+  });
+  test("loses the line numbers it was shown with, on both sides", () => {
+    expect(applyEdits(file, edit("> 5: if (b) {\n  6:   goat.y = 2;", "> 5: if (b) {\n  6:   goat.y = 3;"))).toBe(
+      file.replace("b) {\n  goat.y = 2", "b) {\n  goat.y = 3"),
+    );
+    expect(applyEdits(file, edit("let a = 1", "1: let a = 2"))).toBe(file.replace("a = 1", "a = 2"));
+    const table = "const T = {\n  1: 'a',\n  2: 'b',\n}\n";
+    expect(applyEdits(table, edit("  2: 'b',", "  2: 'c',"))).toBe(table.replace("'b'", "'c'"));
+  });
+});
+
+test("an answer made to be slow to read isn't", () => {
+  for (const bit of ["<", "```", "<script", "\n", " ", "<think>", "<<<<<\n", "{", "`${"])
+    for (const t of [bit.repeat(150_000 / bit.length), "```js\nfunction draw() {}\n" + bit.repeat(100_000 / bit.length)]) {
+      const from = performance.now();
+      try {
+        inspect(t);
+      } catch {} // too deep to read is an answer too
+      applyEdits("a\nb", t);
+      readPlan(t, "a goat", kit.near);
+      expect(performance.now() - from).toBeLessThan(1000);
+    }
+});
+
+describe("what the model is asked", () => {
+  const plan = readPlan("{}", "a goat that jumps", kit.near);
+  test("a plan full of junk becomes one that can be built", () => {
+    expect(plan).toMatchObject({ title: "Goat jumps", view: "tall", controls: "tap", colors: "dusk", backdrop: "stars", music: "bouncy" });
+    const odd = readPlan(
+      JSON.stringify({
+        title: "T".repeat(90),
+        view: "diagonal",
+        controls: "mind",
+        colors: ["red"],
+        backdrop: null,
+        cast: [{ what: 7, sprite: "zzzz", job: "boss" }, null],
+      }),
+      "a goat",
+      kit.near,
+    );
+    expect(odd).toMatchObject({
+      view: "tall",
+      controls: "tap",
+      colors: "dusk",
+      backdrop: "stars",
+      cast: [{ sprite: "", job: "thing" }, { sprite: "" }],
+    });
+    expect(odd.title.length).toBe(28);
+  });
+  test("as many finished games go along as fit", () => {
+    const games = (room: number, parent?: string) =>
+      askGame("a goat", plan, room, parent).at(-1)!.content.split("Here is a finished game").length - 1;
+    expect(games(32_768)).toBe(2);
+    expect(games(32_768, house[0].code)).toBe(1);
+    expect(games(8192)).toBe(0);
+    for (const room of [12_000, 16_384, 20_000]) if (games(room)) expect(weigh(askGame("a goat", plan, room)) + 6900).toBeLessThan(room);
+  });
 });

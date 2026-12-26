@@ -203,6 +203,48 @@ test("one is made at a time, the others know their place, and a mend goes before
   expect(m.most()).toBe(1);
 });
 
+test("a mend goes before an order that has waited longer", async () => {
+  const m = mind({ pace: 1 }),
+    a = arcade(m),
+    one = a.order("a goat"),
+    two = a.order("a second goat");
+  await a.until(() => a.jobs.get(one.id)!.state === "trying" && a.jobs.get(two.id)!.state === "writing");
+  const three = a.order("a third goat");
+  a.jobs.get(one.id)!.made = Date.now() + 1000; // the youngest of the three
+  const lease = a.jobs.claim(a.jobs.get(one.id)!, ME)!;
+  a.jobs.report(a.jobs.get(one.id)!, { lease, ok: false, problems: [{ kind: "crash", message: "TypeError: it broke", line: 19 }] });
+  expect([one, two, three].map((j) => a.jobs.show(a.jobs.get(j.id)!).place)).toEqual([2, 1, 3]);
+});
+
+test("every telling of a build is newer than the last, so a page can drop what comes late", () => {
+  const a = arcade("http://model.invalid"),
+    j = a.order("a goat"),
+    stamps = [a.jobs.show(j), a.jobs.show(j), a.jobs.all()[0], a.jobs.show(j)].map((s) => s.stamp);
+  expect(stamps).toEqual([...new Set(stamps)].sort((x, y) => x - y));
+});
+
+test("a server that can't hold a plan to its shape is asked without one", async () => {
+  const m = mind({ trick: (_, b) => (b.response_format ? 400 : undefined) }),
+    a = arcade(m),
+    j = await a.tries(a.order("a goat"));
+  expect(j).toMatchObject({ state: "ready", mends: 0 });
+  expect(m.asked.map((b) => !!b.response_format)).toEqual([true, false, false]);
+});
+
+test("a held line counts as alive for as long as it says so, and one that goes quiet is let go", async () => {
+  const m = mind({ hold: 1200 }), // a comment every half second
+    ask = { messages: [{ role: "user" as const, content: "a goat" }], max: 100, heat: 0 };
+  expect((await openModel(m.url, undefined, 800).ask(ask)).text).toContain("function update");
+  await expect(openModel(m.url, undefined, 200).ask(ask)).rejects.toThrow("went silent");
+});
+
+test("a model that never stops is stopped", async () => {
+  const m = mind({ trick: () => ({ text: "```js\n" + "x = 1\n".repeat(60_000) }) }),
+    got = await openModel(m.url).ask({ messages: [{ role: "user", content: "a goat" }], max: 100, heat: 0 });
+  expect(got.cut).toBe(true);
+  expect(got.text.length).toBeLessThan(300_000);
+});
+
 test("a held answer is the same game, and silence isn't mistaken for the end", async () => {
   const m = mind({ hold: 600 }),
     a = arcade(m),

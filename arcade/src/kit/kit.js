@@ -57,7 +57,7 @@ K.main = (meta, factory, lock) => {
   const tell = (t, more, move) => port?.postMessage({ t, ...more }, move || []);
 
   /* ---------- one play ---------- */
-  let G = null; // the running game: { update, draw, score }
+  let G = null; // the running game: { update, draw, score, pilot }
   let cfg = {},
     pal = K.palettes.dusk,
     W = 360,
@@ -257,16 +257,33 @@ K.main = (meta, factory, lock) => {
   };
   const pie = (x, y, r, from, to, ...m) => {
     if (!good('pie', ['x', 'y', 'radius', 'from', 'to'], [x, y, r, from, to])) return;
+    const o = extras(m),
+      turn = +o.angle || 0;
     g.beginPath();
     g.moveTo(x, y);
-    g.arc(x, y, Math.max(0, r), from, to);
+    g.arc(x, y, Math.max(0, r), from + turn, to + turn);
     g.closePath();
-    paint(extras(m), 'hero');
+    o.gx = x;
+    o.gy = y;
+    o.gr = r;
+    paint(o, 'hero');
   };
   const stroked = (o, width) => {
     g.save();
     if (o.alpha !== undefined) g.globalAlpha *= Math.min(1, Math.max(0, +o.alpha || 0));
     g.lineCap = g.lineJoin = 'round';
+    if (o.glow) {
+      // a wider, fainter stroke under the line
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.globalAlpha *= 0.3;
+      g.strokeStyle = colour(o.color);
+      for (const more of [1, 0.5]) {
+        g.lineWidth = width + (o.glow === true ? 14 : +o.glow || 0) * more;
+        g.stroke();
+      }
+      g.restore();
+    }
     if (cfg.look === 'ink' && o.outline !== false) {
       g.strokeStyle = pal.ink;
       g.lineWidth = width + 6;
@@ -300,14 +317,26 @@ K.main = (meta, factory, lock) => {
     const P = flat(pts);
     if (P.length < 2) return;
     for (const p of P) if (!good('poly', ["a point's x", "a point's y"], p)) return;
-    const o = extras(m, 'width');
+    const o = extras(m, 'width'),
+      [xs, ys] = [P.map((p) => p[0]), P.map((p) => p[1])],
+      [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    o.gx = (left + right) / 2;
+    o.gy = (top + bottom) / 2;
+    o.gr = Math.max(right - left, bottom - top) / 2;
+    g.save();
+    if (o.angle) {
+      g.translate(o.gx, o.gy);
+      g.rotate(+o.angle || 0);
+      g.translate(-o.gx, -o.gy);
+    }
     g.beginPath();
     P.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
-    if (o.open) return stroked(o, o.width || 4);
-    g.closePath();
-    o.gx = P[0][0];
-    o.gy = P[0][1];
-    paint(o, 'hero');
+    if (o.open) stroked(o, o.width || 4);
+    else {
+      g.closePath();
+      paint(o, 'hero');
+    }
+    g.restore();
   };
   const path = (pts, ...m) => poly(pts, ...m, { open: true });
 
@@ -336,6 +365,7 @@ K.main = (meta, factory, lock) => {
     const c = colour(o.color),
       max = +o.max || W * 1.2,
       rows = str.split('\n');
+    if (o.glow) halo(x, y, px * 0.9 + (o.glow === true ? 14 : +o.glow || 0), o.color, 0.5);
     rows.forEach((row, i) => {
       const Y = y + (i - (rows.length - 1) / 2) * px * 1.1 + px * 0.04;
       if (o.outline !== false && px >= 15) {
@@ -707,7 +737,7 @@ K.main = (meta, factory, lock) => {
   };
   const each = (l, fn) => {
     if (!Array.isArray(l)) return;
-    for (const it of [...l]) if (fn(it, l.indexOf(it)) === false && it && typeof it === 'object') it.gone = true;
+    for (const it of [...l]) fn(it, l.indexOf(it));
     for (let i = l.length - 1; i >= 0; i--) {
       const it = l[i];
       if (it && (it.gone || it.dead)) l.splice(i, 1);
@@ -759,7 +789,7 @@ K.main = (meta, factory, lock) => {
     return b.ground;
   };
   const grid = (cols, rows, o = {}) => {
-    const top = o.top ?? 96,
+    const top = o.top ?? (W < H ? 130 : 86), // under the score
       bottom = o.bottom ?? 40,
       size = o.size || Math.floor(Math.min((W - 24) / cols, (H - top - bottom) / rows)),
       x = o.x ?? (W - size * cols) / 2,
@@ -1352,7 +1382,6 @@ K.main = (meta, factory, lock) => {
       return load(seed);
     } // the first look at the file says which way up it is
     live.setTime(0);
-    if (typeof G.start === 'function') G.start();
     return undefined;
   };
   const step = (dt) => {
@@ -1524,7 +1553,7 @@ K.main = (meta, factory, lock) => {
     // the thumbs' own controls, only where a thumb is
     if (!usesTouch || state !== 'play' || cfg.controls !== 'stick') return;
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const low = ch - 92 - (opts.bottom || 0),
+    const low = ch - 68 - (opts.bottom || 0),
       hx = stick.id === null ? 88 : stick.x,
       hy = stick.id === null ? low : stick.y;
     g.globalAlpha = stick.id === null ? 0.35 : 0.55;
@@ -1888,7 +1917,7 @@ K.main = (meta, factory, lock) => {
           still();
           G.pilot(raw, dt);
         }
-      : hands(seed); // a game may bring its own player, for filming
+      : hands(seed); // tools/try.mjs hands in a player of its own, for filming
   const pick4 = (r) => ['left', 'right', 'up', 'down'][Math.floor(r() * 4)];
   const still = () => {
     raw.tap = raw.hold = false;
@@ -1917,9 +1946,11 @@ K.main = (meta, factory, lock) => {
       if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > by) n++;
     return n;
   };
-  const rig = (h, seed, wide) => {
-    view.width = wide ? 480 : 300;
-    view.height = wide ? 300 : (300 * h) / 360;
+  // The picture is 360 by `long`, one way up or the other.
+  const rig = (long, seed, wide) => {
+    const [a, b] = [wide ? 270 : 300, ((wide ? 270 : 300) * long) / 360];
+    view.width = wide ? b : a;
+    view.height = wide ? a : b;
     load(seed);
     state = 'play';
     if (cfg.bpm) bpm = cfg.bpm;
@@ -1939,8 +1970,8 @@ K.main = (meta, factory, lock) => {
     const plan = [
       { idle: true, max: 14, h: 640 },
       { max: 80, h: 640 },
-      { max: 80, h: 770 },
-      { max: 80, h: 640 },
+      { max: 80, h: 800 }, // the longest screen, and the shortest
+      { max: 80, h: 580 },
       { max: 60, h: 640 },
     ];
     trial = true;
@@ -2055,7 +2086,7 @@ K.main = (meta, factory, lock) => {
     let reel = null;
     if (report.ok)
       try {
-        reel = await film(real.filter((r) => !r.idle));
+        reel = await film(real.filter((r) => !r.idle && r.h === 640));
       } catch {}
     robot = null;
     tell('report', { report, reel }, reel ? [reel.pic] : []);
@@ -2066,7 +2097,7 @@ K.main = (meta, factory, lock) => {
   const film = async (runs) => {
     const best = runs.sort((a, b) => (b.score > 0) - (a.score > 0) || Math.min(b.secs, 20) - Math.min(a.secs, 20))[0];
     if (!best || !bitmap) return null;
-    rig(best.h === 770 ? 640 : best.h, best.seed);
+    rig(best.h, best.seed);
     const [fw, fh] = W > H ? [320, 180] : W === H ? [240, 240] : [180, 320];
     view.width = fw * 1.5;
     view.height = fh * 1.5;
@@ -2113,10 +2144,6 @@ K.main = (meta, factory, lock) => {
         else if (m?.t === 'resume') resume();
         else if (m?.t === 'mute') sound.level(m.muted);
         else if (m?.t === 'key') key(String(m.code), !!m.down, !!m.again);
-        else if (m?.t === 'quiet') {
-          sound.music(null);
-          sound.hush();
-        }
       } catch {}
     };
     if (opts.mode === 'trial') {

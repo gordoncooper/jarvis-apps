@@ -1,18 +1,9 @@
 // What this device has played, so paint is wet only until you've had a go.
-const KEY = 'arcade.played',
-  WEEK = 7 * 24 * 3_600_000;
-const read = () => {
-  try {
-    return JSON.parse(localStorage.getItem(KEY)) ?? [];
-  } catch {
-    return [];
-  }
-};
+import { kept } from './kept.js';
+
+const WEEK = 7 * 24 * 3_600_000,
+  all = () => kept.get('played', []);
 export const played = (id) => {
-  const all = read();
-  if (!all.includes(id))
-    try {
-      localStorage.setItem(KEY, JSON.stringify([...all, id].slice(-300)));
-    } catch {}
+  if (!all().includes(id)) kept.set('played', [...all(), id].slice(-300));
 };
-export const fresh = (g) => !g.house && Date.now() - g.made < WEEK && !read().includes(g.id);
+export const fresh = (g) => !g.house && Date.now() - g.made < WEEK && !all().includes(g.id);

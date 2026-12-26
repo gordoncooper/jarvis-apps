@@ -1,8 +1,9 @@
 // The check a game passes before any browser runs it. The code is only read here, never run: a
 // parser finds what a browser would trip over later, such as a word that means nothing, and puts a
 // guard in every loop. What it can mend on its own it mends, so the model isn't asked for minutes.
-import { parse, type Node } from "../vendor/acorn.mjs";
+import { Parser, type Node } from "../vendor/acorn.mjs";
 import { GONE, WORDS, kit, lists } from "./kit.ts";
+import { tame } from "./wall.ts";
 
 export type Problem = { kind: string; message: string; line?: number | null; at?: number };
 export type Settings = { title: string; how: string; view: string; controls: string; colors: Record<string, string> };
@@ -170,18 +171,43 @@ const literal = (n: N | undefined): any =>
                 )
               : undefined;
 
+// These read whatever a model sends, so none of them may slow down on an odd answer: one pass, no going back.
+/** What is left of an answer once its thinking is over. */
+export const thought = (text: string) => text.split("</think>").at(-1)!;
+const longest = (list: string[]) => list.reduce((a, b) => (b.length > a.length ? b : a), "");
+const fenced = (text: string) => {
+  const out: string[] = [];
+  let block: string[] | null = null;
+  for (const l of text.split("\n"))
+    if (!l.trimStart().startsWith("```")) block?.push(l);
+    else if (block) {
+      out.push(block.join("\n"));
+      block = null;
+    } else block = [];
+  if (block) out.push(block.join("\n"));
+  return out;
+};
+const scripts = (text: string) => {
+  const out: string[] = [],
+    low = text.toLowerCase();
+  for (let a = low.indexOf("<script"); a >= 0;) {
+    const from = low.indexOf(">", a) + 1,
+      to = from && low.indexOf("</script", from);
+    if (!from || to < 0) break;
+    out.push(text.slice(from, to));
+    a = low.indexOf("<script", to);
+  }
+  return out;
+};
+
 /** Take the game out of whatever the model wrapped it in. */
 export function unwrap(text: string): string {
-  let t = text.replace(/\r\n?/g, "\n").replace(/<think>[\s\S]*?<\/think>/g, "");
-  const blocks = [...t.matchAll(/```[ \t]*(?:js|javascript|jsx|ts|typescript|html)?[ \t]*\n([\s\S]*?)(?:\n[ \t]*```|$)/gi)].map(
-    (m) => m[1],
-  );
-  if (blocks.length) t = blocks.sort((a, b) => b.length - a.length)[0];
-  const script = [...t.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).sort((a, b) => b.length - a.length)[0];
-  if (script) t = script;
+  let t = thought(text.replace(/\r\n?/g, "\n"));
+  t = longest(fenced(t)) || t;
+  t = longest(scripts(t)) || t;
   return (
     t
-      .replace(/^\s*import\s[^\n]*\n/gm, "")
+      .replace(/^[ \t]*import\s[^\n]*\n/gm, "")
       .replace(/^export\s+(default\s+)?(?=function|const|let|class)/gm, "")
       .replace(/[\u200b\ufeff]/g, "")
       .trim() + "\n"
@@ -202,10 +228,10 @@ export const words = (v: unknown, max: number) =>
 const oneOf = (v: unknown, list: string[], or: string) => (typeof v === "string" && kit.near(v, list)) || or;
 
 export function inspect(raw: string): Verdict {
-  const code = unwrap(raw),
+  const code = tame(unwrap(raw)), // read as the page will run it
     problems: Problem[] = [],
     none: Settings = { title: "Untitled", how: "", view: "tall", controls: "tap", colors: kit.palettes.dusk };
-  if (code.length < 80)
+  if (code.length < 80 || !/\bfunction\b|=>|\bgame\s*\(/.test(code))
     return {
       code,
       guarded: code,
@@ -221,7 +247,9 @@ export function inspect(raw: string): Verdict {
     };
   let tree: N;
   try {
-    tree = parse(code, { ecmaVersion: "latest", sourceType: "script", locations: true }) as N;
+    const p = new (Parser as any)({ ecmaVersion: "latest", sourceType: "script", locations: true }, code);
+    p.strict = true; // the page's script is
+    tree = p.parse();
   } catch (e: any) {
     const line = e.loc?.line ?? null,
       cut = line && line >= code.trimEnd().split("\n").length && /Unexpected token|Unterminated/.test(e.message);

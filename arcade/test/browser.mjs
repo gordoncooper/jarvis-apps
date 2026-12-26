@@ -5,13 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-const require = createRequire(import.meta.url);
-let playwright;
-try {
-  playwright = require('playwright');
-} catch {
-  playwright = createRequire('/opt/node22/lib/node_modules/')('playwright');
-}
+const playwright = createRequire(import.meta.url)('playwright'); // found through NODE_PATH too, which import isn't
 
 const shots = process.argv[2],
   dir = mkdtempSync(path.join(tmpdir(), 'arcade-')),
@@ -42,9 +36,10 @@ const check = (what, ok, more = '') => {
 const errors = [],
   asked = new Set(),
   browser = await playwright.chromium.launch();
-async function person(name, options) {
-  const c = await browser.newContext(options),
-    p = await c.newPage();
+async function person(name, options, before) {
+  const c = await browser.newContext(options);
+  if (before) await c.addInitScript(before);
+  const p = await c.newPage();
   p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
   p.on('console', (m) => m.type() === 'error' && errors.push(`${name}: ${m.text()}`));
   p.on('request', (r) => asked.add(new URL(r.url()).host || r.url().slice(0, 20)));
@@ -86,6 +81,7 @@ try {
     await who.go('#/make');
     await who.p.locator('textarea').fill(words);
     if (name) {
+      if (!(await who.p.locator('[name=newname]').isVisible())) await who.p.locator('[name=who][value=""]').click();
       await who.p.locator('[name=newname]').fill(name);
     }
     await who.p.getByRole('button', { name: 'Build it' }).click();
@@ -174,6 +170,12 @@ try {
   } else console.log('--   Leo scored nothing, so nobody asked his name');
   await wait(400);
   await leo.shot('over-big');
+  const best = (await leo.api('game', made)).board[0];
+  check(
+    "the cabinet's sign and the frame agree on who is ahead",
+    (await leo.text('.board .through')).replace(/\s+/g, '').includes(`Top:${best.name}${best.score.toLocaleString('en-GB')}`),
+    `${JSON.stringify(best)} ${(await leo.text('.board .through')).replace(/\s+/g, ' ')}`,
+  );
   await leo.p.keyboard.press('Enter');
   await wait(500);
   check('Enter is Again', !(await leo.p.locator('.board').count()));
@@ -256,12 +258,63 @@ try {
   await leo.go('?source=sample');
   check('the sample has a full shelf', await leo.seen('text=Otter Post'));
   await leo.shot('sample-big');
+  const named = (who) => who.p.evaluate(() => import('/api.js').then(({ me }) => me.name));
+  await leo.p.evaluate(() => import('/api.js').then(({ me }) => (me.name = 'Grandpa Joe')));
+  await leo.go('');
+  check('a name picked in the sample stays there', (await named(leo)) === 'Leo', await named(leo));
+
+  /* a score made while the arcade can't take it */
+  const down = (r) => r.fulfill({ status: 503, body: 'no healthy upstream' });
+  await leo.p.route('**/scores', down);
+  await leo.p.evaluate((g) => import('/scores.js').then(({ keep }) => keep(g, 777)), 'rattlepan');
+  check('a score a gateway turned away is not lost', (await score('rattlepan', 'Leo')) === undefined);
+  await leo.p.unroute('**/scores', down);
+  await leo.p.reload();
+  await wait(900);
+  check('and goes up on the next visit', (await score('rattlepan', 'Leo')) === 777, String(await score('rattlepan', 'Leo')));
+
+  /* a browser that keeps nothing */
+  const ana = await person('Ana', PHONE, () => {
+    for (const k of ['localStorage', 'sessionStorage'])
+      Object.defineProperty(window, k, {
+        get() {
+          throw new DOMException('blocked', 'SecurityError');
+        },
+      });
+  });
+  await say(ana, 'a forgetful goat', 'Ana');
+  check('with storage blocked a game can still be made', await ana.seen('h1:has-text("It works")', 40_000));
+  check('and the name holds until the page closes', (await named(ana)) === 'Ana', await named(ana));
+
+  /* odd addresses */
+  for (const h of ['#/game/%', '#/constructor', '#/play/nope', '#/build/nope']) {
+    await leo.go(h);
+    await wait(500);
+    check(`${h} says something`, (await leo.text('.room:not(.leaving)')).length > 10);
+  }
+
+  /* the robot: what it lets through and what it sends back */
+  const bench = spawn(bun, [path.join(here, '../tools/bench.ts'), String(port + 2)], { stdio: 'ignore' });
+  await wait(1200);
+  await leo.p.goto(`http://localhost:${port + 2}/`);
+  for (const [g, kind] of Object.entries({
+    good: '',
+    broken: 'crash',
+    blank: 'blank',
+    frozen: 'frozen',
+    instant: 'instant',
+    'endless-loop': 'stuck',
+  })) {
+    const r = await leo.p.evaluate(([f]) => open_(f, 'trial', {}), [path.join(here, 'games', `${g}.js`)]);
+    check(`the robot finds the ${g} game ${kind || 'fine'}`, (r.problems[0]?.kind ?? '') === kind, JSON.stringify(r.problems));
+  }
+  bench.kill();
 
   const own = errors.filter((e) => !/TrustedScript|frame with URL|Failed to load resource/.test(e)); // what the hostile game was refused, and the lost server
   check('no error on any page', !own.length, [...new Set(own)].join('\n'));
   check(
     'nothing was asked of any other address',
-    [...asked].every((h) => h === `localhost:${port}` || /^(blob|data|about)/.test(h)),
+    [...asked].every((h) => h === `localhost:${port}` || h === `localhost:${port + 2}` || /^(blob|data|about)/.test(h)),
     [...asked].join(' '),
   );
 } catch (e) {

@@ -17,6 +17,7 @@
 .knob:focus-visible { border-radius: 50%; outline-color: var(--yolk); }
 .beat { margin-right: auto; padding: .3rem .65rem .4rem; font: 400 1.18rem/1 var(--sign); background: var(--paper);
   border-radius: .45rem .55rem .4rem .6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+@media (min-width: 640px) and (max-width: 999px) { .beat { max-width: 11rem; } }
 .beat[hidden] + .mute { margin-left: auto; } .beat span { color: var(--red); }
 .sign { position: absolute; inset: 0; z-index: 12; display: grid; place-items: start center; background: rgba(18, 13, 38, .6); overflow: auto; }
 .sign > div { position: relative; width: min(23rem, calc(100% - 2.4rem)); margin-top: min(9rem, 16vh); padding: 1.7rem 1.6rem 1.4rem;

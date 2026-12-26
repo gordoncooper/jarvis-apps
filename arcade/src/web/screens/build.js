@@ -537,5 +537,6 @@ export const build = {
         });
     if (job) update(null);
     fetchAll();
+    on('line', ({ lost }) => !lost && fetchAll(), signal); // what was written meanwhile
   },
 };

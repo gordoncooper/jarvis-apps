@@ -7,6 +7,7 @@ import { specOf, stand } from '../draw/mount.js';
 import { figure, has } from '../draw/sprites.js';
 import { calm, html, listen, put, raw, say } from '../dom.js';
 import { askName, hearName, nameIn } from '../names.js';
+import { jotted } from '../kept.js';
 import { onward } from '../nav.js';
 import { allLive, hear, on, state } from '../state.js';
 import { usual } from '../words.js';
@@ -112,14 +113,7 @@ let handed = '';
 export const hand = (words) => {
   handed = words;
 };
-const draft = {
-  get: (k) => sessionStorage.getItem(`arcade.draft.${k}`) ?? '',
-  set: (k, v) => {
-    try {
-      sessionStorage.setItem(`arcade.draft.${k}`, v);
-    } catch {}
-  },
-};
+const draft = { get: (k) => jotted.get(`draft.${k}`, ''), set: (k, v) => jotted.set(`draft.${k}`, v) };
 
 function when() {
   const ahead = allLive().length,

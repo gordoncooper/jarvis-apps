@@ -69,11 +69,15 @@ const sound = (file: string) => {
 export function openStore(dir: string) {
   mkdirSync(join(dir, "copies"), { recursive: true });
   const file = join(dir, "arcade.db"),
+    // Newest first. One dated in the future was made while the clock was wrong: it counts as the oldest.
+    when = (f: string) => {
+      const at = Number(f.match(/\d+/)![0]);
+      return at > Date.now() ? 0 : at;
+    },
     copies = () =>
       readdirSync(join(dir, "copies"))
         .filter((f) => /^arcade-\d+\.db$/.test(f))
-        .sort()
-        .reverse();
+        .sort((a, b) => when(b) - when(a));
   let healed: string | null = null;
   if (existsSync(file) && !sound(file)) {
     // torn: put it aside and carry on from the newest good copy
@@ -218,7 +222,7 @@ export function openStore(dir: string) {
     close: () => db.close(),
   };
   const newest = copies()[0],
-    age = newest ? Date.now() - Number(newest.match(/\d+/)![0]) : Infinity;
+    age = newest ? Date.now() - when(newest) : Infinity;
   const chores = () => {
     try {
       store.copy();

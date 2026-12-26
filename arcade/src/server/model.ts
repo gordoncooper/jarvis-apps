@@ -15,11 +15,11 @@ export type Ask = {
 export type Answer = { text: string; cut: boolean };
 export class Away extends Error {} // nobody there, or still loading: worth asking again later
 
-const SILENCE = 25 * 60_000,
+const MOST = 200_000, // characters: more than ten games
   NOT_CHAT = /transcribe|speak|picture|whisper|parakeet|kokoro|piper|tts|embed|rerank|bge-|stable-?diffusion|\bsd[x-]|flux|vae|clip/i;
 
-/** `changed` hears when a model turns up or goes away. */
-export function openModel(base: string, changed: () => void = () => {}) {
+/** `changed` hears when a model turns up or goes away. `silence` is how long an answer may say nothing at all, in ms. */
+export function openModel(base: string, changed: () => void = () => {}, silence = 25 * 60_000) {
   let name: string | null = null,
     room = 16384,
     asked = 0,
@@ -82,8 +82,8 @@ export function openModel(base: string, changed: () => void = () => {}) {
     const stop = new AbortController();
     let last = Date.now();
     const watch = setInterval(() => {
-      if (Date.now() - last > SILENCE) stop.abort(new Away("the model went silent"));
-    }, 5000);
+      if (Date.now() - last > silence) stop.abort(new Away("the model went silent"));
+    }, silence / 100);
     const signal = a.signal ? AbortSignal.any([a.signal, stop.signal]) : stop.signal;
     // Bun drops a quiet request after five minutes unless told not to.
     const send = (plain: boolean) =>
@@ -156,6 +156,7 @@ export function openModel(base: string, changed: () => void = () => {}) {
         const ls = rest.split(/\r?\n/);
         rest = ls.pop()!;
         ls.forEach(line);
+        if (text.length + rest.length > MOST) return { text, cut: true }; // leaving the loop hangs up
       }
       if (rest) line(rest);
       if (!whole) throw new Away("the answer broke off in the middle");

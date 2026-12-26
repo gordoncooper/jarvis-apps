@@ -15,7 +15,7 @@ function think() { // the best of many shots from here: bendy, but not on a knif
   return found
 }
 
-function pilot(input, dt) {
+function $pilot(input, dt) {
   if (!canPull()) { plan = null; wait = 0; return }
   if (!plan) {
     wait += dt

@@ -1,5 +1,6 @@
 // Who is in a game. The server keeps the code, and the code names its sprites; a small note of them is
 // kept here so that a shelf of sixty doesn't fetch sixty files each time.
+import { kept } from '../kept.js';
 import { has } from './sprites.js';
 
 const LIVING = new Set(
@@ -49,15 +50,7 @@ export function byImportance(cast, title = '') {
     .map(([n]) => n);
 }
 
-const KEY = 'arcade.cast',
-  keep = () => {
-    try {
-      return JSON.parse(localStorage.getItem(KEY)) ?? {};
-    } catch {
-      return {};
-    }
-  };
-let notes = keep();
+let notes = kept.get('cast', {});
 const asking = new Map();
 export async function codeOf(id) {
   const r = await fetch(`/api/games/${encodeURIComponent(id)}/code`);
@@ -80,9 +73,7 @@ export function castOf(game) {
           if (!game.house) {
             const all = Object.entries({ ...notes, [key]: found }).slice(-240);
             notes = Object.fromEntries(all);
-            try {
-              localStorage.setItem(KEY, JSON.stringify(notes));
-            } catch {}
+            kept.set('cast', notes);
           }
           return found;
         })

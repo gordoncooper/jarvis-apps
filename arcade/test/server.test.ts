@@ -67,6 +67,8 @@ test("scores go up by name, and nonsense doesn't", async () => {
   ])
     expect(await say(bad)).toBe(400);
   expect(((await (await get("/api/games/night-post")).json()) as any).board).toMatchObject([{ name: "Mia", score: 42 }]);
+  expect(await say({ name: "Leo", score: 1e300 })).toBe(200);
+  expect(((await (await get("/api/games/night-post")).json()) as any).board[0]).toMatchObject({ name: "Leo", score: 1e12 });
   expect((await post("/api/games/nope/scores", { device: ME, name: "x", score: 1 })).status).toBe(404);
 });
 
@@ -116,7 +118,7 @@ describe("a game's page", () => {
     expect(g.headers.get("permissions-policy")).toContain("camera=()");
     const p = (await get("/")).headers.get("content-security-policy")!;
     expect(p).toContain(`frame-src ${host}/play/;`);
-    expect(p).toContain("script-src 'self';");
+    for (const rule of ["script-src 'self';", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"]) expect(p).toContain(rule);
     expect(p).not.toContain("'unsafe-inline'; script");
   });
 });

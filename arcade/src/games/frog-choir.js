@@ -73,8 +73,7 @@ function nextSet() {
   say(set.say)
   tempo = Math.min(180, tempo + 6)
   music('sneaky', tempo)
-  start = beat + 8 // a new tempo counts its beats anew, so look for the next bar once it has
-  after(0.05, () => { start = Math.ceil(beat / 4 + 0.2) * 4 })
+  start = Math.ceil(beat / 4 + 0.2) * 4 // the next bar, or the one after when that is too soon
 }
 
 function sing(frog) {

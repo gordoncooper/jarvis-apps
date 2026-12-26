@@ -249,7 +249,6 @@ const newJob = (o) => ({
   line: 3,
   heard: null,
   reading: null,
-  lines: 0,
   tried: false,
 });
 const go = (j, state, more = {}) => {
@@ -311,7 +310,6 @@ ${code}
       text += add;
       texts.set(j.id, text);
       j.heard = Date.now();
-      j.lines = text.split('\n').length;
       tell('text', { id: j.id, add });
     }
     go(j, 'trying', { tried: true });

@@ -115,6 +115,40 @@ test("three copies are kept, and each opens", () => {
   d.close();
 });
 
+test("copies made while the clock was wrong are the first to go", () => {
+  const dir = fresh();
+  mkdirSync(join(dir, "copies"), { recursive: true });
+  for (let i = 1; i <= 3; i++) writeFileSync(join(dir, "copies", `arcade-${Date.now() + i * 1e9}.db`), "from the future");
+  const s = at(dir); // makes one as it opens, since those three say nothing of the last hour
+  expect(readdirSync(join(dir, "copies")).length).toBe(3);
+  Bun.sleepSync(3);
+  s.copy();
+  expect(
+    s
+      .copies()
+      .slice(0, 2)
+      .every((c) => Number(c.match(/\d+/)![0]) <= Date.now()),
+  ).toBe(true);
+});
+
+test("a build that ended long ago is forgotten, and one that didn't is not", () => {
+  const s = at(fresh()),
+    old = Date.now() - 20 * 24 * 3_600_000;
+  for (const [id, state, made] of [
+    ["a", "ready", old],
+    ["b", "failed", Date.now()],
+    ["c", "queued", old],
+  ] as const)
+    s.saveJob({ id, state, made } as any);
+  s.tidy();
+  expect(
+    s
+      .jobs()
+      .map((j) => j.id)
+      .sort(),
+  ).toEqual(["b", "c"]);
+});
+
 test("a save cut off by a power cut costs only that save", async () => {
   // A child process writes half a save to the disk and is killed with the journal still there.
   const dir = fresh(),

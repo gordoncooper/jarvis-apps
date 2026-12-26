@@ -1,6 +1,6 @@
 // A decent player with slow thumbs. It goes for the highest thing it can come down on, gulls first.
 const mind = { think: 0, aim: 0 }
-function pilot(input, dt) {
+function $pilot(input, dt) {
   const foot = mouse.y + mouse.h, mid = mouse.x + 15
   // seconds until feet that leave at this speed come down to y, or 0 if they never get there
   const lands = (y, vy) => { const d = vy * vy + 3000 * (y - foot); return d < 0 ? 0 : (vy + Math.sqrt(d)) / 1500 }

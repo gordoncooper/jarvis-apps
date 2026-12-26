@@ -13,7 +13,7 @@ function patchOf(k) { // every red one joined to this one
   return seen
 }
 
-function pilot(input, dt) {
+function $pilot(input, dt) {
   pause -= dt
   if (pause > 0) return
   pause = rnd(0.22, 0.36)

@@ -68,6 +68,7 @@ h1:focus { outline: none; }
   padding: .6rem 1.1rem .7rem; transform: translate(-50%, 14rem); background: var(--ink); color: var(--paper);
   border-radius: .7rem .9rem .75rem 1rem; font-weight: 600; transition: transform .35s var(--slow); pointer-events: none; }
 #notice.up { transform: translate(-50%, 0); }
+[data-room=play] #notice { bottom: calc(12.6rem + var(--b)); } [data-playing] #notice { display: none; } /* a game plays on without the arcade */
 /* where a new game is tried, unseen but still painted, since a browser may stop what it can't see */
 .trial { position: fixed; left: 0; top: 0; width: 18rem; height: 24rem; opacity: .001; z-index: -1; pointer-events: none; }
 .trial iframe { width: 100%; height: 100%; border: 0; }

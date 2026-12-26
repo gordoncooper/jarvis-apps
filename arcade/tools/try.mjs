@@ -1,6 +1,6 @@
 // Try one game the way the arcade does, and look at it.
 //   node tools/try.mjs <game.js> [--shots <dir>] [--reel <file without ending>] [--secs 12] [--script <steps.mjs>] [--pilot <pilot.js>]
-// --pilot adds a player of your own in place of the random robot: function pilot(input, dt) that sets input.tap, input.hold,
+// --pilot adds a player of your own in place of the random robot: function $pilot(input, dt) that sets input.tap, input.hold,
 // input.dx, input.dy, input.x, input.y or input.swipe, and can read the game's own variables. The shipped games are filmed with one.
 // Prints the check's problems and the robot's report. --shots saves pictures of the title card and of
 // the robot playing, on a phone and on a big screen. --script default-exports async ({ page, box }) => {}
@@ -9,13 +9,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-const require = createRequire(import.meta.url);
-let playwright;
-try {
-  playwright = require('playwright');
-} catch {
-  playwright = createRequire('/opt/node22/lib/node_modules/')('playwright');
-}
+const playwright = createRequire(import.meta.url)('playwright'); // found through NODE_PATH too, which import isn't
 
 const args = process.argv.slice(2),
   opt = (n) => {
