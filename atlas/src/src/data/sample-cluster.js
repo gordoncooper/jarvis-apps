@@ -154,7 +154,8 @@ export function sampleCluster(){
   devices:ds.map(([product,mem],i)=>({name:'gpu-'+i,attributes:{type:{string:'gpu'},productName:{string:product},driverVersion:{version:'580.95.5'}},capacity:{memory:{value:mem}}}))}}));
  APP.filter(a=>a.gpu).forEach(a=>I.push({apiVersion:'resource.k8s.io/v1',kind:'ResourceClaim',metadata:{namespace:'app-'+a.id,name:a.id+'-gpu'},
   status:a.gpu[1]?{reservedFor:[{resource:'pods',name:a.id+'-0'}],allocation:{devices:{results:[{driver:'gpu.example.com',pool:a.gpu[1],device:a.gpu[2]}]}}}:{}}));
- const fx=(apiVersion,kind,name,spec)=>I.push({apiVersion,kind,metadata:{namespace:'flux-system',name},spec:spec||{},status:{conditions:[{type:'Ready',status:'True',reason:'Succeeded',message:'Applied revision'}]}});
+ const SIGNS={Kustomization:'gotk-kustomize-controller',HelmRelease:'helm-controller',GitRepository:'source-controller',OCIRepository:'source-controller',HelmRepository:'source-controller'};      // who writes its status
+ const fx=(apiVersion,kind,name,spec)=>I.push({apiVersion,kind,metadata:{namespace:'flux-system',name,...(SIGNS[kind]?{managedFields:[{manager:SIGNS[kind],operation:'Update',subresource:'status'}]}:{})},spec:spec||{},status:{conditions:[{type:'Ready',status:'True',reason:'Succeeded',message:'Applied revision'}]}});
  ['flux-system','jarvis-core'].concat(APP.map(a=>'app-'+a.id)).forEach(n=>fx('source.toolkit.fluxcd.io/v1','GitRepository',n));
  ['kyverno','cert-manager','k8s-gateway','flux-operator'].forEach(n=>fx('source.toolkit.fluxcd.io/v1','OCIRepository',n));fx('source.toolkit.fluxcd.io/v1','HelmRepository','backube');
  ['flux-system','platform-controllers','platform-configs','features','app-hosting'].forEach(n=>fx('kustomize.toolkit.fluxcd.io/v1','Kustomization',n));

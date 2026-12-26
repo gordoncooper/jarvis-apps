@@ -372,3 +372,9 @@ test('a replay shows the traffic that was read, in and out', () => {
   store.setPlay(store.metrics.t - 15);
   const x = store.at(store.lab.byNode.n1.key); assert.deepEqual([x.rx.toFixed(3), x.tx.toFixed(3)], ['0.000', '0.001']);
 });
+
+test('asked again before the kubelet looked again: the last reading stands, and the next covers the whole gap', () => {
+  const at = (t, sec, cpu, rx) => ({ t, intervalSeconds: 15, nodes: { n: { ready: true, cores: 1, memBytes: 1e9, memWorkingSetBytes: 5e8, cpuTime: new Date(sec * 1e3).toISOString(), cpuNanoSeconds: cpu * 1e9, interfaces: [{ name: 'eth0', rxBytes: rx * 125, txBytes: 0 }] } }, pods: { 'a/p': { cpuTime: new Date(sec * 1e3).toISOString(), cpuNanoSeconds: cpu * 1e9, memWorkingSetBytes: 1048576, rxBytes: rx * 125, txBytes: 0 } } });
+  const a = createStatsAdapter(), seen = [at(100, 100, 0, 0), at(115, 110, 1, 100), at(130, 110, 1, 150), at(145, 130, 5, 500)].map((x) => { const m = a.push(x); return [m.pods['a/p'].cpu_m, m.pods['a/p'].rx_kbps, m.dev.n.cpu, Math.round(m.dev.n.rx * 1e6)]; });
+  assert.deepEqual(seen.slice(1), [[100, 10, 10, 10], [100, 10, 10, 10], [200, 20, 20, 20]]);
+});
