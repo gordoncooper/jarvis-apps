@@ -2,7 +2,7 @@
 
 Is this language model better than the one you run, on your cards and your tasks? Press one button and come back: Bench asks both models the same 113 everyday questions, marks the answers with code, times them, and says which to run and why in a sentence, with the values to paste for [llama-cpp](../llama-cpp/).
 
-![The verdict: a spirit level lying across two stacks of blocks, one block for every ten right answers in 100](page.webp)
+![The verdict: a spirit level lying across two stacks of blocks, one block for every ten right answers in 100](picture.webp)
 
 *Its sample, with made-up models.*
 
@@ -40,7 +40,7 @@ Bench asks for no GPU of its own. `/?source=sample` shows the whole page with ma
 ## How it decides
 
 - **Right answers first.** Each question counts once, as one model's share of right answers less the other's, however often it was asked: asking again isn't news about other questions. The range is Student's t over those numbers with one made-up win for each side (Bonett and Price), so two models that agree nearly everywhere don't come out as exactly equal. It is set at 97.5%, and a lead has to be more than 1 in 100 at its lowest.
-- **What that's worth,** on made-up models whose true gap is known (`bun tools/calibrate.ts`, 20,000 trials a line):
+- **What that's worth,** on made-up models whose true gap is known (`bun src/tools/calibrate.ts`, 20,000 trials a line):
 
   | True gap | Winner called, asked once | Three times | Range held the truth | A second run said the opposite |
   | --- | --- | --- | --- | --- |
@@ -75,17 +75,17 @@ SQLite on the volume `data` (`backup: true`), a megabyte or two a run, and an ho
 
 ## Developing
 
-`src/` is what ships: Bun runs the TypeScript as it is, and builds the page in memory at the start. It has no packages; the ones in `package.json` are for checking it.
+`src/src/` is what ships: Bun runs the TypeScript as it is, and builds the page in memory at the start. It has no packages; the ones in `src/package.json` are for checking it. Paths below are from `bench/src/`.
 
 ```bash
-cd bench
+cd bench/src
 bun test                                    # checks, statistics, and the worker against stand-ins
 npm install && npx tsc                      # the types
 node test/browser.mjs /tmp/shots            # the main flow in a headless browser; needs Playwright
 node test/axe.mjs                           # accessibility, in each state of the sample; needs Playwright
 bun test/standin.ts '{"port": 9001}' &      # a stand-in for llama-server, with a skill and a speed you choose
 BENCH_DATA=/tmp/bench BENCH_BASELINE=127.0.0.1:9001 bun src/server.ts
-../ci/pack bench                            # then commit deploy/
+../../ci/pack bench                         # then commit deploy/
 ```
 
 What made the rest: `tools/pictures/` the images in the questions, `tools/textures.py` the page's three textures, `tools/fonts.sh` its fonts, `tools/picture.mjs` the picture above, and `tools/calibrate.ts` the numbers under How it decides.

@@ -35,7 +35,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
-        # Volume bundle is src/, which ci/pack adds in kustomization.yaml.
+        # Volume bundle is src/src/, which ci/pack adds in kustomization.yaml.
         - name: unpack
           image: docker.io/oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8
           command: [sh, -c, 'cat /bundle/* | tar -x -C /app']

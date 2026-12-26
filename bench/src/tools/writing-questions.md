@@ -2,7 +2,7 @@
 
 The briefs behind the questions that ship: how to write one, how to have its check attacked, and how to have the questions answered cold to find the unclear ones. Each was given to a separate session, so that nobody marked their own work.
 
-Bench answers one question: is this open language model better than the one you run, for the things a home assistant is really asked? It asks each model about 110 tasks, three times each, and code marks every answer. Paths are from `bench/`. Read `src/shared/types.ts` (`Task`), `src/shared/checks.ts` (every check there is) and `test/tried.ts` first.
+Bench answers one question: is this open language model better than the one you run, for the things a home assistant is really asked? It asks each model about 110 tasks, three times each, and code marks every answer. Paths are from `bench/src/`. Read `src/shared/types.ts` (`Task`), `src/shared/checks.ts` (every check there is) and `test/tried.ts` first.
 
 ## A good question
 

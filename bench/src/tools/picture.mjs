@@ -1,5 +1,5 @@
 // Takes the README's picture: the sample's verdict on a desk.
-//   BUN=bun node tools/picture.mjs       writes page.webp; needs Playwright, and Python with Pillow
+//   BUN=bun node tools/picture.mjs       writes picture.webp, beside src/; needs Playwright, and Python with Pillow
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { onSample, root } from '../test/sample.mjs';
@@ -12,5 +12,5 @@ im.resize((im.width // 2, im.height // 2), Image.LANCZOS).save(sys.argv[1], qual
 `;
 await onSample(async (open) => {
   const png = await (await open('', { width: 1280, height: 900 })).screenshot();
-  execFileSync('python3', ['-c', SMALLER, join(root, 'page.webp')], { input: png });
+  execFileSync('python3', ['-c', SMALLER, join(root, '..', 'picture.webp')], { input: png });
 }, { deviceScaleFactor: 2 });
