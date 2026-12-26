@@ -61,7 +61,7 @@ Parakeet v3 (by NVIDIA, CC BY 4.0) and Qwen3-Embedding 0.6B on the card, Kokoro 
           backend: llama-cpp
           known_usecases: [embeddings]
           embeddings: true
-          context_size: 2048
+          context_size: 4096
           parameters:
             model: qwen3-embedding-0.6b/Qwen3-Embedding-0.6B-Q8_0.gguf
           download_files:
@@ -153,7 +153,7 @@ Qwen3.5 2B to chat with, and the speech and embeddings above.
           backend: llama-cpp
           known_usecases: [embeddings]
           embeddings: true
-          context_size: 2048
+          context_size: 4096
           parameters:
             model: qwen3-embedding-0.6b/Qwen3-Embedding-0.6B-Q8_0.gguf
           download_files:
@@ -196,22 +196,29 @@ In that app's entry, grant one of the `needs` its file names: `provide <need> lo
 | `model` | Call | Good to know |
 | --- | --- | --- |
 | `transcribe` | `POST /v1/audio/transcriptions` | Any sound file ffmpeg reads, up to 100 MB. Not with `stream: true` |
-| `speak` | `POST /v1/audio/speech` | WAV, or `mp3`, `opus` or `flac` by `response_format`. No sound comes until the whole text is spoken, even with `stream: true`, so send a sentence at a time |
-| `embeddings` | `POST /v1/embeddings` | Up to 2048 tokens each, 1024 numbers back |
+| `speak` | `POST /v1/audio/speech` | See below |
+| `embeddings` | `POST /v1/embeddings` | Texts of up to 4,095 tokens, 1,024 numbers back. One text over the limit fails the whole call |
 | `picture` | `POST /v1/images/generations` | Ask for `response_format: b64_json` |
 | `chat` | `POST /v1/chat/completions` | `/v1/models` lists all of a copy's models in no fixed order. For an app that takes the first, run `chat` in a copy of its own |
+
+For `speak`:
+
+- **Send `stream: true`.** Without it, requests that overlap can share a file, and one with nothing to say empties another's answer. A streamed answer is always WAV, with no length in its header.
+- **Leave `voice` out,** or name one of Kokoro's, such as `af_heart`. OpenAI's own, such as `alloy`, are errors.
+- **Send a sentence at a time,** never an empty text. No sound comes until all of it is spoken, streamed or not.
+- **Write decimals and prices out in words.** Every full stop ends a sentence, the one in 21.5 too.
 
 Keep these names when you put another model behind one, and no app that calls it needs a change.
 
 ## Change its models
 
-`models` is a list of LocalAI's own [model configs](https://localai.io/docs/models/model-configuration/). Each needs a `backend`, and each file under `download_files` an https address and its sha256, which Hugging Face shows on the file's page. Give files a folder of their own, or LocalAI lists the loose ones as models.
+`models` is a list of LocalAI's own [model configs](https://localai.io/docs/models/model-configuration/). Each needs a `backend`, and each file under `download_files` an https address and its sha256, which Hugging Face shows on the file's page. Give files a folder of their own, or LocalAI lists the loose ones as models. An archive isn't unpacked.
 
 - **A bigger model** needs more memory in two places: the entry's `resources`, and `limits.memory` under the container's `resources`, where the entries for a card set `nvidia.com/gpu`.
 - **A chat model** also keeps up to 8 GiB of past prompts in memory, unless its `cache_ram` says less.
-- **Old files stay** in the volume `cache` until you delete them. It isn't backed up.
+- **What no model names is deleted,** backends too, once the new files are in. The volume isn't backed up.
 
-The app pins the backends `llama-cpp`, `parakeet-cpp`, `kokoros` and `stablediffusion-ggml`. Another needs its own pin beside `models`, from [upstream's tags](https://quay.io/repository/go-skynet/local-ai-backends?tab=tags) for the same release. Without `cuda13`, it runs on the CPU even beside a card.
+The app pins the backends `llama-cpp`, `parakeet-cpp`, `kokoros` and `stablediffusion-ggml`. Another needs its own pin beside `models`, from [upstream's tags](https://quay.io/repository/go-skynet/local-ai-backends?tab=tags) for the same release. Without `cuda13`, it runs on the CPU even beside a card. Move such a pin whenever you move `version`: nothing warns when it stays behind.
 
 ```yaml
       backends:
@@ -225,18 +232,24 @@ The app pins the backends `llama-cpp`, `parakeet-cpp`, `kokoros` and `stablediff
 A pod that stays `Pending` waits for its card, or for memory. Otherwise one of its containers says why, and starts again until it's fixed. For a copy, the namespace is `app-<copy>` and the rest is the same.
 
 ```bash
-kubectl -n app-localai logs deploy/localai -c downloads   # a file or backend it can't get, or that isn't the one pinned
-kubectl -n app-localai logs deploy/localai --previous     # a model that can't load
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-localai logs deploy/localai -c downloads   # a file or backend it can't get, or that isn't the one pinned
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-localai logs deploy/localai --previous     # a model that can't load
 ```
 
-Ready means every model is loaded, with one exception: `picture` reads its files when it draws, so one that's too big for its card fails there.
+Ready means every model is loaded, with one exception: `picture` reads its files when it draws, so one that's too big for its card fails there. The caller only hears "inference failed"; the reason is at the end of this:
+
+```bash
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-localai-studio exec deploy/localai -- curl -s localhost:8080/api/backend-logs/picture
+```
 
 ## What it keeps to itself
 
-- **After the first start it downloads nothing,** so you can take the grant `internet` away until you change a model.
+- **After the first start it downloads nothing** until you change a model or move `version`, so you can take the grant `internet` away between those. A volume made again on another node needs it too.
 - **Only the API answers.** LocalAI's web page, settings, galleries, add-ons, chats and knowledge base are off, and its models are read-only, which it warns about in its log.
 - **Let in only apps you trust.** One can stop a model, or have this server send requests for it.
-- **What was said or written isn't kept.** An answer in sound or pictures is a file for about an hour, and a picture's prompt stays in a log until the pod stops. Any app you let in could fetch both.
+- **What was said or drawn is soon gone.** Any app you let in could fetch it until then:
+  - An answer in sound or pictures is a file for about an hour, unless speech is streamed. `/v1/responses` remembers an exchange as long.
+  - A picture's prompt, or a text sent to `/v1/completions`, stays in a log until the pod is replaced. So does a recording cut off by a crash, or a picture nobody waited for, on its disk.
 
 ## How fast it is on a CPU
 

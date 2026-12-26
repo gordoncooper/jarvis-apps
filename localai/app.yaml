@@ -85,8 +85,8 @@ spec:
               capabilities:
                 drop: [ALL]
           initContainers:
-            # Brings what the models name into the cache, each at its pin, or stops the pod. LocalAI's own downloads
-            # follow backend tags that move, and it starts even when a model file fails its checksum.
+            # Makes the cache hold what the models name, each at its pin, and nothing else, or stops the pod. LocalAI's
+            # own downloads follow backend tags that move, and it starts even when a model file fails its checksum.
             downloads:
               env:
                 # A line each: <backend> <tag>
@@ -133,6 +133,12 @@ spec:
                     fi
                     mv "$file.partial" "$file"
                   done
+                  # What no model names goes, and goes last: until the new is here, a change can be taken back.
+                  echo "$BACKENDS" | cut -d ' ' -f 1 > /tmp/backends
+                  ls -A /backends | grep -vxFf /tmp/backends | while read -r name; do rm -r "/backends/$name"; done
+                  echo "$FILES" | cut -d ' ' -f 3- | sed 's|^|/models/|' > /tmp/files
+                  find /models -type f | grep -vxFf /tmp/files | while read -r file; do rm "$file"; done
+                  find /models -mindepth 1 -type d -empty -delete
               resources:
                 requests:
                   cpu: 100m
@@ -157,6 +163,8 @@ spec:
                 # What's said and asked stays off the disk: Kokoro logs each line it speaks, llama.cpp saves long prompts.
                 RUST_LOG: warn
                 LOCALAI_PROMPT_CACHE_DISK: "false"
+                # The default keeps every /v1/responses exchange in memory for good.
+                LOCALAI_OPEN_RESPONSES_STORE_TTL: 1h
                 # In MB. The default, 15, is eight minutes of 16 kHz WAV.
                 LOCALAI_UPLOAD_LIMIT: "100"
                 # Only the API: no web page and its settings, galleries, add-ons, chats, knowledge base or MCP.
