@@ -3,6 +3,8 @@
 //   good      sensible answers that follow the schema, streamed
 //   nonsense  a different kind of rubbish every time
 //   slow      good, but a word every now and then
+//   busy      good, but with eighteen seconds of somebody else's questions first
+//   wait:1100,9000   good, the first question after 1100 ms and all the rest after 9000
 //   hang      takes the question and never answers
 //   stall     says one good sentence, and then nothing, with the line still open
 //   endless   never stops
@@ -50,6 +52,15 @@ function answer(user: string, schema: { properties?: Record<string, { enum?: str
   return JSON.stringify({ narration: GOOD.attempt(name, uses), ...choices })
 }
 
+interface Speech { input: string; model: string; voice?: string; stream?: boolean }
+/** As the shared voice does it: a streamed answer doesn't say how long it is, and one in a voice it
+ *  hasn't got (here, the storyteller's) is a silence that says it went well. */
+function speech({ input, model, voice, stream }: Speech): Response {
+  if (model !== 'speak') return new Response('no such model', { status: 500 })
+  const sound = wav(voice ? 0 : 0.4 + input.split(/\s+/).length * 0.28)
+  if (stream) for (const at of [4, 40]) new DataView(sound.buffer).setUint32(at, 0xFFFFFFFF, true)
+  return new Response(sound as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'audio/wav' } })
+}
 function wav(seconds: number): Uint8Array {
   const rate = 16_000, n = Math.floor(seconds * rate), b = new DataView(new ArrayBuffer(44 + n * 2))
   const text = (at: number, s: string) => [...s].forEach((c, i) => b.setUint8(at + i, c.charCodeAt(0)))
@@ -77,13 +88,15 @@ export function standin(port = 0, speed = Number(process.env.SPEED ?? 1)) {
       if (pathname === '/mode') { mode = await req.text(); return new Response(mode) }
       if (pathname === '/seen') return Response.json({ seen, most })
       if (pathname === '/v1/models') return mode === 'off' ? Response.json({ error: { message: 'Loading model' } }, { status: 503 }) : Response.json({ object: 'list', data: [{ id: 'stand-in-35b' }] })
-      if (pathname === '/v1/audio/speech') { const { input, model, voice } = await req.json() as Record<string, string>; if (model !== 'speak' || voice === 'bm_fable') return new Response('no such voice', { status: 500 }); return new Response(wav(0.4 + input!.split(/\s+/).length * 0.28) as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'audio/wav' } }) }
+      if (pathname === '/v1/audio/speech') { return speech(await req.json() as Speech) }
       if (pathname === '/v1/images/generations') { if ((await req.json() as { model: string }).model !== 'picture') return new Response('no such model', { status: 500 }); await Bun.sleep(400); return Response.json({ data: [{ b64_json: Buffer.from(png(896, 512, seen.length * 31)).toString('base64') }] }) }
       if (pathname !== '/v1/chat/completions') return new Response('no', { status: 404 })
       if (mode === 'off') return Response.json({ error: { message: 'Loading model' } }, { status: 503 })
       const body = await req.json() as { messages: { content: string }[]; response_format?: { json_schema?: { schema?: never } } }
       const system = body.messages[0]!.content, user = body.messages[1]!.content, schema = body.response_format?.json_schema?.schema ?? {}
       seen.push({ system, user, schema })
+      const waits = mode.startsWith('wait:') ? mode.slice(5).split(',').map(Number) : [], wait = waits.length > 1 ? waits.shift()! : waits[0]
+      if (waits.length) mode = `wait:${waits.join()}`
       if (mode === 'nonsense' && Math.random() < 0.1) return new Response('Internal Server Error', { status: 500 })
       const text = mode === 'nonsense' ? pick(RUBBISH)() : answer(user, schema)
       most = Math.max(most, ++busy)
@@ -93,7 +106,7 @@ export function standin(port = 0, speed = Number(process.env.SPEED ?? 1)) {
           const send = (s: string) => { if (!gone) try { c.enqueue(new TextEncoder().encode(s)) } catch { gone = true } }
           send(': waiting\n\n')
           if (mode === 'hang') { while (!gone) { await Bun.sleep(500); send(': still here\n\n') } }
-          await Bun.sleep((mode === 'slow' ? 4000 : 500) / speed)
+          await Bun.sleep(wait ?? (mode === 'slow' ? 4000 : mode === 'busy' ? 18_000 : 500) / speed)
           if (mode === 'stall') { send(`data: ${JSON.stringify({ choices: [{ delta: { content: '{"narration": "You go at it sideways. And then' } }] })}\n\n`); while (!gone) { await Bun.sleep(200); send(': still here\n\n') } }
           if (mode === 'endless') { send(`data: ${JSON.stringify({ choices: [{ delta: { content: '{"narration": "You go at it sideways. ' } }] })}\n\n`); while (!gone) { await Bun.sleep(1); send(`data: ${JSON.stringify({ choices: [{ delta: { content: 'and on and on '.repeat(40) } }] })}\n\n`) } }
           for (const part of text.match(/[\s\S]{1,7}/g) ?? []) { if (gone) break; send(`data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`); await Bun.sleep((mode === 'slow' ? 250 : mode === 'nonsense' ? 1 : 30) / speed) }

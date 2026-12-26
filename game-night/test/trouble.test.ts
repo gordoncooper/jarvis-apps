@@ -2,6 +2,7 @@
 // wrong moment. Each of these once stopped a game, or cost somebody something they hadn't spent.
 import { describe, expect, test } from 'bun:test'
 import { PACE, type Engine } from '../src/game/engine'
+import { asThing } from '../src/game/text'
 import type { Tone } from '../src/game/types'
 import { phoneView, tableView } from '../src/game/views'
 import { company, EASY, play } from './players'
@@ -105,6 +106,46 @@ describe('a phone that goes dark', () => {
     expect(phoneView(t.g, 'p1')!.can.hurry).toBe(true)
     act(t.g, 'p1', { do: 'without' })
     expect(vote(t.g)).toBe(false)
+  })
+})
+
+describe('the light at the end', () => {
+  const confessing = (g: Engine) => g.stage?.at === 'confessing'
+  test('when whoever it’s on has gone, somebody else moves it along', () => {
+    const t = at(confessing), pid = (t.g.stage as { pid: string }).pid, other = t.g.cast.find(p => p.id !== pid)!
+    expect(phoneView(t.g, other.id)!.can.pass).toBe(false)
+    t.g.presence(pid, false)
+    wait(t, PACE.away / 2 + 400)
+    expect([phoneView(t.g, other.id)!.can.pass, phoneView(t.g, pid)!.can.pass]).toEqual([true, false])
+    act(t.g, other.id, { do: 'pass' })
+    expect(t.g.e.confessed[pid]).toBe('kept')
+    expect((t.g.stage as { pid?: string }).pid).not.toBe(pid)
+  })
+  test('and when they’ve told everybody but not their phone', () => {
+    const t = at(confessing), pid = (t.g.stage as { pid: string }).pid, other = t.g.cast.find(p => p.id !== pid)!
+    act(t.g, pid, { do: 'confess', tell: true })
+    act(t.g, other.id, { do: 'pass' })
+    expect((t.g.stage as { pid: string }).pid).toBe(pid)
+    wait(t, PACE.slow + 400)
+    act(t.g, other.id, { do: 'pass' })
+    expect(t.g.e.confessed[pid]).toBe('told')
+  })
+})
+
+describe('what people type', () => {
+  const asked = (g: Engine) => g.stage?.at === 'choosing' && g.stage.kind === 'ask'
+  test('an answer with nothing in it is asked for again, and nobody is told it’ll do', () => {
+    const t = at(asked, { names: ['Sam'] }), k = Object.keys((t.g.stage as any).questions)[0]!
+    expect(act(t.g, 'p1', { do: 'answer', answers: { [k]: ' ... ' } })).toMatch(/in words/)
+    expect(phoneView(t.g, 'p1')!.prompt!.answered).toBe(false)
+    expect(act(t.g, 'p1', { do: 'answer', answers: { [k]: '🐐' } })).toBeUndefined()
+    expect(asked(t.g) && t.g.waitingFor().length).toBeFalsy()
+  })
+  test('a keyboard’s capital doesn’t end up in the middle of a sentence', () => {
+    for (const [said, kept] of [['A dead badger', 'a dead badger'], ['Somebody’s uncle', 'somebody’s uncle'], ['Brenda', 'Brenda'], ['Her Majesty', 'her Majesty'], ['Anna’s hat', 'Anna’s hat'], ['Two geese', 'two geese'], ['Thebes', 'Thebes'], ['a hat', 'a hat']]) expect(asThing(said!)).toBe(kept!)
+    const t = at(g => asked(g) && 'trunk' in (g.stage as any).questions), p = t.g.cast.find(q => (t.g.stage as any).to[q.id].includes('trunk'))!, own = (t.g.stage as any).to[p.id] as string[]
+    act(t.g, p.id, { do: 'answer', answers: Object.fromEntries(own.map(k => [k, 'The Wet Hat'])) })
+    expect((t.g.stage as any).answers[p.id]).toEqual(Object.fromEntries(own.map(k => [k, k === 'trunk' ? 'the Wet Hat' : 'The Wet Hat'])))
   })
 })
 

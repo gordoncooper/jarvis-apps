@@ -295,6 +295,7 @@ const adventure: Adventure = {
           ],
           ask: 'A storm. A woman alone in a lighthouse. A knock at the door. Who was it?',
           as: 'guess',
+          writing: 'thing',
           hint: 'the man about the rent',
           fallback: ['the man about the rent', 'her mother with the good umbrella', 'a very lost postman', 'the twin nobody had mentioned', 'a choir', 'somebody who wanted the other lighthouse'],
           after: [
@@ -338,7 +339,7 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Olive watches you do it from start to finish. “Well,” she says, “there’s nothing in the rules about that either way.” She lets you off, and gives you a sweet for thinking of it.', do: ['gain sweets'] },
+            yes: { say: 'Olive watches you do it from start to finish. “Well,” she says, “there’s nothing in the rules about that either way.” She lets you off, and gives you a sweet for thinking of it.', still: '“Well,” says Olive, “there’s nothing in the rules about that either way.” She lets you off, and gives you a sweet for thinking of it.', do: ['gain sweets'] },
             but: { say: 'It’s going very well until the seat folds itself up, with some of you still in it. Seats here have been shut a long time, and they’ve got used to it.', do: ['heart -1'] },
             wrong: { say: 'The torch comes round and stops on you. So eight hundred people turn to see what you’re doing, and now you have to go on doing it. A footlight goes out before you’re allowed to stop.', do: ['clock +1'] },
           },
@@ -483,9 +484,9 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Mr Wray’s other eyebrow goes up to join the first one. He looks for the right word, and can’t find it, and shuts the notebook. “I shall have to think,” he says. You gather this is rare.', do: ['flag wray', 'encore +1'] },
-            but: { say: 'He gives it one tick. Then he looks at the tick for so long that a footlight goes out. But he lets it stand.', do: ['flag wray', 'clock +1'] },
-            wrong: { say: '“Ah,” says Mr Wray, and writes that down. He doesn’t write anything else. It’s only a small “ah”, but you’re still thinking about it an hour later.', do: ['flag wray_cross', 'next harder'] },
+            yes: { say: 'Mr Wray’s other eyebrow goes up to join the first one. He looks for the right word, and can’t find it, and shuts the notebook. “I shall have to think,” he says. You gather this is rare.', still: 'Mr Wray looks for the right word, and can’t find it, and shuts the notebook. “I shall have to think,” he says. You gather this is rare.', do: ['flag wray', 'encore +1'] },
+            but: { say: 'He gives it one tick. Then he looks at the tick for so long that a footlight goes out. But he lets it stand.', still: 'Mr Wray gives it one tick. He looks at the tick for a long time. But he lets it stand.', do: ['flag wray', 'clock +1'] },
+            wrong: { say: '“Ah,” says Mr Wray, and writes that down. He doesn’t write anything else. It’s only a small “ah”, but you’re still thinking about it an hour later.', still: '“Ah,” says Mr Wray, and writes that down. He doesn’t write anything else.', do: ['flag wray_cross', 'next harder'] },
           },
         },
         {
@@ -614,7 +615,7 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Both ends of the bar stop what they’re doing to watch. “I’ll say this for them,” says the Husband party. “I was about to say that,” says the Smuggler party. It’s the first conversation they’ve had in years.', do: ['flag peace'] },
+            yes: { say: 'Both ends of the bar stop what they’re doing to watch. “I’ll say this for them,” says the Husband party. “I was about to say that,” says the Smuggler party. It’s the first conversation they’ve had in years.', still: '“I’ll say this for them,” says the Husband party. “I was about to say that,” says the Smuggler party. It’s the first conversation they’ve had in years.', do: ['flag peace'] },
             but: { say: 'One end of the bar is all for it. So the other end is against it, and has to be told why, and a footlight goes out before everybody has finished having the last word.', do: ['clock +1'] },
             wrong: { say: 'Everybody at the bar steps back to give you room. You step back too. There were stairs there. They’re good stairs, marble, and there are eleven of them.', do: ['heart -1'] },
           },
@@ -653,9 +654,9 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: ['Kit thinks about it as a boy, and then he thinks about it as a man of forty-six. It seems to be all right with both of them.', KIT_TELLS], do: ['flag kit_told'] },
-            but: { say: ['It’s nearly enough, says Kit, but he’d like to see it again. He’d like to see it four times. A footlight goes out. Then he pays up.', KIT_TELLS], do: ['flag kit_told', 'clock +1'] },
-            wrong: { say: 'Kit says no thank you. He goes back to his bucket, and knocks twice on the air. “Act Three, Miss Fontaine,” he says. Then he looks at his own wrist, as if somebody had hold of it. When you go to leave, you find out about your laces.', do: ['heart -1'] },
+            yes: { say: ['Kit thinks about it as a boy, and then he thinks about it as a man of forty-six. It seems to be all right with both of them.', KIT_TELLS], still: KIT_TELLS, do: ['flag kit_told'] },
+            but: { say: ['It’s nearly enough, says Kit, but he’d like to see it again. He’d like to see it four times. A footlight goes out. Then he pays up.', KIT_TELLS], still: KIT_TELLS, do: ['flag kit_told', 'clock +1'] },
+            wrong: { say: 'Kit says no thank you. He goes back to his bucket, and knocks twice on the air. “Act Three, Miss Fontaine,” he says. Then he looks at his own wrist, as if somebody had hold of it. When you go to leave, you find out about your laces.', still: 'Kit says no thank you, and goes back to his bucket.', do: ['heart -1'] },
           },
         },
         {
@@ -690,9 +691,9 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: ['{goat} is so surprised that it stops chewing. That’s all you need. You get two pages back, one and nine, and most of a corner of ten.', ...PAGE_NINE], do: ['flag pages', 'gain pages'] },
-            but: { say: ['It half works. {goat} gives you back the half that didn’t taste of anything, which is page one and page nine. Then it walks across your foot.', ...PAGE_NINE], do: ['flag pages', 'gain pages', 'heart -1'] },
-            wrong: { say: '{goat} watches you with interest, all the way through, like somebody at a play. Somebody at a play, with something to eat. When you’ve finished, so has {goat}.', do: ['next harder'] },
+            yes: { say: ['{goat} is so surprised that it stops chewing. That’s all you need. You get two pages back, one and nine, and most of a corner of ten.', ...PAGE_NINE], still: ['You get two pages back, one and nine.', ...PAGE_NINE], do: ['flag pages', 'gain pages'] },
+            but: { say: ['It half works. {goat} gives you back the half that didn’t taste of anything, which is page one and page nine. Then it walks across your foot.', ...PAGE_NINE], still: ['You get two pages back, one and nine.', ...PAGE_NINE], do: ['flag pages', 'gain pages', 'heart -1'] },
+            wrong: { say: '{goat} watches you with interest, all the way through, like somebody at a play. Somebody at a play, with something to eat. When you’ve finished, so has {goat}.', still: 'And by the time you’ve finished, so has {goat}.', do: ['next harder'] },
           },
         },
         {
@@ -708,6 +709,7 @@ const adventure: Adventure = {
           ],
           ask: 'Write one line that would make an eel merchant cry.',
           as: 'line',
+          writing: 'saying',
           hint: 'I kept your chair',
           fallback: ['I kept your chair', 'they were never just eels to me', 'I left the lamp lit, in case', 'your hat’s still on the hook', 'I only ever wanted somebody to carry the bucket', 'you never said you could swim'],
           hidden: true,
@@ -773,8 +775,8 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'The humming stops. “Is that my call?” says a woman’s voice. There’s a pause, and it’s hard to know what to put in it. “No?” says the voice. “Never mind. I’m quite ready.”', do: ['flag heard'] },
-            but: { say: 'The humming stops. “Is that my call?” says a woman’s voice. You’d answer, but Mr Pardoe has come up behind you, and is shaking his head, and goes on shaking it until a footlight goes out.', do: ['flag heard', 'clock +1'] },
+            yes: { say: 'The humming stops. “Is that my call?” says a woman’s voice. There’s a pause, and it’s hard to know what to put in it. “No?” says the voice. “Never mind. I’m quite ready.”', still: 'The humming stops. “Is that my call?” says a woman’s voice, from behind the door. “No? Never mind. I’m quite ready.”', do: ['flag heard'] },
+            but: { say: 'The humming stops. “Is that my call?” says a woman’s voice. You’d answer, but Mr Pardoe has come up behind you, and is shaking his head, and goes on shaking it until a footlight goes out.', still: 'The humming stops. “Is that my call?” says a woman’s voice, from behind the door. “No? Never mind. I’m quite ready.”', do: ['flag heard', 'clock +1'] },
             wrong: { say: 'The humming stops. So do you, because Mr Pardoe has got you by the collar. He’s seventy-one, and he’s been hauling ropes since he was twelve. It’s like being picked up by a gate.', do: ['heart -1', 'next harder'] },
           },
         },
@@ -883,9 +885,9 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Mr Pardoe has been getting ready for an argument. He hasn’t got anything ready for that. He looks at you, and he looks at the mallet. “Well,” he says, “you’ll want somebody on the ropes,” and he goes and stands by them.', do: ['flag pardoe'] },
-            but: { say: 'It’s a near thing. He gets as far as saying no. Then the humming starts up again behind him, and he loses his place. “Five minutes,” he says. It takes him ten, and it takes a footlight. But he puts down the mallet.', do: ['flag pardoe', 'clock +1'] },
-            wrong: { say: 'Mr Pardoe waits politely until you’ve finished. “Thank you,” he says. “We’ll let you know.” You’ve heard that at the end of every audition you’ve ever done. He puts the mallet down, and turns his back, and leaves you to it.', do: ['next harder'] },
+            yes: { say: 'Mr Pardoe has been getting ready for an argument. He hasn’t got anything ready for that. He looks at you, and he looks at the mallet. “Well,” he says, “you’ll want somebody on the ropes,” and he goes and stands by them.', still: '“Well,” says Mr Pardoe, “you’ll want somebody on the ropes.” He puts down the mallet, and goes and stands by them.', do: ['flag pardoe'] },
+            but: { say: 'It’s a near thing. He gets as far as saying no. Then the humming starts up again behind him, and he loses his place. “Five minutes,” he says. It takes him ten, and it takes a footlight. But he puts down the mallet.', still: '“Five minutes,” says Mr Pardoe. It takes him ten. But he puts down the mallet, and goes and stands by the ropes.', do: ['flag pardoe', 'clock +1'] },
+            wrong: { say: 'Mr Pardoe waits politely until you’ve finished. “Thank you,” he says. “We’ll let you know.” You’ve heard that at the end of every audition you’ve ever done. He puts the mallet down, and turns his back, and leaves you to it.', still: 'Mr Pardoe puts the mallet down, and turns his back, and leaves you to it.', do: ['next harder'] },
           },
         },
         {
@@ -1013,8 +1015,8 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'The husband and the smuggler both turn round to look. Then they look at each other. “After you,” says the smuggler. They go off together, and the others go after them, and the rock is empty again.' },
-            but: { say: 'It clears the rock. They all go off. Then they all come back on, because they’ve left their hats, and a footlight goes out somewhere round the fourth hat.', do: ['clock +1'] },
+            yes: { say: 'The husband and the smuggler both turn round to look. Then they look at each other. “After you,” says the smuggler. They go off together, and the others go after them, and the rock is empty again.', still: '“After you,” says the smuggler to the husband. They go off together, and the others go after them, and the rock is empty again.' },
+            but: { say: 'It clears the rock. They all go off. Then they all come back on, because they’ve left their hats, and a footlight goes out somewhere round the fourth hat.', still: 'They all go off, in the end. Then they all come back on, because they’ve left their hats.', do: ['clock +1'] },
             wrong: { say: 'It’s a small rock, and there’s a crowd on it. Somebody says, “Mind your backs.” Everybody minds their backs but you. You land in the sea, and Row F puts you back.', do: ['heart -1'] },
           },
         },
@@ -1053,8 +1055,8 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Alf listens right to the end. “That’ll do,” he shouts. “That’s all I wanted. Somebody to take an interest.” He sits down, and after a bit you notice that the smell has gone.', do: ['flag pan_done'] },
-            but: { say: 'It settles him. He sits down. Then he stands up again to say thank you, and Row N has to ask him to sit down, and he has to say sorry to Row N. It’s all very civil, and it costs a footlight.', do: ['flag pan_done', 'clock +1'] },
+            yes: { say: 'Alf listens right to the end. “That’ll do,” he shouts. “That’s all I wanted. Somebody to take an interest.” He sits down, and after a bit you notice that the smell has gone.', still: '“That’ll do,” shouts Alf. “That’s all I wanted. Somebody to take an interest.” He sits down, and after a bit you notice that the smell has gone.', do: ['flag pan_done'] },
+            but: { say: 'It settles him. He sits down. Then he stands up again to say thank you, and Row N has to ask him to sit down, and he has to say sorry to Row N. It’s all very civil, and it costs a footlight.', still: 'It settles Alf. He sits down. Then he stands up again to say thank you, and Row N has to ask him to sit down.', do: ['flag pan_done', 'clock +1'] },
             wrong: { say: 'Alf says not to trouble, he’ll go himself, and he sets off by the shortest way. The shortest way is through you. Row M fetches him back. He comes back by the same way.', do: ['heart -1'] },
           },
         },

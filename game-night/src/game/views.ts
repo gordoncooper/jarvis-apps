@@ -4,7 +4,7 @@
 import type { Engine } from './engine'
 import { ROLE_CARDS, ruleCard, TONES } from './rules'
 import type { Card, Mark, Player, Prop } from './state'
-import type { Adventure, Face, Role, Way } from './types'
+import type { Adventure, Face, Role, Way, Writing } from './types'
 
 export interface Shelf { id: string; title: string; tagline: string; about: string; played: boolean }
 export interface Seat { id: string; name: string; role: Role; roleName: string; hearts: number; encores: number; out: boolean; gone: boolean; here: boolean; legends: string[]; lit: boolean; done?: boolean }
@@ -133,7 +133,7 @@ export interface PhoneView {
     /** Dice more or fewer, after what just happened. They're counted already. */
     next?: number
     thinking?: boolean
-    questions?: { as: string; ask: string; hint: string }[]
+    questions?: { as: string; ask: string; hint: string; writing: Writing }[]
     chosen?: number
     answered?: boolean
     waiting: string[]
@@ -180,7 +180,7 @@ export function phoneView(g: Engine, pid: string): PhoneView | undefined {
     can: { pass: false, hurry: false },
   }
   if (!e || !s) return v
-  v.can = { pass: g.canPass() || ((s.at === 'choosing' && s.kind === 'spot' && !s.judging && s.pid === pid) && g.pool([pid]).some(q => q.here)), hurry: g.canHurry() }
+  v.can = { pass: (g.canPass() && !(s.at === 'confessing' && s.pid === pid)) || ((s.at === 'choosing' && s.kind === 'spot' && !s.judging && s.pid === pid) && g.pool([pid]).some(q => q.here)), hurry: g.canHurry() }
   if (s.at === 'telling') {
     v.last = s.lines.slice(0, s.heard + 1).map(l => l.text).slice(-3).join(' ')
     v.telling = { id: s.id, skipped: s.skips.includes(pid) }

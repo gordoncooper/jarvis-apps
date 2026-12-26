@@ -2,7 +2,7 @@
 // `bun test/check.ts <id>` after every change.
 import { flagsIn, holds } from './cond'
 import { allSays, fill } from './text'
-import type { Adventure, Beat, Choice, Do, Outcome, Role, Say } from './types'
+import type { Adventure, Beat, Choice, Do, Outcome, Own, Role, Say } from './types'
 
 export const ROLES: Role[] = ['lead', 'stagehand', 'understudy', 'conjuror', 'musician', 'wardrobe']
 export const EFFECT = /^((all )?(heart|encore) [+-][1-3]|clock [+-][1-3]|(un)?flag [a-z]\w*|next (harder|easier)|gain [a-z]\w*|lose (prop|[a-z]\w*)|name least [a-z]\w*)$/
@@ -67,6 +67,12 @@ export function checkAdventure(a: Adventure): string[] {
       for (const w of b.whispers ?? []) { says.push([`${at} whisper`, w.say]); if (w.if) conds.push([`${at} whisper`, w.if]) }
       for (const w of b.whisperEach ?? []) says.push([`${at} whisper`, w])
       for (const o of outcomes(b)) { saying(at, o.say); doing(at, o.do) }
+      doing(at, b.tells?.map(f => `flag ${f}`))
+      if (b.kind === 'spot' && b.own) for (const o of Object.values(b.own) as Own[]) {
+        saying(at, o.still)
+        const story = (o.do ?? []).some(d => /^(un)?flag |^(gain|lose|name) /.test(d))
+        if (story && !o.still) bad.push(`${at}: an own idea that changes the story needs a \`still\``)
+      }
       if ('ask' in b) { says.push([`${at} ask`, b.ask]); if (b.ask.length > 110) bad.push(`${at}: the question is ${b.ask.length} letters, 110 at most`) }
       if (b.kind === 'ask') { vars.add(b.as); saying(at, b.after); doing(at, b.do); if (b.fallback.length < 3) bad.push(`${at}: at least 3 fallbacks`) }
       if (b.kind === 'tell') doing(at, b.do)
@@ -120,8 +126,8 @@ export function checkAdventure(a: Adventure): string[] {
     if (words > 130) bad.push(`${b.id}: ${words} words before anybody may do anything; 130 at most`)
     for (const o of outcomes(b)) for (const s of allSays(o.say)) if (s.split(/\s+/).length > 70) bad.push(`${b.id}: an outcome paragraph of ${s.split(/\s+/).length} words; 70 at most`)
     for (const g of a.guards) {
-      const out = beats.findIndex(x => [...outcomes(x).flatMap(o => o.do ?? []), ...('do' in x ? x.do ?? [] : [])].includes(`flag ${g.until}`))
-      if (beats.indexOf(b) > out) continue
+      const out = beats.findIndex(x => [...outcomes(x).flatMap(o => o.do ?? []), ...(x.tells ?? []).map(f => `flag ${f}`), ...('do' in x ? x.do ?? [] : [])].includes(`flag ${g.until}`))
+      if (beats.indexOf(b) > out || b.tells?.includes(g.until)) continue
       for (const w of g.words) if (new RegExp(`\\b${w}\\b`, 'i').test(b.gist)) bad.push(`${b.id}: the gist says "${w}", which is kept from the storyteller until ${g.until}`)
     }
   }

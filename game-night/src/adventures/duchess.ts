@@ -148,7 +148,10 @@ const adventure: Adventure = {
 
   guards: [
     { until: 'unmasked', words: ['midwife', 'ferryman', 'mourner', 'undertaker', 'funeral', 'bootmaker'] },
-    { until: 'ring', words: ['Philippa', 'real Duchess', 'true Duchess', 'signet', 'in disguise'] },
+    { until: 'ring', words: [
+      'Philippa', '(real|true|actual) Duchess', 'signet', 'in disguise', '(no|not|isn’t|never)( really| just)?( an?y?)?( scullery| kitchen)? maid',
+      '(Tib|maid)(’s| is| was)( really| actually| truly)?( the| a| our| your)? (duchess|noble\\w*|lady|Her Grace)',
+    ] },
   ],
 
   secrets: {
@@ -240,6 +243,7 @@ const adventure: Adventure = {
           ],
           ask: 'Invent a post for the household. Her Grace’s Keeper of…',
           as: 'posts',
+          writing: 'thing',
           hint: 'the Other Wig',
           fallback: ['the Other Wig', 'the Upstairs Cheese', 'the Ducal Slippers', 'the Key to Nothing', 'the Visiting Geese', 'the Emergency Hat'],
           gist: 'The yard, still. Everybody who isn’t the Duchess is being given a grand and pointless post in her household.',
@@ -293,9 +297,9 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Whatever that was, it ends at the bottom of the stairs, the right way up. The three guests look at one another. Then they all bow, in case that was the end of it.' },
-            but: { say: 'Most of you gets to the bottom at once. The rest comes down a moment later, and the Baron hands it back to you with his condolences.', do: ['heart -1'] },
-            wrong: { say: 'Nobody will ever be able to say how it went wrong, because the General had her hand over everybody’s eyes. You’re at the bottom of the stairs. That was the main thing.', do: ['heart -1', 'next harder'] },
+            yes: { say: 'Whatever that was, it ends at the bottom of the stairs, the right way up. The three guests look at one another. Then they all bow, in case that was the end of it.', still: 'And then you’re at the bottom of the stairs, the right way up. The three guests look at one another, and they all bow.' },
+            but: { say: 'Most of you gets to the bottom at once. The rest comes down a moment later, and the Baron hands it back to you with his condolences.', still: 'And then you’re at the bottom of the stairs, which was the main thing.', do: ['heart -1'] },
+            wrong: { say: 'Nobody will ever be able to say how it went wrong, because the General had her hand over everybody’s eyes. You’re at the bottom of the stairs. That was the main thing.', still: 'And then you’re at the bottom of the stairs, which was the main thing.', do: ['heart -1', 'next harder'] },
           },
         },
         {
@@ -340,9 +344,9 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Nobody’s looking at the soup any more. Nobody could be. Mr Pellow has let go of Tib’s collar, and she watches you all the way back to your chair.', do: ['flag covered'] },
-            but: { say: 'Tib gets her collar back. You get most of the soup. It’s a good soup, as far as you can tell from the inside.', do: ['flag covered', 'heart -1'] },
-            wrong: { say: 'For a moment it looks as if it might work. Then it’s over, and there’s soup on the ceiling, and Mr Pellow is sending Tib below without her supper. She looks back once.', do: ['flag sent_down', 'heart -1'] },
+            yes: { say: 'Nobody’s looking at the soup any more. Nobody could be. Mr Pellow has let go of Tib’s collar, and she watches you all the way back to your chair.', still: 'By then nobody’s looking at the soup. Mr Pellow has let go of Tib’s collar, and she watches you all the way back to your chair.', do: ['flag covered'] },
+            but: { say: 'Tib gets her collar back. You get most of the soup. It’s a good soup, as far as you can tell from the inside.', still: 'Tib gets her collar back. She watches you all the way back to your chair.', do: ['flag covered', 'heart -1'] },
+            wrong: { say: 'For a moment it looks as if it might work. Then it’s over, and there’s soup on the ceiling, and Mr Pellow is sending Tib below without her supper. She looks back once.', still: 'Mr Pellow sends Tib below without her supper. She looks back once.', do: ['flag sent_down', 'heart -1'] },
           },
         },
         {
@@ -384,9 +388,9 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'All three of them do exactly what you did, in the same order, down to the last little bit with the elbow. It’s etiquette now. It’ll be etiquette until midnight.' },
-            but: { say: 'All three of them copy you, faithfully, including the part that hurt.', do: ['heart -1'] },
-            wrong: { say: 'All three of them try to copy you, at the same moment, in the same small space. When it’s over somebody brings in the fish, to change the subject.', do: ['clock +1'] },
+            yes: { say: 'All three of them do exactly what you did, in the same order, down to the last little bit with the elbow. It’s etiquette now. It’ll be etiquette until midnight.', still: 'All three of the guests do exactly what you did, in the same order. It’s etiquette now.' },
+            but: { say: 'All three of them copy you, faithfully, including the part that hurt.', still: 'All three of the guests copy you, faithfully, including the part that hurt.', do: ['heart -1'] },
+            wrong: { say: 'All three of them try to copy you, at the same moment, in the same small space. When it’s over somebody brings in the fish, to change the subject.', still: 'All three of the guests try to copy you, at the same moment, in the same small space.', do: ['clock +1'] },
           },
         },
         {
@@ -429,7 +433,7 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: '“That’s just how I remember it,” says the General, very quickly. She looks like somebody who’s got to the other end of a plank.', do: ['flag grist'] },
+            yes: { say: '“That’s just how I remember it,” says the General, very quickly. She looks like somebody who’s got to the other end of a plank.', still: '“That’s just how I remember it,” says the General, very quickly. She looks like somebody who’s got to the other end of a plank.', do: ['flag grist'] },
             but: { say: '“Yes,” says the General. “Exactly.” Then she remembers something back, and it’s twice as long, and in the end somebody brings in the next course to make it stop.', do: ['clock +1'] },
             wrong: { say: 'If there’s a right thing to say about the lake, it wasn’t that. The General goes red. The Archduke goes white. The Baron, who wasn’t listening, goes to get his hat.', do: ['next harder'] },
           },
@@ -617,8 +621,8 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'The General watches the whole of it with her head on one side. “You’ll do,” she says, and she turns Noakes out of the good chair and puts you in it.', do: ['flag grist'] },
-            but: { say: 'The General lets you finish. “And breathe out,” she says. You do. You hadn’t, it turns out, since the soup. She now knows a good deal more about you than you do about her.', do: ['flag grist', 'next harder'] },
+            yes: { say: 'The General watches the whole of it with her head on one side. “You’ll do,” she says, and she turns Noakes out of the good chair and puts you in it.', still: '“You’ll do,” says the General, and she turns Noakes out of the good chair and puts you in it.', do: ['flag grist'] },
+            but: { say: 'The General lets you finish. “And breathe out,” she says. You do. You hadn’t, it turns out, since the soup. She now knows a good deal more about you than you do about her.', still: '“You’ll do,” says the General. She now knows a good deal more about you than you do about her.', do: ['flag grist', 'next harder'] },
             wrong: { say: 'It ends with you flat on the hearthrug, with your feet on a chair and a cold cloth on your head. The General is timing something on her watch. You never got to ask.', do: ['heart -1'] },
           },
         },
@@ -661,8 +665,8 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'The Baron stops in the middle of a sob, with his mouth open. He looks almost well. “How kind,” he says. “It’s generally me who does that sort of thing for them.”', do: ['flag baron'] },
-            but: { say: 'It stops him. Then it starts everybody else. You go round the table with a napkin, and by the end of it you’re the one who needs wringing out.', do: ['flag baron', 'heart -1'] },
+            yes: { say: 'The Baron stops in the middle of a sob, with his mouth open. He looks almost well. “How kind,” he says. “It’s generally me who does that sort of thing for them.”', still: '“How kind,” says the Baron, who has stopped weeping. “It’s generally me who does that sort of thing for them.”', do: ['flag baron'] },
+            but: { say: 'It stops him. Then it starts everybody else. You go round the table with a napkin, and by the end of it you’re the one who needs wringing out.', still: 'The Baron stops weeping. “How kind,” he says. Then everybody else starts.', do: ['flag baron', 'heart -1'] },
             wrong: { say: 'The Baron is so moved that he falls on your neck. He’s a big man, and he has been eating everything since seven. It’s some time before you’re found.', do: ['heart -1'] },
           },
         },
@@ -706,8 +710,8 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'The Archduke thinks about that for a while, with his knees bent. “I’ll tell you what,” he says. “If it ever comes to swimming, stay behind me.” He means it as a great honour.', do: ['flag joss'] },
-            but: { say: 'He answers you very fully, and with diagrams. It’s only when they send up the next course that you see he’s told you all about the river and nothing about Yon.', do: ['flag joss', 'clock +1'] },
+            yes: { say: 'The Archduke thinks about that for a while, with his knees bent. “I’ll tell you what,” he says. “If it ever comes to swimming, stay behind me.” He means it as a great honour.', still: '“I’ll tell you what,” says the Archduke. “If it ever comes to swimming, stay behind me.” He means it as a great honour.', do: ['flag joss'] },
+            but: { say: 'He answers you very fully, and with diagrams. It’s only when they send up the next course that you see he’s told you all about the river and nothing about Yon.', still: '“I’ll tell you what,” says the Archduke. “If it ever comes to swimming, stay behind me.” It’s all you get out of him about Yon.', do: ['flag joss', 'clock +1'] },
             wrong: { say: 'The Archduke goes pink, and then he goes to find his hat. You’re left alone in the window, in front of two armies, with your mouth open. Somebody down there cheers.', do: ['next harder'] },
           },
         },
@@ -722,6 +726,7 @@ const adventure: Adventure = {
           ],
           ask: 'Hither and Yon shall both give up ______, and never speak of it again.',
           as: 'clauses',
+          writing: 'thing',
           hidden: true,
           hint: 'shouting across the river on Sundays',
           fallback: ['shouting across the river on Sundays', 'the third verse of both anthems', 'Thursdays', 'calling it soup when it’s gravy', 'the drum', 'hats with a point on them'],
@@ -774,8 +779,8 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Noakes looks at the ceiling the whole time, as hard as he can. You come away with the one boot under your arm. “I never saw that,” says Noakes. “If I had, I’d have announced it.”', do: ['flag noakes', 'gain boot'] },
-            but: { say: 'It works, more or less. Part of your sleeve is shut in Mr Pellow’s drawer, and part of Mr Pellow’s string is in your pocket. He’ll know. He’ll have counted it.', do: ['gain boot', 'next harder'] },
+            yes: { say: 'Noakes looks at the ceiling the whole time, as hard as he can. You come away with the one boot under your arm. “I never saw that,” says Noakes. “If I had, I’d have announced it.”', still: 'You come away with one boot under your arm. “I never saw that,” says Noakes. “If I had, I’d have announced it.”', do: ['flag noakes', 'gain boot'] },
+            but: { say: 'It works, more or less. Part of your sleeve is shut in Mr Pellow’s drawer, and part of Mr Pellow’s string is in your pocket. He’ll know. He’ll have counted it.', still: 'You come away with one boot under your arm, and part of Mr Pellow’s string. He’ll know. He’ll have counted it.', do: ['gain boot', 'next harder'] },
             wrong: { say: 'Mr Pellow’s office isn’t used to that sort of thing. All six kinds of string come down on you at once. By the time you’ve got out of them they’ve started the next course.', do: ['clock +1'] },
           },
         },
@@ -817,8 +822,8 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Tib listens to all of it with her chin on the mop. She doesn’t say if it was the right answer. She does move the bucket, so there’s room to sit down.', do: ['flag would'] },
-            but: { say: 'Tib thinks about it for so long that they have to ring twice for the next course. “Baybe,” she says. She sneezes, and goes to get it.', do: ['flag would', 'clock +1'] },
+            yes: { say: 'Tib listens to all of it with her chin on the mop. She doesn’t say if it was the right answer. She does move the bucket, so there’s room to sit down.', still: 'Tib doesn’t say if it was the right answer. She does move the bucket, so there’s room to sit down.', do: ['flag would'] },
+            but: { say: 'Tib thinks about it for so long that they have to ring twice for the next course. “Baybe,” she says. She sneezes, and goes to get it.', still: 'Tib thinks about it for a long time. “Baybe,” she says. She sneezes, and goes to get it.', do: ['flag would', 'clock +1'] },
             wrong: { say: '“Right,” says Tib, and she starts on the stairs again with the mop. You have to lift your feet. It’s possible that you’ve just failed something.', do: ['next harder'] },
           },
         },
@@ -928,9 +933,9 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'The midwife looks at you for a while. “That’ll do,” she says, and pushes the bread across. The mourner moves up. It’s the first time all evening that anybody at this table has passed anything.', do: ['flag truth'] },
-            but: { say: '“I see,” says the ferryman, who doesn’t. You have to go round again from the beginning, slower, with the salt and pepper as you. They bring in the next course before you’ve got to the goat.', do: ['flag truth', 'clock +1'] },
-            wrong: { say: 'It doesn’t come out the way you meant. The mourner takes his hat off. The midwife asks when you last ate. Nobody at the table is any wiser, but they’ve all decided to be nice about it.', do: ['heart -1'] },
+            yes: { say: 'The midwife looks at you for a while. “That’ll do,” she says, and pushes the bread across. The mourner moves up. It’s the first time all evening that anybody at this table has passed anything.', still: 'So now they know what you are, goat and all. “That’ll do,” says the midwife, and she pushes the bread across. The mourner moves up.', do: ['flag truth'] },
+            but: { say: '“I see,” says the ferryman, who doesn’t. You have to go round again from the beginning, slower, with the salt and pepper as you. They bring in the next course before you’ve got to the goat.', still: 'So now they know what you are, goat and all. “I see,” says the ferryman, who doesn’t.', do: ['flag truth', 'clock +1'] },
+            wrong: { say: 'It doesn’t come out the way you meant. The mourner takes his hat off. The midwife asks when you last ate. Nobody at the table is any wiser, but they’ve all decided to be nice about it.', still: 'Nobody at the table is any the wiser, but they’ve all decided to be nice about it.', do: ['heart -1'] },
           },
         },
         {
@@ -1083,7 +1088,7 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Sergeant Dunnock thinks it over, up there in the dark. “I’ll put that down as fair,” he says, “turning to yes.” He goes back down his ladder to wait.', do: ['flag dunnock'] },
+            yes: { say: 'Sergeant Dunnock thinks it over, up there in the dark. “I’ll put that down as fair,” he says, “turning to yes.” He goes back down his ladder to wait.', still: '“I’ll put that down as fair,” says Sergeant Dunnock, “turning to yes.” He goes back down his ladder to wait.', do: ['flag dunnock'] },
             but: { say: '“Changeable,” says Sergeant Dunnock. He stays where he is, with his chin on the sill, in case you do it again. It’s hard to get anything done with him watching.', do: ['next harder'] },
             wrong: { say: 'Sergeant Dunnock has been a soldier for twenty years and he’s never seen anything like it. He leans back for a better view. There’s no back to a ladder. “Unsettled,” he calls up, from the roses.', do: ['clock +1'] },
           },
@@ -1128,15 +1133,16 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Everybody agrees that it’s a very good use for a pip. There’s one left over at the end. Tib picks it up, looks at it for a while, and puts it away inside her collar.', do: ['flag given'] },
-            but: { say: 'It nearly works. By the time you’ve found them all again it’s the next course, and there are four. Nobody looks at {goat}. Tib puts the four away inside her collar.', do: ['flag given', 'clock +1'] },
-            wrong: { say: 'Five pips is a hard number. There’s a short, undignified time with everybody on the floor, and you come up with somebody’s elbow in your ear and one pip. Tib takes it off you.', do: ['flag given', 'heart -1'] },
+            yes: { say: 'Everybody agrees that it’s a very good use for a pip. There’s one left over at the end. Tib picks it up, looks at it for a while, and puts it away inside her collar.', still: 'Tib picks up what’s left of the pips. She looks at them for a while, and puts them away inside her collar.', do: ['flag given'] },
+            but: { say: 'It nearly works. By the time you’ve found them all again it’s the next course, and there are four. Nobody looks at {goat}. Tib puts the four away inside her collar.', still: 'There are four pips by the end of it. Tib puts them away inside her collar.', do: ['flag given', 'clock +1'] },
+            wrong: { say: 'Five pips is a hard number. There’s a short, undignified time with everybody on the floor, and you come up with somebody’s elbow in your ear and one pip. Tib takes it off you.', still: 'There’s one pip by the end of it. Tib takes it off you, and puts it away inside her collar.', do: ['flag given', 'heart -1'] },
           },
         },
         {
           id: 'ring',
           kind: 'spot',
           key: true,
+          tells: ['ring'],
           light: 'warm',
           scene: 'table',
           text: [
@@ -1155,29 +1161,29 @@ const adventure: Adventure = {
             {
               say: 'Shut the door. Nobody else needs to know',
               way: 'bold',
-              yes: { say: 'You shut the door and stand against it. “Nobody saw that,” you say. “Saw what?” says the midwife. “Who?” says the ferryman. Tib looks round at all of you. “Six days,” she says, “ad that’s the dicest thig adybody’s dode.”', do: ['flag ring', 'flag kind'] },
-              but: { say: 'You shut the door on your own thumb, and on Noakes. He’s been waiting eleven years for an announcement like this. You make him swear. It’s the hardest thing he’s ever done.', do: ['flag ring', 'flag kind', 'heart -1'] },
-              wrong: { say: 'You shut the door so hard that all forty candles go out. For a minute nobody can see who anybody is. Somebody treads on you, quite heavily, and says “Pardod.”', do: ['flag ring', 'heart -1'] },
+              yes: { say: 'You shut the door and stand against it. “Nobody saw that,” you say. “Saw what?” says the midwife. “Who?” says the ferryman. Tib looks round at all of you. “Six days,” she says, “ad that’s the dicest thig adybody’s dode.”', do: ['flag kind'] },
+              but: { say: 'You shut the door on your own thumb, and on Noakes. He’s been waiting eleven years for an announcement like this. You make him swear. It’s the hardest thing he’s ever done.', do: ['flag kind', 'heart -1'] },
+              wrong: { say: 'You shut the door so hard that all forty candles go out. For a minute nobody can see who anybody is. Somebody treads on you, quite heavily, and says “Pardod.”', do: ['heart -1'] },
             },
             {
               say: 'Ask what she found out',
               way: 'sharp',
-              yes: { say: '“That dobody looks at a baid,” says Tib. “That they’ve all got a brother od the guds. Ad the odly people id this house who wadt a peace are the wuds who were paid dot to sigd it.”', do: ['flag ring', 'flag kind'] },
-              but: { say: '“That you lot cad’t whisper,” says Tib. “I heard all of it. I heard about by dose.” She goes through it, from the soup onwards. She does all the voices. She’s rather good.', do: ['flag ring', 'flag kind', 'heart -1'] },
-              wrong: { say: '“How butch we spedd od forks,” says Tib. You laugh. She doesn’t. She looks along the table at what’s left on the plates, and she starts to clear it after all.', do: ['flag ring'] },
+              yes: { say: '“That dobody looks at a baid,” says Tib. “That they’ve all got a brother od the guds. Ad the odly people id this house who wadt a peace are the wuds who were paid dot to sigd it.”', do: ['flag kind'] },
+              but: { say: '“That you lot cad’t whisper,” says Tib. “I heard all of it. I heard about by dose.” She goes through it, from the soup onwards. She does all the voices. She’s rather good.', do: ['flag kind', 'heart -1'] },
+              wrong: { say: '“How butch we spedd od forks,” says Tib. You laugh. She doesn’t. She looks along the table at what’s left on the plates, and she starts to clear it after all.' },
             },
             {
               say: 'Get up, and give her the chair',
               way: 'warm',
-              yes: { say: 'She sits down in it the way you’d get into a cold bath. Then she takes off her apron, and holds it out. “Swap,” says the Duchess of Hither. It’s still warm. You’re nobody again.', do: ['flag ring', 'flag kind'] },
-              but: { say: 'She sits down, so everybody stands up. “Oh, dod’t,” says Tib. So everybody sits down, and she gets up to help. It’s a while before the whole table is at the same height.', do: ['flag ring', 'flag kind', 'heart -1'] },
-              wrong: { say: 'You pull the chair out for her, with a flourish, just as she decides to sit on it. The Duchess of Hither goes down among the plates. “Pardod,” she says, to the plates.', do: ['flag ring', 'heart -1'] },
+              yes: { say: 'She sits down in it the way you’d get into a cold bath. Then she takes off her apron, and holds it out. “Swap,” says the Duchess of Hither. It’s still warm. You’re nobody again.', do: ['flag kind'] },
+              but: { say: 'She sits down, so everybody stands up. “Oh, dod’t,” says Tib. So everybody sits down, and she gets up to help. It’s a while before the whole table is at the same height.', do: ['flag kind', 'heart -1'] },
+              wrong: { say: 'You pull the chair out for her, with a flourish, just as she decides to sit on it. The Duchess of Hither goes down among the plates. “Pardod,” she says, to the plates.', do: ['heart -1'] },
             },
           ],
           own: {
-            yes: { say: 'Tib hears you out. One corner of her mouth goes. “I’ve beed a duchess since I was four,” she says, “ad dobody’s ever said that to be before.”', do: ['flag ring', 'flag kind'] },
-            but: { say: 'Tib is about to answer, when she sneezes again, and so do you. You’ve got it now. The midwife says that makes two of you, and sends Noakes for mustard and a bowl of hot water.', do: ['flag ring', 'flag kind', 'heart -1'] },
-            wrong: { say: 'It isn’t what people say to a duchess, and it isn’t what they say to a maid. Tib nods politely all the way through it. She’s had a great deal of practice at that.', do: ['flag ring'] },
+            yes: { say: 'Tib hears you out. One corner of her mouth goes. “I’ve beed a duchess since I was four,” she says, “ad dobody’s ever said that to be before.”', still: 'One corner of Tib’s mouth goes. “I’ve beed a duchess since I was four,” she says, “ad dobody’s ever said that to be before.”', do: ['flag kind'] },
+            but: { say: 'Tib is about to answer, when she sneezes again, and so do you. You’ve got it now. The midwife says that makes two of you, and sends Noakes for mustard and a bowl of hot water.', still: 'Tib is about to answer, when she sneezes again, and so do you. The midwife says that makes two of you.', do: ['flag kind', 'heart -1'] },
+            wrong: { say: 'It isn’t what people say to a duchess, and it isn’t what they say to a maid. Tib nods politely all the way through it. She’s had a great deal of practice at that.' },
           },
         },
         {

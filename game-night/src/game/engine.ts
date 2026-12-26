@@ -8,7 +8,7 @@ import {
   diceFor, ENCORES, HEARTS, ROLE_CARDS, ROLES, rollBlanksAgain, seeded, stars, throwDice, tierOf, tierOfAll, TONES,
 } from './rules'
 import type { Card, Company, Deed, Evening, Job, Judged, Line, Mark, Next, Option, Player, Stage, Told } from './state'
-import { clean, lines, paragraphs, tidyAnswer, type Vars } from './text'
+import { asThing, clean, lines, paragraphs, tidyAnswer, type Vars } from './text'
 import type { Adventure, Beat, Choice, Do, Outcome, Role, Say, SpotBeat, Tier, Tone, Way } from './types'
 
 /** How long things take, in milliseconds. Tests make them short. */
@@ -251,14 +251,14 @@ export class Engine {
     const step = ++e.beat
     const who = this.cast
     if (step === 1) {
-      const { as, ask, hint } = prologue.first
-      return this.set({ at: 'choosing', kind: 'ask', questions: { [as]: { ask, hint } }, to: Object.fromEntries(who.map(p => [p.id, [as]])), answers: {} })
+      const { as, ask, hint, writing } = prologue.first
+      return this.set({ at: 'choosing', kind: 'ask', questions: { [as]: { ask, hint, writing } }, to: Object.fromEntries(who.map(p => [p.id, [as]])), answers: {} })
     }
     if (step === 2) {
       const order = ['review', 'company', 'play', 'trunk'].map(k => prologue.then.find(q => q.as === k)!)
       const to: Record<string, string[]> = Object.fromEntries(who.map(p => [p.id, []]))
       for (let i = 0; i < Math.max(order.length, who.length); i++) to[who[i % who.length]!.id]!.push(order[i % order.length]!.as)
-      return this.set({ at: 'choosing', kind: 'ask', questions: Object.fromEntries(order.map(q => [q.as, { ask: q.ask, hint: q.hint }])), to, answers: {} })
+      return this.set({ at: 'choosing', kind: 'ask', questions: Object.fromEntries(order.map(q => [q.as, { ask: q.ask, hint: q.hint, writing: q.writing }])), to, answers: {} })
     }
     this.c.named = true
     this.opening()
@@ -370,6 +370,7 @@ export class Engine {
   private open() {
     const b = this.beat()!
     this.whispers(b)
+    this.apply(b.tells?.map(f => `flag ${f}`), undefined)
     if (b.kind === 'tell') { this.e.done = true; this.apply(b.do, undefined); return this.goNext() }
     this.prompt()
   }
@@ -393,7 +394,7 @@ export class Engine {
       return this.set({ at: 'choosing', kind: 'vote', options: options(b.choices!), votes: {} })
     }
     if (b.kind === 'all') return this.set({ at: 'choosing', kind: 'all', picks: {} })
-    if (b.kind === 'ask') return this.set({ at: 'choosing', kind: 'ask', questions: { [b.as]: { ask: b.ask, hint: b.hint } }, to: Object.fromEntries(this.cast.map(p => [p.id, [b.as]])), answers: {} })
+    if (b.kind === 'ask') return this.set({ at: 'choosing', kind: 'ask', questions: { [b.as]: { ask: b.ask, hint: b.hint, writing: b.writing } }, to: Object.fromEntries(this.cast.map(p => [p.id, [b.as]])), answers: {} })
   }
   private dice(p: Player | undefined, way: Way, hard: boolean) {
     return diceFor({ good: !!p && ROLE_CARDS[p.role].way === way, prop: false, help: false, hard, next: this.e.next })
@@ -461,6 +462,7 @@ export class Engine {
         if (!text || !(this.beat() as SpotBeat).own) return 'Not this time. Pick one.'
         s.judging = { job: this.job({ kind: 'judge', pid, idea: text }), text }
         p.stats.ideas++
+        e.ideas = [...(e.ideas ?? []), text].slice(-20)
         e.turn++
         return
       }
@@ -479,8 +481,10 @@ export class Engine {
       case 'answer': {
         if (s.at !== 'choosing' || s.kind !== 'ask') return 'They’ve been read out.'
         const mine = s.to[pid] ?? []
-        s.answers[pid] = { ...s.answers[pid], ...Object.fromEntries(mine.flatMap(k => { const t = tidyAnswer(a.answers[k] ?? ''); return t ? [[k, t]] : [] })) }
-        return void this.count()
+        const said = mine.flatMap(k => { const t = tidyAnswer(String(a.answers[k] ?? '')); return t ? [[k, s.questions[k]?.writing === 'thing' ? asThing(t) : t]] : [] })
+        s.answers[pid] = { ...s.answers[pid], ...Object.fromEntries(said) }
+        this.count()
+        return said.length < mine.filter(k => a.answers[k] !== undefined).length ? 'Put it in words. Any will do.' : undefined
       }
       case 'prop': {
         if (s.at !== 'helping' || s.pid !== pid) return
@@ -540,6 +544,11 @@ export class Engine {
         return
       }
       case 'pass': {
+        if (s.at === 'confessing') {
+          // Whoever it was about has gone, or has told them and forgotten to say so.
+          if (s.pid !== pid && this.canPass()) { e.confessed[s.pid] = s.asked ? 'told' : 'kept'; this.nextConfession() }
+          return
+        }
         if (!((s.at === 'choosing' && s.kind === 'spot') || s.at === 'helping')) return
         if (s.pid !== pid && !this.canPass()) return
         return void this.passLight()
@@ -570,9 +579,9 @@ export class Engine {
 
   /** Others may move the light on when its owner has gone quiet. */
   canPass(): boolean {
-    const s = this.stage
+    const s = this.stage, wait = this.now() - this.e.since
+    if (s?.at === 'confessing') return wait > PACE.slow || (!this.player(s.pid)?.here && wait > PACE.away / 2)
     if (!s || !((s.at === 'choosing' && s.kind === 'spot' && !s.judging) || s.at === 'helping') || !this.pool([s.pid]).some(p => p.here)) return false
-    const wait = this.now() - this.e.since
     return wait > PACE.slow || (!this.player(s.pid)?.here && wait > PACE.away / 2)
   }
   private passLight() {
@@ -932,8 +941,10 @@ export class Engine {
       const p = this.player(w.pid)
       const marks: Mark[] = []
       const wrote = s.lines.some(l => l.from === 'model')
-      this.apply(told.effect && w.allowed.includes(told.effect) ? [told.effect] : w.own.do, p, this.player(w.rope), marks)
-      const more = [...(wrote ? [] : this.said(w.own.say)), ...this.goatly(w.goats.map(g => this.player(g)!), marks), ...this.falls(marks)]
+      // The storyteller may choose what it cost. What the story goes on from is never its to change.
+      const cost = (d: string) => /^((all )?(heart|encore)|clock|next) /.test(d)
+      this.apply(told.effect && w.allowed.includes(told.effect) ? [...(w.own.do ?? []).filter(d => !cost(d)), told.effect] : w.own.do, p, this.player(w.rope), marks)
+      const more = [...this.said(wrote ? w.own.still : w.own.say), ...this.goatly(w.goats.map(g => this.player(g)!), marks), ...this.falls(marks)]
       s.lines.push(...more.flatMap(x => lines(x)).map((text): Line => ({ text })))
       s.marks = marks
       this.e.pending = undefined

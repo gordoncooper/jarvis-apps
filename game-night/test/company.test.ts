@@ -78,6 +78,24 @@ describe('coming in', () => {
     join_(r, b, 'Sam', 'conjuror')
     expect(b.v.me.name).toBe('Sam 2')
   })
+  test('what was read to a TV that had already gone is read again', () => {
+    const x = begun(), g = x.r.g, at = () => (g.stage as { heard: number }).heard
+    const { id } = x.tv.v.telling
+    x.r.hear(x.tv, { t: 'heard', id, n: 1 }); x.r.lives(x.tv)
+    g.heard(id, 3)
+    x.r.drop(x.tv)
+    expect(at()).toBe(1)
+    // With another TV still listening, nothing is taken back.
+    const a = new Fake(), b = new Fake()
+    x.r.addTable(a); x.r.addTable(b); x.r.lives(a)
+    g.heard(id, 2)
+    x.r.drop(a)
+    expect(at()).toBe(2)
+  })
+  test('the door says whose a part is', () => {
+    const x = begun(), new_ = x.t.phone(x.r, 'device-of-nobody-00')
+    expect(new_.v.parts.filter((p: any) => p.taken).map((p: any) => [p.role, p.by])).toEqual([['lead', 'Sam'], ['conjuror', 'Ana'], ['musician', 'Theo']])
+  })
   test('a phone is known again without being asked', () => {
     const x = begun(), sam = x.phones[0]!
     x.r.drop(sam)
@@ -295,6 +313,65 @@ describe('the saved games', () => {
       expect(s.companies()).toHaveLength(1)
       s.close()
     }
+  })
+  const names = (dir: string) => { const s = new Store(dir); try { return s.companies().map(c => c.players.map(p => p.name).join()) } finally { s.close() } }
+  /** One good evening, saved and copied, and then the live file is lost. */
+  const lost = (spoil = 'this was a database until the power went') => {
+    const t = theatre(), x = begun(t); firstMoment(x)
+    x.r.save(true); t.store.copy(); t.store.close()
+    const file = join(t.dir, 'game-night.db'), copies = join(t.dir, 'copies'), good = readdirSync(copies)[0]!
+    writeFileSync(file, spoil)
+    return { ...t, file, copies, good, newest: join(copies, `${Date.now() + 1000}.db`) }
+  }
+  test('a copy with nothing in it is passed over for the one before', () => {
+    for (const bad of [(f: string) => writeFileSync(f, ''), (f: string) => writeFileSync(f, 'half a copy'), (f: string) => { const d = new Database(f); d.run('CREATE TABLE other (x)'); d.close() }]) {
+      const t = lost()
+      bad(t.newest)
+      expect(names(t.dir)).toEqual(['Sam,Ana,Theo'])
+    }
+  })
+  test('a live file with none of our tables counts as lost', () => {
+    const t = lost('')
+    const d = new Database(t.file); d.run('CREATE TABLE other (x)'); d.close()
+    expect(names(t.dir)).toEqual(['Sam,Ana,Theo'])
+  })
+  test('a copy is made under another name, and what a crash leaves of one is cleared away', () => {
+    const t = lost()
+    writeFileSync(`${t.newest}.part`, '')
+    expect(names(t.dir)).toEqual(['Sam,Ana,Theo'])
+    expect(readdirSync(t.copies)).toEqual([t.good])
+  })
+  test('when there are copies and none can be put back, nothing is started over them', () => {
+    const t = lost(), run = Database.prototype.run
+    // A disk with no room for the copy.
+    Database.prototype.run = function (this: Database, q: string, ...a: never[]) { if (/^VACUUM INTO/.test(q)) throw new Error('database or disk is full'); return run.call(this, q, ...a) } as never
+    try { for (let i = 0; i < 5; i++) expect(() => new Store(t.dir)).toThrow(/nothing is started over them/) } finally { Database.prototype.run = run }
+    expect(readdirSync(t.copies)).toEqual([t.good])
+    // And once there's room, it's all there.
+    expect(names(t.dir)).toEqual(['Sam,Ana,Theo'])
+  })
+  test('an empty shelf is never copied over a full one', () => {
+    const dir = folder(), s = new Store(dir)
+    for (let i = 0; i < 5; i++) s.copy()
+    expect(readdirSync(join(dir, 'copies'))).toEqual([])
+    s.close()
+  })
+  test('the family is still at the door after a dozen people have come and gone', () => {
+    const t = theatre(), x = begun(t); firstMoment(x)
+    t.close(x.r, x.tv, ...x.phones)
+    for (let i = 0; i < 15; i++) { const { r } = t.table(`QRS${'BCDFGHJKLMNPQRS'[i]}`), p = t.phone(r, `passer-by-${i}-0123456789`); r.hear(p, { t: 'join', name: `P${i}`, role: 'lead' }); r.save(true); t.close(r, p) }
+    const door = t.phone(t.table('CDFG').r, 'somebody-new-0123456789').got.at(-1)!
+    expect(door.v.saved.map((c: any) => c.players.join())).toEqual(['Sam,Ana,Theo'])
+  })
+  test('one company that can’t be read is nobody else’s trouble', () => {
+    const t = theatre(), x = begun(t); firstMoment(x)
+    t.close(x.r, x.tv, ...x.phones)
+    const d = new Database(join(t.dir, 'game-night.db'))
+    for (const [i, bad] of ['{"named":true,"pla', '7', '{"named":true}', '[]'].entries()) d.run('INSERT INTO company VALUES (?, ?, ?)', [`bad${i}`, Date.now() + i, bad])
+    d.close()
+    const table = t.table('CDFG').r
+    expect(t.phone(table, 'somebody-new-0123456789').got.at(-1)!.v.saved).toHaveLength(1)
+    expect(t.store.load('bad0')).toBeUndefined()
   })
   test('a file somebody else has locked is left alone', () => {
     const t = theatre(), x = begun(t); firstMoment(x)

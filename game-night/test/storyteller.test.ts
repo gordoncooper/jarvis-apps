@@ -5,7 +5,8 @@ import { adventures } from '../src/adventures'
 import type { Engine } from '../src/game/engine'
 import type { Job } from '../src/game/state'
 import { judge } from '../src/story/fallback'
-import { goodChoice, refuse } from '../src/story/guard'
+import { outcomes } from '../src/game/check'
+import { goodChoice, refuse, sentences } from '../src/story/guard'
 import { Reader } from '../src/story/parse'
 import { guarded, promptFor } from '../src/story/prompts'
 import { events } from '../src/io/model'
@@ -57,6 +58,24 @@ describe('a sentence nobody will hear', () => {
     ['You smash his skull, and there’s blood everywhere.', /table/],
     ['And '.repeat(60) + 'so on.', /long/],
     ['...', /empty/],
+    ['The dragon eats Theo.', /kills/],
+    ['The dragon swallows Ana whole.', /kills/],
+    ['Pim falls off the ledge and is never seen again.', /does away/],
+    ['The baker chokes and stops breathing.', /does away/],
+    ['Mr Sprake arrests Theo and takes him away.', /does away/],
+    ['Theo leaves the company for good.', /does away/],
+    ['The dragon burns the village to the ground.', /does away/],
+    ['The dragon bites off your arm.', /hurts/],
+    ['Ana breaks her arm.', /hurts/],
+    ['The Mayor hands Sam a golden key.', /hands something out/],
+    ['Osk gives Ana his best hammer.', /hands something out/],
+    ['Theo gets a sword from the baker.', /hands something out/],
+    ['Nan slips a key into Sam’s hand.', /hands something out/],
+    ['A tall stranger walks out of the crowd.', /stranger/],
+    ['Three soldiers ride into the street.', /stranger/],
+    ['“You stupid arse,” says the Mayor.', /table/],
+    ['“Bollocks to that,” says Osk.', /table/],
+    ['The Mayor tells you to go to hell.', /table/],
   ])('%p', (s, why) => { expect(refuse(s, g)).toMatch(why) })
 })
 test.each([
@@ -75,6 +94,40 @@ test('late at night a stranger may come to a bad end, but nobody anybody knows',
   g.e.tone = 'midnight'
   expect(refuse('The last man who tried it drowned.', g)).toBeUndefined()
   expect(refuse('Nan Bunting drowned in the well.', g)).toBe('kills somebody')
+})
+
+test('what somebody has just thought of is known, whoever it’s about', () => {
+  for (const [idea, told] of [
+    ['I sing Happy Birthday to it', 'You sing Happy Birthday, all the way through, to a dragon.'], ['i do my elvis impression', 'You do Elvis, hips and all, and the goat looks away.'],
+    ['I pretend to be Father Christmas', 'You are Father Christmas, and you’ve brought your own beard.'], ['we all do the macarena', 'Everybody does the Macarena, more or less at the same time.'],
+    ['I whistle for my dog Biscuit', 'You whistle for Biscuit, and wait.'], ['Ask it if it knows Kevin', '“Do you know Kevin?” you ask.'],
+    ['I dress up as a wizard', 'A wizard walks out from behind the wagon, and it’s you.'],
+  ] as const) {
+    const g = inTheMiddle(), pid = (g.stage as { pid: string }).pid
+    expect(refuse(told, g)).toBeDefined()
+    g.tap(pid, { do: 'idea', text: idea, turn: g.e.turn })
+    expect([told, refuse(told, g)]).toEqual([told, undefined])
+  }
+})
+test('one of you may be called anything', () => {
+  for (const [story, name] of [['dragon', 'Willow'], ['dragon', 'Dick'], ['duchess', 'Philippa'], ['house', 'Dilly']] as const) {
+    const g = inTheMiddle(story)
+    expect(refuse(`${name} takes a deep breath, and goes in.`, g)).toBeDefined()
+    g.cast[0]!.name = name
+    expect([name, refuse(`${name} takes a deep breath, and goes in.`, g)]).toEqual([name, undefined])
+    // But nothing happens to a Willow that doesn't happen to anybody else.
+    expect(refuse(`The dragon eats ${name}.`, g)).toBe('kills somebody')
+  }
+})
+test('and it can say most of what we’d have written ourselves', () => {
+  let n = 0, no = 0
+  for (const id of Object.keys(adventures)) {
+    const g = inTheMiddle(id, 1)
+    g.e.flags.push(...g.a.guards.map(x => x.until))
+    for (const b of g.a.acts.flatMap(x => x.beats)) if (b.kind === 'spot') for (const o of outcomes(b)) if (!o.do?.some(d => /^(gain|lose)/.test(d))) for (const s of g.said(o.say).flatMap(sentences)) { n++; if (refuse(s, g)) no++ }
+  }
+  expect(n).toBeGreaterThan(1500)
+  expect(no / n).toBeLessThan(0.025)
 })
 
 test('an extra choice only uses what its player has', () => {

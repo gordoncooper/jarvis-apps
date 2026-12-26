@@ -305,7 +305,7 @@ const adventure: Adventure = {
           own: {
             yes: { say: 'Whatever that was, the goose has never seen one before. It sits down in the road to think about it. The Mayor looks at the goose, and then at you, and crosses something out.', do: ['encore +1'] },
             but: { say: 'It works, up to a point. The point is on the front of the goose, and you meet it on the way past.', do: ['heart -1'] },
-            wrong: { say: 'The goose lets you finish. Then it does what it was always going to do. The Mayor is the first to clap.', do: ['heart -1', 'flag goose_won'] },
+            wrong: { say: 'The goose lets you finish. Then it does what it was always going to do. The Mayor is the first to clap.', still: 'Then the goose does what it was always going to do. The Mayor is the first to clap.', do: ['heart -1', 'flag goose_won'] },
           },
         },
         {
@@ -319,6 +319,7 @@ const adventure: Adventure = {
           gist: 'Beside the wagon, the company does the thing it always does for luck: it shouts what the woman who started it used to shout from the wings.',
           ask: 'What did Ma Drum always shout from the wings?',
           as: 'shout',
+          writing: 'saying',
           hint: 'Louder! They’ve paid!',
           fallback: ['Louder! They’ve paid!', 'Teeth!', 'Never turn your back on a goat!'],
           after: [
@@ -483,8 +484,8 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Osk watches the whole of that with one hand on the sheet. While he’s watching, the wind gets under the other end. You see your own name, beautifully painted, and the word TRIED.', do: ['flag plaque'] },
-            but: { say: 'Osk has to put down what he’s holding, to watch. What he’s holding is a mallet, and he puts it down on the sheet. There’s a crack. “It was like that,” he says.', do: ['flag cracked', 'next harder'] },
+            yes: { say: 'Osk watches the whole of that with one hand on the sheet. While he’s watching, the wind gets under the other end. You see your own name, beautifully painted, and the word TRIED.', still: 'Then the wind gets under the other end of the sheet. You see your own name, beautifully painted, and the word TRIED.', do: ['flag plaque'] },
+            but: { say: 'Osk has to put down what he’s holding, to watch. What he’s holding is a mallet, and he puts it down on the sheet. There’s a crack. “It was like that,” he says.', still: 'There’s a crack, from under the sheet. “It was like that,” says Osk.', do: ['flag cracked', 'next harder'] },
             wrong: { say: '“I’ll pretend I didn’t see that,” says Osk. He pulls the sheet straight, and shows you the gate. It’s a very good gate. You get a close look at it.', do: ['heart -1'] },
           },
         },
@@ -572,9 +573,9 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'The dark has to think about that one. By the time it has made up its mind, you’re all at the bottom.', do: ['encore +1'] },
-            but: { say: 'You get there. You also get there louder than you meant to, and a little ahead of your friends. Out on the road, a lantern stops, and then comes on faster.', do: ['clock +1'] },
-            wrong: { say: 'It’s a good plan for the first ten feet. The other forty are mostly gravel. Out on the road, a lantern turns this way, and speeds up.', do: ['heart -1', 'clock +1'] },
+            yes: { say: 'The dark has to think about that one. By the time it has made up its mind, you’re all at the bottom.', still: 'And then you’re all at the bottom of the quarry, one way or another.', do: ['encore +1'] },
+            but: { say: 'You get there. You also get there louder than you meant to, and a little ahead of your friends. Out on the road, a lantern stops, and then comes on faster.', still: 'And then you’re all at the bottom of the quarry, one way or another.', do: ['clock +1'] },
+            wrong: { say: 'It’s a good plan for the first ten feet. The other forty are mostly gravel. Out on the road, a lantern turns this way, and speeds up.', still: 'And then you’re all at the bottom of the quarry, one way or another.', do: ['heart -1', 'clock +1'] },
           },
         },
         {
@@ -686,6 +687,7 @@ const adventure: Adventure = {
           gist: 'The dragon is having a coughing fit. Through its open jaw the company can see a lamp, a kettle and a pair of feet in woolly socks. Somebody is in there, and everybody is guessing who.',
           ask: 'Somebody is in there. Who is it?',
           as: 'guess',
+          writing: 'saying',
           hint: 'the Mayor’s twin sister',
           fallback: ['the Mayor’s twin sister', 'a smaller dragon', 'the last hero they sent for'],
           after: 'So that’s settled, more or less: “{guess}”. The dragon has heard every word of this, and has to lean on a rock.',
@@ -826,6 +828,7 @@ const adventure: Adventure = {
           gist: 'The last afternoon, at the inn. The whole village is going up to the quarry to watch. Ma Drum has the company write its last words in advance, for a fight it means to lose.',
           ask: 'Your last words, please. They’ll be in the show.',
           as: 'words',
+          writing: 'saying',
           do: ['flag words'],
           hint: 'I think I left the stove on',
           fallback: ['I think I left the stove on', 'Was that my cue?', 'Tell them I was taller'],
@@ -976,7 +979,7 @@ const adventure: Adventure = {
             },
           ],
           own: {
-            yes: { say: 'Pim thinks that over. So does the dragon. Between them they seem to come to some arrangement, and she lets you past.', do: ['encore +1'] },
+            yes: { say: 'Pim thinks that over. So does the dragon. Between them they seem to come to some arrangement, and she lets you past.', still: 'Then Pim steps to one side, and lets you past.', do: ['encore +1'] },
             but: { say: '“Is that what heroes do?” says Pim. Nobody likes to say no. Mr Sprake moves up, to hear what you tell her.', do: ['clock +1'] },
             wrong: { say: 'Pim hits you with the saucepan. The crowd is entirely on her side.', do: ['heart -1'] },
           },

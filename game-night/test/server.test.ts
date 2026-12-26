@@ -46,10 +46,15 @@ class Line {
   v: any
   kind = ''
   told: string[] = []
+  /** A page says something every few seconds, whoever is holding it. `mute` stops that, and hears on. */
+  mute = false
+  private pulse?: ReturnType<typeof setInterval>
   constructor(readonly hello: () => object, readonly on: (l: Line) => void) {}
-  open() {
-    const ws = this.ws = new WebSocket(`${base.replace('http', 'ws')}/ws`)
+  open(at = base) {
+    const ws = this.ws = new WebSocket(`${at.replace('http', 'ws')}/ws`)
     ws.onopen = () => ws.send(JSON.stringify(this.hello()))
+    clearInterval(this.pulse)
+    this.pulse = setInterval(() => { if (!this.mute) this.send({ t: 'ping' }) }, 200)
     ws.onmessage = e => {
       const m = JSON.parse(String(e.data))
       if (m.t === 'say') this.told.push(m.text)
@@ -61,7 +66,7 @@ class Line {
     return this
   }
   send(o: object) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)) }
-  drop() { this.ws!.onmessage = null; this.ws!.close(); this.ws = undefined }
+  drop() { clearInterval(this.pulse); this.ws!.onmessage = null; this.ws!.close(); this.ws = undefined }
 }
 /** A TV that reads as fast as it's told to. */
 function screen(hello: () => object): Line {
@@ -73,6 +78,51 @@ function screen(hello: () => object): Line {
 }
 const until = async (what: string, yes: () => boolean, ms = 20_000) => { for (const end = Date.now() + ms; !yes();) { if (Date.now() > end) throw new Error(`never: ${what}; the TV says ${JSON.stringify(tv?.v).slice(0, 400)}`); await Bun.sleep(5) } }
 let tv: Line
+
+test('a screen that goes without a goodbye is gone, however much is sent to it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'game-night-silent-')), port = free(), at = `http://localhost:${port}`
+  // A phone that says nothing for two seconds has gone, and a TV that says nothing for one.
+  const other = run('fast.ts', { PORT: String(port), DATA_DIR: dir, MODEL: '', VOICE: '', STUDIO: '', SILENT: '2000', SPEED: '4' })
+  await up(`${at}/healthz`)
+  const table = tv = screen(() => ({ t: 'table' })).open(at)
+  await until('a table', () => !!table.v)
+  const phones = [['Sam', 'lead'], ['Ana', 'conjuror']].map(([name, role]) => {
+    const l: Line = new Line(() => ({ t: 'phone', code: table.v.code, device: `device-of-${name}-00000` }), () => { if (l.kind === 'door') l.send({ t: 'join', name, role }) })
+    return l.open(at)
+  })
+  await until('both in', () => phones.every(p => p.kind === 'view'))
+  phones[0]!.send({ t: 'begin', adventure: 'dragon', tone: 'family' })
+  await until('a story', () => table.v.at !== 'foyer')
+  const here = () => table.v.cast.find((c: any) => c.name === 'Ana').here
+  expect(here()).toBe(true)
+  // Her battery goes. The story is still being sent to it.
+  phones[1]!.mute = true
+  const from = Date.now()
+  await until('Ana’s phone to be missed', () => !here())
+  expect(Date.now() - from).toBeLessThan(2600)
+  // So does the TV's plug, in the middle of a line: whatever it was read after that is read again.
+  phones[1]!.drop()
+  for (let i = 0; i < 400 && table.v.at !== 'telling'; i++) { for (const p of phones) if (p.v?.prompt?.questions && !p.v.prompt.answered) p.send({ t: 'act', a: { do: 'answer', turn: p.v.turn, answers: Object.fromEntries(p.v.prompt.questions.map((q: any) => [q.as, 'soup'])) } }); await Bun.sleep(25) }
+  const { id, heard } = table.v.telling
+  table.mute = true
+  const send = table.send
+  table.send = () => {}
+  let closed = false
+  table.ws!.onclose = () => { closed = true }
+  await until('the TV to be missed', () => closed)
+  table.send = send; table.mute = false
+  const code = table.v.code, again = tv = screen(() => ({ t: 'table', code })).open(at)
+  await until('the same table on the wall again', () => !!again.v)
+  if (again.v.telling?.id === id) expect(again.v.telling.heard).toBeLessThanOrEqual(heard + 1)
+  for (const l of [phones[0]!, again]) l.drop()
+  other.kill(); await other.exited
+  rmSync(dir, { recursive: true, force: true })
+}, 60_000)
+
+test('an old browser may open a socket too', async () => {
+  // Before Chrome 71, 'self' didn't mean this page's own WebSocket, and the game never started.
+  expect((await fetch(base)).headers.get('content-security-policy')).toMatch(/connect-src 'self' ws: wss:;/)
+})
 
 test('?source=sample plays by itself', async () => {
   const table = screen(() => ({ t: 'table', sample: true, adventure: 'duchess' })).open()

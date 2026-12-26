@@ -159,7 +159,9 @@ const SCREEN = {
       waiting(v)]
   },
   ask(v, U) {
-    const p = v.prompt, given = U.given && U.given.turn === v.turn ? U.given : { said: {} }, left = p.questions.filter(q => given.said[q.as] === undefined)
+    /* Said, but it never got there, or there was nothing in it: ask again, with what they said still in the box. */
+    const again = U.given && !U.given.redo && !v.prompt.answered && !T.flight && v.prompt.questions.every(q => U.given.said[q.as] !== undefined)
+    const p = v.prompt, given = U.given && U.given.turn === v.turn ? again ? { said: {}, was: U.given.said } : U.given : { said: {} }, left = p.questions.filter(q => given.said[q.as] === undefined)
     if ((p.answered && !given.redo) || !left.length) {
       const said = p.questions.map(q => given.said[q.as] || (given.was || {})[q.as]).filter(Boolean)
       return [title('That’ll do nicely.'), said.length > 0 && h('blockquote', { paper: 'plain' }, said.map(s => h('p', {}, `“${s}”`))),
@@ -168,7 +170,7 @@ const SCREEN = {
     const q = left[0], n = p.questions.length - left.length + 1
     return [h('p', { class: 'line over', key: 'over' }, p.questions.length > 1 ? `Fill in the blank. ${n} of ${p.questions.length}.` : 'Fill in the blank.'), title(q.ask, 'now question'),
       low(h('form', { key: q.as, class: 'write', onsubmit: e => { e.preventDefault(); T.answer(q, e.target.elements.a.value) } },
-        h('label', { class: 'strip', paper: 'strip' }, h('span', { class: 'sr' }, q.ask), h('input', { name: 'a', type: 'text', maxlength: '64', autocomplete: 'off', autocapitalize: 'sentences', enterkeyhint: 'send', placeholder: q.hint, value: U.words(q.as) || (given.was || {})[q.as] || '', oninput: e => U.words(q.as, e.target.value) })),
+        h('label', { class: 'strip', paper: 'strip' }, h('span', { class: 'sr' }, q.ask), h('input', { name: 'a', type: 'text', maxlength: '64', autocomplete: 'off', autocapitalize: q.writing === 'thing' ? 'none' : q.writing === 'name' ? 'words' : 'sentences', enterkeyhint: 'send', placeholder: q.hint, value: U.words(q.as) || (given.was || {})[q.as] || '', oninput: e => U.words(q.as, e.target.value) })),
         h('button', { type: 'submit', class: 'choice go center', paper: 'go' }, h('span', { class: 'say' }, 'Say it')),
         button('choice small center', 'quiet', () => T.answer(q, q.hint), {}, h('span', { class: 'say' }, `Can’t think? “${q.hint}”`))))]
   },
@@ -208,7 +210,7 @@ const SCREEN = {
       t && U.missed && U.missed.id === t.id && h('p', { class: 'line missed', key: 'missed' }, U.missed.text),
       low(extras(v), throwing(), t && h('div', { class: 'pair', key: 'pair' },
         button('choice small center', 'quiet', () => T.set({ missed: U.missed && U.missed.id === t.id ? undefined : { id: t.id, text: v.last } }), { 'aria-pressed': String(!!(U.missed && U.missed.id === t.id)) }, h('span', { class: 'say' }, U.missed && U.missed.id === t.id ? 'Got it' : 'What was that?')),
-        t.skipped ? h('p', { class: 'line skipped', key: 'skipped' }, 'One more of you to skip.') : button('choice small center', 'quiet', () => T.act({ do: 'skip', telling: t.id }, 'skip', w => w.telling && w.telling.id === t.id && !w.telling.skipped), { key: 'skip' }, h('span', { class: 'say' }, 'Go on'))))]
+        t.skipped ? h('p', { class: 'line skipped', key: 'skipped' }, 'One more of you to skip.') : button('choice small center', 'quiet', () => T.act({ do: 'skip', telling: t.id }, 'skip', w => w.telling && w.telling.id === t.id && !w.telling.skipped), { key: 'skip' }, h('span', { class: 'say' }, 'Skip this bit'))))]
   },
   foyer(v, U) {
     const s = U.shelf || { adventures: [], tones: [], done: [] }, host = v.me.host ? undefined : v.friends.find(f => f.here), last = s.done[s.done.length - 1]
@@ -324,7 +326,7 @@ const SHEET = {
       on && v.at !== 'bows' && (v.paused ? button('choice go', 'go', () => T.act({ do: 'resume' }, 'resume', w => w.paused), { key: 'resume' }, h('span', { class: 'say' }, 'Carry on')) : button('choice', 'plain', () => T.act({ do: 'pause' }, 'pause', w => !w.paused), { key: 'pause' }, h('span', { class: 'say' }, h('b', {}, 'Stop for a bit'), h('small', {}, 'For everybody, until somebody taps Carry on.')))),
       !v.paused && v.can.pass && button('choice', 'plain', () => T.act({ do: 'pass', turn: v.turn }, 'pass'), { key: 'pass' }, h('span', { class: 'say' }, h('b', {}, mine ? 'Not me, this time' : `Move on from ${quiet ? quiet.name : 'whoever it is'}`), h('small', {}, 'The light goes to somebody else.'))),
       !v.paused && v.can.hurry && v.prompt && button('choice', 'plain', () => T.act({ do: 'without', turn: v.turn }, 'without'), { key: 'without' }, h('span', { class: 'say' }, `Go on without ${names(v.prompt.waiting)}`)),
-      U.code && h('div', { class: 'more', key: 'code' }, way(U.code), h('p', { class: 'note' }, h('b', {}, 'Somebody else wants to play?'), ' They point their camera at this.')),
+      U.code && h('div', { class: 'invite', key: 'code' }, way(U.code), h('p', { class: 'note' }, h('b', {}, 'Somebody else wants to play?'), ' They point their camera at this.')),
       U.code && h('p', { class: 'note', key: 'type' }, 'Or they type ', h('b', {}, U.code), ` at ${location.host}/phone`),
       sure(U, 'leave', 'Step out', 'Your part keeps. You can come back.', 'Yes, step out', () => T.leave()),
       v.me.host && on && sure(U, 'stop', 'Stop tonight’s adventure', 'For everybody. The story so far is lost.', 'Yes, stop it for everybody', () => T.stop()),
@@ -367,7 +369,8 @@ function door(U) {
     line(d.adventure ? `They’ve started ${d.adventure}. There’s room on the wagon.` : seats || saved ? '' : 'You’re in a travelling theatre company. The goat ate the script.'),
     seats, saved,
     free ? h('section', { key: 'join' }, (seats || saved) && h('h2', {}, seats ? 'Or somebody new?' : 'Or start a new company'), nameField(U, Keep.get('game-night.name') || '', 'Your name'), h('p', { class: 'line', key: 'pick' }, U.wants ? 'Lovely. And your name?' : 'Now tap a part.'), list(d.parts, U, undefined, role => T.join(role)))
-      : !seats && line('All six parts are taken. Pull up a chair and heckle.', 'ask'))]
+      : !seats && line('All six parts are taken. Pull up a chair and heckle.', 'ask'),
+    !seats && d.parts.some(x => x.taken) && line('One of them yours, on another phone? Once that phone has been off for two minutes, you can pick your part up here.', 'why'))]
 }
 function code(U) {
   return [h('div', { class: 'door code', key: 'code' }, h('h1', { 'data-title': '', tabindex: '-1' }, 'Game Night'),

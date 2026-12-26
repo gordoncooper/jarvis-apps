@@ -3,6 +3,9 @@
 .table.heard { cursor: none; }
 #early { position: fixed; left: 0; right: 0; top: 44%; text-align: center; font: 900 7vmin/1.2 Besley, Georgia, serif; color: #6b5236; transition: opacity .8s; white-space: pre-line; }
 #early.off { opacity: 0; }
+/* somebody has typed the TV's address into the thing in their hand */
+#small { display: none; }
+@media (max-width: 700px), (max-height: 460px) { #small { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; padding: 18px 12px; text-align: center; font: 700 20px/1.2 Caslon, Georgia, serif; color: #2b0f13; background: #f0dcae; } }
 #house { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; opacity: 0; transition: opacity 1.2s; }
 #house.up { opacity: 1; }
 .layer { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; }

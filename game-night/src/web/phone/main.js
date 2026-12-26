@@ -10,12 +10,12 @@ const U = {
   since: () => Date.now() - U.landed,
   words(k, v) { if (v === undefined) return Keep.now(`w:${k}`); Keep.now(`w:${k}`, v) },
 }
-let shown = '', gap = -1, noteTimer = 0
+let shown = '', gap = -1, noteTimer = 0, moreTimer = 0
 
 /* ---------------------------------------------------------------- drawing */
 
 function paint() {
-  U.wide = Math.min(520, innerWidth)
+  U.wide = Math.min(520, document.documentElement.clientWidth)
   const p = Screens.page(U)
   document.body.className = p.light
   $('app').dataset.light = p.light
@@ -27,8 +27,13 @@ function paint() {
   set(p)
   fit()
   const key = `${p.kind || (U.door ? 'door' : U.away ? 'away' : 'code')}|${U.typing}|${U.view && U.view.prompt ? U.view.prompt.question : ''}`
-  if (key !== shown) { shown = key; $('body').scrollTop = 0; settle() }
+  if (key !== shown) { shown = key; $('body').scrollTop = 0; $('dock').classList.remove('further'); settle() }
+  /* Once everything that slides in has arrived. */
+  clearTimeout(moreTimer); moreTimer = setTimeout(more, 450)
 }
+/* On a small phone the last choice can be below the edge. Say that there's more. */
+function more() { const b = $('body'); $('dock').classList.toggle('further', b.scrollHeight - b.clientHeight - b.scrollTop > 24 && !b.querySelector('.stay, .tray')) }
+$('body').addEventListener('scroll', more, { passive: true })
 /* The gap in the flats takes whatever room the words can spare. */
 function set(p) {
   const h = innerHeight, room = !p.folk || U.typing || h < 600 ? [0] : h < 720 ? [84, 0] : [124, 84, 0], body = $('body')
@@ -43,7 +48,8 @@ function set(p) {
     if (!men) { men = box.men = document.createElement('div'); men.className = 'men'; men.kids = [] }
     men.style.top = `${top}px`; men.style.height = `${g}px`; men.style.setProperty('--s', (g / 156).toFixed(2))
     flat.className = 'flat'
-    box.replaceChildren(...kids, men, flat)
+    box.textContent = ''
+    box.append(...kids, men, flat)
   }
   View.draw(box.men, g ? p.folk : [])
 }
@@ -140,10 +146,12 @@ Object.assign(T, {
   },
   answer(q, text) {
     const v = U.view, said = text.trim()
-    if (!said || !v.prompt) return
+    if (!v.prompt) return
+    /* The server would take the dots off, and be left with nothing. */
+    if (!said.replace(/[\s"“”.,;:]+/g, '')) return say('Put it in words. Any will do.')
     if (!U.given || U.given.turn !== v.turn) U.given = { turn: v.turn, said: {} }
     U.given.said[q.as] = said; U.words(q.as, '')
-    if (v.prompt.questions.every(x => U.given.said[x.as] !== undefined)) { const a = { do: 'answer', turn: v.turn, answers: U.given.said }; U.given.redo = false; if (document.activeElement) document.activeElement.blur(); return T.act(a, 'answer') }
+    if (v.prompt.questions.every(x => U.given.said[x.as] !== undefined)) { const a = { do: 'answer', turn: v.turn, answers: U.given.said }; U.given.redo = false; if (document.activeElement) document.activeElement.blur(); return T.act(a, 'answer', w => w.turn === v.turn && w.prompt && w.prompt.questions && !w.prompt.answered) }
     shown = ''; paint()
   },
   redo() { const g = U.given; U.given = { turn: U.view.turn, said: {}, was: g ? g.said : {}, redo: true }; paint() },

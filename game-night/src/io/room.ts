@@ -26,11 +26,13 @@ export interface World {
   /** Another table that has this company open. */
   holder(id: string): Room | undefined
 }
-/** How long an idea may wait for the storyteller before the written words are used, and for its next
- *  words once it has begun; how long a phone is dark before somebody else may pick its part up; how
- *  long the narrator waits for a TV that has gone off; how long a TV plays on with no phone in the
- *  room; and how long away makes it another day. */
-export const WAITS = { judge: 14_000, first: 20_000, gap: 6_000, seat: 2 * 60_000, dark: 2 * 60_000, empty: 5 * 60_000, long: 3 * 3_600_000 }
+/** How long an idea may wait for the storyteller before the written words are used: to be understood,
+ *  and in all until the first word of what comes of it; and how long for each sentence after that,
+ *  the one before it being read meanwhile. How long a phone is dark before somebody else may pick its
+ *  part up; how long the narrator waits for a TV that has gone off; how long a TV plays on with no
+ *  phone in the room; and how long away makes it another day. And how long a screen may say nothing at
+ *  all before it's taken to have gone: a phone says something every twenty seconds, a TV every eight. */
+export const WAITS = { judge: 12_000, first: 20_000, gap: 9_000, seat: 60_000, dark: 2 * 60_000, empty: 5 * 60_000, long: 3 * 3_600_000, phone: 50_000, table: 25_000 }
 /** People in one company, ever. Far more than a family, and not enough to fill a disk. */
 const MOST = 24
 
@@ -49,6 +51,8 @@ export class Room {
   private savedAt = 0
   private moaned = 0
   private asking?: { id: string; kind: Job['kind']; stop: AbortController }
+  /** What the idea on the table has already cost the room in waiting. */
+  private spent = 0
 
   constructor(readonly code: string, private readonly world: World, company?: Company, private readonly keep = true) {
     this.g = this.open(company ?? newCompany(id(), Date.now()))
@@ -101,8 +105,17 @@ export class Room {
   }
   /** Whose part a phone that hasn't got one may take: its own again, or one whose phone has been dark a while. */
   private mayTake(seat: Player, device: string) { return seat.was === device || (!seat.here && Date.now() - (seat.away ?? 0) > WAITS.seat) }
+  /** How far a TV had read when it last said anything. */
+  private read?: { by: Screen; id: number; heard: number }
+  lives(s: Screen) {
+    const t = this.g.stage
+    if (this.tables.has(s) && t?.at === 'telling') this.read = { by: s, id: t.id, heard: t.heard }
+  }
   drop(s: Screen) {
     this.tables.delete(s)
+    // What was read to a TV that had already gone is read again when there's one to hear it.
+    const t = this.g.stage, r = this.read
+    if (r?.by === s && !this.tables.size && t?.at === 'telling' && t.id === r.id && t.heard > r.heard) { t.heard = r.heard; this.g.e.since = Date.now() }
     const phone = this.phones.get(s)
     this.phones.delete(s)
     if (phone && ![...this.phones.values()].some(q => q.device === phone.device)) { const p = this.mine(phone); if (p) this.g.presence(p.id, false) }
@@ -129,7 +142,7 @@ export class Room {
       } else if (m.t === 'claim') {
         const seat = this.g.player(text('pid'))
         if (!seat || p) return
-        if (!this.mayTake(seat, phone.device)) return say(seat.here ? `${seat.name}’s phone is still in the room.` : `${seat.name}’s phone was here a moment ago. Give it two minutes.`)
+        if (!this.mayTake(seat, phone.device)) return say(seat.here ? `${seat.name}’s phone is still in the room.` : `${seat.name}’s phone was here a moment ago. Give it a minute.`)
         // Whoever had it can have it back.
         seat.was = seat.token
         seat.token = phone.device
@@ -201,8 +214,18 @@ export class Room {
   private dressed() {
     const v = tableView(this.g) as ReturnType<typeof tableView> & Record<string, unknown>
     const { voice, studio, model } = this.world
-    const say = (text: string | undefined) => text && voice.there ? voice.say(text) : undefined
-    if (v.telling) v.telling.lines = v.telling.lines.map((l, i) => i >= v.telling!.heard && i < v.telling!.heard + 3 ? { ...l, audio: say(l.text) } : l)
+    const say = (text: string | undefined, due?: number) => text && voice.there ? voice.say(text, due) : undefined
+    if (v.telling) {
+      // Each of the next few lines, and in how long the TV will have got to it.
+      const { heard } = v.telling
+      let due = this.g.e.paused ? 10_000 : this.g.e.since - Date.now()
+      v.telling.lines = v.telling.lines.map((l, i) => {
+        if (i < heard || i > heard + 4) return l
+        const audio = say(l.text, Math.max(0, due))
+        due += this.g.reading(l.text)
+        return { ...l, audio }
+      })
+    }
     if (v.ask && this.g.stage?.at === 'choosing') Object.assign(v.ask, { audio: say(v.ask.question) })
     if (v.confessing?.question) Object.assign(v.confessing, { audio: say(v.confessing.question) })
     if (v.scene && this.g.c.evening) {
@@ -221,14 +244,14 @@ export class Room {
   }
   private door(device: string) {
     const c = this.g.c
-    const taken = new Set(c.players.filter(p => !p.left).map(p => p.role))
+    const taken = new Map(c.players.filter(p => !p.left).map(p => [p.role, p.name]))
     return {
       company: c.named ? c.vars.company : undefined,
       started: !!c.evening,
       adventure: c.evening && this.g.a.title,
-      parts: ROLES.map(r => ({ role: r, name: ROLE_CARDS[r].name, way: ROLE_CARDS[r].way, about: ROLE_CARDS[r].about, prop: ROLE_CARDS[r].prop.name, knack: ROLE_CARDS[r].knack.name, taken: taken.has(r) })),
+      parts: ROLES.map(r => ({ role: r, name: ROLE_CARDS[r].name, way: ROLE_CARDS[r].way, about: ROLE_CARDS[r].about, prop: ROLE_CARDS[r].prop.name, knack: ROLE_CARDS[r].knack.name, taken: taken.has(r), by: taken.get(r) })),
       seats: c.players.filter(p => this.mayTake(p, device)).map(p => ({ pid: p.id, name: p.name, role: p.role, roleName: ROLE_CARDS[p.role].name })),
-      saved: c.players.length || !this.keep ? [] : (this.world.store?.companies() ?? []).filter(x => x.id !== c.id && x.named).slice(0, 6).map(x => ({
+      saved: c.players.length || !this.keep ? [] : (this.world.store?.companies() ?? []).filter(x => x.id !== c.id).slice(0, 6).map(x => ({
         id: x.id, name: x.vars.company, players: x.players.filter(p => !p.left || !x.evening).map(p => p.name), at: x.at,
         where: x.evening ? `${this.world.shelf[x.evening.adventure]?.title}${x.evening.act >= 0 ? `, Act ${['One', 'Two', 'Three'][x.evening.act]}` : ''}` : `${x.done.length} ${x.done.length === 1 ? 'adventure' : 'adventures'} behind them`,
       })),
@@ -256,7 +279,9 @@ export class Room {
   /** One question at a time. A new one that somebody is waiting for stops an old one nobody is. */
   private async storyteller(j: Job) {
     const g = this.g
-    if (!this.world.model.there) return this.without(j)
+    const own = j.kind === 'outcome' && j.deed.own !== undefined
+    // Whoever couldn't say what kind of idea it was in time won't say in time what came of it.
+    if (!this.world.model.there || (own && this.spent >= WAITS.judge)) return this.without(j)
     if (this.asking) { if (j.kind === 'attempt') return; this.asking.stop.abort() }
     const stop = new AbortController()
     const mine = this.asking = { id: j.id, kind: j.kind, stop }
@@ -272,21 +297,21 @@ export class Room {
         if (why) { refused.push(why); continue }
         said.push(s)
         if (j.kind === 'outcome') { g.storyLine(j.id, s); this.push() }
+        if (j.kind !== 'judge') wait(WAITS.gap)
       }
     }
-    // So long for the first sentence, and then no long gaps: the room is looking at the shadow puppets.
     let ok = true, patience: ReturnType<typeof setTimeout>
     const wait = (ms: number) => { clearTimeout(patience); patience = setTimeout(() => stop.abort(new Error('too slow')), ms) }
-    const from = Date.now(), first = j.kind === 'judge' ? WAITS.judge : WAITS.first
-    wait(first)
+    const from = Date.now()
+    wait(j.kind === 'judge' ? WAITS.judge : own ? WAITS.first - this.spent : j.kind === 'legends' ? WAITS.first * 2 : WAITS.first)
     try {
       await this.world.model.ask(promptFor(g, j), chunk => {
         if (!live()) return
         take(reader.push(chunk))
-        wait(said.length ? WAITS.gap : Math.max(0, from + first - Date.now()))
       }, stop.signal)
     } catch { ok = false }
     clearTimeout(patience!)
+    if (j.kind === 'judge') this.spent = Date.now() - from
     if (refused.length) log('storyteller', j.kind, 'left out', refused.join('; '))
     const stale = !live()
     if (!stale) this.asking = undefined
@@ -308,7 +333,7 @@ export class Room {
     this.push()
   }
   private without(j: Job) {
-    if (j.kind === 'judge') this.g.judged(j.id, judge(this.g, j.pid, j.idea))
+    if (j.kind === 'judge') { this.spent = 0; this.g.judged(j.id, judge(this.g, j.pid, j.idea)) }
     else if (j.kind === 'outcome') this.g.storyDone(j.id, {})
     if (this.g.jobs.length) this.work()
   }

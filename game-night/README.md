@@ -23,7 +23,7 @@ You're a broke travelling theatre company, famous for one play. The goat has eat
 
 **How long it takes:** 40 to 50 minutes of story and dice, measured on scripted players who choose in twelve seconds and never chat. A real sofa argues, laughs and fetches things, so count on an hour or a bit more. It doesn't pad itself out to fill an evening.
 
-**Stop whenever you like.** Every tap is saved. Open the page weeks later, on the same TV or another, and it says where you were and carries on. People may come late, leave, or lose their phone; the part keeps.
+**Stop whenever you like.** Every tap is saved. Open the page weeks later, on the same TV or another, and it says where you were and carries on. People may come late, leave, or lose their phone; the part keeps, and can be picked up on another phone two minutes after the old one goes quiet.
 
 ## Example env entry
 
@@ -54,15 +54,15 @@ The adventures are written, and the code holds everything that has to be right: 
 | | |
 | --- | --- |
 | Requests | One at a time, 9 to 20 in an evening |
-| Prompts | About 500 to 900 tokens, and answers up to 260 (330 for the last) |
+| Prompts | About 500 to 950 tokens, and answers up to 260 (330 for the last) |
 | What it's told | Only what the players know. No secret and no twist, so it can't give one away |
-| What it answers | JSON to a schema, read a sentence at a time. A sentence that brings in a stranger, hands something out, kills somebody or talks about the rules is left out |
+| What it answers | JSON to a schema, read a sentence at a time. A sentence that brings in a stranger, hands something out, kills somebody, swears at the family table or talks about the rules is left out. That's done by lists of words, so it catches most of them and not all. Whatever gets through is only words: the code still holds who's alive and who has what |
 | When it's slow | The narrator reads what has come so far, and shadow puppets fill the gap |
-| When it's down, or talks nonsense | The written lines are used, after 20 seconds at the most. After two slow answers running it's left alone for two minutes |
+| When it's down, or talks nonsense | The written lines are used. An idea waits 20 seconds for it at the most, all told. After two slow answers running it's left alone for two minutes, and for longer if it's slow again |
 
 ## What it keeps
 
-One SQLite file on the volume `data`: the 200 companies played last, with the names people gave, what they made up, how their stories ended, and the evening they're in the middle of. A clean copy is made beside it each hour, keeping three. If the file is damaged, empty or gone at the start, the newest good copy takes its place, and a damaged one is put aside rather than deleted. Pictures the studio painted are kept too, so a second evening has them from the start.
+One SQLite file on the volume `data`: the 200 companies played last, with the names people gave, what they made up, how their stories ended, and the evening they're in the middle of. A clean copy is made beside it each hour, keeping three. If the file is damaged, empty or gone at the start, the newest good copy takes its place, and a damaged one is put aside rather than deleted. If there are copies and none can be put back, because the disk is full, say, the app stops and says so in its log, rather than start again with nothing. Pictures the studio painted are kept too, so a second evening has them from the start.
 
 ## Limits
 

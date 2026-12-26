@@ -39,7 +39,7 @@ setInterval(function () {
   if (!socket || socket.readyState !== 1) return;
   if (Date.now() - last > 50000) { var dead = socket; socket = null; try { dead.close(); } catch (e) { /* it was */ } again(); return; }
   send({ t: 'ping' });
-}, 20000);
+}, 8000);
 
 root.Net = { sample: sample, open: function (handlers) { on = handlers; dial(); }, heard: function (id, n) { send({ t: 'heard', id: id, n: n }); } };
 })(window);

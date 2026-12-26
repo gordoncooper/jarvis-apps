@@ -30,6 +30,11 @@ export const clean = (text: string, max: number): string =>
 export const tidyAnswer = (text: string): string =>
   clean(text, 64).replace(/["“”]/g, '').replace(/[.,;:\s]+$/, '').trim()
 
+/** A thing goes into the middle of a sentence, and a phone's keyboard starts everything with a capital:
+ *  “A dead badger” is a dead badger. Brenda is still Brenda. */
+export const asThing = (text: string): string =>
+  text.replace(/^(An?|The|My|Your|Our|His|Her|Its|Their|Some(body|one|thing)?(’s)?|Any(body|one|thing)?|Every(body|one|thing)?|No(body)?|Nothing|All|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Half|Most|More|Several|Lots|Old|New|Very|Just|Only|What|Whoever)(?=[\s’'-]|$)/, w => w.toLowerCase())
+
 export function paragraphs(say: Say | undefined, known: Known, vars: Vars): string[] {
   if (!say) return []
   const list = typeof say === 'string' ? [say] : say

@@ -3,7 +3,8 @@
 import { log } from './log'
 import type { Ask } from '../story/prompts'
 
-export const TIMES = { first: 25_000, whole: 60_000, away: 15_000, slow: 120_000 }
+/** `tardy`: a first word later than this is too slow for a room that's waiting, even if it does come. */
+export const TIMES = { first: 25_000, whole: 60_000, away: 15_000, tardy: 12_000, slow: 120_000, slowest: 900_000 }
 /** An answer is a few hundred words. A server that never stops isn't answering. */
 const LONGEST = 16_000
 type Style = 'schema' | 'json' | 'plain'
@@ -13,6 +14,7 @@ export class Model {
   private asked = 0
   private down = 0
   private style: Style = 'schema'
+  /** Slow answers in a row. */
   private late = 0
   private extras = true
   last?: { ok: boolean; what: string; ms: number }
@@ -32,10 +34,20 @@ export class Model {
     return (this.name = name)
   }
 
+  /** Twice too slow in a row, and it's let be for a while, and for longer each time after that: a busy
+   *  server isn't kept busier, and nobody's idea waits for one that won't answer. */
+  private slow() {
+    if (++this.late < 2) return
+    const rest = Math.min(TIMES.slowest, TIMES.slow * 2 ** (this.late - 2))
+    this.down = Date.now() + rest
+    log('storyteller', `too slow for the room; not asked again for ${Math.round(rest / 60_000)} minutes`)
+  }
+
   /** Streams the answer's text to `onText`. Throws when there's nothing to be had. */
   async ask(q: Ask, onText: (chunk: string) => void, cancel: AbortSignal): Promise<void> {
     if (!this.there) throw new Error('no storyteller')
     const started = Date.now()
+    let first = 0
     const own = new AbortController()
     const stop = () => own.abort(cancel.reason instanceof Error && cancel.reason.message === 'too slow' ? cancel.reason : new Error('cancelled'))
     cancel.addEventListener('abort', stop, { once: true })
@@ -63,17 +75,16 @@ export class Model {
       if (r.status === 404) this.name = undefined
       if (!r.ok || !r.body) throw new Error(`answered ${r.status}`)
       let long = 0
-      for await (const text of events(r.body)) { clearTimeout(timer); if ((long += text.length) > LONGEST) throw new Error('went on and on'); onText(text) }
-      this.late = 0
+      for await (const text of events(r.body)) { clearTimeout(timer); first ||= Date.now() - started; if ((long += text.length) > LONGEST) throw new Error('went on and on'); onText(text) }
+      if (first > TIMES.tardy) this.slow(); else this.late = 0
       this.last = { ok: true, what: 'told', ms: Date.now() - started }
     } catch (e) {
       const why = own.signal.aborted ? String((own.signal.reason as Error)?.message ?? 'cancelled') : (e as Error).message
       if (why !== 'cancelled') {
         this.last = { ok: false, what: why, ms: Date.now() - started }
-        // Twice too slow in a row, and it's let be for a while: an idea shouldn't cost everybody half a minute each time.
-        if (/^(too slow|no answer)$/.test(why)) { if (++this.late >= 2) this.down = Date.now() + TIMES.slow } else if (/answered 5|Unable|refused|resolve|models/i.test(why)) this.down = Date.now() + TIMES.away
+        if (/^(too slow|no answer)$/.test(why)) this.slow(); else if (/answered 5|Unable|refused|resolve|models/i.test(why)) this.down = Date.now() + TIMES.away
         log('storyteller', why)
-      }
+      } else if (!first && Date.now() - started > TIMES.tardy) this.slow()
       throw new Error(why)
     } finally {
       clearTimeout(timer)

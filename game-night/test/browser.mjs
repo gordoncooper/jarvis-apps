@@ -116,7 +116,7 @@ class Phone {
       return
     }
     if (kind) await shot(this.page, `phone-${kind}`, 350)
-    if (v.at === 'telling') { if (r() < .8) await this.tap('button:has-text("Go on")'); if (r() < .1) await this.tap('.lob'); return }
+    if (v.at === 'telling') { if (r() < .8) await this.tap('button:has-text("Skip this bit")'); if (r() < .1) await this.tap('.lob'); return }
     if (kind === 'moment') {
       if (await this.page.locator('.own').count() && r() < .4) {
         await this.tap('.own'); await this.page.locator('textarea').fill(IDEAS[Math.floor(r() * IDEAS.length)]).catch(() => {})

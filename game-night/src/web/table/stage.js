@@ -56,7 +56,8 @@ var L = {};
 ['set', 'dusk', 'cast', 'bills', 'drop', 'apron', 'iron', 'sign', 'front', 'boxes', 'gloom', 'lamps', 'words', 'dice', 'night', 'air', 'notes'].forEach(function (n) { L[n] = el('layer ' + n, house); });
 
 function scale() {
-  var w = innerWidth, h = innerHeight, k = Math.min(w / 1920, h / 1080);
+  /* not innerWidth: on a touch screen that grows to hold whatever sticks out, and the whole stage does until it's scaled */
+  var page = document.documentElement, w = page.clientWidth, h = page.clientHeight, k = Math.min(w / 1920, h / 1080);
   house.style.transform = 'translate(' + ((w - 1920 * k) / 2).toFixed(2) + 'px,' + ((h - 1080 * k) / 2).toFixed(2) + 'px) scale(' + k.toFixed(5) + ')';
   return k;
 }
@@ -348,9 +349,9 @@ function mention(text) { text = text.toLowerCase(); [].forEach.call(L.bills.chil
 
 /* ---------- nothing is happening ---------- so something small does */
 var mouse = null;
-function fidget() {
+function fidget(over) {      /* over: the play is, and the sign that says where we are stays up */
   if (CALM) return;
-  var n = Math.floor(Math.random() * 4);
+  var n = Math.floor(Math.random() * (over ? 3 : 4));
   if (n === 0 && lamps.length) {           /* a moth finds a candle */
     var c = lamps.filter(function (x) { return x.on; }); c = c[Math.floor(Math.random() * c.length)]; if (!c) return; var m = el('moth', L.air), f = [], i; el('', m); for (i = 0; i <= 14; i++) { var a = i * 1.9, r = i === 0 || i === 14 ? 520 : 46 + Math.random() * 50; f.push({ transform: 'translate(' + (c.x + Math.cos(a) * r) + 'px,' + (690 + Math.sin(a * 1.3) * r * .7 - (i === 0 || i === 14 ? 300 : 0)) + 'px)', easing: 'ease-in-out' }); }
     move(m, f, 9000, function () { m.parentNode && m.parentNode.removeChild(m); });

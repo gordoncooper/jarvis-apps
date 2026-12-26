@@ -44,12 +44,14 @@ function dial() {
 /* Quickly at first: most drops are over before anybody has noticed. */
 function again() {
   if (off) return
+  // Nobody is looking. Dialling again waits until somebody is: nudge() does it.
+  if (document.visibilityState === 'hidden') { lost = true; on.lost(true); return }
   if (!lostTimer && !lost) lostTimer = setTimeout(() => { lost = true; on.lost(true) }, 2000)
   clearTimeout(dialTimer); dialTimer = setTimeout(dial, Math.min(4000, 150 * 1.7 ** tries++))
 }
 /* A phone that was asleep often holds a line that only looks alive. Ask, and don't wait long. */
 function nudge() {
-  if (off || document.visibilityState === 'hidden' || !(code || sample)) return
+  if (!on || off || document.visibilityState === 'hidden' || !(code || sample)) return
   tries = 0
   if (!socket || socket.readyState > 1) return dial()
   if (socket.readyState === 0) return

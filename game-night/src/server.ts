@@ -6,7 +6,7 @@ import type { ServerWebSocket } from 'bun'
 import { adventures } from './adventures'
 import { log } from './io/log'
 import { Model } from './io/model'
-import { Room, type World } from './io/room'
+import { Room, WAITS, type World } from './io/room'
 import { sample } from './io/sample'
 import { Store } from './io/store'
 import { kindOf, Studio } from './io/studio'
@@ -55,16 +55,36 @@ function room(code: string | undefined, make = false): Room | undefined {
   return r
 }
 
-interface Seat { room?: Room; count: number; since: number }
+interface Seat { room?: Room; count: number; since: number; table?: boolean; heard: number }
 type Socket = ServerWebSocket<Seat>
+const sockets = new Set<Socket>()
+/** A flat battery and a walk out of the Wi-Fi say no goodbye, and what's sent to them keeps the line
+ *  looking alive. Every page says something at least three times in this long. */
+function listen(now: number) {
+  for (const ws of sockets) {
+    const d = ws.data
+    if (now - d.heard <= (d.table ? WAITS.table : WAITS.phone)) continue
+    leave(ws)
+    ws.terminate()
+  }
+}
+function leave(ws: Socket) {
+  sockets.delete(ws)
+  const r = ws.data.room
+  if (!r) return
+  ws.data.room = undefined
+  r.drop(ws)
+  if (r.alone) samples.delete(r)
+}
 
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8',
 }
+// To a browser before Chrome 71 or Safari 15.4, 'self' doesn't take in this page's own WebSocket.
 const SAFE = {
   'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cross-origin-opener-policy': 'same-origin',
-  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; connect-src 'self' ws: wss:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
 }
 const files = new Map<string, { body: Uint8Array<ArrayBuffer>; small?: Uint8Array<ArrayBuffer>; type: string; tag: string }>()
 async function page(path: string, req: Request): Promise<Response | undefined> {
@@ -93,7 +113,7 @@ const server = Bun.serve<Seat>({
       // Only our own pages may talk to a game: another site open on a phone here may not.
       const origin = req.headers.get('origin')
       if (origin && origin.replace(/^https?:\/\//, '') !== req.headers.get('host')) return new Response('no', { status: 403 })
-      return server.upgrade(req, { data: { count: 0, since: Date.now() } }) ? undefined : new Response('websocket only', { status: 426 })
+      return server.upgrade(req, { data: { count: 0, since: Date.now(), heard: Date.now() } }) ? undefined : new Response('websocket only', { status: 426 })
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('no', { status: 405 })
     if (pathname === '/healthz') return new Response('ok\n')
@@ -114,16 +134,18 @@ const server = Bun.serve<Seat>({
   websocket: {
     maxPayloadLength: 8192,
     idleTimeout: 120,
+    open(ws: Socket) { sockets.add(ws) },
     message(ws: Socket, raw): void {
       const d = ws.data
-      const now = Date.now()
+      const now = d.heard = Date.now()
       if (now - d.since > 1000) { d.since = now; d.count = 0 }
       if (++d.count > 40) return
       let m: Record<string, unknown>
       try { m = JSON.parse(String(raw)) } catch { return }
       if (!m || typeof m !== 'object') return
-      if (m.t === 'ping') return void ws.send('{"t":"pong"}')
-      if (d.room) { d.room.hear(ws, m); return }
+      if (m.t === 'ping') { d.room?.lives(ws); return void ws.send('{"t":"pong"}') }
+      if (d.room) { d.room.hear(ws, m); d.room.lives(ws); return }
+      d.table = m.t === 'table'
       const code = typeof m.code === 'string' ? m.code.toUpperCase() : undefined
       if (m.sample) { if (samples.size >= SAMPLES) return; d.room = sample(world, String(m.adventure ?? ''), m.t === 'phone'); samples.add(d.room); if (m.t === 'phone') d.room.addPhone(ws, 'sample'); else d.room.addTable(ws); return }
       if (m.t === 'table') { d.room = room(code, true); d.room?.addTable(ws); return }
@@ -135,11 +157,12 @@ const server = Bun.serve<Seat>({
         r.addPhone(ws, device)
       }
     },
-    close(ws: Socket) { const r = ws.data.room; if (!r) return; r.drop(ws); if (r.alone) samples.delete(r) },
+    close(ws: Socket) { leave(ws) },
   },
 })
 
 const ticking = setInterval(() => {
+  listen(Date.now())
   for (const r of [...rooms.values(), ...samples]) {
     // One table's trouble stays at that table.
     try { r.tick() } catch (e) { log('room', r.code, (e as Error).stack) }

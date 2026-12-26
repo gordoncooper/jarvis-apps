@@ -57,7 +57,8 @@ const WAY = { type: 'string', enum: ['bold', 'sharp', 'warm'] }
 /** One choice for whoever the light finds next, that only this table could have. */
 function nextUp(g: Engine): { ask: string; schema: Record<string, unknown> } | undefined {
   const next = g.peek()
-  if (!next?.p || next.beat.kind !== 'spot' || !next.beat.own || mentions(next.beat.gist, guarded(g))) return
+  // A scene that gives a secret away isn't mentioned until it has.
+  if (!next?.p || next.beat.kind !== 'spot' || !next.beat.own || next.beat.tells || mentions(`${next.beat.gist} ${next.beat.ask}`, guarded(g))) return
   return {
     ask: `Next: ${g.said(next.beat.gist)[0]} The question will be: “${g.said(next.beat.ask)[0]}” It will be up to ${next.p.name}, who carries ${holds_(next.p)}.\n“choices”: exactly one odd, tempting thing ${next.p.name} could do then that grows out of what has just happened. At most nine words, starting with a verb. With “way”: bold, sharp or warm.`,
     schema: { type: 'array', minItems: 1, maxItems: 1, items: shape({ say: string, way: WAY }) },
@@ -94,13 +95,16 @@ export function promptFor(g: Engine, j: Job): Ask {
   }
   if (j.kind === 'outcome') {
     const next = nextUp(g)
+    // What the adventure says after it, whatever this says: something to walk towards.
+    const after = g.said(g.e.pending?.own.still).join(' '), then = after && !mentions(after, guarded(g)) ? after : ''
     const how = { yes: 'It works, better than it had any right to.', but: 'It works, but it costs them something small and awkward.', wrong: 'It goes wrong, in a way that’s funny to watch. The story still moves on.' }[j.tier]
     return {
       system: system(g), tokens: 260,
       user: lines(here(g), remembered(g),
         `${p!.name} tried this: ${j.deed.own ? `“${j.deed.own}”` : j.deed.say}.${j.prop ? ` They used ${j.prop}.` : ''}${j.helper ? ` ${j.helper} helped.` : ''}`,
         `What happens: ${how}`,
-        '“narration”: tell it in two or three short sentences. Somebody here reacts. Everybody is still here at the end of it, and so is the problem. End on something that happens, not on a comment.',
+        then && `Straight after you the narrator says: “${then}” Lead up to that. Don’t say any of it, and don’t say the opposite.`,
+        `“narration”: tell it in two or three short sentences. Somebody here reacts. Everybody is still here at the end of it${then ? '' : ', and so is the problem'}. End on something that happens, not on a comment.`,
         `“effect”: the one that fits what you wrote: ${j.effects.map(x => `“${x}”`).join(', ')}.`,
         next?.ask),
       schema: shape({ narration: string, effect: { type: 'string', enum: j.effects }, ...(next ? { choices: next.schema } : {}) }),

@@ -13,6 +13,9 @@ export type Say = string | (string | { if: string; say: string; else?: string })
 export type Do = string[]
 
 export interface Outcome { say: Say; do?: Do }
+/** What an idea of the player's own comes to. The storyteller may tell it instead, and then `still` is
+ *  said after it: whatever the story goes on from, which nobody but the adventure knows. */
+export interface Own extends Outcome { still?: Say }
 
 /** Either it's rolled for (way, yes, but, wrong), or it simply happens (sure). */
 export interface Choice {
@@ -45,6 +48,9 @@ interface BeatBase {
   whispers?: Whisper[]
   /** Every phone gets a different one, as far as they go. */
   whisperEach?: string[]
+  /** The flags that are up once its text has been told, because it says so itself. A beat that has
+   *  any isn't mentioned to the storyteller before it's begun. */
+  tells?: string[]
 }
 export interface SpotBeat extends BeatBase {
   kind: 'spot'
@@ -53,7 +59,7 @@ export interface SpotBeat extends BeatBase {
   light?: string
   choices: Choice[]
   /** What an idea of the player's own comes to, if the storyteller can't be reached. */
-  own?: { yes: Outcome; but: Outcome; wrong: Outcome }
+  own?: { yes: Own; but: Own; wrong: Own }
 }
 export interface VoteBeat extends BeatBase {
   kind: 'vote'
@@ -74,12 +80,15 @@ export interface AllBeat extends BeatBase {
   but: Outcome
   wrong: Outcome
 }
+/** What an answer is: a name, a line somebody says, or a thing that goes into the middle of a sentence. */
+export type Writing = 'name' | 'saying' | 'thing'
 export interface AskBeat extends BeatBase {
   kind: 'ask'
   ask: string
   /** Kept as {as} (all of them, joined) and {as.any} (one of them). */
   as: string
   hint: string
+  writing: Writing
   fallback: string[]
   /** Not read out now: "you'll hear it later". */
   hidden?: true

@@ -222,7 +222,7 @@ function askForSound() {
   if (!Sound.able() || Sound.ready()) return; askSound = el('sound print', L.notes, 'Click once, or press OK, for the sound'); setTimeout(function () { if (!Sound.ready()) askSound.classList.add('up'); }, 900);
   function off() { askSound.classList.remove('up'); } Sound.whenReady(function () { off(); document.body.classList.add('heard'); if (v && v.telling && v.at === 'telling') reader.tell(v.telling); }); setTimeout(function () { if (v && v.at !== 'foyer') off(); }, 14000);
 }
-setInterval(function () { if (!v || document.hidden || v.paused || v.at === 'rolling' || v.at === 'confessing' || Wait.on()) return; if (Date.now() - lastChange > (v.ask && v.ask.thinking ? 5000 : 16000)) { lastChange = Date.now() - 4000 - Math.random() * 5000; H.fidget(); } }, 2000);
+setInterval(function () { if (!v || document.hidden || v.paused || v.at === 'rolling' || v.at === 'confessing' || Wait.on()) return; if (Date.now() - lastChange > (v.ask && v.ask.thinking ? 5000 : 16000)) { lastChange = Date.now() - 4000 - Math.random() * 5000; H.fidget(v.at === 'bows'); } }, 2000);
 
 function awake() { try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(function () {}); } catch (e) { /* most TVs don't sleep anyway */ } }
 addEventListener('pointerdown', awake); document.addEventListener('visibilitychange', function () { if (!document.hidden) awake(); });

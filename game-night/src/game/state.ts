@@ -1,5 +1,5 @@
 // Everything a company and its evening hold. Plain JSON: it's saved after every change.
-import type { Face, Outcome, Role, Tier, Tone, Way } from './types'
+import type { Face, Own, Role, Tier, Tone, Way, Writing } from './types'
 import type { Vars } from './text'
 
 export interface Prop { id: string; name: string; line: string; used: boolean }
@@ -53,7 +53,7 @@ export type Stage =
   | { at: 'choosing'; kind: 'spot'; pid: string; options: Option[]; judging?: { job: string; text: string } }
   | { at: 'choosing'; kind: 'vote'; options: Option[]; votes: Record<string, number>; people?: string[] }
   | { at: 'choosing'; kind: 'all'; picks: Record<string, { job: number; prop?: string }> }
-  | { at: 'choosing'; kind: 'ask'; to: Record<string, string[]>; questions: Record<string, { ask: string; hint: string }>; answers: Record<string, Record<string, string>> }
+  | { at: 'choosing'; kind: 'ask'; to: Record<string, string[]>; questions: Record<string, { ask: string; hint: string; writing: Writing }>; answers: Record<string, Record<string, string>> }
   | { at: 'helping'; pid: string; deed: Deed; prop?: string; knack: boolean; helper?: string; rope?: string }
   | { at: 'rolling'; kind: 'spot' | 'all'; rolls: Roll[]; landed: boolean; deed?: Deed; helper?: string; rope?: string; prop?: string; round: number }
   | { at: 'confessing'; pid: string; asked: boolean }
@@ -100,10 +100,12 @@ export interface Evening {
   standins?: Record<string, string>
   /** Who has just come in or gone out, to be mentioned at the next chance. */
   arrivals: string[]
+  /** Everybody's own ideas tonight, in their words. */
+  ideas?: string[]
   /** What the storyteller made of how they went about it. */
   attempts: string[]
   /** An own idea, rolled for and not yet told. */
-  pending?: { pid: string; rope?: string; own: Outcome; goats: string[]; allowed: string[] }
+  pending?: { pid: string; rope?: string; own: Own; goats: string[]; allowed: string[] }
 }
 
 export interface Company {

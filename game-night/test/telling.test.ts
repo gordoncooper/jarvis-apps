@@ -16,8 +16,8 @@ const mode = (m: string) => fetch(`${base}/mode`, { method: 'POST', body: m })
 beforeEach(() => { TIMES.slow = 120_000 })
 
 /** At a moment that takes ideas, with the light on somebody. */
-function table() {
-  const model = new Model(base), room = new Room('BCDF', { shelf: adventures, model, voice: new Voice(undefined), studio: new Studio(undefined, '/nowhere'), holder: () => undefined }, undefined, false)
+function table(model = new Model(base), voice = new Voice(undefined)) {
+  const room = new Room('BCDF', { shelf: adventures, model, voice, studio: new Studio(undefined, '/nowhere'), holder: () => undefined }, undefined, false)
   const got: { t: string; v: any }[] = [], tv: Screen = { send: s => got.push(JSON.parse(s)), close() {} }
   const g = room.g
   ;['Sam', 'Ana', 'Theo', 'Bea'].forEach((n, i) => g.join(n, (['lead', 'conjuror', 'musician', 'stagehand'] as const)[i]!, `token-${i}`))
@@ -79,11 +79,64 @@ test.each([['hang', 900], ['stall', 1300], ['endless', 900], ['off', 400]])('one
 
 test('twice too slow, and it’s let be for a while', async () => {
   await mode('hang')
-  const t = table()
-  idea(t)
-  await until(() => t.g.stage!.at === 'helping')
-  roll(t)
-  await until(() => !(t.g.stage as any).wait)
-  expect(t.model.status()).toBe('away')
+  const model = new Model(base)
+  for (const status of ['struggling', 'away']) {
+    const t = table(model)
+    idea(t)
+    await until(() => t.g.stage!.at === 'helping')
+    roll(t)
+    // What couldn't be understood in time isn't asked about again.
+    expect((t.g.stage as any).wait).toBeUndefined()
+    expect(model.status()).toBe(status as never)
+  }
   await mode('good')
 })
+
+test('an idea waits no longer in all than it says, however busy the model is', async () => {
+  // Everything ten times faster than a room. The first word comes after eighteen seconds of it.
+  const was = { ...WAITS }, tardy = TIMES.tardy
+  Object.assign(WAITS, { judge: 1200, first: 2000, gap: 900 })
+  TIMES.tardy = 1200
+  await mode('busy')
+  const model = new Model(base), waited: number[] = []
+  for (let i = 0; i < 4; i++) {
+    const t = table(model)
+    idea(t)
+    let ms = await until(() => t.g.stage!.at === 'helping')
+    roll(t)
+    ms += await until(() => !(t.g.stage as any).wait)
+    waited.push(ms)
+  }
+  expect(Math.max(...waited)).toBeLessThan(2100)
+  // Twice is enough to know: after that nobody waits at all.
+  expect(waited.slice(2).every(ms => ms < 100)).toBe(true)
+  expect(model.status()).toBe('away')
+  // And one that only just understands it in time has only what's left to say what came of it.
+  await mode('wait:1000,9000')
+  const t = table()
+  idea(t)
+  const first = await until(() => t.g.stage!.at === 'helping')
+  roll(t)
+  const then = await until(() => !(t.g.stage as any).wait)
+  expect(first).toBeGreaterThan(900)
+  expect(then).toBeGreaterThan(300)
+  expect(first + then).toBeLessThan(2200)
+  Object.assign(WAITS, was)
+  TIMES.tardy = tardy
+  await mode('good')
+}, 15_000)
+
+test('an answer nobody was waiting for shows a busy model up before an idea has to', async () => {
+  const tardy = TIMES.tardy
+  TIMES.tardy = 300
+  await mode('busy')
+  const model = new Model(base), ask = { system: '', user: 'Sam decides to: go.', schema: { type: 'object', properties: { narration: { type: 'string' } } }, tokens: 9 }
+  for (let i = 0; i < 2; i++) { expect(model.there).toBe(true); await model.ask(ask, () => {}, new AbortController().signal) }
+  expect(model.there).toBe(false)
+  // And a third time, it's left alone for twice as long.
+  ;(model as any).down = 0
+  await model.ask(ask, () => {}, new AbortController().signal)
+  expect((model as any).down - Date.now()).toBeGreaterThan(TIMES.slow * 1.9)
+  TIMES.tardy = tardy
+  await mode('good')
+}, 15_000)
