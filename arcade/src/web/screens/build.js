@@ -320,6 +320,7 @@ export const build = {
         // a mend often holds only the changed lines, which say nothing about the rest
         const was = JSON.stringify([told.title, told.view, told.controls, told.colors]);
         told = readCode(text);
+        if (!staged && told.title) plan(true);
         if (staged && JSON.stringify([told.title, told.view, told.controls, told.colors]) !== was) dress();
       }
       const all = codeLines(text);

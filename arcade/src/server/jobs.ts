@@ -3,8 +3,8 @@
 // model, up to three times. A restart picks every unfinished job up again.
 import { inspect, type Problem } from "./inspect.ts";
 import { kit } from "./kit.ts";
-import { Away, Late, type Heard, type Model } from "./model.ts";
-import { applyEdits, askChangedPlan, askGame, askMend, askPlan, PLAN, readPlan, starts, weigh, type Plan } from "./prompt.ts";
+import { Away, Late, type Answer, type Heard, type Model } from "./model.ts";
+import { applyEdits, askChangedPlan, askGame, askMend, askPlan, insist, PLAN, readPlan, starts, weigh, type Plan } from "./prompt.ts";
 import type { Job, Reel, Store, Stroke } from "./store.ts";
 
 export const MENDS = 3;
@@ -13,7 +13,7 @@ export const MENDS = 3;
 const FALLS = 3;
 const LEASE = 30_000,
   FIRST_CALL = 12_000,
-  WHOLE = 3 * 3_600_000; // of the model's time for one order, first word to last mend
+  WHOLE = 12 * 3_600_000; // for all the answers one order needs, the wait in a busy lane in front of the model included
 /** The part of a device's id that others may see. The rest is what lets it stop its own builds. */
 export const openly = (device: string) => device.slice(0, 8);
 export const live = (j: Job) => !["ready", "failed", "stopped"].includes(j.state);
@@ -160,11 +160,11 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     }
   };
 
+  const unwritten = (problems: Problem[]) => problems.some((p) => starts.includes(p.kind));
   /** Look at what the model wrote. Good enough goes to a browser; the rest goes back. */
   const judge = (j: Job, answer: string, cut: boolean) => {
     const seen = inspect(answer);
     if (cut && !seen.problems.length) cut = false;
-    j.code = seen.code;
     const problems = cut
       ? [
           {
@@ -173,6 +173,7 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
           },
         ]
       : seen.problems;
+    if (j.kind !== "mend" || !unwritten(problems)) j.code = seen.code; // a repair keeps the game it's for
     if (problems.length) return trouble(j, problems);
     at(j.id).lost = 0;
     go(j, "trying");
@@ -189,25 +190,29 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     const parent = j.parent ? store.source(j.parent)?.code : undefined;
     j.began ??= Date.now();
     const last: Problem[] = j.trouble.at(-1)?.problems ?? [];
-    // A file that never got finished isn't mended, it's written again.
-    if (j.state === "mending" && j.code && (!j.plan || !last.some((p) => starts.includes(p.kind)))) {
-      const a = await say(j, askMend(j.code, last, j.mends, j.plan), 0.3, { think: j.mends > 1 }),
+    // A file that never got finished isn't mended, it's written again. A repair starts over from the game that broke.
+    if (j.state === "mending" && j.code && (j.kind === "mend" || !unwritten(last))) {
+      const why: Problem[] = j.trouble.findLast((t) => !unwritten(t.problems)).problems;
+      const a = await say(j, askMend(j.code, why, j.mends, j.plan), 0.3, { think: j.mends > 1 }),
         fixed = applyEdits(j.code, a.text);
       if (fixed) return judge(j, "```js\n" + fixed + "\n```", false);
       if (/<{5,}/.test(a.text)) {
         // the changes don't fit the file: ask for all of it
-        const b = await say(j, askMend(j.code, last, MENDS, j.plan), 0.3);
+        const b = await say(j, askMend(j.code, why, MENDS, j.plan), 0.3);
         return judge(j, b.text, b.cut);
       }
       return judge(j, a.text, a.cut);
     }
-    if (!j.plan) {
+    if (!j.plan && !j.unplanned) {
       go(j, "thinking");
-      const a = await say(j, parent ? askChangedPlan(j.request, parent) : askPlan(j.request), 0.8, { schema: PLAN, max: 1500 });
-      j.plan = readPlan(a.text, j.request, kit.near.bind(kit));
+      const ask = parent ? askChangedPlan(j.request, parent) : askPlan(j.request),
+        read = (a: Answer) => readPlan(a.text, j.request, kit.near.bind(kit));
+      // A model that won't stop thinking, or won't hold to a schema, gets one more try with room to do so.
+      j.plan = read(await say(j, ask, 0.8, { schema: PLAN, max: 1500 })) ?? read(await say(j, insist(ask), 0.8, { max: 6000 }));
+      j.unplanned = !j.plan;
     }
     go(j, "writing");
-    const a = await say(j, askGame(j.request, j.plan as Plan, model.room, parent, last[0]?.message), 0.6);
+    const a = await say(j, askGame(j.request, j.plan as Plan | null, model.room, parent, last[0]?.message), 0.6);
     judge(j, a.text, a.cut);
   };
 
@@ -228,7 +233,7 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     turning = true;
     try {
       while (!closed && line().length) {
-        if (!(await model.look())) {
+        if (!(await model.look(true))) {
           out(true);
           return later(waits.away);
         }
@@ -304,6 +309,7 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
           ended: null,
           stage: Date.now(),
           plan: null,
+          unplanned: false,
           code: null,
           trouble: [],
           game: null,

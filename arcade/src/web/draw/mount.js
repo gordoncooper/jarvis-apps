@@ -81,7 +81,8 @@ export function spanOf(game, games) {
  */
 export function specOfJob(job, games, told = {}) {
   const parent = job.parent && games.get(job.parent),
-    plan = job.plan ?? (parent && { ...parent, cast: [] });
+    // no plan came, but the file has begun to say what it is
+    plan = job.plan ?? (parent && { ...parent, cast: [] }) ?? (told.title && { view: 'tall', controls: 'tap', colors: 'dusk' });
   if (!plan) return null;
   const palette = (name) => palettes[near(String(name), Object.keys(palettes))],
     one = (v, list, or) => (list.includes(v) ? v : or);

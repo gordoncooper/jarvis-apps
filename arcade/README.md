@@ -2,11 +2,7 @@
 
 Say what a game should be, and play it a few minutes later. Your cluster's own language model writes it, a robot tries it before you do, and what breaks is sent back and mended. Change any game and get a new one beside it. Scores go up on the wall by name.
 
-![The arcade](shots/shelf.webp)
-
-| | | |
-| --- | --- | --- |
-| ![Biscuit building a game while its code comes in](shots/making.webp) | ![Night Post on a big screen](shots/play.webp) | <img src="shots/phone.webp" alt="Rattlepan on a phone" width="200"> |
+![The arcade](picture.webp)
 
 Six games made by hand ship with it, so there's something to play from the first minute, with or without a model: swing a bat up through the night, set off popcorn, fling a comet round planets, sing with frogs, climb out of the sea, keep a candle alive among moths. `/?source=sample` shows the arcade with made-up games, scores and a pretend build.
 
@@ -27,10 +23,10 @@ It asks for no internet and has no login. Anyone who can open the page can make 
 ## How a game gets made
 
 1. **It waits its turn.** One game is made at a time, and the line survives a restart. Closing the page loses nothing.
-2. **It's planned:** a title, the controls, who's in it, how it ends. This takes the model a few seconds, and the page starts painting the cabinet from it.
+2. **It's planned:** a title, the controls, who's in it, how it ends. This takes the model a few seconds, and the page starts painting the cabinet from it. A model that gives no plan, asked twice, writes the game from your words alone.
 3. **It's written,** as one short JavaScript file on the house kit. If the model streams, you watch it arrive. If the answer is held until it's whole, as in Switchboard's background lane, the page says how long it has been and how long recent games took, and never guesses.
 4. **It's checked and tried.** The server reads the code without running it, finds slips such as a word that means nothing or a game that can't end, and puts a guard in every loop. Then a browser with the arcade open plays it hidden, minutes of play in a few seconds, with random input. The maker's own device is asked first; if it's gone, any other will do.
-5. **What fails goes back to the model,** with the line and the reason, up to three times. After that the page says what went wrong. An order the model server drops four times in a row is given up, since its words may be what brings the server down, and one that has had three hours of the model's time is too.
+5. **What fails goes back to the model,** with the line and the reason, up to three times. After that the page says what went wrong. An order the model server drops four times in a row is given up, since its words may be what brings the server down, and so is one that isn't done after twelve hours of asking.
 
 What the model is told is `src/kit/kit.md`, one or two of the shipped games, and the rules in `src/server/prompt.ts`. It needs room for about 16,000 tokens, and is better at 32,000.
 
@@ -42,6 +38,16 @@ No game's code runs on the cluster: the server only reads it. In the browser the
 - **The lock.** No policy covers everything: WebRTC sends packets whatever it says, in Chrome at least. So before the game's first line runs, the kit removes the browser from under it. What's left is the JavaScript language and the kit.
 
 Two things are left. A game can send its page a score, and the page believes any number: someone who wants to cheat at the family arcade can. And a game written to hang will hang its own frame. In Chrome the arcade's page carries on and you leave as usual; in a browser that runs both together, close the tab. One that takes all the memory can bring the tab down.
+
+## Taking a game off the shelf
+
+There's no button for it yet. The id is the last part of the game's address, and its scores go with it. The six that ship can't be taken off.
+
+```bash
+kubectl exec -n app-arcade deploy/arcade -- bun -e 'const d = new (require("bun:sqlite").Database)("/data/arcade/arcade.db"); d.exec("PRAGMA busy_timeout = 4000"); for (const q of ["DELETE FROM scores WHERE game = ?1 AND (SELECT house FROM games WHERE id = ?1) = 0", "DELETE FROM games WHERE id = ?1 AND house = 0"]) console.log(d.query(q).run(process.argv[1]).changes)' <id>
+```
+
+It prints how many scores went, and then 1 for the game, or 0 if there's none with that id.
 
 ## What it keeps
 
@@ -55,16 +61,19 @@ One SQLite file on the volume `data`, with a safe copy beside it each hour, keep
 - `src/games/`: the six, each with its recording. They're also the examples the model is shown, so keep them plain.
 - `src/server/`: the check, the prompts, the builds, the records.
 - `src/web/`: the page. `frame.js` is its side of the wall.
+- `tools/`: what made the recordings, the pictures and the files that aren't ours.
 
 ```bash
 bun test ./arcade/test/                                    # the kit, the check, the builds, the records, the server
 node arcade/test/browser.mjs /tmp/shots                    # making, playing, changing and scoring, as two people; needs Playwright
-bun arcade/test/walls.ts firefox --headless                # 93 ways out of a game's frame, in any browser you name
+arcade/tools/walls.sh chrome firefox webkit                # 93 ways out of a game's frame, in each browser
 node arcade/tools/try.mjs arcade/src/games/night-post.js   # one game: the check, then the robot; --shots <dir> for pictures
+node arcade/tools/rig.mjs 9000                             # plays a game step by step, with time standing still in between
+bun arcade/tools/ask.ts game "a goat on the moon"          # what the model is asked, word for word
 bun arcade/test/standin.ts 9090 &                          # a stand-in for the model
 MODEL_URL=http://localhost:9090 DATA_DIR=/tmp/arcade bun arcade/src/server.ts
 ```
 
-Then `python3 ci/pack arcade`, and commit what it writes.
+Then `python3 ci/pack arcade`, and commit what it writes. `tools/README.md` has the look, the bar for a shipped game, and what makes the files that are made.
 
 Acorn, which reads the games, is MIT. Chicle, Jost and Shrikhand are under the SIL Open Font License. Their texts are beside them.

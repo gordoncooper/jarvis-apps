@@ -151,17 +151,30 @@ export const askChangedPlan = (request: string, code: string): Message[] => [
   },
 ];
 
+/** The same question again, to a model whose answer held no plan. */
+export const insist = (messages: Message[]): Message[] => [
+  ...messages.slice(0, -1),
+  {
+    role: "user",
+    content: `${messages.at(-1)!.content}\n\nYour last answer held no plan. Reply with the JSON object alone, and nothing before it.`,
+  },
+];
+
 /** Tokens kept free for the answer when choosing how many finished games to show. */
 const ROOM_TO_WRITE = 7000;
 
+/** What the plan would have settled. */
+const UNPLANNED = `Decide first what the player does, which controls fit that, what gives points and what ends the game. One mechanic a child understands in five seconds, with one twist. What they named is on the screen, and doing what they said. The title and the characters are your own inventions, never a known game's.`;
+
 /** Write it. As many finished games go along as fit beside the answer. */
-export function askGame(request: string, plan: Plan, room: number, parent?: string, last?: string): Message[] {
+export function askGame(request: string, plan: Plan | null, room: number, parent?: string, last?: string): Message[] {
+  const settled = plan ? spell(plan) : UNPLANNED;
   const tail = parent
-    ? `Here is the game to change:\n\`\`\`js\n${parent.trim()}\n\`\`\`\n\nThe change asked for:\n${quote(request)}\n\n${spell(plan)}\n\nKeep what works and what they didn't mention: the same feel, the same code where it still fits. ${RULES}`
-    : `Someone in the family asked for this game:\n${quote(request)}\n\n${spell(plan)}\n\n${RULES}`;
+    ? `Here is the game to change:\n\`\`\`js\n${parent.trim()}\n\`\`\`\n\nThe change asked for:\n${quote(request)}\n\n${settled}\n\nKeep what works and what they didn't mention: the same feel, the same code where it still fits. ${RULES}`
+    : `Someone in the family asked for this game:\n${quote(request)}\n\n${settled}\n\n${RULES}`;
   const again = last ? `\n\nYour last try had to be thrown away: ${last}` : "";
   const shown: string[] = [];
-  for (const h of nearest(plan)) {
+  for (const h of nearest(plan ?? { controls: "", view: "tall", backdrop: "" })) {
     if (shown.length >= (parent ? 1 : 2)) break;
     const next = [...shown, show(h)];
     if (tokens(SYSTEM) + tokens(next.join("\n\n")) + tokens(tail) + ROOM_TO_WRITE > room) continue;
@@ -258,8 +271,8 @@ export function applyEdits(code: string, reply: string): string | null {
   return lines.join("\n");
 }
 
-/** Read a plan leniently: whatever is missing or odd gets a sensible value. */
-export function readPlan(text: string, request: string, near: (w: string, l: string[]) => string | null): Plan {
+/** Read a plan leniently: whatever is missing or odd gets a sensible value. Null when there's no plan in it at all. */
+export function readPlan(text: string, request: string, near: (w: string, l: string[]) => string | null): Plan | null {
   let raw: any = {};
   const t = thought(text),
     a = t.indexOf("{"),
@@ -267,7 +280,7 @@ export function readPlan(text: string, request: string, near: (w: string, l: str
   try {
     raw = JSON.parse(t.slice(a, b + 1));
   } catch {}
-  if (!raw || typeof raw !== "object") raw = {};
+  if (![raw?.title, raw?.goal, raw?.how].some((v) => typeof v === "string" && v.trim())) return null;
   const s = (v: unknown, n: number, or = "") => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, n) : or) || or,
     o = (v: unknown, l: string[], or: string) => (typeof v === "string" && near(v, l)) || or;
   const words = request

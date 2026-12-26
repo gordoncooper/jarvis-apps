@@ -189,6 +189,18 @@ test("a game that broke in someone's hands is mended into a new one", async () =
   expect(a.store.game(j.game!)!.parent).toBe(first.game);
 });
 
+test("a repair whose answer is cut off starts over from the game that broke, not from the stump", async () => {
+  const m = mind({ trick: (n) => (n === 3 ? { text: "```js\ngame({ title: 'X' })\nfunction update(", end: "length" } : undefined) }),
+    a = arcade(m),
+    first = await a.tries(a.order("a goat")),
+    j = await a.tries(
+      a.order("Mend it", { kind: "mend", parent: first.game, broke: { kind: "crash", message: "TypeError: late", line: 12 } }),
+    );
+  expect(j.state).toBe("ready");
+  expect(last(m)).toContain("const goat =");
+  expect(last(m)).toContain("TypeError: late (line 12)");
+});
+
 test("one is made at a time, the others know their place, and a mend goes before a new one", async () => {
   const m = mind({ pace: 1 }),
     a = arcade(m),
@@ -280,15 +292,18 @@ for (const how of ["cut", "error", 503] as const)
     expect(m.asked.length).toBe(3);
   });
 
-/** A model server that hangs up on any request with `word` in it before a word of an answer, as one that crashes does. */
-const crashesOn = async (m: Mind, word: string) => {
+/** A model server that any request with `word` in it brings down before a word of an answer: the line goes dead, or Switchboard
+ *  is in front and answers in its place, with a status of its own. */
+const crashesOn = async (m: Mind, word: string, instead?: number) => {
   let sent = 0;
   const s = createServer(async (req, res) => {
     let body = "";
     for await (const c of req) body += c;
     if (body.includes(word)) {
       sent++;
-      return req.socket.destroy();
+      if (!instead) return req.socket.destroy();
+      res.writeHead(instead, { "content-type": "application/json" });
+      return res.end(JSON.stringify({ error: { code: instead, message: "The model server closed the connection." } }));
     }
     const r = await fetch(m.url + req.url, {
       method: req.method,
@@ -303,20 +318,25 @@ const crashesOn = async (m: Mind, word: string) => {
   return { url: `http://localhost:${(s.address() as AddressInfo).port}`, sent: () => sent };
 };
 
-test("an order that brings the model down is given up after four tries, and holds nobody up meanwhile", async () => {
-  const m = await crashesOn(mind(), "cursed"),
-    a = arcade(m.url, { away: 150 }),
-    bad = a.order("a cursed goat"),
-    good = a.order("a goat");
-  await a.until(() => a.jobs.get(good.id)!.state === "trying");
-  expect(m.sent()).toBe(1); // the next in line didn't wait for it
-  expect(a.jobs.show(a.jobs.get(bad.id)!).note).toBe("dropped");
-  await a.until(() => a.jobs.get(bad.id)!.state === "failed");
-  expect(m.sent()).toBe(4);
-  expect(a.jobs.get(bad.id)!.trouble.at(-1).problems[0]).toMatchObject({ kind: "model" });
-  await Bun.sleep(100);
-  expect(m.sent()).toBe(4);
-});
+for (const [how, status] of [
+  ["hangs up", undefined],
+  ["has Switchboard say 503", 503],
+  ["has Switchboard say 502", 502],
+] as const)
+  test(`an order that brings the model down is given up after four tries, and holds nobody up meanwhile: it ${how}`, async () => {
+    const m = await crashesOn(mind(), "cursed", status),
+      a = arcade(m.url, { away: 150 }),
+      bad = a.order("a cursed goat"),
+      good = a.order("a goat");
+    await a.until(() => a.jobs.get(good.id)!.state === "trying");
+    expect(m.sent()).toBe(1); // the next in line didn't wait for it
+    expect(a.jobs.show(a.jobs.get(bad.id)!).note).toBe("dropped");
+    await a.until(() => a.jobs.get(bad.id)!.state === "failed");
+    expect(m.sent()).toBe(4);
+    expect(a.jobs.get(bad.id)!.trouble.at(-1).problems[0]).toMatchObject({ kind: "model" });
+    await Bun.sleep(100);
+    expect(m.sent()).toBe(4);
+  });
 
 test("starting the arcade again doesn't start that count again", async () => {
   const m = await crashesOn(mind(), "cursed"),
@@ -332,11 +352,57 @@ test("starting the arcade again doesn't start that count again", async () => {
 
 test("a server that says 'not now' costs an order nothing, however often", async () => {
   let busy = 0;
-  const m = mind({ trick: () => (busy++ < 7 ? 503 : undefined) }), // as while it loads a model, with its list of models already up
+  const m = mind({ trick: () => (busy++ < 7 ? (busy % 2 ? 429 : { status: 503, headers: { "retry-after": "30" } }) : undefined) }), // as Switchboard does when it's full
     a = arcade(m),
     j = await a.tries(a.order("a goat"));
   expect(j).toMatchObject({ state: "ready", mends: 0, trouble: [] });
 });
+
+test("a server that lists its model while it's still loading isn't asked until it's well", async () => {
+  let loading: "listed" | false = false;
+  const m = mind({ loading: () => loading }),
+    a = arcade(m);
+  expect(await a.model.look()).toBe("stand-in-35b"); // well a moment ago
+  loading = "listed";
+  const j = a.order("a goat");
+  await a.until(() => a.jobs.show(a.jobs.get(j.id)!).note === "away");
+  await Bun.sleep(150);
+  expect(m.asked.length).toBe(0);
+  loading = false;
+  expect(await a.tries(j)).toMatchObject({ state: "ready", trouble: [] });
+}, 15_000);
+
+for (const [how, junk] of [
+  ["spent on thinking", { text: "", end: "length" }],
+  ["not one", { text: "Sure! Two penguins, an egg, and a storm. Shall I begin?" }],
+] as const) {
+  const isPlan = (b: any) => /plan (it|the new game)\./.test(b.messages.at(-1).content);
+  test(`a plan ${how} is asked for once more, with room and without a schema`, async () => {
+    let plans = 0;
+    const m = mind({ trick: (_, b) => (isPlan(b) && !plans++ ? junk : undefined) }),
+      a = arcade(m),
+      j = await a.tries(a.order("two penguins carry an egg"));
+    expect(j.state).toBe("ready");
+    expect(j.plan.title).toBe("two penguins carry an");
+    expect(m.asked.map((b) => [!!b.response_format, b.max_tokens])).toEqual([
+      [true, 1500],
+      [false, 6000],
+      [false, 14_000],
+    ]);
+  });
+  test(`and when it's ${how} again, the game is written from the request, with nothing made up`, async () => {
+    const m = mind({ trick: (n, b) => (isPlan(b) ? junk : n === 3 ? { text: "```js\ngame({", end: "length" } : undefined) }),
+      a = arcade(m),
+      j = await a.tries(a.order("two penguins carry an egg, both players share one stick"));
+    expect(j).toMatchObject({ state: "ready", plan: null, mends: 1 });
+    expect(m.asked.length).toBe(4); // two plans, two games: the second game didn't ask for a plan again
+    for (const b of m.asked.slice(2)) {
+      expect(b.messages.at(-1).content).toContain("both players share one stick");
+      expect(b.messages.at(-1).content).not.toContain("The plan:");
+    }
+    expect(a.store.game(j.game!)!.title).toBe("Goat on the Moons"); // from the file itself
+  });
+}
 
 test("an order has so much of the model's time and no more, whatever the line says to stay open", async () => {
   const m = mind({ trick: (_, b) => (/endless/.test(b.messages.at(-1).content) ? "hum" : undefined) }),

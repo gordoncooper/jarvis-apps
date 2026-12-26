@@ -40,13 +40,17 @@ export function openModel(base: string, changed: () => void = () => {}, silence 
     return r.json() as any;
   };
 
-  /** Who is answering, and how much it can hold. Asked again at most every half minute; several askers share one answer. */
-  const look = (): Promise<string | null> => {
+  /** Who is answering, and how much it can hold: null while nobody is, or it's still loading. Asked again at most every half
+   *  minute unless it has to be `fresh`; several askers share one answer. */
+  const look = (fresh = false): Promise<string | null> => {
     if (looking) return looking;
-    if (Date.now() - asked < (name ? 30_000 : 4000)) return Promise.resolve(name);
+    if (!fresh && Date.now() - asked < (name ? 30_000 : 4000)) return Promise.resolve(name);
     const was = name;
     looking = (async () => {
       try {
+        // llama-server lists its model while it's still loading, and only /health says so. A server without one is taken as well.
+        const health = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) });
+        if (health.status >= 500) throw new Away("it isn't ready");
         const all = ((await get("/v1/models")).data ?? []) as any[],
           one = all.find((m) => !NOT_CHAT.test(m.id)) ?? all[0];
         const meta = one?.meta ?? {};
@@ -120,7 +124,10 @@ export function openModel(base: string, changed: () => void = () => {}, silence 
         const why = (await r.text()).slice(0, 300);
         if (r.status >= 500 || r.status === 429 || r.status === 404) {
           asked = 0;
-          throw new Away(`the model answered ${r.status}: ${why}`, r.status !== 503 && r.status !== 429); // those two say "not now"
+          // "Not now" is no fault of the order's. Any other 503 is: the server was well a moment ago, and something in front of it
+          // answers for a server that hung up.
+          const full = r.status === 429 || (r.status === 503 && r.headers.has("retry-after"));
+          throw new Away(`the model answered ${r.status}: ${why}`, !full);
         }
         throw new Error(`the model refused (${r.status}): ${why}`);
       }

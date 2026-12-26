@@ -1,13 +1,14 @@
 // #/play/<id> : the game, edge to edge. The page adds four things: leave, the score to beat, sound, pause.
 // The kit inside draws the rest. When a go ends the board slides over; the frame stays, so Again is instant.
 import { api, me } from '../api.js';
-import { chase, jamb, withMe } from '../door.js';
+import { jamb } from '../door.js';
 import { cabinet } from '../draw/cabinet.js';
 import { icon } from '../draw/icons.js';
 import { specOf, stand } from '../draw/mount.js';
 import { reels } from '../draw/reels.js';
 import { big, html, listen, make, put, raw, say } from '../dom.js';
 import { open } from '../frame.js';
+import { chase, withMe } from '../marks.js';
 import { askName, hearName } from '../names.js';
 import { back } from '../nav.js';
 import { played } from '../played.js';

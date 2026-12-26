@@ -11,7 +11,8 @@ import { arcadePolicy, page } from "./server/wall.ts";
 
 const PORT = Number(process.env.PORT ?? 8080),
   DATA = process.env.DATA_DIR ?? "/data",
-  WEB = join(import.meta.dir, "web");
+  WEB = join(import.meta.dir, "web"),
+  PING = Number(process.env.PING_MS ?? 15_000); // the tests don't wait that long
 const store = openStore(DATA);
 
 for (const h of house) {
@@ -57,7 +58,7 @@ const tell = (event: string, data: unknown) => {
 };
 setInterval(() => {
   for (const c of ears) put(c, ": still here\n\n");
-}, 15_000);
+}, PING);
 const model = openModel((process.env.MODEL_URL ?? "http://model.invalid").replace(/\/$/, ""), () => tell("shelf", {})),
   jobs = openJobs(store, model, tell);
 

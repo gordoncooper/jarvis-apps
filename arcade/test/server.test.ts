@@ -16,7 +16,7 @@ beforeAll(async () => {
   host = `localhost:${port}`;
   base = `http://${host}`;
   child = Bun.spawn(["bun", "--smol", join(import.meta.dir, "../src/server.ts")], {
-    env: { ...process.env, PORT: String(port), DATA_DIR: join(dir, "arcade"), MODEL_URL: mind.url },
+    env: { ...process.env, PORT: String(port), DATA_DIR: join(dir, "arcade"), MODEL_URL: mind.url, PING_MS: "300" },
     stdout: "ignore",
     stderr: "inherit",
   });
@@ -161,6 +161,15 @@ test("an order, start to finish, over the line the page listens on", async () =>
   const all = heard.join("");
   for (const e of ["event: hello", "event: text", '"state":"writing"', '"state":"ready"', "event: shelf"]) expect(all).toContain(e);
   expect(all).not.toContain(ME);
+  reader.cancel();
+});
+
+test("a line with nothing to say still shows it's alive, so nothing on the way hangs up on it", async () => {
+  const reader = (await get("/api/events")).body!.getReader(),
+    utf = new TextDecoder();
+  let heard = "";
+  for (let i = 0; i < 20 && heard.split(": still here").length < 3; i++) heard += utf.decode((await reader.read()).value);
+  expect(heard.split(": still here").length).toBeGreaterThanOrEqual(3);
   reader.cancel();
 });
 

@@ -115,6 +115,17 @@ test("three copies are kept, and each opens", () => {
   d.close();
 });
 
+test("a copy is made on the hour, with what has happened since", async () => {
+  const s = openStore(fresh(), 60);
+  open.push(s);
+  const first = s.copies()[0];
+  add(s, "g");
+  for (let i = 0; i < 50 && s.copies()[0] === first; i++) await Bun.sleep(10);
+  const d = new Database(join(dirs.at(-1)!, "copies", s.copies()[0]), { readonly: true });
+  expect(d.query("SELECT id FROM games").all()).toEqual([{ id: "g" }]);
+  d.close();
+});
+
 test("copies made while the clock was wrong are the first to go", () => {
   const dir = fresh();
   mkdirSync(join(dir, "copies"), { recursive: true });

@@ -225,7 +225,12 @@ test("an answer made to be slow to read isn't", () => {
 });
 
 describe("what the model is asked", () => {
-  const plan = readPlan("{}", "a goat that jumps", kit.near);
+  const plan = readPlan('{ "goal": "up" }', "a goat that jumps", kit.near)!;
+  test("no plan is no plan", () => {
+    for (const none of ["", "{}", "[]", "null", "7", "Sure! Shall I begin?", '{ "title": "Half a pl', '{ "title": 7, "cast": [] }'])
+      expect(readPlan(none, "a goat", kit.near)).toBeNull();
+    expect(readPlan('Here: { "title": "Goat Up" } Enjoy!', "a goat", kit.near)!.title).toBe("Goat Up");
+  });
   test("a plan full of junk becomes one that can be built", () => {
     expect(plan).toMatchObject({ title: "Goat jumps", view: "tall", controls: "tap", colors: "dusk", backdrop: "stars", music: "bouncy" });
     const odd = readPlan(
@@ -239,7 +244,7 @@ describe("what the model is asked", () => {
       }),
       "a goat",
       kit.near,
-    );
+    )!;
     expect(odd).toMatchObject({
       view: "tall",
       controls: "tap",

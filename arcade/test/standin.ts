@@ -11,14 +11,15 @@ const dir = join(import.meta.dir, "games"),
 
 /** What a trick may do to one call: answer with an error status, stop in the middle, say so in the stream, keep the line open
  *  for good with nothing but comments, or say something else. */
-type Trick = number | "cut" | "error" | "hum" | { text: string; end?: string };
+type Trick = number | "cut" | "error" | "hum" | { status: number; headers: Record<string, string> } | { text: string; end?: string };
 
 export function standIn(
   port = 0,
   o: {
     pace?: number;
     hold?: number;
-    loading?: () => boolean;
+    /** Still loading: no list of models, as it was once, or "listed": the list is there and only /health says so, as in llama-server now. */
+    loading?: () => boolean | "listed";
     names?: string[];
     trick?: (call: number, body: any) => Trick | undefined;
   } = {},
@@ -33,9 +34,10 @@ export function standIn(
     async fetch(req) {
       const path = new URL(req.url).pathname;
       if (path === "/v1/models")
-        return o.loading?.()
+        return o.loading?.() === true
           ? Response.json({ error: { code: 503, message: "Loading model" } }, { status: 503 })
           : Response.json({ object: "list", data: (o.names ?? ["stand-in-35b"]).map((id) => ({ id, object: "model" })) });
+      if (path === "/health") return Response.json({}, { status: o.loading?.() ? 503 : 200 });
       if (path === "/props") return Response.json({ total_slots: 1, default_generation_settings: { n_ctx: 32768 } });
       if (path !== "/v1/chat/completions") return new Response("no", { status: 404 });
       const body = (await req.json()) as any;
@@ -48,6 +50,7 @@ export function standIn(
         hold = o.hold ?? (/quiet/.test(request) ? 4000 : 0);
       const trick = o.trick?.(asked.length, body);
       if (typeof trick === "number") return Response.json({ error: { code: trick, message: "no" } }, { status: trick });
+      if (typeof trick === "object" && "status" in trick) return Response.json({ error: { message: "not now" } }, trick);
       const text =
         typeof trick === "object"
           ? trick.text

@@ -41,6 +41,7 @@ export type Job = {
   ended: number | null;
   stage: number;
   plan: any;
+  /** Asked twice for a plan and got none, so the game is written from the request alone. */ unplanned: boolean;
   code: string | null;
   trouble: any[];
   game: string | null;
@@ -70,7 +71,8 @@ const sound = (file: string) => {
   }
 };
 
-export function openStore(dir: string) {
+/** `every` is how often a copy is made, in ms. */
+export function openStore(dir: string, every = HOUR) {
   mkdirSync(join(dir, "copies"), { recursive: true });
   const file = join(dir, "arcade.db"),
     // Newest first. One dated in the future was made while the clock was wrong: it counts as the oldest.
@@ -134,6 +136,7 @@ export function openStore(dir: string) {
   // The best each name has done, highest first; a tie goes to whoever got there first. (SQLite takes `at` from the row that holds the MAX.)
   const BOARD = "SELECT name, MAX(score) AS score, at FROM scores WHERE game = ? GROUP BY name ORDER BY score DESC, at LIMIT ?";
 
+  let timer: Timer | undefined;
   const store = {
     db,
     healed,
@@ -224,7 +227,10 @@ export function openStore(dir: string) {
       return to;
     },
     copies,
-    close: () => db.close(),
+    close: () => {
+      clearInterval(timer);
+      db.close();
+    },
   };
   const newest = copies()[0],
     age = newest ? Date.now() - when(newest) : Infinity;
@@ -236,8 +242,8 @@ export function openStore(dir: string) {
       console.error("the hourly copy failed:", e);
     }
   };
-  if (age > HOUR) chores();
-  const timer = setInterval(chores, HOUR);
+  if (age > every) chores();
+  timer = setInterval(chores, every);
   timer.unref();
   return store;
 }
