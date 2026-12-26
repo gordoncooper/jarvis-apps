@@ -10,8 +10,9 @@
 //   null: not one of those kinds, or not running to begin with (then incidents.js says what it takes down).
 //
 // It works the same for whatever a cluster runs: names are the cluster's, and each line is one relation its objects
-// record (owner, endpoints, backend, address, webhook target). It knows no product and explains none. It does not say that
-// an app breaks without what it needs, or that something would start again elsewhere: no object says so.
+// record (owner, endpoints, backend, address, webhook target, volume). It knows no product and explains none. It does not
+// say that an app breaks without what it needs, or that something would start again elsewhere: no object says so. A volume
+// does say where it can be used, so what uses one tied to the machine is said to start nowhere else.
 // Needs are the one Jarvis convention: core writes a NetworkPolicy env-need-<need> for each need an app declares.
 import { selMatch } from './analyze.js';
 import { workloadOf } from './incidents.js';
@@ -129,6 +130,9 @@ function work(A, r) {
   point(A.hooks.filter((h) => h.targets.some((x) => x.fail && isLost(x.ns, x.svc))), 'admission webhook', 'failurePolicy Fail');
   point(A.apis.filter((x) => isLost(x.ns, x.svc)), 'APIService');
   if (unchecked.length) add(6, unchecked[0].token, and(kinds(unchecked)), isNode ? 'no longer checked: what writes their status runs only here' : 'no longer checked: it writes their status');
+  /* volumes only this machine can use */
+  const here = isNode ? A.vols.filter((v) => v.only === r && v.pods.some((p) => !p.done)) : [];
+  if (here.length) add(7, here[0].id, here.length === 1 ? `Volume ${here[0].ns}/${here[0].name}` : `${here.length} volumes`, `tied to this machine: ${and(uniq(here.flatMap((v) => v.pods.filter((p) => !p.done).map(workloadOf))).sort())} can start nowhere else`);
   stops.sort((a, b) => a.rank - b.rank);      // stable: as found within a rank
 
   /* LoadBalancer Services this node publishes, and other addresses still do */
@@ -166,7 +170,7 @@ function work(A, r) {
     : copies ? `nothing stops: ${copies === 1 ? 'another copy is' : `${copies} other copies are`} running`
     : stays.length ? 'nothing stops' : 'nothing else is affected, as far as Atlas can see';
 
-  const ids = new Set([r.id, ...[...stops, ...needs, ...stays].map((x) => x.id).filter(Boolean), ...[...gone].map((p) => p.id), ...[...lost].map((s) => s.id), ...hosts.map((x) => x.id)]);
+  const ids = new Set([r.id, ...[...stops, ...needs, ...stays].map((x) => x.id).filter(Boolean), ...[...gone].map((p) => p.id), ...[...lost].map((s) => s.id), ...hosts.map((x) => x.id), ...here.map((v) => v.id)]);
   for (const i of [...ids]) { const x = A.R[i]; if (x?.ns) ids.add(`ns:${x.ns}`); }
   const clean = (xs) => xs.map(({ id, t, sub }) => ({ ...(id ? { id } : {}), t, sub: sub || '' }));
   return { line, stops: clean(stops), needs: clean(needs), stays: clean(stays), ids };

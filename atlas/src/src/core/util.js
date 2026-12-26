@@ -24,3 +24,10 @@ export function rampRGB(x) {
 }
 export const rampCSS = (x) => `rgb(${rampRGB(x).join(',')})`;
 export const rampGradient = () => `linear-gradient(90deg,${[0, 0.5, 0.75, 1].map(rampCSS).join(',')})`;
+
+/** How long ago a live cluster was read, and whether it's old: three of the feed's own intervals with nothing new. What
+    Atlas shows is then the last it was told, not how things are. */
+export function sinceRead(source, now = Date.now()) {
+  const at = source?.readAt ?? Date.parse(source?.fetchedAt), s = Math.max(0, Math.round((now - at) / 1000)) || 0;
+  return { s, t: s < 60 ? 'just now' : `${s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`} ago`, old: source?.kind === 'live' && s > 3 * (source.ttlSeconds || 300) };
+}

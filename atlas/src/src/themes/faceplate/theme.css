@@ -40,7 +40,7 @@
 .atlas-faceplate .scroll{position:absolute;inset:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--edge) transparent}
 /* keys: raised, and dark while they are on */
 .atlas-faceplate .key{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:32px;padding:0 11px;border:1px solid var(--line);border-bottom-color:var(--edge);border-radius:5px;background:var(--face);font-size:14px;white-space:nowrap}
-.atlas-faceplate .key:hover:not(:disabled){background:#fff}
+.atlas-faceplate .key:hover:not(:disabled,[aria-pressed=true]){background:#fff}
 .atlas-faceplate .key:active:not(:disabled){background:var(--line)}
 .atlas-faceplate .key[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
 .atlas-faceplate .ic{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:5px;font-size:19px;line-height:1}
@@ -175,7 +175,7 @@
 .atlas-faceplate .pick{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:0 0 8px}
 .atlas-faceplate .pick.three{grid-template-columns:repeat(3,1fr)}
 .atlas-faceplate .pick button{min-height:32px;padding:0 6px;border:1px solid var(--line);border-bottom-color:var(--edge);border-radius:5px;background:var(--face);font-size:14px}
-.atlas-faceplate .pick button:hover{background:#fff}
+.atlas-faceplate .pick button:hover:not([aria-pressed=true]){background:#fff}
 .atlas-faceplate .pick [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff;box-shadow:inset 3px 0 var(--lit)}
 .atlas-faceplate .risk{display:grid;grid-template-columns:1fr auto 1fr;gap:4px 8px;margin:2px 0 10px;font-size:13px;color:var(--pencil)}
 .atlas-faceplate .risk i{grid-column:1/-1;height:10px;border:3px solid var(--slot);border-radius:5px;background:linear-gradient(90deg,#6f86a6,#8f9bff 22%,#3fe0b0 34%,#ffe14d 50%,#ffc233 60%,#ff8a1f 72%,#ff5a36 86%,#ff3b4f)}
@@ -280,7 +280,7 @@
 .atlas-faceplate .keys h3{margin:0;font-size:14.5px;white-space:nowrap}
 .atlas-faceplate .soft{flex:1;display:flex;gap:5px}
 .atlas-faceplate .soft button{flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 10px;border:1px solid var(--line);border-bottom-color:var(--edge);border-radius:5px;background:var(--face);font-size:15px;white-space:nowrap}
-.atlas-faceplate .soft button:hover{background:#fff}
+.atlas-faceplate .soft button:hover:not([aria-pressed=true],[aria-current=true]){background:#fff}
 .atlas-faceplate .soft [aria-pressed=true],.atlas-faceplate .soft [aria-current=true]{background:var(--ink);border-color:var(--ink);color:#fff;box-shadow:inset 0 3px var(--lit)}
 .atlas-faceplate .soft [aria-pressed=true] kbd,.atlas-faceplate .soft [aria-current=true] kbd{color:#aab4be}
 .atlas-faceplate .soft em{min-width:19px;padding:0 5px;border-radius:9px;font-weight:600;font-size:12.5px;line-height:18px;text-align:center;background:var(--bad);color:#fff}
@@ -360,8 +360,11 @@
 .atlas-faceplate.w-md .deck .keys{flex-wrap:wrap;gap:5px 12px;min-height:77px}
 .atlas-faceplate.w-md .deck h3{display:none}
 .atlas-faceplate.w-md .soft{display:grid;grid-template-columns:repeat(4,auto)}
+.atlas-faceplate.w-md .soft:has([data-lens]:nth-child(9)){grid-template-columns:repeat(5,auto)}
 .atlas-faceplate.w-md .soft:has([data-mode]){grid-template-columns:repeat(6,1fr)}
 .atlas-faceplate.w-md .soft button{padding:0 5px}
+.atlas-faceplate.w-md .soft:has([data-lens]:nth-child(9)) button{padding:0 3px;gap:4px;font-size:14px}
+@media (max-width:800px){.atlas-faceplate.w-md .soft:has([data-lens]:nth-child(9)) kbd{display:none}}
 .atlas-faceplate.w-md .scale{flex:1 0 100%}
 .atlas-faceplate.w-md .scale i{flex:1}
 /* ---------- the tape collapsed: its title and its keys, in a line ---------- */

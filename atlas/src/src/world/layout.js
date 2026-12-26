@@ -47,7 +47,7 @@ export function layout(A, { showEmpty = false, hardware = false } = {}) {
     n.items = [...n.apps.map((a) => ({ id: a.id, t: 'app' })), ...n.gws.map((g) => ({ id: g.id, t: 'gw' })),
       ...n.svcs.slice().sort((a, b) => (b.type === 'LoadBalancer') - (a.type === 'LoadBalancer') || a.name.localeCompare(b.name)).map((s) => ({ id: s.id, t: 'svc' })),
       ...n.routes.map((r) => ({ id: r.id, t: 'rt' })), ...n.ings.map((r) => ({ id: r.id, t: 'rt' })), ...n.certs.map((c) => ({ id: c.id, t: 'cert' })),
-      ...(n.fluxN ? [{ id: 'flux:' + n.name, t: 'flux' }] : []), ...n.pods.map((p) => ({ id: p.id, t: 'pod' })), ...(n.svclb ? [{ id: 'svclb:' + n.name, t: 'svclb' }] : [])];
+      ...(n.fluxN ? [{ id: 'flux:' + n.name, t: 'flux' }] : []), ...n.pods.map((p) => ({ id: p.id, t: 'pod' })), ...n.vols.map((v) => ({ id: v.id, t: 'vol' })), ...(n.svclb ? [{ id: 'svclb:' + n.name, t: 'svclb' }] : [])];
     n.cols = Math.min(COLS, Math.max(3, Math.ceil(Math.sqrt(n.items.length * 1.7))));      // a deck is as wide as what stands on it
     n.rows = Math.max(1, Math.ceil(n.items.length / n.cols)); n.w = Math.max(n.cols * CELL + 1.4, deckName(n).length * 0.6 + 0.8); n.d = n.rows * CELL + 1.6;
   });
@@ -91,7 +91,7 @@ export function layout(A, { showEmpty = false, hardware = false } = {}) {
       let yy = top + 0.35, h = 1;
       if (it.t === 'svc') { const s = A.R[it.id]; h = svcH(s); yy = s.headless ? top + 0.42 : top + h / 2; }
       else if (it.t === 'gw') yy = top; else if (it.t === 'rt') yy = top + 0.12; else if (it.t === 'svclb') yy = top + 0.09;
-      else if (it.t === 'app') yy = top + 0.68; else if (it.t === 'cert') yy = top + 0.52; else if (it.t === 'flux') yy = top + 0.26;
+      else if (it.t === 'app') yy = top + 0.68; else if (it.t === 'cert') yy = top + 0.52; else if (it.t === 'flux') yy = top + 0.26; else if (it.t === 'vol') yy = top + 0.3;
       out.items.push({ id: it.id, t: it.t, ns: n.id, x, y: yy, z: zz, h, top });
     });
   });
