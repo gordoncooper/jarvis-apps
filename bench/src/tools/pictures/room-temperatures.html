@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; width: 960px; height: 600px; overflow: hidden; position: relative; background: linear-gradient(20deg, #55606a, #6d7a85); font-family: 'Liberation Sans', Arial, sans-serif; }
+  .paper { position: absolute; left: 30px; top: 24px; width: 900px; height: 552px; background: linear-gradient(170deg, #fffefa, #efede6); transform: rotate(.9deg); box-shadow: 3px 8px 18px #0007; }
+  text { font-size: 17px; fill: #2c3338; }
+</style>
+<body><div class="paper"><svg id="s" width="900" height="552"></svg></div>
+<script>
+  // Hours after 18:00.
+  const bed = [21.0, 20.9, 20.5, 19.9, 18.9, 17.6, 16.2, 15.3, 14.7, 14.3, 14.1, 14.0, 15.8, 17.9, 19.2];
+  const living = [16.2, 17.3, 18.0, 18.1, 17.9, 17.6, 17.2, 16.9, 16.6, 16.3, 16.1, 15.9, 15.8, 15.6, 15.5];
+  const x = (h) => 74 + h * 56, y = (t) => 462 - (t - 12) * 35;
+  let o = '<text x="24" y="38" style="font-size:23px;font-weight:bold">Room temperatures, night of 12 January</text>';
+  for (let t = 12; t <= 22; t += 2) o += `<line x1="74" x2="858" y1="${y(t)}" y2="${y(t)}" stroke="#d4d6d3"/><text x="62" y="${y(t) + 6}" text-anchor="end">${t}°</text>`;
+  for (let h = 0; h <= 14; h++) {
+    o += `<line x1="${x(h)}" x2="${x(h)}" y1="${y(22)}" y2="${y(12) + (h % 2 ? 6 : 10)}" stroke="${h % 2 ? '#e3e4e1' : '#c6c9c6'}"/>`;
+    if (h % 2 === 0) o += `<text x="${x(h)}" y="${y(12) + 30}" text-anchor="middle">${String((18 + h) % 24).padStart(2, '0')}:00</text>`;
+  }
+  const pts = (a) => a.map((t, h) => `${x(h)},${y(t)}`).join(' ');
+  o += `<polyline points="${pts(living)}" fill="none" stroke="#b5521b" stroke-width="4"/><polyline points="${pts(bed)}" fill="none" stroke="#2a5fa5" stroke-width="4" stroke-dasharray="11 7"/>`;
+  o += '<line x1="250" x2="304" y1="526" y2="526" stroke="#b5521b" stroke-width="4"/><text x="314" y="532">Living room</text><line x1="480" x2="534" y1="526" y2="526" stroke="#2a5fa5" stroke-width="4" stroke-dasharray="11 7"/><text x="544" y="532">Bedroom</text>';
+  document.getElementById('s').innerHTML = o;
+</script>
+</body>

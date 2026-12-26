@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; width: 1000px; height: 720px; overflow: hidden; position: relative; background: linear-gradient(120deg, #4d5a63, #38434b); font-family: 'Liberation Sans', Arial, sans-serif; color: #23282c; }
+  .tab { position: absolute; left: 20px; top: 20px; width: 960px; height: 680px; background: #15181a; border-radius: 26px; box-shadow: 0 12px 26px #0008; transform: rotate(.5deg); }
+  .scr { position: absolute; inset: 18px; background: #fdfdfb; border-radius: 6px; overflow: hidden; }
+  .t { position: absolute; left: 20px; top: 11px; font-size: 23px; font-weight: bold; }
+  .d { position: absolute; top: 50px; width: 122px; text-align: center; font-size: 18px; font-weight: bold; }
+  .h { position: absolute; left: 6px; width: 50px; text-align: right; font-size: 16px; color: #555; } .ln { position: absolute; left: 64px; right: 0; height: 1px; background: #cfd3d3; } .half { background: #ebedec; }
+  .v { position: absolute; top: 80px; bottom: 0; width: 1px; background: #cfd3d3; }
+  .e { position: absolute; box-sizing: border-box; border-radius: 5px; padding: 3px 4px; font-size: 15px; line-height: 17px; overflow: hidden; }
+  .N { background: #bfe3c6; border-left: 4px solid #2f8a48; } .T { background: #ffd9ae; border-left: 4px solid #d2741a; } .E { background: #cfdcf8; border-left: 4px solid #3f62bd; } .A { background: #e6d3ee; border-left: 4px solid #8645a3; }
+  .glare { position: absolute; inset: 0; background: linear-gradient(118deg, #fff0 62%, #ffffff40 63%, #ffffff40 74%, #fff0 75%); }
+</style>
+<body><div class="tab"><div class="scr" id="s"><div class="t">1 – 7 February 2027</div></div></div>
+<script>
+  const s = document.getElementById('s'), put = (h) => s.insertAdjacentHTML('beforeend', h);
+  const y = (t) => 92 + (t - 15) * 88, W = 122, x0 = 66;
+  for (let h = 15; h <= 21; h++) put(`<div class="ln" style="top:${y(h)}px"></div><div class="h" style="top:${y(h) - 9}px">${h}:00</div><div class="ln half" style="top:${y(h + .5)}px"></div>`);
+  ['Mon 1', 'Tue 2', 'Wed 3', 'Thu 4', 'Fri 5', 'Sat 6', 'Sun 7'].forEach((d, i) => put(`<div class="d" style="left:${x0 + i * W}px">${d}</div><div class="v" style="left:${x0 + i * W - 1}px"></div>`));
+  const who = { N: 'Nadia', T: 'Tom', E: 'Elif', A: 'Everyone' };
+  // day, person, title, from, to, which half of the day's width (none is all of it)
+  const ev = [
+    [0, 'E', 'Swimming', 16, 17], [0, 'N', 'Choir', 18, 19.5],
+    [1, 'T', 'Late shift', 15, 18, 0], [1, 'E', 'Chess', 17.5, 18.5, 1],
+    [2, 'E', 'Drama', 16, 17, 0], [2, 'N', 'Dentist', 16.5, 17.5, 1], [2, 'T', 'Gym', 19.5, 20.5],
+    [3, 'N', 'Work call', 15.5, 16.5], [3, 'E', 'Football', 17, 18.5], [3, 'T', 'Quiz night', 19.5, 21],
+    [4, 'N', 'Yoga', 18, 19, 0], [4, 'T', 'Five-a-side', 18.5, 20, 1],
+    [5, 'A', "Gran's party", 16, 20],
+    [6, 'T', 'Run', 17, 18], [6, 'N', 'Book club', 18.5, 20],
+  ];
+  for (const [d, p, name, a, b, half] of ev) {
+    const w = half === undefined ? W - 6 : (W - 6) / 2 + (half ? 5 : 5), x = x0 + d * W + 2 + (half ? (W - 6) / 2 - 5 : 0);
+    put(`<div class="e ${p}" style="left:${x}px;top:${y(a) + 1}px;width:${w}px;height:${(b - a) * 88 - 2}px;${half ? 'box-shadow:-2px 0 0 #fff' : ''}"><b>${name}</b><br>${who[p]}</div>`);
+  }
+  put('<div class="glare"></div>');
+</script>
+</body>
