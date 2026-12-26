@@ -43,22 +43,35 @@ jobs:
             python3 ci/check-versions
           fi
 
-      - name: Each packed bundle matches its src/
+      - name: Each app with a src/ keeps the layout, and each packed bundle matches its src/src/
         run: python3 ci/pack --check
-
-      # One process per app, so none stops another's; a test/ with no test file in it fails too.
-      - name: Each app's own tests
-        run: |
-          npm install --global --silent "bun@${BUN_VERSION}"
-          failed=0
-          for tests in ./*/test/; do
-            echo "${tests}"
-            bun test "${tests}" || failed=1
-          done
-          exit "${failed}"
 
       - name: This repository's own tests
         run: |
           python3 -m venv .venv
           .venv/bin/pip install -q "PyYAML==${PYYAML_VERSION}" "pytest==${PYTEST_VERSION}"
           .venv/bin/pytest -ra ci
+
+      # A pull request runs the apps it changes; main, or a change to ci/ or to this file, runs them all.
+      # One process per app, so none stops another's, and a src/test/ with no test in it fails too.
+      - name: Each app's own tests
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          npm install --global --silent "bun@${BUN_VERSION}"
+          changed="$([[ -z "${BASE_REF}" ]] || git diff --name-only --no-renames "origin/${BASE_REF}...HEAD")"
+          failed=0
+          for tests in */src/test/; do
+            app="${tests%%/*}"
+            if [[ -n "${BASE_REF}" ]] && ! grep -qE "^(ci|\.github|${app})/" <<< "${changed}"; then continue; fi
+            echo "${app}"
+            python="$(compgen -G "${tests}test_*.py" || true)"
+            if [[ -n "${python}" ]]; then
+              .venv/bin/pytest -ra ${python} || failed=1
+            fi
+            if [[ -z "${python}" || -n "$(find "${tests}" -name '*.test.*')" ]]; then
+              # Bun gives a test five seconds unless told otherwise.
+              bun test --timeout 60000 "./${tests}" || failed=1
+            fi
+          done
+          exit "${failed}"

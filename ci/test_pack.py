@@ -1,4 +1,5 @@
-"""ci/pack: the bundle holds src/ and nothing else, in the same bytes on every run, and --check fails on any other."""
+"""ci/pack: the bundle holds src/src/ and nothing else, in the same bytes on every run, and --check fails on any other, and on
+an app that keeps what it's made from beside its src/."""
 
 import importlib.machinery
 import importlib.util
@@ -26,7 +27,9 @@ def app(request, tmp_path, monkeypatch):
     monkeypatch.setattr(pack, "ROOT", tmp_path)
     monkeypatch.setattr(pack, "PART_BYTES", 4096)
     app = tmp_path / request.param
-    write(app / "src", SHAPES[request.param])
+    write(app / "src/src", SHAPES[request.param])
+    write(app / "src", {"package.json": b"{}", "test/a.test.ts": b"", "tools/fetch.sh": b""})
+    write(app, {name: b"" for name in pack.BESIDE if name != "deploy"})
     write(app / "deploy", {"web.yaml": b"kind: Deployment\n"})
     assert pack.main([app.name]) == 0
     return app
@@ -38,7 +41,7 @@ def write(folder: Path, files: dict[str, bytes]) -> None:
         (folder / name).write_bytes(data)
 
 
-def test_the_parts_the_deployment_mounts_unpack_to_src(app):
+def test_the_parts_the_deployment_mounts_unpack_to_what_ships(app):
     listing = yaml.safe_load((app / "deploy/kustomization.yaml").read_text(encoding="utf-8"))
     made = {each["name"]: each["files"] for each in listing["configMapGenerator"]}
     patch = yaml.safe_load(listing["patches"][0]["patch"])
@@ -51,10 +54,11 @@ def test_the_parts_the_deployment_mounts_unpack_to_src(app):
 
 def test_the_same_files_pack_to_the_same_bytes(app, monkeypatch):
     before = pack.held(app)
-    for path in (app / "src").rglob("*"):
+    for path in (app / "src/src").rglob("*"):
         os.utime(path, (1, 1))
         path.chmod(0o700)
-    write(app / "src", {".DS_Store": b"hidden"})
+    write(app / "src/src", {".DS_Store": b"hidden"})
+    write(app / "src", {"notes.md": b"ships nowhere"})
     # A disk that lists its files the other way round.
     monkeypatch.setattr(pack.Path, "rglob", lambda self, pattern, listed=Path.rglob: reversed(list(listed(self, pattern))))
     assert pack.main([app.name]) == 0
@@ -63,15 +67,15 @@ def test_the_same_files_pack_to_the_same_bytes(app, monkeypatch):
 
 def test_a_changed_file_gets_another_time(app):
     def time(data: bytes) -> int:
-        write(app / "src", {"app.js": data})
-        with tarfile.open(fileobj=io.BytesIO(pack.archive(app / "src"))) as tar:
+        write(app / "src/src", {"app.js": data})
+        with tarfile.open(fileobj=io.BytesIO(pack.archive(app / "src/src"))) as tar:
             return tar.getmember("app.js").mtime
 
     assert time(b"v = 1") != time(b"v = 2")
 
 
 @pytest.mark.parametrize(("path", "data", "says"), [
-    pytest.param("src/a.js", b"new", "deploy/bundle/part.000 is out of date", id="a-file-added-to-src"),
+    pytest.param("src/src/a.js", b"new", "deploy/bundle/part.000 is out of date", id="a-file-added-to-src"),
     pytest.param("deploy/bundle/part.000", b"other", "deploy/bundle/part.000 is out of date", id="a-part-edited"),
     pytest.param("deploy/bundle/part.001", None, "deploy/bundle/part.001 is missing", id="a-part-deleted"),
     pytest.param("deploy/bundle/part.009", b"more", "deploy/bundle/part.009 isn't ci/pack's", id="a-part-added"),
@@ -86,6 +90,32 @@ def test_check_fails_until_the_app_is_packed_again(app, capsys, path, data, says
 
 
 def test_a_link_in_src_is_refused(app, capsys):
-    (app / "src/link.js").symlink_to("/etc/hostname")
+    (app / "src/src/link.js").symlink_to("/etc/hostname")
     assert pack.main([app.name]) == 1
-    assert capsys.readouterr().err == f"{app.name}: src/link.js is a link; ship the file itself\n"
+    assert capsys.readouterr().err == f"{app.name}: src/src/link.js is a link; ship the file itself\n"
+
+
+@pytest.mark.parametrize(("path", "says"), [
+    ("test/a.test.ts", "test/ belongs at src/test/"),
+    ("tests/test_a.py", "tests/ belongs at src/test/"),
+    ("tools/fetch.sh", "tools/ belongs at src/tools/"),
+    ("package.json", "package.json belongs at src/package.json"),
+    ("board.webp", "board.webp belongs at picture.webp, the one picture an app keeps"),
+])  # fmt: skip
+@pytest.mark.parametrize("name", ["page", "atlas", "tests-alone"])
+def test_check_names_what_stands_beside_src_and_its_place(tmp_path, monkeypatch, capsys, name, path, says):
+    """For every app with a src/: one ci/pack packs, one with a script of its own, and one that ships upstream's software."""
+    monkeypatch.setattr(pack, "ROOT", tmp_path)
+    write(tmp_path / name, {"app.yaml": b"", "deploy/web.yaml": b"kind: Deployment\n", "src/test/a.test.ts": b"", **({} if name == "tests-alone" else {"src/src/index.html": b""})})
+    assert pack.main([name]) == (0 if name == "page" else 1)
+    write(tmp_path / "no-code", {"app.yaml": b"", "roles/a.yaml": b""})
+    assert (pack.main(["--check"]), capsys.readouterr().out.count("the layout holds")) == (0, 1)
+    write(tmp_path / name, {path: b""})
+    assert pack.main(["--check"]) == 1
+    assert capsys.readouterr().err.startswith(f"{name}: {says}. Beside src/ stand only README.md, ")
+
+
+def test_a_bundle_whose_code_is_gone_is_refused(app, capsys):
+    (app / "src/src").rename(app / "src/web")
+    assert pack.main(["--check"]) == 1
+    assert "deploy/bundle/ is made from src/src/, and there is none" in capsys.readouterr().err
