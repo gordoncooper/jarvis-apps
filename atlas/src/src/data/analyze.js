@@ -7,9 +7,10 @@
 //                                       // at: when they were read; without it, the newest heartbeat a node reports
 //
 // A holds records by id (A.R), lists (nodes, nsList, pods, svcs, pols, gws, routes, ings, hooks, apis,
-// zones, events, fx, certs, issuers, japps), what was missing from what it was given (part, a sentence), findings (pub, sys, reach, openPairs, egress, outIn, cidrs,
+// zones, events, fx, certs, issuers, japps, wks, vols, loose), what was missing from what it was given (part, a sentence), findings (pub, sys, reach, openPairs, egress, outIn, cidrs,
 // ext, issues, st) and what was detected (det, detect). Record ids are prefixed by kind:
-// node:, ns:, pod:, svc:, pol:, gw:, rt:, ir:, ing:, cert:, fx:, app:, hook:, vap:, api:.
+// node:, ns:, pod:, svc:, pol:, gw:, rt:, ir:, ing:, cert:, fx:, app:, hook:, vap:, api:, wk: (a Deployment, StatefulSet,
+// DaemonSet or CronJob), vol: (a PersistentVolumeClaim with the volume bound to it), pv: (a volume bound to none).
 // Everything here is a field some object holds, or what the Kubernetes API itself says that field means. Nothing is found
 // by a product's name or image, and no sentence says how a product behaves: that would have to be kept right for every
 // product and version. What was not given is not said to be missing or open. Add-ons are read by their API group, k3s and
@@ -41,6 +42,13 @@ function maker(o){const m=o.metadata||{},l=m.labels||{},a=m.annotations||{};
  const mf=(m.managedFields||[]).filter(x=>x.manager&&!x.subresource).sort((x,y)=>String(y.time||'').localeCompare(String(x.time||'')));      // a status is written by whoever runs it, not by its maker
  if(mf.length)return{who:mf[0].manager.replace(/@.*/,''),how:'last written by '+mf[0].manager+(mf[0].operation?' ('+mf[0].operation+')':'')+', from managedFields'};
  return{who:'Other',how:'nothing on the object says'}}
+/** What a PersistentVolume is made from: the one key of its spec that isn't one all volumes have. A CSI volume says its driver. */
+const PVKEYS=/^(capacity|accessModes|claimRef|persistentVolumeReclaimPolicy|storageClassName|mountOptions|volumeMode|nodeAffinity|volumeAttributesClassName)$/;
+const pvSource=sp=>(sp.csi||{}).driver||Object.keys(sp).find(k=>!PVKEYS.test(k))||'';
+/** The nodes a required node selector allows: any one term will do, a term needs all of its lines, an empty one allows none. */
+const allowed=(terms,nodes)=>nodes.filter(n=>(terms||[]).some(t=>{const f=t.matchFields||[],e=t.matchExpressions||[],num=x=>/^[GL]t$/.test(x.operator);
+ return f.length+e.length>0&&selMatch({matchExpressions:f},{'metadata.name':n.name})&&selMatch({matchExpressions:e.filter(x=>!num(x))},n.labels)
+  &&e.filter(num).every(x=>x.operator==='Gt'?+n.labels[x.key]>+x.values[0]:+n.labels[x.key]<+x.values[0])}));
 /** A Go duration ('1h30m', '10m0s') in milliseconds, or 0. */
 const dur=s=>[...String(s||'').matchAll(/([\d.]+)(h|ms|m|s)/g)].reduce((t,[,n,u])=>t+n*{h:36e5,m:6e4,s:1e3,ms:1}[u],0);
 /* When what happened is over. A container that keeps crashing starts again every five minutes at most. A controller that
@@ -52,6 +60,8 @@ export function analyze(items,{at}={}){
  const read=Date.parse(at)||Math.max(0,...items.filter(o=>o&&o.kind==='Node').flatMap(o=>((o.status||{}).conditions||[]).map(c=>Date.parse(c.lastHeartbeatTime)||0))),now=read||Date.now();
  const B={};['Node','Namespace','Pod','Service','EndpointSlice','NetworkPolicy','Ingress','Gateway','HTTPRoute','GRPCRoute','TLSRoute','TCPRoute','UDPRoute','ValidatingWebhookConfiguration','MutatingWebhookConfiguration','APIService','Event','ConfigMap'].forEach(k=>B[k]=[]);
  items.forEach(o=>{if(o&&o.kind&&B[o.kind]&&o.metadata&&o.metadata.name)B[o.kind].push(o)});
+ /* Not every feed has these. Kept apart, because a kind in B is taken as read even when it holds nothing. */
+ const X={};['Deployment','StatefulSet','DaemonSet','CronJob','PersistentVolume','PersistentVolumeClaim'].forEach(k=>X[k]=items.filter(o=>o&&o.kind===k&&o.metadata&&o.metadata.name));
  /* Which part of a cluster this is. Every cluster has Nodes, Namespaces, Pods and, in namespace default, the Service
     kubernetes with its EndpointSlice; without one of them only a part was given (one namespace, a few kinds). What a part
     doesn't show is not called missing: a finding needs the objects it rests on. */
@@ -69,17 +79,41 @@ export function analyze(items,{at}={}){
   flannel:a['flannel.alpha.coreos.com/backend-type'],maker:maker(o),jroles:Object.keys(l).filter(k=>k.startsWith('node-role.jarvis.io/')&&l[k]==='true').map(k=>k.split('/')[1]).filter(r=>r!=='dedicated'),pods:[],pins:[],gpus:[]}))});
  const shorts={};nodes.forEach(n=>shorts[n.short]=(shorts[n.short]||0)+1);nodes.forEach(n=>{if(shorts[n.short]>1)n.short=n.name});
  const nodeByName={},nodeByIp={};nodes.forEach(n=>{nodeByName[n.name]=n;if(n.ip)nodeByIp[n.ip]=n;if(n.ext)nodeByIp[n.ext]=n});
- const nsOf=name=>nsMap[name]||(nsMap[name]=put({id:'ns:'+name,kind:'Namespace',name,labels:{'kubernetes.io/metadata.name':name},pods:[],svcs:[],pols:[],routes:[],gws:[],ings:[],svclb:0,ann:{},certs:[],apps:[],layer:'',fluxN:0,maker:{who:'Other',how:'no Namespace object read'}}));
+ const nsOf=name=>nsMap[name]||(nsMap[name]=put({id:'ns:'+name,kind:'Namespace',name,labels:{'kubernetes.io/metadata.name':name},pods:[],svcs:[],pols:[],routes:[],gws:[],ings:[],vols:[],wks:[],svclb:0,ann:{},certs:[],apps:[],layer:'',fluxN:0,maker:{who:'Other',how:'no Namespace object read'}}));
  B.Namespace.forEach(o=>{const n=nsOf(o.metadata.name);n.labels=Object.assign({'kubernetes.io/metadata.name':o.metadata.name},L(o));n.ann=AN(o);n.maker=maker(o);n.layer=n.labels['jarvis.io/layer']||(n.labels['hosting.jarvis.io/app']?'app':'')});
+ /* the platform is applied from somewhere, and its own namespaces name it: that one is part of it, though nothing labels it */
+ Object.values(nsMap).forEach(n=>{const from=/^(platform|feature)$/.test(n.layer)&&nsMap[n.labels['kustomize.toolkit.fluxcd.io/namespace']];if(from&&!from.layer)from.applies=true});
  B.Pod.forEach(o=>{const m=o.metadata,sp=o.spec||{},st=o.status||{},cs=st.containerStatuses||[],l=L(o),ns=nsOf(m.namespace||'default');
   const svclb=l['svccontroller.k3s.cattle.io/svcname']?{name:l['svccontroller.k3s.cattle.io/svcname'],ns:l['svccontroller.k3s.cattle.io/svcnamespace']||m.namespace}:null;
   const p=put({id:'pod:'+ns.name+'/'+m.name,kind:'Pod',ns:ns.name,name:m.name,born:Date.parse(m.creationTimestamp)||0,node:nodeByName[sp.nodeName]||null,nodeName:sp.nodeName||'',ip:st.podIP||'',hostNet:!!sp.hostNetwork,phase:st.phase||'',
    ready:cnd(st.conditions,'Ready')==='True',restarts:cs.reduce((s,c)=>s+(c.restartCount||0),0),
    again:Math.max(0,...cs.filter(c=>c.restartCount).map(c=>Date.parse(((c.lastState||{}).terminated||{}).finishedAt)||Date.parse(((c.state||{}).running||{}).startedAt)||0)),reason:cs.map(c=>((c.state||{}).waiting||{}).reason||((c.state||{}).terminated||{}).reason||'').find(x=>x&&x!=='Completed'&&x!=='ContainerCreating'&&x!=='PodInitializing')||st.reason||'',labels:l,owner:(m.ownerReferences||[])[0]||null,
-   images:[...new Set([...(sp.containers||[]),...(sp.initContainers||[])].map(c=>c.image))],ports:(sp.containers||[]).flatMap(c=>(c.ports||[]).map(q=>({port:q.containerPort,proto:q.protocol||'TCP',name:q.name,hostPort:q.hostPort}))),svclb,maker:maker(o),mounts:(sp.volumes||[]).map(v=>(v.configMap||{}).name).filter(Boolean),unfit:(st.conditions||[]).some(c=>c.type==='PodScheduled'&&c.status==='False'&&c.reason==='Unschedulable')});
+   images:[...new Set([...(sp.containers||[]),...(sp.initContainers||[])].map(c=>c.image))],ports:(sp.containers||[]).flatMap(c=>(c.ports||[]).map(q=>({port:q.containerPort,proto:q.protocol||'TCP',name:q.name,hostPort:q.hostPort}))),svclb,maker:maker(o),mounts:(sp.volumes||[]).map(v=>(v.configMap||{}).name).filter(Boolean),claims:[...new Set((sp.volumes||[]).map(v=>v.ephemeral?m.name+'-'+v.name:(v.persistentVolumeClaim||{}).claimName).filter(Boolean))],vols:[],wk:null,unfit:(st.conditions||[]).some(c=>c.type==='PodScheduled'&&c.status==='False'&&c.reason==='Unschedulable')});
   pods.push(p);if(p.node)p.node.pods.push(p);if(svclb)ns.svclb++;else ns.pods.push(p)});
- /* done: it finished, or it failed and a later one of its workload runs or finished */
- pods.forEach(p=>{p.done=p.phase==='Succeeded'||p.phase==='Failed'&&pods.some(q=>q!==p&&q.ns===p.ns&&q.born>=p.born&&(q.ready||q.phase==='Succeeded')&&workloadOf(q)===workloadOf(p))});
+ /* Workloads: what each asks for and has, by its own status. want: null for a CronJob, which asks for runs, not pods */
+ const wks=[],wkBy=(ns,k,n)=>R['wk:'+ns+'/'+k+'/'+n];
+ ['Deployment','StatefulSet','DaemonSet','CronJob'].forEach(K=>X[K].forEach(o=>{const sp=o.spec||{},st=o.status||{},ns=nsOf(o.metadata.namespace||'default'),ds=K==='DaemonSet',cj=K==='CronJob',no=(st.conditions||[]).find(c=>c.type==='ReplicaFailure'&&c.status==='True');
+  const w=put({id:'wk:'+ns.name+'/'+K+'/'+o.metadata.name,kind:K,ns:ns.name,name:o.metadata.name,want:cj?null:ds?st.desiredNumberScheduled??null:sp.replicas??1,have:(ds?st.currentNumberScheduled:st.replicas)||0,ready:(ds?st.numberReady:st.readyReplicas)||0,
+   refused:no?scrubU(no.message||no.reason||''):'',labels:cj?{}:((sp.template||{}).metadata||{}).labels||{},tpl:(((cj?(sp.jobTemplate||{}).spec:sp)||{}).template||{}).spec||{},sets:(sp.volumeClaimTemplates||[]).map(t=>(t.metadata||{}).name).filter(Boolean),schedule:sp.schedule||'',zone:sp.timeZone||'',paused:cj&&sp.suspend===true,last:Date.parse(st.lastScheduleTime)||0,good:Date.parse(st.lastSuccessfulTime)||0,pods:[],maker:maker(o)});
+  wks.push(w);ns.wks.push(w)}));
+ /* Whose a pod, ReplicaSet or Job is. A Deployment names its ReplicaSet with the hash its pods carry, a CronJob its Job with the minute */
+ const wkUp=(ns,k,n)=>k==='ReplicaSet'?wkBy(ns,'Deployment',n.replace(/-[a-z0-9]{1,10}$/,'')):k==='Job'?wkBy(ns,'CronJob',n.replace(/-\d+$/,'')):wkBy(ns,k,n);
+ pods.forEach(p=>{const o=p.owner;if(!o||o.kind==='ReplicaSet'&&!o.name.endsWith('-'+p.labels['pod-template-hash']))return;p.wk=wkUp(p.ns,o.kind,o.name)||null;if(p.wk)p.wk.pods.push(p)});
+ /* done: it finished, or it failed and a later one of its workload runs or finished, which a CronJob notes when the pod is gone */
+ pods.forEach(p=>{p.done=p.phase==='Succeeded'||p.phase==='Failed'&&((p.wk||{}).good>p.born||pods.some(q=>q!==p&&q.ns===p.ns&&q.born>=p.born&&(q.ready||q.phase==='Succeeded')&&workloadOf(q)===workloadOf(p)))});
+ /* Volumes: each claim with what is bound to it, and which nodes that can be used on: a pod is only ever placed where the
+    nodeAffinity of its PersistentVolumes allows. tied: those nodes; only: the one, if it is one; not tied: its volume names none */
+ const pvs=new Map(X.PersistentVolume.map(o=>[o.metadata.name,o])),vols=[];
+ const about=o=>{const sp=(o||{}).spec||{},need=(sp.nodeAffinity||{}).required,tied=need&&nodes.length?allowed(need.nodeSelectorTerms,nodes):undefined;
+  return{read:!!o,src:pvSource(sp),keep:sp.persistentVolumeReclaimPolicy||'',tied,only:tied&&tied.length===1?tied[0]:undefined,free:!!o&&!need}};
+ X.PersistentVolumeClaim.forEach(o=>{const sp=o.spec||{},st=o.status||{},ns=nsOf(o.metadata.namespace||'default');
+  const v=put({id:'vol:'+ns.name+'/'+o.metadata.name,kind:'PersistentVolumeClaim',ns:ns.name,name:o.metadata.name,phase:st.phase||'',size:(st.capacity||{}).storage||((sp.resources||{}).requests||{}).storage||'',cls:sp.storageClassName||'',modes:st.accessModes||sp.accessModes||[],pv:sp.volumeName||'',owner:(o.metadata.ownerReferences||[])[0]||null,since:(st.conditions||[]).filter(c=>c.type==='Unused'&&c.status==='True').map(c=>Date.parse(c.lastTransitionTime)||0)[0]||0,...about(pvs.get(sp.volumeName)),pods:[],maker:maker(o)});
+  vols.push(v);ns.vols.push(v)});
+ /* by: the workloads whose pod template names a claim. A StatefulSet names its claims by their template, itself and a number */
+ vols.forEach(v=>{v.by=nsMap[v.ns].wks.filter(w=>(w.tpl.volumes||[]).some(x=>(x.persistentVolumeClaim||{}).claimName===v.name)||w.sets.some(t=>v.name.startsWith(t+'-'+w.name+'-')&&/^\d+$/.test(v.name.slice((t+'-'+w.name+'-').length))))});
+ pods.forEach(p=>{p.vols=p.claims.map(c=>R['vol:'+p.ns+'/'+c]).filter(Boolean);p.vols.forEach(v=>v.pods.push(p))});
+ const loose=X.PersistentVolume.filter(o=>(o.status||{}).phase!=='Bound').map(o=>{const sp=o.spec||{},c=sp.claimRef;
+  return put({id:'pv:'+o.metadata.name,kind:'PersistentVolume',name:o.metadata.name,phase:(o.status||{}).phase||'',size:(sp.capacity||{}).storage||'',cls:sp.storageClassName||'',modes:sp.accessModes||[],was:c?[c.namespace,c.name].filter(Boolean).join('/'):'',...about(o),maker:maker(o)})});
  B.Service.forEach(o=>{const m=o.metadata,sp=o.spec||{},ns=nsOf(m.namespace||'default');
   const s=put({id:'svc:'+ns.name+'/'+m.name,kind:'Service',ns:ns.name,name:m.name,type:sp.type||'ClusterIP',cip:sp.clusterIP||'',headless:sp.clusterIP==='None',
    ports:(sp.ports||[]).map(q=>({port:q.port,proto:q.protocol||'TCP',name:q.name,target:q.targetPort??q.port,nodePort:q.nodePort})),sel:sp.selector||null,ann:AN(o),
@@ -90,7 +124,9 @@ export function analyze(items,{at}={}){
   (o.endpoints||[]).forEach(e=>(e.addresses||[]).forEach(ip=>{const tr=e.targetRef;s.eps.push({ip,ready:!e.conditions||e.conditions.ready!==false,node:e.nodeName||'',pod:tr&&tr.kind==='Pod'?R['pod:'+(tr.namespace||o.metadata.namespace)+'/'+tr.name]:null})}));
   s.slicePorts=(o.ports||[]).map(q=>q.port)});
  svcs.forEach(s=>{if(!s.eps.length&&s.sel)nsOf(s.ns).pods.forEach(p=>{if(selMatch({matchLabels:s.sel},p.labels))s.eps.push({ip:p.ip,ready:p.ready,node:p.nodeName,pod:p,guess:1})});
-  s.backs=[...new Set(s.eps.map(e=>e.pod).filter(Boolean))];s.backs.forEach(p=>(p.svcs=p.svcs||[]).push(s))});
+  s.backs=[...new Set(s.eps.map(e=>e.pod).filter(Boolean))];s.backs.forEach(p=>(p.svcs=p.svcs||[]).push(s));
+  /* by: the workloads it is for, by the labels they give their pods; idle: the first of them, when they all ask for no pods */
+  s.by=s.sel?nsMap[s.ns].wks.filter(w=>w.want!==null&&selMatch({matchLabels:s.sel},w.labels)):[];s.idle=!s.eps.length&&s.by.length&&s.by.every(w=>w.want===0)?s.by[0]:null});
  B.NetworkPolicy.forEach(o=>{const sp=o.spec||{},ns=nsOf(o.metadata.namespace||'default');
   const peer=x=>x.ipBlock?{ip:x.ipBlock}:{ns:x.namespaceSelector,pod:x.podSelector};
   const rule=(r,k)=>({peers:(r[k]||[]).map(peer),ports:r.ports&&r.ports.length?r.ports.map(q=>({port:q.port,protocol:q.protocol||'TCP',endPort:q.endPort})):'any'});
@@ -189,7 +225,7 @@ export function analyze(items,{at}={}){
  const selPods=p=>nsMap[p.ns].net.filter(x=>selMatch(p.sel,x.labels));
  nsList.forEach(n=>{const run=n.net;n.ingPols=n.pols.filter(p=>p.types.includes('Ingress')&&selPods(p).length);n.egPols=n.pols.filter(p=>p.types.includes('Egress')&&selPods(p).length);
   const cov=ps=>new Set(ps.flatMap(selPods)).size;n.ingCov=run.length?cov(n.ingPols)/run.length:0;n.egCov=run.length?cov(n.egPols)/run.length:0;
-  n.empty=!n.pods.length&&!n.svcs.length&&!n.gws.length&&!n.routes.length&&!n.ings.length&&!n.svclb&&!n.fluxN&&!n.certs.length&&!appObjs.some(o=>o.metadata.namespace===n.name)});
+  n.empty=!n.pods.length&&!n.svcs.length&&!n.gws.length&&!n.routes.length&&!n.ings.length&&!n.svclb&&!n.fluxN&&!n.certs.length&&!n.vols.length&&!appObjs.some(o=>o.metadata.namespace===n.name)});
  const live=nsList.filter(n=>n.net.length);const reach=[];let openPairs=0;
  /* pod by pod: which pods on each side the policies let through, with named ports resolved and port ranges kept */
  const rp=q=>{const p=q.port,named=typeof p==='string'&&!/^\d+$/.test(p);return{name:named?p:null,lo:p==null?1:(+p||0),hi:p==null?65535:(q.endPort||+p||0),pr:q.protocol||'TCP'}};
@@ -221,9 +257,15 @@ export function analyze(items,{at}={}){
  pods.forEach(p=>{p.loop=p.restarts>2&&now-p.again<RESTARTS?p.restarts+' restarts, the last '+mins(p.again):'';if(p.svclb)return;const s=p.done?'ok':!p.ready?'bad':p.loop?'warn':'ok';mark(p.id,s);
   if(!p.ready&&!p.done)issues.push({sev:'bad',id:p.id,t:'Pod '+p.ns+'/'+p.name+' is not ready'+(p.phase&&p.phase!=='Running'?' ('+p.phase+')':'')});
   else if(p.loop)issues.push({sev:'warn',id:p.id,t:'Pod '+p.ns+'/'+p.name+': '+p.loop})});
+ /* fewer pods than it asks for, by its own count, so a pod list read a moment earlier or later doesn't matter */
+ wks.forEach(w=>{const few=w.want>0&&w.have<w.want;mark(w.id,!few?'ok':w.have?'warn':'bad');if(few)issues.push({sev:w.have?'warn':'bad',id:w.id,t:w.kind+' '+w.ns+'/'+w.name+' has '+(w.have||'none')+' of its '+w.want+(w.want===1?' pod':' pods')+(w.refused?': '+w.refused:'')})});
+ /* a claim whose volume no longer exists (Lost), and one whose volume no node here can use, once a pod waits for it */
+ vols.forEach(v=>{const held=v.tied&&!v.tied.length?v.pods.filter(p=>p.unfit):[];mark(v.id,v.phase==='Lost'||held.length?'bad':'ok');v.held=held;
+  if(v.phase==='Lost')issues.push({sev:'bad',id:v.id,t:'Volume '+v.ns+'/'+v.name+' is lost'+(v.pv?': PersistentVolume '+v.pv+' no longer exists':'')});
+  else if(held.length)issues.push({sev:'bad',id:v.id,t:'Volume '+v.ns+'/'+v.name+' is tied to a machine that is not here: it holds back '+held.map(p=>p.name).join(', ')})});
  /* a Service's endpoints are known from its EndpointSlice, or from the pods its selector picks where those were given */
  const known=s=>!s.sel||s.sliced||s.eps.length>0||B.Pod.length>0&&(all('EndpointSlice')||nsMap[s.ns].pods.length>0),lost=(ns,n)=>!svcBy(ns,n)&&(all('Service')||!!nsMap[ns]?.svcs.length);
- svcs.forEach(s=>{if(!s.sel){mark(s.id,'ok');return}if(!known(s))return;const r=s.eps.filter(e=>e.ready).length;
+ svcs.forEach(s=>{if(!s.sel||s.idle){mark(s.id,'ok');return}if(!known(s))return;const r=s.eps.filter(e=>e.ready).length;
   if(!s.eps.length&&B.Pod.length){mark(s.id,'warn');issues.push({sev:'warn',id:s.id,t:'Service '+s.ns+'/'+s.name+' selects no pods'})}
   else if(!r){mark(s.id,'bad');issues.push({sev:'bad',id:s.id,t:'Service '+s.ns+'/'+s.name+' has no ready endpoints'})}
   else mark(s.id,r<s.eps.length?'warn':'ok');if(s.type==='LoadBalancer'&&!s.lb.length)mark(s.id,'bad')});
@@ -289,15 +331,16 @@ export function analyze(items,{at}={}){
  const over=e=>{if(e.about.some(gone))return true;
   const x=held.get(ref(e.about[0]))||{},st=x.status||{},c=(st.conditions||[]).find(c=>c.type==='Ready');
   if((e.on||{}).done||(x.spec||{}).suspend===true)return true;
+  const w=e.on||{};if(w.want!==undefined&&(w.want===null?w.good>e.at:w.ready>=w.want))return true;      // a workload with every pod ready, or a run since that succeeded
   if(!e.at||c&&c.status!=='True')return false;      // not Ready: this may be why
   return now-e.at>EVENT||!!c&&e.at<=Date.parse(c.lastTransitionTime)};
- const events=B.Event.filter(e=>e.type==='Warning').map(e=>{const s=e.series||{},n=s.count||e.count||1,at=Date.parse(s.lastObservedTime||e.lastTimestamp||e.eventTime||e.firstTimestamp)||0,about=[e.involvedObject||{},e.related].filter(Boolean),r=about.map(o=>inR.get(ref(o))).find(Boolean);
+ const events=B.Event.filter(e=>e.type==='Warning').map(e=>{const s=e.series||{},n=s.count||e.count||1,at=Date.parse(s.lastObservedTime||e.lastTimestamp||e.eventTime||e.firstTimestamp)||0,about=[e.involvedObject||{},e.related].filter(Boolean),r=about.map(o=>inR.get(ref(o))||wkUp(o.namespace,o.kind,o.name||'')).find(Boolean);
   return{reason:e.reason,msg:scrubU(e.message||'')+(n>1?' (×'+n+')':'')+(at?', '+mins(at):''),count:n,at,about,on:r}}).filter(e=>!over(e));
  events.forEach(e=>{const o=e.about[0],r=e.on;
   issues.push({sev:'warn',...(!r?{id:'ns:'+(o.namespace||'default')}:r.flux?{id:'flux:'+(r.ns||'flux-system'),of:r.id}:{id:r.id}),t:(e.reason||'Warning')+' on '+(o.kind||'')+' '+(o.namespace?o.namespace+'/':'')+(o.name||'')+': '+e.msg})});
  const sevO={bad:0,warn:1,info:2};issues.sort((a,b)=>sevO[a.sev]-sevO[b.sev]);
  const seenI=new Set(),iss=issues.filter(i=>{const k=i.sev+i.t;if(seenI.has(k))return false;seenI.add(k);return true});
- nsList.forEach(n=>{const items=[...n.pods.map(p=>p.id),...n.svcs.map(s=>s.id),...n.routes.map(r=>r.id),...n.gws.map(g=>g.id),...n.ings.map(g=>g.id),...n.certs.map(c=>c.id),...n.apps.map(a=>a.id)];items.forEach(i=>{if(st[i])mark(n.id,st[i])});if(!st[n.id])st[n.id]='ok'});
+ nsList.forEach(n=>{const items=[...n.pods.map(p=>p.id),...n.svcs.map(s=>s.id),...n.routes.map(r=>r.id),...n.gws.map(g=>g.id),...n.ings.map(g=>g.id),...n.certs.map(c=>c.id),...n.apps.map(a=>a.id),...n.wks.map(w=>w.id),...n.vols.map(v=>v.id)];items.forEach(i=>{if(st[i])mark(n.id,st[i])});if(!st[n.id])st[n.id]='ok'});
  /* The Service a Gateway or Ingress comes in through: the one that publishes the address in its status and takes the ports
     it listens on. When that is not exactly one, null: there is nothing to say. An IngressRoute names none. */
  const lbs=svcs.filter(s=>s.type==='LoadBalancer');
@@ -310,5 +353,5 @@ export function analyze(items,{at}={}){
  pods.forEach(p=>p.images.filter(Boolean).forEach(i=>{const name=registryOf(i),h=name.replace(/:\d+$/,'');let r=registries.find(x=>x.name===name);
   if(!r)registries.push(r={name,nodes:new Set(),images:new Set(),outside:!(/^[\d.]+$/.test(h)?isPrivate(h):!h.includes('.')||/\.(local|internal|svc|home\.arpa)$/.test(h)||served.has(h))});r.images.add(i);if(p.node)r.nodes.add(p.node)}));
  return{part,R,nodes,nsList,nsMap,pods,svcs,pols,gws,routes,ings,hooks,apis,zones,events,pub,sys,reach,openPairs,egress,outIn,cidrs,ext,issues:iss,st,apiSvc,svcBy,nodeByIp,
-  det,detect,fx,certs,issuers,japps,admitPolicies,doorsOf,registries}}
+  det,detect,fx,certs,issuers,japps,admitPolicies,doorsOf,registries,wks,vols,loose,keeps:vols.length+loose.length>0}}
 
