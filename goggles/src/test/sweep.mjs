@@ -2,7 +2,7 @@
 // it at 7 while the codes come in. Fails if a lamp stands on another machine's code. The boxes look alike and the wall is
 // plain: the hardest shelf there is.
 //
-//   node goggles/test/sweep.mjs [how many of each]     about ten seconds for one; eight of each unless told
+//   node goggles/src/test/sweep.mjs [how many of each]     about ten seconds for one; eight of each unless told
 import fs from 'node:fs';
 import { readCodes } from '../src/track/reader.js';
 import { prepareZXingModule } from '../src/vendor/zxing-wasm/reader/index.js';

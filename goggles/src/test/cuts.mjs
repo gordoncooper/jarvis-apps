@@ -2,7 +2,7 @@
 // answers when it does, and the page has just seen the same machines standing differently. Fails if a lamp stands on
 // another machine's code.
 //
-//   npm i --no-save playwright && node goggles/test/cuts.mjs [how many sweeps] [how many sways]
+//   npm i --no-save playwright && node goggles/src/test/cuts.mjs [how many sweeps] [how many sways]
 //
 // Ten minutes on two cores for the 30 and 10 it takes unless told.
 import fs from 'node:fs';

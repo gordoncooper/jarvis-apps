@@ -1,6 +1,6 @@
 // test/browser.mjs: the main ways through the page, in headless Chrome, under the CSP the app ships.
 //
-//   npm i --no-save playwright && node goggles/test/browser.mjs [folder for screenshots]
+//   npm i --no-save playwright && node goggles/src/test/browser.mjs [folder for screenshots]
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';

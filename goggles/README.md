@@ -64,15 +64,15 @@ The camera's picture never leaves the phone.
 
 ## Developing
 
-`src/` is the page as it ships: plain modules, no build.
+`src/src/` is the page as it ships: plain modules, no build.
 
 ```bash
-node goggles/test/serve.mjs                  # http://localhost:8000/?source=sample
-node --test goggles/test/*.test.mjs          # the rates, the pose, the lock, the wax, the data's age, the picture's fineness
-node goggles/test/reach.mjs                  # how often a code is read, by distance and angle: the print size's reason
-ci/pack goggles                              # then commit deploy/
+node goggles/src/test/serve.mjs                  # http://localhost:8000/?source=sample
+node --test goggles/src/test/*.test.mjs          # the rates, the pose, the lock, the wax, the data's age, the picture's fineness
+node goggles/src/test/reach.mjs                  # how often a code is read, by distance and angle: the print size's reason
+ci/pack goggles                                  # then commit deploy/
 ```
 
-`test/sweep.mjs` sweeps along a row of like boxes and sways before it, at 7 to 30 pictures a second, and fails if a lamp stands on the wrong one. With Playwright installed, `test/cuts.mjs` plays the same as a film to the real page, and `test/browser.mjs` walks through the page. `test/film.mjs` renders a film of a shelf from known places, and `test/proof.mjs` gives it to headless Chrome as its camera and measures how far each lamp is from where it should be, by the page's own account and by the pixels it drew. It fails past the limits at its end.
+`src/test/sweep.mjs` sweeps along a row of like boxes and sways before it, at 7 to 30 pictures a second, and fails if a lamp stands on the wrong one. With Playwright installed, `src/test/cuts.mjs` plays the same as a film to the real page, and `src/test/browser.mjs` walks through the page. `src/test/film.mjs` renders a film of a shelf from known places, and `src/test/proof.mjs` gives it to headless Chrome as its camera and measures how far each lamp is from where it should be, by the page's own account and by the pixels it drew. It fails past the limits at its end.
 
-`src/vendor/` holds zxing-wasm 3.1.9's reader (MIT, with [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp), Apache-2.0, inside) and qrcode-generator 2.0.4 (MIT), unchanged. The fonts are Righteous and Figtree, under the OFL beside them. `tools/vendor.mjs` fetches all of these from npm and checks each one, and `tools/picture.mjs` takes the picture above.
+`src/src/vendor/` holds zxing-wasm 3.1.9's reader (MIT, with [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp), Apache-2.0, inside) and qrcode-generator 2.0.4 (MIT), unchanged. The fonts are Righteous and Figtree, under the OFL beside them. `src/tools/vendor.mjs` fetches all of these from npm and checks each one, and `src/tools/picture.mjs` takes the picture above.

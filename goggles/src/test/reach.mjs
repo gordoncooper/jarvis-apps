@@ -1,5 +1,5 @@
 // test/reach.mjs: how often a code is read, by distance and angle, at the size /tags prints it, through the widest lens a
-// main camera has. ui/codes.js takes the print size from this.   node goggles/test/reach.mjs
+// main camera has. ui/codes.js takes the print size from this.   node goggles/src/test/reach.mjs
 import fs from 'node:fs';
 import { readCodes } from '../src/track/reader.js';
 import { codeOf, codeText, squareFor } from '../src/ui/codes.js';

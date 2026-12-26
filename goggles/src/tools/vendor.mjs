@@ -1,6 +1,6 @@
 // tools/vendor.mjs: fetches the files that aren't ours from npm and puts them into src/, unchanged.
 //
-//   node goggles/tools/vendor.mjs
+//   node goggles/src/tools/vendor.mjs
 //
 // It writes nothing unless every file is the very one named here. For a newer version change its number and run it: it
 // says which files are new, and their sums.

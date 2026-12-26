@@ -1,6 +1,6 @@
 // test/serve.mjs: serves src/ as nginx does in the cluster, with a stand-in for cluster-read behind /api/.
 //
-//   node goggles/test/serve.mjs [port]     then open http://localhost:8000/?source=sample
+//   node goggles/src/test/serve.mjs [port]     then open http://localhost:8000/?source=sample
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -29,6 +29,6 @@ export function serve(port = 0, { api = null } = {}) {
   return new Promise((ok) => s.listen(port, '127.0.0.1', () => ok({ url: `http://localhost:${s.address().port}`, close: () => s.close() })));
 }
 /** The policy the app ships. */
-export const CSP = /Content-Security-Policy "([^"]+)"/.exec(fs.readFileSync(new URL('../deploy/goggles.yaml', import.meta.url), 'utf8'))[1];
+export const CSP = /Content-Security-Policy "([^"]+)"/.exec(fs.readFileSync(new URL('../../deploy/goggles.yaml', import.meta.url), 'utf8'))[1];
 
 if (process.argv[1] === import.meta.filename) console.log(`${(await serve(Number(process.argv[2]) || 8000)).url}/?source=sample`);

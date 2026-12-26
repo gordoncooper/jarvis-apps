@@ -79,7 +79,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
-        # Volume bundle is src/, which ci/pack adds in kustomization.yaml.
+        # Volume bundle is src/src/, which ci/pack adds in kustomization.yaml.
         - name: unpack
           image: docker.io/nginxinc/nginx-unprivileged@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
           command:
