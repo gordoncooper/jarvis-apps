@@ -1,6 +1,6 @@
 # Writing a story
 
-What somebody needs to write a fourth one, or to change the three. `src/game/types.ts` has every field with a line about it, `src/adventures/dragon.ts` is the one to read first, and `src/adventures/prologue.ts` is how a company's first evening opens: its last line leads straight into your opening.
+What somebody needs to write a fourth one, or to change the three. Paths start at `game-night/src/`. `src/game/types.ts` has every field with a line about it, `src/adventures/dragon.ts` is the one to read first, and `src/adventures/prologue.ts` is how a company's first evening opens: its last line leads straight into your opening.
 
 ## Who they are
 

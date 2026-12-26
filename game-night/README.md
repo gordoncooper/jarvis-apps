@@ -75,17 +75,17 @@ One SQLite file on the volume `data`: the 200 companies played last, with the na
 
 ## Developing
 
-`src/` ships as it is: no build step and no packages. After a change, run `ci/pack game-night` from the repository's root and commit what it writes.
+What it's made from is in `src/`, and what ships is `src/src/`, every file as it is: no build step and no packages. After a change there, run `ci/pack game-night` from the repository's root and commit what it writes. The paths below start at `game-night/src/`.
 
 - `src/adventures/`: the three stories, one file each. `src/game/types.ts` says what an adventure is.
 - `src/game/`: the rules and the evening, with no I/O. `views.ts` is the only way anything reaches a screen, and lists what each may see.
 - `src/story/`: what the model is asked, and what of its answer may be heard.
 - `src/io/`: tables, saved games, and the three servers behind it. `src/server.ts` puts it together.
 - `src/web/table/` is the TV, in the JavaScript an old set can read. `src/web/phone/` is the phone. Both open their line to the server with `src/web/kit/line.js`: a WebSocket, or ordinary requests where the browser refuses one. What comes down it is the same. `src/web/scenes/` holds the 26 scenes, and `src/web/kit/` the paper they're cut from.
-- [`tools/writing.md`](tools/writing.md): how to write a story. `tools/fonts.py` cuts the fonts again.
+- [`tools/writing.md`](src/tools/writing.md): how to write a story. `tools/fonts.py` cuts the fonts again.
 
 ```sh
-cd game-night && npm install && npm run types
+cd game-night/src && npm install && npm run types
 bun test ./test/                                # rules, secrets, whole evenings, and one over real sockets
 bun test/check.ts dragon                        # an adventure, held to its format
 bun test/standin.ts &                           # plays the model, the voice and the studio, well or badly (MODE=nonsense, slow, hang, stall, endless, off)
@@ -97,4 +97,4 @@ node test/old-browsers.mjs /tmp/shots           # the TV's page in Chromium 68, 
 bun test/numbers.ts                             # how long evenings are, how they end, what the storyteller is asked
 ```
 
-The typefaces are [Besley](https://github.com/indestructible-type/Besley) and [Libre Caslon Condensed](https://github.com/ertekinno/libre-caslon-condensed), cut to the three weights the pages use, under the SIL Open Font License (`src/web/fonts/OFL.txt`).
+The typefaces are [Besley](https://github.com/indestructible-type/Besley) and [Libre Caslon Condensed](https://github.com/ertekinno/libre-caslon-condensed), cut to the three weights the pages use, under the SIL Open Font License ([`OFL.txt`](src/src/web/fonts/OFL.txt)).
