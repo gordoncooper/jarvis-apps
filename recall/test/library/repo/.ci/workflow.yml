@@ -1,0 +1,34 @@
+name: check
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  server:
+    runs-on: linux-small
+    steps:
+      - uses: checkout
+      - run: cd server && npm ci
+      - run: cd server && npm run format -- --check
+      - run: cd server && npm test
+      - run: node scripts/check-docs-match-config.mjs
+
+  agent:
+    runs-on: linux-small
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: checkout
+      - run: cd agent && pip install -e '.[dev]'
+      - run: cd agent && ruff check . && pytest -q
+
+  # Yes, on real hardware. There is a Pi in a drawer and it is called Gerald.
+  pi:
+    runs-on: [self-hosted, gerald]
+    needs: [server, agent]
+    timeout-minutes: 25
+    steps:
+      - uses: checkout
+      - run: scripts/smoke.sh --minutes 10 --chaos

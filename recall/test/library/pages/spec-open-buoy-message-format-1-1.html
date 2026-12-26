@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open Buoy Message Format, version 1.1 | Open Buoy</title>
+<meta name="generator" content="press 6.2">
+<meta property="og:site_name" content="Open Buoy">
+<meta property="og:type" content="article">
+<link rel="canonical" href="https://openbuoy.example.org/open-buoy-message-format-version-1-1">
+<link rel="icon" href="https://openbuoy.example.org/static/icon.svg">
+<link rel="stylesheet" href="https://openbuoy.example.org/static/fonts.css?v=81">
+<style>
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;font-family:"IBM Plex Sans",Arial,sans-serif;color:#161616;background:#fff;line-height:1.6}
+a{color:#0f62fe}img{max-width:100%;height:auto}
+.site-header{display:flex;align-items:center;gap:1.5rem;padding:.75rem 1.5rem;border-bottom:1px solid #c6c6c6;background:#f4f4f4;position:sticky;top:0;z-index:10}
+.site-header .logo{font-weight:700;font-size:1.3rem;text-decoration:none;color:#0f62fe}
+.site-header nav ul{display:flex;gap:1rem;list-style:none;margin:0;padding:0;flex-wrap:wrap}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 18rem;gap:3rem;max-width:74rem;margin:2rem auto;padding:0 1.5rem}
+article h1{font-size:2.2rem;line-height:1.15;margin:.2em 0}.byline{color:#525252;font-size:.9rem}.standfirst{font-size:1.2rem;color:#525252}
+article table{border-collapse:collapse;width:100%;margin:1.5rem 0;font-size:.95rem}article td,article th{border:1px solid #c6c6c6;padding:.45rem .6rem;text-align:left;vertical-align:top}
+pre{background:#1f2428;color:#e6e6e6;padding:1rem;overflow:auto;border-radius:0}code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}
+.cookie{position:fixed;inset:auto 0 0 0;background:#fff;border-top:2px solid #0f62fe;box-shadow:0 -4px 18px rgba(0,0,0,.15);padding:1rem 1.5rem;display:flex;gap:1rem;align-items:center;z-index:50}
+.cookie button{border:0;border-radius:0;padding:.55rem 1.1rem;background:#0f62fe;color:#fff;cursor:pointer}.cookie button.plain{background:transparent;color:inherit;text-decoration:underline}
+.site-footer{border-top:1px solid #c6c6c6;margin-top:4rem;padding:2rem 1.5rem;font-size:.85rem;color:#525252;display:grid;grid-template-columns:repeat(4,1fr);gap:1.5rem}
+</style>
+<script type="application/ld+json">{"@context":"https://schema.example.org","@type":"Article","publisher":"Open Buoy","isAccessibleForFree":true}</script>
+<script>
+(function(w,d){
+  w.__queue=w.__queue||[];function track(){w.__queue.push([].slice.call(arguments))}
+  track("config","site-spec",{page_path:"/open-buoy-message-format-version-1-1",anonymize:true});
+  var consent=null;try{consent=JSON.parse(localStorage.getItem("consent-site-spec"))}catch(e){}
+  d.addEventListener("DOMContentLoaded",function(){
+    var bar=d.querySelector(".cookie");
+    if(consent&&bar){bar.hidden=true}
+    d.querySelectorAll(".cookie button").forEach(function(b){b.addEventListener("click",function(){
+      localStorage.setItem("consent-site-spec",JSON.stringify({choice:b.dataset.choice,at:Date.now()}));bar.hidden=true;track("event","consent",{choice:b.dataset.choice})})});
+    d.querySelectorAll(".share a").forEach(function(a){a.addEventListener("click",function(ev){ev.preventDefault();
+      if(a.dataset.via==="copy"){navigator.clipboard.writeText(location.href);a.textContent="Copied"}else{w.open(a.href,"share","width=600,height=500")}})});
+    var seen={};w.addEventListener("scroll",function(){var p=Math.round((w.scrollY+w.innerHeight)/d.body.scrollHeight*4)*25;if(!seen[p]){seen[p]=1;track("event","scroll",{percent:p})}},{passive:true});
+  });
+})(window,document);
+</script>
+</head>
+<body class="page page--spec">
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header">
+<a class="logo" href="https://openbuoy.example.org/">Open Buoy</a>
+<nav aria-label="Main"><ul><li><a href="https://openbuoy.example.org/specifications/">Specifications</a></li><li><a href="https://openbuoy.example.org/implementations/">Implementations</a></li><li><a href="https://openbuoy.example.org/test-frames/">Test frames</a></li><li><a href="https://openbuoy.example.org/working-group/">Working group</a></li><li><a href="https://openbuoy.example.org/mailing-list/">Mailing list</a></li></ul></nav>
+<form class="search-form" action="https://openbuoy.example.org/search"><input type="search" name="q" placeholder="Search Open Buoy" aria-label="Search"></form>
+</header>
+<div class="layout">
+<main id="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="https://openbuoy.example.org/">Home</a> &rsaquo; <a href="https://openbuoy.example.org/implementations/">Implementations</a></nav>
+<article>
+<h1>Open Buoy Message Format, version 1.1</h1>
+<p class="byline">Open Buoy working group &middot; Published 17 October 2022</p>
+<ul class="share" aria-label="Share"><li><a href="https://social.example.com/share?u=https%3A%2F%2Fopenbuoy.example.org%2Fopen-buoy-message-format-version-1-1" data-via="social">Share</a></li><li><a href="mailto:?subject=Open%20Buoy%20Message%20Format,%20version%201.1" data-via="mail">Email</a></li><li><a href="#" data-via="copy">Copy link</a></li><li><a href="javascript:window.print()" data-via="print">Print</a></li></ul>
+<p class="status">Status: current. Replaces version 1.0. A receiver for 1.0 will reject every frame of version 1.1, and that is intended.</p>
+<h2>1. Purpose</h2>
+<p>A compact binary format for measurements sent by unattended equipment afloat over slow serial or radio links. A frame can be made by a microcontroller with 2 kB of memory and understood by a person with a pencil and some patience.</p>
+<h2>2. What has changed since 1.0</h2>
+<ul>
+<li>A version byte follows the start byte.</li>
+<li>The checksum is now a CRC of two bytes and no longer a sum.</li>
+<li>Time is counted from 1 January 1970 and no longer from 2000.</li>
+<li>Numbers are sent with the most significant byte first throughout.</li>
+<li>Fields hold a decimal exponent and a whole number, and no longer floating point.</li>
+<li>The payload may have 240 bytes and no longer 120.</li>
+<li>There are two new types: battery and goodbye.</li>
+</ul>
+<h2>3. Frame</h2>
+<table>
+<caption>Layout of a frame</caption>
+<tr><th>Offset</th><th>Length</th><th>Name</th><th>Meaning</th></tr>
+<tr><td>0</td><td>1</td><td>start</td><td>always 0xB5</td></tr>
+<tr><td>1</td><td>1</td><td>version</td><td>0x11 for version 1.1</td></tr>
+<tr><td>2</td><td>1</td><td>type</td><td>see section 4</td></tr>
+<tr><td>3</td><td>2</td><td>length</td><td>number of bytes in the payload, 0 to 240</td></tr>
+<tr><td>5</td><td>4</td><td>time</td><td>seconds since 1 January 1970, unsigned, most significant byte first</td></tr>
+<tr><td>9</td><td>n</td><td>payload</td><td>fields, see section 5</td></tr>
+<tr><td>9+n</td><td>2</td><td>crc</td><td>CRC-16, polynomial 0x1021, start value 0xFFFF, over all the bytes before it</td></tr>
+</table>
+<h2>4. Types</h2>
+<table>
+<tr><th>Value</th><th>Name</th><th>Sent</th></tr>
+<tr><td>0x01</td><td>hello</td><td>at power on, and once a day</td></tr>
+<tr><td>0x10</td><td>readings</td><td>as configured</td></tr>
+<tr><td>0x12</td><td>battery</td><td>every six hours, or when the voltage falls by 0.2 V</td></tr>
+<tr><td>0x20</td><td>position</td><td>once an hour, or when the buoy has moved more than 50 m</td></tr>
+<tr><td>0x7F</td><td>goodbye</td><td>when the buoy is about to switch itself off to save its battery</td></tr>
+</table>
+<p>A receiver ignores a type that it doesn't know and does not treat it as an error. Values from 0x80 to 0xEF are free for private use.</p>
+<h2>5. Fields</h2>
+<p>A field has six bytes: its number (1), a signed power of ten (1), a signed whole number (4). The value is the whole number times ten to that power. Thus 0x08 0xFE 0x00 0x00 0x03 0x3F is field 8 with the value 8.31.</p>
+<table>
+<caption>Field numbers</caption>
+<tr><th>Number</th><th>Quantity</th><th>Unit</th></tr>
+<tr><td>1</td><td>latitude</td><td>degrees, north positive</td></tr>
+<tr><td>2</td><td>longitude</td><td>degrees, east positive</td></tr>
+<tr><td>4</td><td>battery</td><td>volts</td></tr>
+<tr><td>8</td><td>water temperature</td><td>degrees Celsius</td></tr>
+<tr><td>9</td><td>air temperature</td><td>degrees Celsius</td></tr>
+<tr><td>12</td><td>air pressure</td><td>hectopascals</td></tr>
+<tr><td>16</td><td>wave height, significant</td><td>metres</td></tr>
+<tr><td>17</td><td>wave period</td><td>seconds</td></tr>
+<tr><td>21</td><td>salinity</td><td>practical salinity units</td></tr>
+<tr><td>30</td><td>wind speed, mean of ten minutes</td><td>metres per second</td></tr>
+<tr><td>31</td><td>wind direction, from</td><td>degrees true</td></tr>
+</table>
+<p>If a sensor has failed, its field is sent with the whole number 0x80000000. That's different from leaving it out, which means that there is no such sensor.</p>
+<h2>6. Link</h2>
+<p>9600 baud, eight bits, no parity, one stop bit. A sender leaves at least 20 ms between frames. A receiver that has lost its place looks for the next 0xB5 and tries from there; that value can also occur inside a frame, so it must be ready to be disappointed and to try again.</p>
+<h2>7. Security</h2>
+<p>There isn't any. Anyone with a transmitter can pretend to be a buoy. Do not steer by it.</p>
+<h2>8. Example</h2>
+<p>A buoy reporting water at 8.31 degrees at 06:15 UTC on 1 March 2026:</p>
+<pre><code>B5 11 10 00 06 69 A3 DA 04 08 FE 00 00 03 3F crc crc</code></pre>
+<ul class="share" aria-label="Share"><li><a href="https://social.example.com/share?u=https%3A%2F%2Fopenbuoy.example.org%2Fopen-buoy-message-format-version-1-1" data-via="social">Share</a></li><li><a href="mailto:?subject=Open%20Buoy%20Message%20Format,%20version%201.1" data-via="mail">Email</a></li><li><a href="#" data-via="copy">Copy link</a></li><li><a href="javascript:window.print()" data-via="print">Print</a></li></ul>
+
+</article>
+</main>
+<aside>
+
+<section><h2>You may also like</h2><ul><li><a href="https://openbuoy.example.org/test-frames-and-expected-results">Test frames and expected results</a></li><li><a href="https://openbuoy.example.org/proposal-compressed-payloads">Proposal: compressed payloads</a></li><li><a href="https://openbuoy.example.org/field-number-registry">Field number registry</a></li><li><a href="https://openbuoy.example.org/errata-to-version-1-1">Errata to version 1.1</a></li><li><a href="https://openbuoy.example.org/minutes-spring-meeting-2026">Minutes, spring meeting 2026</a></li><li><a href="https://openbuoy.example.org/implementations-known-to-work">Implementations known to work</a></li></ul></section>
+<section class="newsletter"><h2>Never miss a thing</h2><p>One email a week. Unsubscribe whenever you like.</p><form><input type="email" placeholder="you@example.com" aria-label="Email address"><button type="submit">Sign up</button></form></section>
+<section><h2>Most read</h2><ol><li><a href="https://openbuoy.example.org/test-frames-and-expected-results">Test frames and expected results</a></li><li><a href="https://openbuoy.example.org/implementations-known-to-work">Implementations known to work</a></li><li><a href="https://openbuoy.example.org/proposal-compressed-payloads">Proposal: compressed payloads</a></li><li><a href="https://openbuoy.example.org/errata-to-version-1-1">Errata to version 1.1</a></li></ol></section>
+</aside>
+</div>
+<footer class="site-footer"><div><strong>Open Buoy</strong><p>A working group of nine people and one buoy.</p></div><div><strong>Status of documents</strong><p>Draft · Current · Superseded</p></div><div><strong>Contact</strong><p>list@openbuoy.example.org</p></div></footer>
+<div class="cookie" role="dialog" aria-label="Cookies"><p>This site uses no cookies. We are told that we have to say so.</p><button data-choice="all">Accept all</button><button class="plain" data-choice="none">Reject</button></div>
+<noscript><img src="https://stats.example.com/pixel.gif?site=spec" alt="" width="1" height="1"></noscript>
+<script src="https://openbuoy.example.org/static/app.min.js?v=81" defer></script>
+</body>
+</html>

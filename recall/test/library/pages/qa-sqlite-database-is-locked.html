@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>&quot;database is locked&quot; with two processes on one SQLite file | Askery</title>
+<meta name="generator" content="press 6.2">
+<meta property="og:site_name" content="Askery">
+<meta property="og:type" content="article">
+<link rel="canonical" href="https://askery.example.org/database-is-locked-with-two-processes-on-one-sqlite-file">
+<link rel="icon" href="https://askery.example.org/static/icon.svg">
+<link rel="stylesheet" href="https://askery.example.org/static/fonts.css?v=81">
+<style>
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;font-family:system-ui,"Segoe UI",sans-serif;color:#232629;background:#fff;line-height:1.6}
+a{color:#2a62b8}img{max-width:100%;height:auto}
+.site-header{display:flex;align-items:center;gap:1.5rem;padding:.75rem 1.5rem;border-bottom:1px solid #dfe2e5;background:#f6f8fa;position:sticky;top:0;z-index:10}
+.site-header .logo{font-weight:700;font-size:1.3rem;text-decoration:none;color:#2a62b8}
+.site-header nav ul{display:flex;gap:1rem;list-style:none;margin:0;padding:0;flex-wrap:wrap}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 18rem;gap:3rem;max-width:74rem;margin:2rem auto;padding:0 1.5rem}
+article h1{font-size:2.2rem;line-height:1.15;margin:.2em 0}.byline{color:#6a737c;font-size:.9rem}.standfirst{font-size:1.2rem;color:#6a737c}
+article table{border-collapse:collapse;width:100%;margin:1.5rem 0;font-size:.95rem}article td,article th{border:1px solid #dfe2e5;padding:.45rem .6rem;text-align:left;vertical-align:top}
+pre{background:#1f2428;color:#e6e6e6;padding:1rem;overflow:auto;border-radius:3px}code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}
+.cookie{position:fixed;inset:auto 0 0 0;background:#fff;border-top:2px solid #2a62b8;box-shadow:0 -4px 18px rgba(0,0,0,.15);padding:1rem 1.5rem;display:flex;gap:1rem;align-items:center;z-index:50}
+.cookie button{border:0;border-radius:3px;padding:.55rem 1.1rem;background:#2a62b8;color:#fff;cursor:pointer}.cookie button.plain{background:transparent;color:inherit;text-decoration:underline}
+.site-footer{border-top:1px solid #dfe2e5;margin-top:4rem;padding:2rem 1.5rem;font-size:.85rem;color:#6a737c;display:grid;grid-template-columns:repeat(4,1fr);gap:1.5rem}
+</style>
+<script type="application/ld+json">{"@context":"https://schema.example.org","@type":"Article","publisher":"Askery","isAccessibleForFree":true}</script>
+<script>
+(function(w,d){
+  w.__queue=w.__queue||[];function track(){w.__queue.push([].slice.call(arguments))}
+  track("config","site-askery",{page_path:"/database-is-locked-with-two-processes-on-one-sqlite-file",anonymize:true});
+  var consent=null;try{consent=JSON.parse(localStorage.getItem("consent-site-askery"))}catch(e){}
+  d.addEventListener("DOMContentLoaded",function(){
+    var bar=d.querySelector(".cookie");
+    if(consent&&bar){bar.hidden=true}
+    d.querySelectorAll(".cookie button").forEach(function(b){b.addEventListener("click",function(){
+      localStorage.setItem("consent-site-askery",JSON.stringify({choice:b.dataset.choice,at:Date.now()}));bar.hidden=true;track("event","consent",{choice:b.dataset.choice})})});
+    d.querySelectorAll(".share a").forEach(function(a){a.addEventListener("click",function(ev){ev.preventDefault();
+      if(a.dataset.via==="copy"){navigator.clipboard.writeText(location.href);a.textContent="Copied"}else{w.open(a.href,"share","width=600,height=500")}})});
+    var seen={};w.addEventListener("scroll",function(){var p=Math.round((w.scrollY+w.innerHeight)/d.body.scrollHeight*4)*25;if(!seen[p]){seen[p]=1;track("event","scroll",{percent:p})}},{passive:true});
+  });
+})(window,document);
+</script>
+</head>
+<body class="page page--askery">
+<a class="skip" href="#content">Skip to content</a>
+<header class="site-header">
+<a class="logo" href="https://askery.example.org/">Askery</a>
+<nav aria-label="Main"><ul><li><a href="https://askery.example.org/questions/">Questions</a></li><li><a href="https://askery.example.org/tags/">Tags</a></li><li><a href="https://askery.example.org/users/">Users</a></li><li><a href="https://askery.example.org/unanswered/">Unanswered</a></li><li><a href="https://askery.example.org/badges/">Badges</a></li><li><a href="https://askery.example.org/ask-a-question/">Ask a question</a></li></ul></nav>
+<form class="search-form" action="https://askery.example.org/search"><input type="search" name="q" placeholder="Search Askery" aria-label="Search"></form>
+</header>
+<div class="layout">
+<main id="content">
+<nav class="crumbs" aria-label="Breadcrumb"><a href="https://askery.example.org/">Home</a> &rsaquo; <a href="https://askery.example.org/tags/">Tags</a></nav>
+<article>
+<h1>"database is locked" with two processes on one SQLite file</h1>
+<p class="byline">tern_and_gone &middot; Asked 3 years ago, active 5 months ago</p>
+<ul class="share" aria-label="Share"><li><a href="https://social.example.com/share?u=https%3A%2F%2Faskery.example.org%2Fdatabase-is-locked-with-two-processes-on-one-sqlite-file" data-via="social">Share</a></li><li><a href="mailto:?subject=&quot;database%20is%20locked&quot;%20with%20two%20processes%20on%20one%20SQLite%20file" data-via="mail">Email</a></li><li><a href="#" data-via="copy">Copy link</a></li><li><a href="javascript:window.print()" data-via="print">Print</a></li></ul>
+<div class="post question" data-score="41">
+<p>I've got a small Python service that writes a row to SQLite every few seconds, and a second process, a web page, that reads from the same file and now and then changes a setting. A few times a day one or the other dies with:</p>
+<pre><code>sqlite3.OperationalError: database is locked</code></pre>
+<p>I thought that SQLite could cope with several processes? Both are on the same machine and the file is on an ordinary disk. I tried catching the error and trying again in a loop, which helps, but it feels like holding a door shut with a chair.</p>
+<p class="meta">asked by tern_and_gone</p>
+<p class="comment">Is there a transaction open anywhere while you do something slow, a network call for example? <span>– velocipede</span></p>
+<p class="comment">How long is the timeout in your connect()? <span>– m_ferreira_k</span></p>
+</div>
+<h2>4 answers</h2>
+<div class="post answer accepted" data-score="67">
+<p>It can cope, but there may be only one writer at any moment, and by default a reader also keeps a writer out. Three things, in order of importance.</p>
+<p><strong>1. Turn on write-ahead logging.</strong> Once is enough, since it's remembered in the file:</p>
+<pre><code>PRAGMA journal_mode = WAL;</code></pre>
+<p>From then on readers don't stand in the writer's way nor the writer in theirs. This alone will probably cure it.</p>
+<p><strong>2. Wait a while before giving up.</strong> This one is for each connection, and has to be set every time you open one:</p>
+<pre><code>PRAGMA busy_timeout = 5000;</code></pre>
+<p><strong>3. Say at the start that you're going to write.</strong> If a transaction begins with a SELECT and then goes on to an UPDATE, it starts out as a reader and asks to be promoted halfway. If somebody else has written in the meantime the promotion fails at once and no timeout will help, as waiting couldn't make it right. Use <code>BEGIN IMMEDIATE</code> for anything that's going to write.</p>
+<p>That third one is why people say "I set the timeout and I still get the error".</p>
+<p class="meta">answered by halyard_hitch</p>
+<p class="comment">Number 3 was it. I've been looking for this for two years. <span>– tern_and_gone</span></p>
+<p class="comment">Worth adding that Python's sqlite3 module opens transactions behind your back, with a plain BEGIN, before an INSERT. Pass isolation_level=None and do it yourself. <span>– m_ferreira_k</span></p>
+</div>
+<div class="post answer" data-score="12">
+<p>Check that the file isn't on a network share. WAL needs shared memory between the processes, and over NFS or SMB you don't have any. It may seem to work. Then one day it'll have worked for the last time.</p>
+<p class="meta">answered by old_gansey</p>
+</div>
+<div class="post answer" data-score="5">
+<p>If it's always at the same time of day look for a backup job. Ours was copying the file at 02:00 and held it for eleven seconds. Use the backup API or <code>VACUUM INTO</code>, not a plain copy.</p>
+<p class="meta">answered by quince</p>
+</div>
+<div class="post answer" data-score="-3">
+<p>SQLite is a toy, use a real database.</p>
+<p class="meta">answered by enterprise_dave</p>
+<p class="comment">There's a copy of this toy in your pocket, in your car and quite possibly in your fridge. <span>– halyard_hitch</span></p>
+</div>
+<ul class="share" aria-label="Share"><li><a href="https://social.example.com/share?u=https%3A%2F%2Faskery.example.org%2Fdatabase-is-locked-with-two-processes-on-one-sqlite-file" data-via="social">Share</a></li><li><a href="mailto:?subject=&quot;database%20is%20locked&quot;%20with%20two%20processes%20on%20one%20SQLite%20file" data-via="mail">Email</a></li><li><a href="#" data-via="copy">Copy link</a></li><li><a href="javascript:window.print()" data-via="print">Print</a></li></ul>
+
+</article>
+</main>
+<aside>
+
+<section><h2>You may also like</h2><ul><li><a href="https://askery.example.org/how-to-remove-a-stuck-spark-plug">How to remove a stuck spark plug</a></li><li><a href="https://askery.example.org/bilge-pump-runs-but-no-water-comes-out">Bilge pump runs but no water comes out</a></li><li><a href="https://askery.example.org/prop-shaft-seal-weeping-can-i-run-it-for-a-season">Prop shaft seal weeping, can I run it for a season?</a></li><li><a href="https://askery.example.org/radiator-cold-in-the-middle-only">Radiator cold in the middle only</a></li><li><a href="https://askery.example.org/best-way-to-back-up-a-live-database">Best way to back up a live database</a></li><li><a href="https://askery.example.org/postgres-too-many-connections">Postgres: too many connections</a></li></ul></section>
+<section class="newsletter"><h2>Never miss a thing</h2><p>One email a week. Unsubscribe whenever you like.</p><form><input type="email" placeholder="you@example.com" aria-label="Email address"><button type="submit">Sign up</button></form></section>
+<section><h2>Most read</h2><ol><li><a href="https://askery.example.org/bilge-pump-runs-but-no-water-comes-out">Bilge pump runs but no water comes out</a></li><li><a href="https://askery.example.org/best-way-to-back-up-a-live-database">Best way to back up a live database</a></li><li><a href="https://askery.example.org/why-does-my-boiler-make-a-kettling-noise">Why does my boiler make a kettling noise?</a></li><li><a href="https://askery.example.org/what-is-the-difference-between-wal-and-rollback-journal">What is the difference between WAL and rollback journal?</a></li></ol></section>
+</aside>
+</div>
+<footer class="site-footer"><div><strong>Askery</strong><p>Good questions, patient answers.</p></div><div><strong>Help</strong><p>Tour · How to ask · Code of conduct · Contact</p></div><div><strong>Network</strong><p>Home &amp; Mending · Boats · Programming · Cookery</p></div><div><strong>Licence</strong><p>Contributions are shared under the site licence of the day.</p></div></footer>
+<div class="cookie" role="dialog" aria-label="Cookies"><p>By clicking &quot;Accept all&quot; you agree that Askery can store cookies on your device. Customise your settings, or continue with only what is necessary.</p><button data-choice="all">Accept all</button><button class="plain" data-choice="none">Reject</button></div>
+<noscript><img src="https://stats.example.com/pixel.gif?site=askery" alt="" width="1" height="1"></noscript>
+<script src="https://askery.example.org/static/app.min.js?v=81" defer></script>
+</body>
+</html>

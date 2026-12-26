@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Recall</title>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#494441" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+<script type="module" src="app.js"></script>
+</head>
+<body data-view="">
+
+<div class="notice band l2 grid" id="notice" role="status" hidden><p id="said"></p><button class="t" type="button">I've read it</button></div>
+<div class="frame">
+<a class="home" href="#">Recall</a>
+<nav class="nav" aria-label="Recall">
+  <a href="#q=" data-for="find">Find</a>
+  <a href="#ask" data-for="ask">Ask</a>
+  <a href="#add" data-for="add">Add</a>
+  <a href="#sources" data-for="sources docs">Sources<small id="doing"></small></a>
+</nav>
+
+<main>
+<section id="v-find" hidden>
+  <h1 class="vh">Find</h1>
+  <header class="head band l4 grid">
+    <form class="q" id="ask-it" role="search">
+      <label class="vh" for="q">Find anything</label>
+      <input id="q" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="600" placeholder="Find anything">
+      <button class="x" type="button" id="clear" aria-label="Clear" hidden><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 3l12 12M15 3L3 15" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+    </form>
+    <div class="kinds" id="kinds" role="group" aria-label="Show only" hidden></div>
+    <div class="aside grid4" id="aside"></div>
+  </header>
+  <p class="vh" id="live" role="status"></p>
+  <ol id="list" role="list" aria-label="Results"></ol>
+  <div class="none band l0 grid" id="none" hidden><div></div></div>
+  <div class="end" id="end"></div>
+</section>
+
+<section id="v-doc" hidden></section>
+
+<section id="v-ask" hidden>
+  <h1 class="vh">Ask</h1>
+  <header class="head ahead band l4 grid">
+    <form class="q" id="ask-form">
+      <label class="vh" for="a">Ask</label>
+      <textarea id="a" rows="1" maxlength="600" enterkeyhint="go" placeholder="Ask a question"></textarea>
+      <button class="x" type="submit" aria-label="Ask"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9h13M9 3l6 6-6 6" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+    </form>
+  </header>
+  <div id="answer"></div>
+</section>
+
+<section id="v-add" hidden>
+  <header class="head band l4 grid sheet">
+    <label class="big" for="paste" id="add-title">Add something</label>
+    <p class="sub">Write a note, paste an address, or drop a file.</p>
+    <textarea id="paste" placeholder="Start here"></textarea>
+    <div class="row"><button class="t pick" type="button">Choose files</button><button class="t" type="button" id="wipe" hidden>Start again</button></div>
+  </header>
+  <div class="what band l3 grid" id="what" hidden><div></div></div>
+  <div class="just band l1 grid eg" id="eg" hidden><div><p class="sub">Nothing to hand? Start with one of these.</p></div></div>
+  <div class="just band l1 grid" id="lately" hidden><h2 class="lab">Added just now</h2><ul id="rows"></ul></div>
+</section>
+
+<section id="v-sources" hidden>
+  <header class="shead band l4 grid"><div><h1 class="big">Sources</h1><p class="sub">The switch says whether other apps on your network can read a source too. They can never change anything.</p></div></header>
+  <ul id="srcs" role="list"></ul>
+  <div class="group band l1" id="pages-head" hidden><h2 id="pages-n"></h2><input class="find" id="pages-find" type="search" aria-label="Find a page by its name" placeholder="Find one by its name"></div>
+  <ul id="pages" role="list"></ul>
+</section>
+
+<section id="v-docs" hidden>
+  <header class="shead band l4 grid" id="docs-head"></header>
+  <ul id="docs-row"></ul>
+  <div class="just out band l2 grid" id="out" hidden></div>
+  <div class="group band l1" id="docs-tools" hidden><input class="find" id="docs-find" type="search" aria-label="Find a file by its name" placeholder="Find one by its name"></div>
+  <ul id="docs" role="list"></ul>
+  <div class="end"><p id="docs-end"></p><button class="t" type="button" id="docs-more" hidden>Show more</button></div>
+</section>
+</main>
+</div>
+
+<p class="word" id="word" role="status" hidden></p>
+<div class="drop band l4" id="drop" hidden><p class="big">Let go to add it</p></div>
+<input type="file" id="pick" multiple hidden>
+</body>
+</html>
