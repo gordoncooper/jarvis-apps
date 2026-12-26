@@ -9,10 +9,10 @@ import { Runner } from "./town/runner.ts";
 import { Town } from "./town/town.ts";
 import type { Live, Pace } from "./town/view.ts";
 import { Model } from "./server/model.ts";
-import { Records } from "./server/store.ts";
+import { LaterRecords, Records } from "./server/store.ts";
 
 const log = (line: string): void => console.log(`${new Date().toISOString()} ${line}`);
-const { PORT = "8080", DATA = "./data", WWW = "./dist", MODEL_URL = "", SEED = "", BEAT_MS = "500" } = process.env;
+const { PORT = "8080", DATA = "./data", WWW = "./dist", MODEL_URL = "", TALK_URL = "", SEED = "", BEAT_MS = "500" } = process.env;
 
 // ---------------------------------------------------------------- the page, held in memory
 
@@ -46,10 +46,19 @@ function page(request: Request, path: string): Response {
 
 // ---------------------------------------------------------------- the town
 
-const records = new Records(DATA, log);
+const records = (() => {
+  try { return new Records(DATA, log); } catch (error) {
+    if (!(error instanceof LaterRecords)) throw error;
+    log(error.message);
+    process.exit(1);
+  }
+})();
 const kept = records.load();
 // An env that provides no model leaves the address at a name that can't exist.
-const thinker = MODEL_URL && !/\.invalid(?::\d+)?\/*$/.test(MODEL_URL) ? new Model(MODEL_URL.replace(/\/+$/, "")) : null;
+const modelAt = (url: string): Model | null => (url && !/\.invalid(?::\d+)?\/*$/.test(url) ? new Model(url.replace(/\/+$/, "")) : null);
+const thinker = modelAt(MODEL_URL);
+/** For visitors' words alone, where the env gives them a line of their own. */
+const talker = modelAt(TALK_URL) ?? thinker;
 let town: Town;
 if (kept) {
   town = Town.load(kept, thinker !== null);
@@ -67,7 +76,8 @@ const runner = new Runner(town, records, thinker, (live: Live) => {
   if (!looking.size) return;
   const text = JSON.stringify(live);
   for (const ws of looking) if (ws.getBufferedAmount() < 1_000_000) ws.send(text); else ws.close(1013, "too slow");
-});
+}, undefined, talker);
+runner.note = log;
 const paceKept = records.note("pace");
 if (paceKept === "slow" || paceKept === "even" || paceKept === "brisk") runner.pace = paceKept;
 let last = performance.now();
@@ -103,6 +113,8 @@ async function asked(request: Request): Promise<Record<string, unknown>> {
   return typeof got === "object" && got !== null ? got as Record<string, unknown> : {};
 }
 
+const hello = (): string => JSON.stringify({ ...runner.hello(), page: files.get("/index.html")?.tag ?? "" } satisfies Live);
+
 const server = Bun.serve({
   port: Number(PORT),
   hostname: "0.0.0.0",
@@ -126,7 +138,7 @@ const server = Bun.serve({
         if (parts[1] === "paper" && Number.isInteger(n)) { const it = records.paper(n); return it ? json(it) : json({ why: "No such issue." }, 404); }
         if (parts[1] === "papers") return json(records.papers(Number(url.searchParams.get("before") ?? 1e9) || 1e9, 40));
         if (parts[1] === "since" && Number.isInteger(n)) return json(runner.since(n));
-        if (parts[1] === "about") return json({ day: town.day, bytes: records.size(), tally: runner.tally, mind: runner.mind(), memory: process.memoryUsage().rss, watchers: looking.size });
+        if (parts[1] === "about") return json({ day: town.day, bytes: records.size(), tally: runner.about(), mind: runner.mind(), memory: process.memoryUsage().rss, watchers: looking.size });
       }
       if (request.method === "POST") {
         if (!ours(request)) return json({ why: "Not from there." }, 403);
@@ -145,13 +157,13 @@ const server = Bun.serve({
   websocket: {
     maxPayloadLength: 1024,
     idleTimeout: 60,
-    open(ws) { looking.add(ws); runner.watchers = looking.size; ws.send(JSON.stringify(runner.hello())); },
+    open(ws) { looking.add(ws); runner.watchers = looking.size; ws.send(hello()); },
     // A page in a pocket still holds its socket; it says so, and the town slows down for it.
-    message(ws, message) { if (message === "away") looking.delete(ws); else if (message === "back" && !looking.has(ws)) { looking.add(ws); ws.send(JSON.stringify(runner.hello())); } runner.watchers = looking.size; },
+    message(ws, message) { if (message === "away") looking.delete(ws); else if (message === "back" && !looking.has(ws)) { looking.add(ws); ws.send(hello()); } runner.watchers = looking.size; },
     close(ws) { looking.delete(ws); runner.watchers = looking.size; },
   },
 });
-log(`listening on ${server.port}${thinker ? "" : ", with no model: the town uses its own wits"}`);
+log(`listening on ${server.port}${thinker ? talker === thinker ? "" : ", with a line of their own for visitors" : `, with no model: the town uses its own wits${talker ? ", but for visitors" : ""}`}`);
 
 const stop = (): void => {
   clearInterval(beat);

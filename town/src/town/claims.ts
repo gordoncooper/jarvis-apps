@@ -66,7 +66,11 @@ export function claimsOf(text: string, loosely = false): Claims {
   };
 }
 
-export const within = (claims: Claims, ground: Claims): boolean =>
-  (["places", "days", "numbers", "grave"] as const).every((key) => [...claims[key]].every((x) => (ground[key] as Set<unknown>).has(x)));
+const CALLED = { places: "a place", days: "a weekday", numbers: "a number", grave: "a grave matter" } as const;
+/** What a sentence claims beyond its ground, in words, if anything. */
+export function beyond(claims: Claims, ground: Claims): string | undefined {
+  for (const key of ["places", "days", "numbers", "grave"] as const) for (const x of claims[key]) if (!(ground[key] as Set<unknown>).has(x)) return `${CALLED[key]} the facts don't have${key === "grave" ? "" : `: ${x}`}`;
+  return undefined;
+}
 
 export const claimsNothing = (text: string): boolean => { const c = claimsOf(text); return !c.places.size && !c.days.size && !c.numbers.size && !c.grave.size; };

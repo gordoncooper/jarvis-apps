@@ -171,19 +171,25 @@ function talkAsk(town: Town, th: Thought): Ask {
   };
 }
 
+/** Told why an answer won't do. */
+export type Why = (reason: string) => undefined;
+const quietly: Why = () => undefined;
+
 /** The answer, if it holds up; undefined sends the town back to its own devices. */
-export function readTalk(town: Town, m: Matter, raw: unknown, lists: Lists = listsFor(town, m)): { lines: { who: string; say: string }[]; deeds: Deed[]; feel: { a: number; b: number } } | undefined {
+export function readTalk(town: Town, m: Matter, raw: unknown, lists: Lists = listsFor(town, m), no: Why = quietly): { lines: { who: string; say: string }[]; deeds: Deed[]; feel: { a: number; b: number } } | undefined {
   const { a, b } = m;
   const got = raw as { lines?: unknown; then?: unknown; feel?: { first?: unknown; second?: unknown } } | null;
-  if (!got || typeof got !== "object" || !Array.isArray(got.lines)) return undefined;
+  if (!got || typeof got !== "object" || !Array.isArray(got.lines)) return no("no lines in it");
   const idOf = (name: unknown): string | undefined => (typeof name !== "string" ? undefined : [a, b].find((id) => name === id || name === town.short(id) || name === CAST[id]!.name));
   const lines: { who: string; say: string }[] = [];
+  const lost: string[] = [];
   for (const one of got.lines.slice(0, 8)) {
     const who = idOf((one as { who?: unknown })?.who);
     const say = tidy((one as { say?: unknown })?.say, 150);
-    if (who && say && !strangers(say).length) lines.push({ who, say });
+    const odd = say ? strangers(say) : [];
+    if (who && say && !odd.length) lines.push({ who, say }); else lost.push(odd.length ? unknown(odd) : who ? "a line that isn't plain text" : "a line from somebody else");
   }
-  if (lines.length < 2 || new Set(lines.map((l) => l.who)).size < 2) return undefined;
+  if (lines.length < 2 || new Set(lines.map((l) => l.who)).size < 2) return no(lost.length ? `too few lines left: ${lost.join("; ")}` : "only one of them speaks");
   const deeds: Deed[] = [];
   const fact = town.fact(m.fact);
   for (const one of (Array.isArray(got.then) ? got.then : []).slice(0, 3)) {
@@ -231,8 +237,8 @@ export function readTalk(town: Town, m: Matter, raw: unknown, lists: Lists = lis
   // What they stopped to say was said, whether or not the answer lists it.
   if (fact && (m.kind === "news" || m.kind === "secret" || m.kind === "truth") && !deeds.some((d) => d.do === "tell" && d.fact === fact.id)) deeds.unshift({ do: "tell", from: a, fact: fact.id });
   if (m.kind === "confess" && !deeds.some((d) => d.do === "court")) deeds.push({ do: "court", yes: false });
-  if (m.kind === "propose" && !deeds.some((d) => d.do === "marry")) return undefined;
-  if (m.kind === "part" && !deeds.some((d) => d.do === "part")) return undefined;
+  if (m.kind === "propose" && !deeds.some((d) => d.do === "marry")) return no("no answer to the proposal");
+  if (m.kind === "part" && !deeds.some((d) => d.do === "part")) return no("they came to part and didn't");
   if (m.kind === "give" && !deeds.some((d) => d.do === "give")) deeds.push({ do: "give", from: a, thing: m.thing! });
   const feeling = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(2, Math.max(-2, v)) : 0);
   return { lines, deeds: deeds.slice(0, 3), feel: { a: feeling(got.feel?.first), b: feeling(got.feel?.second) } };
@@ -245,6 +251,8 @@ export const KNOWN: ReadonlySet<string> = new Set<string>([
   ...IDS.flatMap((id) => [...CAST[id]!.name.split(" "), CAST[id]!.short]), ...PLACES.flatMap((p) => p.name.split(/[\s,]+/)),
   ..."Monday Tuesday Wednesday Thursday Friday Saturday Sunday Spring Summer Autumn Winter Harriet Lamb Harbour Board Slack Rope Morning Tide Little Neap Upper Row Doctor Mister Miss Mrs God Lord Heaven Christmas Easter English Mayor Clerk Editor Postie Council Quane's".split(" "),
 ]);
+
+export const unknown = (names: readonly string[]): string => `a name nobody has: ${names.slice(0, 3).join(", ")}`;
 
 /** Capitalised names nobody in Little Neap answers to. */
 export function strangers(text: string): string[] {
@@ -342,7 +350,12 @@ function choose(town: Town, id: string, kind: ChoiceKind, about: { fact?: number
   const got = raw as { pick?: unknown; why?: unknown } | null | undefined;
   const picked = typeof got?.pick === "number" ? list[Math.round(got.pick) - 1] : undefined;
   const whys = picked ? tidy(got!.why, 160) : undefined;
-  const why = whys && !strangers(whys).length && !strangeStart(whys, town.fact(about.fact)?.said) ? whys : undefined;
+  const odd = whys ? strangers(whys)[0] ?? strangeStart(whys, town.fact(about.fact)?.said) : undefined;
+  const why = whys && !odd ? whys : undefined;
+  if (raw !== undefined) {
+    if (picked) town.judge("choice", "kept"); else town.judge("choice", "dropped", "nothing on the list picked");
+    if (picked) { if (why) town.judge("thought", "kept"); else town.judge("thought", "dropped", odd ? unknown([odd]) : "not plain text"); }
+  }
   const option = picked ?? town.rng.weigh(list, (o) => Math.max(1, o.w) ** 1.5)!;
   const { t, rng } = town;
   const who = about.who;
@@ -388,14 +401,16 @@ export function askFor(town: Town, th: Thought): Ask {
 export function answerDue(town: Town): void {
   const { s } = town;
   if (!s.thoughts.length) return;
+  const said = <T>(got: T | undefined): T | undefined => { if (got) town.judge("talk", "kept"); return got; };
   for (const th of s.thoughts.filter((x) => x.due <= s.t)) {
     const raw = town.answers.get(th.id) ?? undefined;
     town.answers.delete(th.id);
     s.thoughts = s.thoughts.filter((x) => x !== th);
+    if (raw === undefined) town.judge(th.kind, "none");
     if (th.kind === "talk") {
       const talk = s.talks.find((x) => x.id === th.about.talk);
       const matter = th.about.matter as Matter;
-      if (talk) finishTalk(town, talk, matter, raw === undefined ? undefined : readTalk(town, matter, raw, th.about.lists as Lists));
+      if (talk) finishTalk(town, talk, matter, raw === undefined ? undefined : said(readTalk(town, matter, raw, th.about.lists as Lists, (reason) => { town.judge("talk", "dropped", reason); return undefined; })));
     } else if (th.kind === "choice") {
       const { choice, ...about } = th.about as { choice: ChoiceKind; fact?: number; who?: string; coins?: number };
       if (about.fact === undefined || town.fact(about.fact)) choose(town, th.who[0]!, choice, about, raw);
@@ -431,7 +446,9 @@ export function visitorReply(town: Town, id: string, text: string, raw: unknown)
   const got = raw as { say?: unknown; feel?: unknown; then?: unknown; who?: unknown } | null | undefined;
   const { t, rng } = town;
   let say = tidy(got?.say, 320);
-  if (say && strangers(say).length > 1) say = undefined;
+  const odd = say ? strangers(say) : [];
+  if (got) if (say && odd.length < 2) town.judge("visitor", "kept"); else town.judge("visitor", "dropped", say ? unknown(odd) : "not plain text");
+  if (odd.length > 1) say = undefined;
   const l = town.live(id);
   if (say) {
     if (typeof got!.feel === "number") town.cheer(id, Math.max(-2, Math.min(2, got!.feel)) * 3);

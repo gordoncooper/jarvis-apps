@@ -117,6 +117,22 @@ export const STORY: Record<string, { heads: string[]; bodies: string[] }> = {
       "It can be said of {a} and {b} that when they say {thing}, at {place}, they mean it.",
     ],
   },
+  sheltered: {
+    heads: [
+      "{a} and {b} come in out of the rain",
+      "Rain stops play",
+      "Two people, one roof",
+      "Not the weather for it",
+      "{a} and {b}, indoors after all",
+    ],
+    bodies: [
+      "{a} and {b} had met for {thing}. The rain had other ideas, and they sat it out at {place}.",
+      "The plan was {thing}. What {a} and {b} got was a dry seat at {place}, and each other's company, and the sound of it on the roof.",
+      "It rained on {a} and {b}, who had only come out for {thing}. They are reported dry again, by way of {place}.",
+      "The weather put off {thing}. It didn't put off {a} and {b}, who went in at {place} and waited for it to finish.",
+      "Anybody who saw {a} and {b} making for {place} with their collars up will know what became of {thing}.",
+    ],
+  },
   gave: {
     heads: [
       "{a} gives {b} {thing}",

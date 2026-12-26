@@ -2,12 +2,7 @@
 
 Little Neap: a small harbour town in 3D, drawn as a living print, whose sixteen people get on with their lives whether or not you're watching. They work, eat, gossip, fall out and make it up, and each morning **The Morning Tide** says what came of yesterday. What it prints happened.
 
-![Little Neap by day](shots/day.webp)
-
-| | |
-| --- | --- |
-| ![Two people talking](shots/talking.webp) | ![The Morning Tide](shots/paper.webp) |
-| ![The Slack Rope with its roof off](shots/roof-off.webp) | ![A winter night](shots/winter.webp) |
+![Little Neap by day](picture.webp)
 
 ## What you can do
 
@@ -30,9 +25,16 @@ apps:
       - provide model llama-cpp:api
 ```
 
-Where Switchboard runs, grant `provide model switchboard:background` instead: nobody waits for the town, so it can wait for them.
+Where Switchboard runs, grant these two instead:
 
-It works without the grant: everyone then speaks in lines written for them, and the editor writes the paper from templates. It asks for no internet and needs no login, so anyone on the LAN can look, talk and drop things in.
+```yaml
+      - provide model switchboard:background
+      - provide talk switchboard:chat
+```
+
+`model` is for the town's own thoughts, which can wait. `talk` is for what a visitor says to someone, which shouldn't. Without `talk`, that goes to `model` too.
+
+It works without any grant: everyone then speaks in lines written for them, and the editor writes the paper from templates. It asks for no internet and needs no login, so anyone on the LAN can look, talk and drop things in.
 
 ## The town is code; the model only thinks
 
@@ -48,10 +50,13 @@ A story the model writes rests on facts it names. It's dropped if it has a perso
 | Pace, unwatched | About eight hours, so three papers a day and little use of the model |
 | When the model is slow | The clock slows to match. After 75 seconds the town decides for itself |
 | When it's down | The town goes on alone, and tries again after 30 seconds, then less often, up to ten minutes |
+| Talking to someone | They answer within 25 seconds, from the model or in a line written for them |
+
+To see how a model does, look at `/api/about`, or at the line in the log each noon in the town: for talks, choices, diaries and stories, how many of its answers were kept, how many were dropped, and why the last one was. More than about one in five dropped of any kind means the model isn't up to it, or a check is too strict.
 
 ## What it keeps
 
-One SQLite file on the volume `data`, with a safe copy beside it each hour in `copies/`, keeping three. If the file is missing, empty or damaged at a start, the town goes on from the newest whole copy, and says so in its log. A new town starts only where there's neither: to begin again, empty the volume, copies too. Papers, a line of history a day and the facts that mattered are kept for good; talk goes after 10 days, trifles after 40, diaries after 60. A simulated year of 360 days comes to about 5 MB.
+One SQLite file on the volume `data`, with a safe copy beside it each hour in `copies/`, keeping three. If the file is missing, empty or damaged at a start, the town goes on from the newest whole copy, and says so in its log. A new town starts only where there's neither: to begin again, empty the volume, copies too. Records that a later version wrote stop it at the start, with nothing touched. Papers, a line of history a day and the facts that mattered are kept for good; talk goes after 10 days, trifles after 40, diaries after 60. A simulated year of 360 days comes to about 5 MB.
 
 ## Developing
 
@@ -60,14 +65,17 @@ One SQLite file on the volume `data`, with a safe copy beside it each hour in `c
 - `src/town/`: the simulation, with no server or browser in it. `town.ts` is a minute; `days.ts` what each person does next; `talks.ts` who stops for whom and what comes of it; `turns.ts` weather, mishaps, secrets, festivals; `think.ts` what the model is asked and how it's checked; `claims.ts` what a sentence claims; `press.ts` the paper and diaries; `cast.ts`, `voices/`, `incidents.ts`, `reveals.ts` and `pressroom.ts` the writing.
 - `src/server/` and `server.ts`: records, the model, and the page's live line.
 - `src/web/`: the page. `scene/contract.ts` is what the 3D town must do; `scene/print/` does it.
+- `tools/`: `writing.md` and `drawing.md`, on how the town is written and drawn, to read before adding to either; `vendor.ts`, which copies three.js and the fonts from npm.
 
 ```bash
 cd town && npm ci && npm run types
 bun test ./test/                        # the simulation, the checks, the server
 bun --smol test/proof.ts                # thirty town days: time, size, and the same twice
-node test/browser.mjs /tmp/shots        # the main flow in a headless browser; needs Playwright
+node test/browser.mjs /tmp/shots        # the main flow in a headless browser; needs Playwright. --picture remakes picture.webp
+node test/spots.mjs /tmp/spots          # someone at every outdoor spot, to see that nothing hides them
 bun test/model-server.ts 9090 &         # a stand-in for the model
 bun src/build.ts dist && MODEL_URL=http://127.0.0.1:9090 WWW=dist bun src/server.ts
+bun test/llama.ts <address>             # every kind of question, put to a real llama-server; it says how to build one
 ```
 
 Then `ci/pack town` from the repository's root, and commit what it writes.

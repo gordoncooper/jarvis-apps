@@ -1,9 +1,10 @@
 // The main flow in a headless browser, against the real server and a stand-in for the model, then
 // the town by day, by night and in weather. Fails if a step doesn't do what it says.
-//   node test/browser.mjs <folder for the pictures>      needs Playwright and Bun on the PATH
+//   node test/browser.mjs <folder for the pictures> [--picture]      needs Playwright and Bun on the PATH
+// With --picture it also writes picture.webp, the one the README and the Library show.
 
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -11,7 +12,8 @@ import { fileURLToPath } from "node:url";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
-const shots = process.argv[2] ?? "shots";
+const shots = process.argv[2];
+if (!shots || shots.startsWith("--")) throw new Error("where should the pictures go?");
 mkdirSync(shots, { recursive: true });
 const temp = mkdtempSync(join(tmpdir(), "town-browser-"));
 const children = [];
@@ -31,7 +33,8 @@ let browser;
 try {
   await start(["src/build.ts", join(temp, "www")], {}, /the page: \d+ files/);
   const [, model] = await start(["test/model-server.ts", "0", "good", "700"], {}, /at (http:\S+)/);
-  const [, port] = await start(["--smol", "src/server.ts"], { PORT: "0", DATA: join(temp, "data"), WWW: join(temp, "www"), MODEL_URL: model, SEED: "7" }, /listening on (\d+)/);
+  const serve = (port) => start(["--smol", "src/server.ts"], { PORT: port, DATA: join(temp, "data"), WWW: join(temp, "www"), MODEL_URL: model, SEED: "7" }, /listening on (\d+)/);
+  const [, port] = await serve("0");
   const base = `http://127.0.0.1:${port}/`;
   browser = await chromium.launch({ args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   const faults = [];
@@ -51,6 +54,18 @@ try {
   const settle = async (page, frames = 40) => {
     await page.evaluate((n) => { let now = performance.now(); for (let i = 0; i < n; i++) window.town.step((now += 100)); }, frames);
     await page.waitForTimeout(300);
+  };
+  const image = async (page) => {
+    if (!process.argv.includes("--picture")) return;
+    const png = (await page.screenshot({ timeout: 120_000 })).toString("base64");
+    const webp = await page.evaluate(async (data) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))]), { resizeWidth: 1440, resizeHeight: 900, resizeQuality: "high" });
+      const canvas = new OffscreenCanvas(1440, 900);
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/webp", quality: 0.82 })).arrayBuffer());
+      return btoa(bytes.reduce((text, byte) => text + String.fromCharCode(byte), ""));
+    }, png);
+    writeFileSync(join(app, "picture.webp"), Buffer.from(webp, "base64"));
   };
   const picture = async (page, name) => {
     await page.evaluate(() => { window.town.state.still = true; });
@@ -107,12 +122,47 @@ try {
   check("coming back after days away says what you missed", (await page.locator(".greeting h2").innerText()).includes("days have gone by here"));
   await page.context().close();
 
+  // ---------------------------------------------------------------- an upgrade under an open page
+  page = await open();
+  await page.locator(".greeting .start").first().waitFor();
+  await page.evaluate(() => window.town.choose("koldo"));
+  const old = children.at(-1);
+  old.removeAllListeners("exit");
+  await new Promise((gone) => { old.on("exit", gone); old.kill("SIGTERM"); });
+  appendFileSync(join(temp, "www", "index.html"), "<!-- a newer page -->\n");
+  await serve(port);
+  await page.waitForFunction(() => window.town.state.stale, null, { timeout: 40_000 });
+  await page.evaluate(() => { window.before = true; window.town.state.touched = performance.now(); });
+  await page.waitForTimeout(6000);
+  check("an open page doesn't start afresh under someone's hands when the town is upgraded", await page.evaluate(() => window.before === true));
+  await page.evaluate(() => { window.town.state.touched = -1e9; });
+  await page.waitForFunction(() => window.before === undefined && window.town?.state.who === "koldo", null, { timeout: 60_000 });
+  check("once nobody's using it, it does, and goes on following whoever it was", await page.evaluate(() => window.town.state.following && !window.town.state.stale));
+  await page.context().close();
+  // The browser's own word that the line was down for a moment.
+  for (const line of faults.splice(0)) if (!/WebSocket connection|ERR_CONNECTION/.test(line)) faults.push(line);
+
   // ---------------------------------------------------------------- pictures, from the sample town
   const sample = (time, days, more = "") => `?source=sample&quiet&ratio=2&t=${time}&days=${days}${more}`;
-  page = await open(sample("10:40", 9), { ratio: 2 });
+  // A fine summer morning with a good many people out of doors.
+  page = await open(sample("11:10", 18), { ratio: 2 });
   await settle(page);
   await picture(page, "day");
-  const stats = await page.evaluate(() => window.town.scene.stats());
+  await image(page);
+  /** An ordinary frame, and the heaviest: the sun is moved on half an hour a frame, so that each one draws the shadows afresh. */
+  const weigh = (page) => page.evaluate(() => {
+    const { state, scene } = window.town;
+    const [t, rate] = [state.t, state.rate];
+    let now = performance.now();
+    state.rate = 0;
+    for (let i = 0; i < 4; i++) window.town.step((now += 17));
+    const usual = { ...scene.stats() };
+    const most = { ...usual };
+    for (let i = 1; i <= 8; i++) { state.t = t + i * 30; window.town.step((now += 17)); const s = scene.stats(); if (s.triangles > most.triangles) { most.calls = s.calls; most.triangles = s.triangles; } }
+    Object.assign(state, { t, rate });
+    return { usual: { calls: usual.calls, triangles: usual.triangles }, most };
+  });
+  const far = await weigh(page);
   const cost = await (async () => {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
@@ -120,8 +170,7 @@ try {
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     return ms;
   })();
-  check("it draws in under forty calls and two hundred thousand triangles", stats.calls < 40 && stats.triangles < 200_000);
-  console.log(`    whole town by day: ${stats.calls} draw calls, ${stats.triangles} triangles; script ${cost.middle.toFixed(1)} ms a frame, ${cost.worst.toFixed(1)} at the 95th percentile, on a processor slowed four times`);
+  console.log(`    whole town by day: ${far.usual.calls} draw calls, ${far.usual.triangles} triangles, and ${far.most.calls}, ${far.most.triangles} when the shadows are drawn afresh; script ${cost.middle.toFixed(1)} ms a frame, ${cost.worst.toFixed(1)} at the 95th percentile, on a processor slowed four times`);
   // Two people in the middle of a talk, close to, with the town held still at that moment.
   await page.evaluate(() => {
     const { link, state, choose } = window.town;
@@ -136,6 +185,9 @@ try {
   await settle(page, 60);
   check("words are shown over the one who says them", await page.locator(".speech:visible").count() > 0);
   await picture(page, "talking");
+  const near = await weigh(page);
+  console.log(`    close to: ${near.usual.calls} draw calls, ${near.usual.triangles} triangles, and ${near.most.calls}, ${near.most.triangles} with the shadows`);
+  check("it draws in under forty calls, with two hundred thousand triangles as a rule and never two hundred and fifty", [far, near].every((x) => x.most.calls < 40 && x.usual.triangles < 200_000 && x.most.triangles < 250_000));
   await page.evaluate(() => window.town.paper.show(window.town.state.issue));
   await page.locator(".sheet h1").waitFor();
   await picture(page, "paper");

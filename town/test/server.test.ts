@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Model, firstJson } from "../src/server/model.ts";
 import { Records } from "../src/server/store.ts";
 import { DAY } from "../src/town/clock.ts";
+import { IDS } from "../src/town/folk.ts";
 import { Runner, type Thinker } from "../src/town/runner.ts";
 import { Town } from "../src/town/town.ts";
 import type { Live } from "../src/town/view.ts";
@@ -62,6 +63,78 @@ test("a reply that never ends is hung up on, and a pathological one is read quic
   const began = performance.now();
   expect(firstJson("{".repeat(65_000))).toBeNull();
   expect(performance.now() - began).toBeLessThan(250);
+});
+
+test("of the models a server lists, it asks the one that talks", async () => {
+  const d = desk();
+  d.models = ["transcribe", "picture", "some-35b", "speak", "embeddings"];
+  const model = new Model(d.url);
+  await model.ask(ask, new AbortController().signal);
+  expect(model.name()).toBe("some-35b");
+  d.models = ["speak", "embeddings"];
+  await expect(new Model(d.url).ask(ask, new AbortController().signal)).rejects.toThrow("no model that talks");
+  d.stop();
+});
+
+test("an answer comes as a stream: hanging up is noticed at once, and one cut off isn't taken for whole", async () => {
+  const d = desk(0, "good", 3000);
+  const stop = new AbortController();
+  const asked = new Model(d.url).ask(ask, stop.signal).catch((error: unknown) => error);
+  await Bun.sleep(400);
+  expect([d.atOnce, d.left]).toEqual([1, 0]);
+  stop.abort();
+  expect(await asked).toBeInstanceOf(Error);
+  await Bun.sleep(100);
+  expect([d.atOnce, d.left]).toEqual([0, 1]);
+  d.wait = 0;
+  d.temper = "cut";
+  await expect(new Model(d.url).ask(ask, new AbortController().signal)).rejects.toThrow("cut off");
+  d.stop();
+  // What Switchboard says to a caller it has kept waiting, when the model's server refuses or goes away.
+  const sorry = Bun.serve({ port: 0, fetch: (request) => (request.url.endsWith("/models") ? Response.json({ data: [{ id: "x" }] }) : new Response(': waiting\n\nevent: error\ndata: {"error":{"message":"Loading model"},"type":"error"}\n\n', { headers: { "Content-Type": "text/event-stream" } })) });
+  await expect(new Model(`http://127.0.0.1:${sorry.port}`).ask(ask, new AbortController().signal)).rejects.toThrow("Loading model");
+  sorry.stop(true);
+});
+
+// ---------------------------------------------------------------- visitors
+
+/** A town with someone awake to talk to, and a mind for it that does as it's told. */
+function visited(own: Partial<Thinker>, talk?: Partial<Thinker>): { runner: Runner; who: string } {
+  const { town } = live(Town.begin(31), 1.3, null);
+  const mind = (it: Partial<Thinker>): Thinker => ({ name: () => "stand-in", ask: () => Promise.resolve({ say: "Mind the step." }), ...it });
+  const runner = new Runner(town, new Records(dir()), mind(own), () => undefined, undefined, talk && mind(talk));
+  runner.patience = 80;
+  return { runner, who: IDS.find((id) => ["work", "rest", "eat"].includes(town.live(id).doing.kind))! };
+}
+const hangs: Thinker["ask"] = (_, signal) => new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("stopped"))));
+
+test("a visitor waits so long and no longer, whoever was before them, and then gets a line written for it", async () => {
+  const { runner, who } = visited({ ask: hangs });
+  const others = IDS.filter((id) => id !== who && ["work", "rest", "eat"].includes(runner.town.live(id).doing.kind)).slice(0, 2);
+  const began = performance.now();
+  const said = await Promise.all([who, ...others].map((id) => runner.say(id, "Good morning.")));
+  expect(performance.now() - began).toBeLessThan(400);
+  for (const it of said) expect(it.say!.length).toBeGreaterThan(3);
+  expect(runner.town.verdicts.visitor).toMatchObject({ kept: 0, none: 3 });
+});
+
+test("with a line of their own, visitors are answered on it while the town's thoughts can't get through", async () => {
+  let asked = 0;
+  const { runner, who } = visited({ ask: () => Promise.reject(new Error("503")) }, { ask: () => { asked++; return Promise.resolve({ say: "Mind the step." }); } });
+  runner.watchers = 1;
+  for (let i = 0; i < 4000; i++) { runner.step(0.5); await Promise.resolve(); await Promise.resolve(); }
+  expect(runner.mind().state).toBe("away");
+  const awake = IDS.find((id) => ["work", "rest", "eat"].includes(runner.town.live(id).doing.kind)) ?? who;
+  expect(await runner.say(awake, "Good morning.")).toEqual({ say: "Mind the step." });
+  expect(asked).toBe(1);
+  // When that line is down, one visitor finds out and the next isn't made to.
+  const down = visited({}, { ask: () => { asked++; return hangs({} as never, AbortSignal.timeout(80)); } });
+  await down.runner.say(down.who, "Good morning.");
+  const next = IDS.find((id) => id !== down.who && ["work", "rest", "eat"].includes(down.runner.town.live(id).doing.kind))!;
+  const began = performance.now();
+  expect((await down.runner.say(next, "Good morning.")).say!.length).toBeGreaterThan(3);
+  expect(performance.now() - began).toBeLessThan(40);
+  expect(asked).toBe(2);
 });
 
 // ---------------------------------------------------------------- pace
@@ -135,6 +208,30 @@ test("with nobody watching the town lives a quarter as fast, and still lives", a
   expect(r.runner.town.t - from).toBeLessThan(260);
 }, 30_000);
 
+test("what happened before anyone looked isn't news, and each noon the log says how the model did", async () => {
+  const town = Town.begin(31, true);
+  while (town.t < 2 * DAY + 440) { for (const th of town.s.thoughts) if (!town.answers.has(th.id)) town.answers.set(th.id, null); town.tick(); }
+  town.verdicts = {};
+  const news: number[] = [];
+  const lines: string[] = [];
+  const from = town.t;
+  let n = 0;
+  const mind: Thinker = { name: () => "stand-in", ask: (a) => Promise.resolve(n++ % 3 ? standIn(a) : standIn(a, "hostile")) };
+  const runner = new Runner(town, new Records(dir()), mind, (l) => news.push(...(l.news ?? []).map((x) => x.t)));
+  runner.note = (line) => lines.push(line);
+  runner.watchers = 1;
+  runner.save();
+  for (let i = 0; i < 2 * 60 * 60 * 4; i++) { runner.step(0.5); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }
+  expect(news.length).toBeGreaterThan(5);
+  expect(Math.min(...news)).toBeGreaterThanOrEqual(from);
+  expect(town.day).toBeGreaterThan(2);
+  expect(lines.length).toBe(town.day - 2 + (town.minute >= 720 ? 1 : 0));
+  expect(lines[1]).toMatch(/^the model's answers, day 4: .*talk \d+ kept.*dropped \(.+\)/);
+  const { talk, diary, story } = town.verdicts;
+  for (const v of [talk, diary, story]) { expect(v!.kept).toBeGreaterThan(0); expect(v!.dropped).toBeGreaterThan(0); expect(v!.last!.length).toBeGreaterThan(8); }
+  expect(JSON.stringify(runner.about())).toContain('"last"');
+}, 30_000);
+
 // ---------------------------------------------------------------- the records
 
 test("a week's records are small, trifles go in time, and papers stay", () => {
@@ -194,6 +291,30 @@ test("a record that's gone, emptied, or damaged where SQLite can't tell gives wa
     expect(again.load()).toEqual(life.town.s);
     expect(again.paper(1)).not.toBeNull();
     again.close();
+  }
+});
+
+test("records a later version wrote are left alone, and so are its copies", () => {
+  const spoil: ((db: Database) => void)[] = [
+    (db) => db.run("PRAGMA user_version = 2"),
+    (db) => { db.run("UPDATE town SET state = replace(state, '\"v\":1', '\"v\":2')"); db.run("DELETE FROM notes WHERE name = 'sum'"); },
+  ];
+  for (const change of spoil) for (const lost of [false, true]) {
+    const d = dir();
+    const store = new Records(d);
+    const life = live(Town.begin(4), 1.2, null);
+    store.save(life.out, life.town.s);
+    for (let i = 1; i <= 3; i++) store.copy(i);
+    store.close();
+    const files = ["town.db", ...[1, 2, 3].map((n) => join("copies", `town-${String(n).padStart(14, "0")}.db`))];
+    for (const file of files) { const db = new Database(join(d, file)); change(db); db.close(); }
+    if (lost) rmSync(join(d, "town.db"));
+    const before = files.map((file) => (existsSync(join(d, file)) ? Bun.hash(readFileSync(join(d, file))) : null));
+    const lines: string[] = [];
+    expect(() => new Records(d, (l) => lines.push(l))).toThrow("a later version of Town wrote these records");
+    expect(files.map((file) => (existsSync(join(d, file)) ? Bun.hash(readFileSync(join(d, file))) : null))).toEqual(before);
+    expect(lines).toEqual([]);
+    expect(existsSync(join(d, "town.db.torn"))).toBe(false);
   }
 });
 
@@ -318,6 +439,15 @@ test("the server: a page, a live town, a word with someone, a restart that forge
   expect((await fetch(`${three.base}/healthz`)).status).toBe(200);
   three.proc.kill("SIGTERM");
   await three.proc.exited;
+  // A later version's records: one line, a stop, and nothing touched.
+  const db = new Database(join(data, "town.db"));
+  db.run("PRAGMA user_version = 9");
+  db.close();
+  const four = Bun.spawnSync([process.execPath, "--smol", join(import.meta.dir, "../src/server.ts")], { env: { ...process.env, PORT: "0", DATA: data, WWW: www }, stdout: "pipe", stderr: "pipe" });
+  expect(four.exitCode).toBe(1);
+  expect(four.stderr.toString()).toBe("");
+  expect(four.stdout.toString().trim().split("\n").length).toBe(1);
+  expect(four.stdout.toString()).toContain("a later version of Town wrote these records");
   d.stop();
 }, 60_000);
 

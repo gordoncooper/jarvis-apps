@@ -30,6 +30,8 @@ export interface Live {
   issue?: number;
   mind?: Mind;
   pace?: Pace;
+  /** Which page the server serves now: an open one that began with another is out of date. */
+  page?: string;
   /** Why you'd care about each of them, for someone just arrived. */
   hooks?: Record<string, string>;
   news?: { id: number; t: number; said: string; who: string[]; place: PlaceId | null }[];
@@ -87,7 +89,7 @@ export function cardOf(town: Town, id: string, diary: Entry[]): Card {
   const them = plan?.who ? town.short(plan.who) : "";
   const p = CAST[id]!;
   const he = p.they === "she" ? "She" : "He";
-  const means = plan ? { meet: `${he} is meeting ${them} for ${plan.thing}.`, help: plan.mine ? `${them} has promised a hand with ${plan.thing}.` : `${he} has promised ${them} a hand with ${plan.thing}.`, apologise: `${he} means to say sorry to ${them}.`, confront: `${he} means to have it out with ${them}.`, give: `${he} has something for ${them}.`, tell: `${he} has something to tell ${them}.`, "sit with": `${he} is going to look in on ${them}, who's ill.` }[plan.do as string] : undefined;
+  const means = plan ? { meet: `${he} is meeting ${them} for ${plan.thing}.`, shelter: `${he} came out for ${plan.thing} with ${them}, and it rained.`, help: plan.mine ? `${them} has promised a hand with ${plan.thing}.` : `${he} has promised ${them} a hand with ${plan.thing}.`, apologise: `${he} means to say sorry to ${them}.`, confront: `${he} means to have it out with ${them}.`, give: `${he} has something for ${them}.`, tell: `${he} has something to tell ${them}.`, "sit with": `${he} is going to look in on ${them}, who's ill.` }[plan.do as string] : undefined;
   const fresh = l.mind && town.t - (l.last.mind ?? 0) < DAY * 2;
   return {
     id, hook: town.hook(id), mood: words.mood(l.mood), doing: town.label(id), homeId: town.home(id), purse: Math.round(l.purse),

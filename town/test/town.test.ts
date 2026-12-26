@@ -132,6 +132,22 @@ test("what someone's card says is what they're doing: company is there, anglers 
   expect(walks.size).toBe(3);
 }, 30_000);
 
+test("two who meet out of doors in the rain go in under a roof, and that's what's told", () => {
+  const roofs = new Set<string>();
+  const wet: string[] = [];
+  for (const seed of [1, 4]) live(Town.begin(seed), 90, null, (town) => {
+    for (const f of town.out.facts) {
+      if (f.kind === "met" && PLACE[f.place!].open && town.s.sky.rain > 0.35) wet.push(f.said);
+      if (f.kind !== "sheltered") continue;
+      roofs.add(f.place!);
+      for (const id of f.who) { expect([f.said, town.whereabouts(id)]).toEqual([f.said, f.place]); expect(town.label(id)).toMatch(/^(sitting out the rain|talking to)/); }
+    }
+  });
+  expect(wet).toEqual([]);
+  expect(roofs.size).toBeGreaterThan(1);
+  for (const id of roofs) expect(PLACE[id as keyof typeof PLACE].open).toBe(false);
+}, 30_000);
+
 test("the mayor keeping a purse comes out like anyone's, and costs nobody a morning", () => {
   const { town } = live(Town.begin(5), 1.4, null);
   town.thinks = true;

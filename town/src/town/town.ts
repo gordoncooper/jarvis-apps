@@ -30,13 +30,17 @@ const HUSH = ["nekane", "koldo"];
 
 export interface Out { facts: Fact[]; talks: Talk[]; papers: Issue[]; diaries: Entry[]; days: DayRow[] }
 
+/** What has become of the model's answers: used, thrown away and why, or never there. */
+export interface Verdict { kept: number; dropped: number; none: number; last?: string }
+
 /** What the town hands over when it wants a thought: the words are built by think.ts. */
 export class Town {
   readonly rng: Rng;
   out: Out = { facts: [], talks: [], papers: [], diaries: [], days: [] };
   /** Answers handed in, waiting for their minute. `null` means nobody could think of anything. */
   readonly answers = new Map<number, unknown>();
-  /** Yesterday's issues' facts and heads, kept so the paper doesn't repeat itself. */
+  /** By what was asked for. Kept for whoever minds the model, and no part of the town. */
+  verdicts: Record<string, Verdict> = {};
 
   constructor(readonly s: State, public thinks: boolean) {
     this.rng = new Rng(s.rng);
@@ -85,6 +89,13 @@ export class Town {
       for (const id of past.knows) s.knows[id]![f.id] = { how: past.who.includes(id) ? "did" : "heard", t: f.t, s: 100 };
     }
     return town;
+  }
+
+  /** Notes that an answer was used, or why it wasn't. */
+  judge(what: string, how: "kept" | "dropped" | "none", why?: string): void {
+    const it = (this.verdicts[what] ??= { kept: 0, dropped: 0, none: 0 });
+    it[how]++;
+    if (how === "dropped") it.last = (why ?? "not the shape asked for").slice(0, 160);
   }
 
   // ------------------------------------------------------------ looking things up

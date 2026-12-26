@@ -33,6 +33,7 @@ const state = {
   t: 0, rate: 0, people: {} as Record<string, Seen>, talks: [] as NonNullable<Live["talks"]>, sky: { cloud: 0.2, rain: 0, snow: 0, fog: 0, wind: 0.3 },
   hooks: {} as Record<string, string>, issue: 0, pace: "even" as Pace, heard: false, who: null as string | null, following: false, place: null as PlaceId | null, wander: false,
   /** Holds the picture, for a photographer. */ still: false,
+  /** The page this one began as, by the server's name for it, whether that has changed since, and when anyone last touched it. */ page: "", stale: false, touched: 0,
 };
 
 // ---------------------------------------------------------------- the frame around the town
@@ -337,6 +338,7 @@ function live(u: Live): void {
   if (u.sky) state.sky = u.sky;
   if (u.pace) state.pace = u.pace;
   if (u.hooks) state.hooks = u.hooks;
+  if (u.page) { state.stale = state.page !== "" && u.page !== state.page; state.page ||= u.page; }
   if (u.going) scene.setHappenings(u.going.filter((g) => g.from <= u.t + 1));
   if (u.works) scene.setWorks(u.works.map((w) => ({ kind: w.kind, x: WORK_AT[w.kind][0], z: WORK_AT[w.kind][1], done: w.done })));
   if (u.issue !== undefined) { state.issue = u.issue; void drawFolded(); }
@@ -346,7 +348,7 @@ function live(u: Live): void {
     mindLine = m.state === "none" ? "No model is connected, so everyone's words are ones written for them beforehand." : `The model is ${m.model || "not known yet"}. ${m.state === "away" ? "It isn't answering just now." : m.seconds ? `A thought takes it about ${m.seconds} seconds, and the town keeps to that pace.` : ""}`;
   }
   if (u.news) for (const n of u.news.slice(-4)) slip(n);
-  if (first) { state.heard = true; document.body.classList.add("ready"); }
+  if (first) { state.heard = true; document.body.classList.add("ready"); again(); }
   // The whole picture comes to someone just arrived, or back after the page was out of sight.
   if (u.hooks) void greet();
   if (u.people && state.place) drawPlace();
@@ -489,6 +491,26 @@ document.addEventListener("keydown", (e) => {
 });
 setInterval(() => { if (state.who && !card.hidden && !document.hidden && tab !== "talk" && !paper.open) void drawCard(); }, 4000);
 setInterval(() => { if (!document.hidden && state.heard) memo.set("day", String(dayOf(state.t))); }, 30_000);
+
+// ---------------------------------------------------------------- a newer page
+
+for (const kind of ["pointerdown", "keydown", "wheel", "input", "scroll"]) document.addEventListener(kind, () => { state.touched = performance.now(); }, { capture: true, passive: true });
+/** After an upgrade an open page is yesterday's. It starts afresh once nobody would notice, and takes up where it was. */
+setInterval(() => {
+  if (!state.stale || document.body.classList.contains("lost")) return;
+  const busy = paper.open || !tray.hidden || [...document.querySelectorAll("input")].some((el) => el.value);
+  if (!document.hidden && performance.now() - state.touched < (busy ? 900_000 : 120_000)) return;
+  try { sessionStorage.setItem("town.again", JSON.stringify({ who: state.following ? state.who : null, wander: state.wander })); } catch { /* it opens on the whole town */ }
+  location.reload();
+}, 5000);
+function again(): void {
+  try {
+    const kept = sessionStorage.getItem("town.again");
+    sessionStorage.removeItem("town.again");
+    const was = JSON.parse(kept ?? "null") as { who: string | null; wander: boolean } | null;
+    if (was?.who && CAST[was.who]) choose(was.who); else if (was?.wander) setWander(true);
+  } catch { /* as above */ }
+}
 
 // ---------------------------------------------------------------- go
 

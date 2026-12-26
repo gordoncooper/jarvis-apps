@@ -6,7 +6,7 @@ import { IDS } from "./folk.ts";
 import { digest, type DayRow, type Digest, type Entry, type Issue } from "./press.ts";
 import type { Fact, State } from "./state.ts";
 import { askFor, visitorAsk, visitorReply, type Ask } from "./think.ts";
-import type { Out, Town } from "./town.ts";
+import type { Out, Town, Verdict } from "./town.ts";
 import { cardOf, newsOf, seenOf, talksOf, type Card, type Link, type Live, type Mind, type Pace, type Seen } from "./view.ts";
 import { approach, drop, noted } from "./visitor.ts";
 
@@ -30,6 +30,8 @@ const UNWATCHED = 0.25;
 const NIGHT = 6;
 /** How long the clock will stand still for a thought before the town makes up its own mind. */
 const HOLD = 75_000;
+/** After a visitor has waited in vain, how long before the next one is made to. */
+const SHY = 30_000;
 
 export class Runner {
   private now: number;
@@ -43,6 +45,11 @@ export class Runner {
   private took = 0;
   private visiting: Promise<unknown> = Promise.resolve();
   private guests = 0;
+  private shyUntil = 0;
+  /** The longest a visitor waits for an answer, in milliseconds, before a line written beforehand will do. */
+  patience = 25_000;
+  /** A line for the log. */
+  note: (line: string) => void = () => undefined;
   /** For the proofs and the curious. */
   readonly tally = { asked: 0, answered: 0, missed: 0, longest: 0, seconds: 0 };
   pace: Pace = "even";
@@ -51,8 +58,10 @@ export class Runner {
   faults = 0;
   fault: (error: unknown) => void = () => undefined;
 
-  constructor(readonly town: Town, private readonly store: Store, private readonly thinker: Thinker | null, private readonly push: (live: Live) => void, private readonly clock: () => number = () => Date.now()) {
+  constructor(readonly town: Town, private readonly store: Store, private readonly thinker: Thinker | null, private readonly push: (live: Live) => void, private readonly clock: () => number = () => Date.now(), private readonly talker: Thinker | null = thinker) {
     this.now = town.t;
+    // What happened before anyone looked isn't news.
+    this.told = town.out.facts.length;
     town.thinks = thinker !== null;
   }
 
@@ -77,6 +86,7 @@ export class Runner {
     while (this.town.t + 1 <= this.now) {
       try {
         if (!this.town.tick()) { this.now = Math.min(this.now, this.town.t + 0.98); break; }
+        if (this.town.minute === 720) this.report();
         this.faults = 0;
       } catch (error) {
         // One bad minute isn't the end of the town: the next is a different one. Many in a row is.
@@ -139,6 +149,17 @@ export class Runner {
       this.miss();
     }).finally(() => { if (this.busy?.stop === stop) this.busy = null; });
   }
+
+  /** Each noon, when the last night's paper is long done: how the model did. */
+  private report(): void {
+    const { town, tally } = this;
+    const all = Object.entries(town.verdicts);
+    const fresh = all.map(([what, v]) => { const was = this.reported[what] ?? { kept: 0, dropped: 0, none: 0 }; return { what, kept: v.kept - was.kept, dropped: v.dropped - was.dropped, none: v.none - was.none, last: v.last }; }).filter((v) => v.kept + v.dropped + v.none);
+    this.reported = Object.fromEntries(all.map(([what, v]) => [what, { ...v }]));
+    if (!fresh.length) return;
+    this.note(`the model's answers, day ${town.day + 1}: ${fresh.map((v) => `${v.what} ${v.kept} kept${v.dropped ? `, ${v.dropped} dropped (${v.last})` : ""}${v.none ? `, ${v.none} without an answer` : ""}`).join("; ")}. ${Math.round(tally.seconds / Math.max(1, tally.answered) * 10) / 10} s a thought so far`);
+  }
+  private reported: Record<string, Verdict> = {};
 
   private answered(began: number): void {
     const seconds = (this.clock() - began) / 1000;
@@ -220,6 +241,9 @@ export class Runner {
   /** The town has been moved on by hand: its clock is the one to go by. */
   catchUp(): void { this.now = this.town.t; }
 
+  /** What it has asked and what came of it, for the curious and for whoever minds the model. */
+  about(): object { return { ...this.tally, answers: this.town.verdicts }; }
+
   /** The whole picture, for someone just arrived. */
   hello(): Live {
     const { town } = this;
@@ -251,7 +275,7 @@ export class Runner {
 
   /** A word with someone. They stop for it, and it comes before anything the town was thinking about. */
   async say(id: string, text: string): Promise<{ say?: string; why?: string }> {
-    const { town, thinker } = this;
+    const { town, talker } = this;
     if (!IDS.includes(id)) return { why: "Nobody by that name." };
     if (this.guests >= 4) return { why: "Several people are talking to the town at once. Try again in a moment." };
     const no = approach(town, id);
@@ -260,18 +284,27 @@ export class Runner {
     this.tell(true);
     try {
       let raw: unknown;
-      if (thinker && !this.awayUntil) {
-        const turn = this.visiting.catch(() => undefined).then(async () => {
+      // A line of their own can answer while the town's thoughts can't get through.
+      const own = talker !== this.thinker;
+      if (talker && (own ? this.clock() >= this.shyUntil : !this.awayUntil)) {
+        const stop = new AbortController();
+        const shy = () => { if (own) this.shyUntil = this.clock() + SHY; };
+        const timer = setTimeout(() => { shy(); stop.abort(); }, this.patience);
+        const late = new Promise<undefined>((resolve) => stop.signal.addEventListener("abort", () => resolve(undefined), { once: true }));
+        const turn = this.visiting.then(async () => {
+          if (stop.signal.aborted) throw new Error("they waited too long for their turn");
           // Whatever was being thought gives way, and is thought again afterwards.
           this.busy?.stop.abort();
           this.busy = null;
-          const stop = new AbortController();
-          const timer = setTimeout(() => stop.abort(), 60_000);
           const began = this.clock();
-          try { const got = await thinker.ask(visitorAsk(town, id, text), stop.signal); this.answered(began); return got; } finally { clearTimeout(timer); }
-        });
+          const got = await talker.ask(visitorAsk(town, id, text), stop.signal);
+          if (!own) this.answered(began);
+          return got;
+        }).catch(() => { shy(); if (!own) this.miss(); return undefined; });
         this.visiting = turn;
-        raw = await turn.catch(() => { this.miss(); return undefined; });
+        raw = await Promise.race([turn, late]);
+        clearTimeout(timer);
+        if (raw === undefined || raw === null) town.judge("visitor", "none");
       }
       const say = visitorReply(town, id, text, raw);
       noted(town, id, text, say);

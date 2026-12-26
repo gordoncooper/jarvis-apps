@@ -14,13 +14,15 @@ import type { Out } from "../town/town.ts";
 const LASTING = 36;
 const KEEP_DAYS = { facts: 40, talks: 10, diaries: 60 } as const;
 const COPIES = 3;
+/** The shape of these records. A later Town that changes it writes a higher number, and this one then keeps its hands off. */
+const FORMAT = 1;
 
 const size = (path: string): number => { try { return statSync(path).size; } catch { return 0; } };
 const sumOf = (text: string): string => Bun.hash.crc32(text).toString(16);
 const parsed = <T>(json: string): T | null => { try { return JSON.parse(json) as T; } catch { return null; } };
 
-/** What a file holds: a town, whole; nothing yet; or something no longer to be trusted. */
-function look(path: string): "town" | "empty" | "damaged" {
+/** What a file holds: a town, whole; one a later version wrote; nothing yet; or something no longer to be trusted. */
+function look(path: string): "town" | "later" | "empty" | "damaged" {
   if (!size(path)) return "empty";
   try {
     // Not read-only: a file cut off in the middle of a save mends itself from its journal, if it may write.
@@ -28,13 +30,20 @@ function look(path: string): "town" | "empty" | "damaged" {
     try {
       // The check knows SQLite's own pages, not what's written on them: the state has a sum of its own.
       if ((db.query("PRAGMA quick_check(1)").get() as { quick_check: string }).quick_check !== "ok") return "damaged";
+      if ((db.query("PRAGMA user_version").get() as { user_version: number }).user_version > FORMAT) return "later";
       if (!db.query("SELECT 1 FROM sqlite_schema WHERE name = 'town'").get()) return "empty";
       const row = db.query("SELECT state FROM town WHERE id = 1").get() as { state: string } | null;
       if (!row) return "empty";
       const sum = db.query("SELECT value FROM notes WHERE name = 'sum'").get() as { value: string } | null;
-      return parsed<State>(row.state)?.v === 1 && (!sum || sum.value === sumOf(row.state)) ? "town" : "damaged";
+      if (sum && sum.value !== sumOf(row.state)) return "damaged";
+      const v = parsed<{ v?: unknown }>(row.state)?.v;
+      return v === FORMAT ? "town" : typeof v === "number" && v > FORMAT ? "later" : "damaged";
     } finally { db.close(); }
   } catch { return "damaged"; }
+}
+
+export class LaterRecords extends Error {
+  constructor() { super(`a later version of Town wrote these records, and this one reads only format ${FORMAT}. Nothing was changed: run that version again, or empty the volume for a new town`); }
 }
 
 export class Records implements Store {
@@ -47,9 +56,11 @@ export class Records implements Store {
     mkdirSync(this.copies, { recursive: true });
     const path = join(dir, "town.db");
     // Lost, emptied or damaged, it gives way to the newest whole copy. A new town starts only where there's none.
+    // One that a later version wrote is neither: going back to this version may not cost anyone their town.
     const was = look(path);
+    const copy = was === "town" || was === "later" ? undefined : this.list().reverse().find((name) => ["town", "later"].includes(look(join(this.copies, name))));
+    if (was === "later" || (copy && look(join(this.copies, copy)) === "later")) throw new LaterRecords();
     if (was !== "town") {
-      const copy = this.list().reverse().find((name) => look(join(this.copies, name)) === "town");
       if (copy || was === "damaged") {
         if (size(path)) renameSync(path, `${path}.torn`);
         rmSync(`${path}-journal`, { force: true });
@@ -62,6 +73,7 @@ export class Records implements Store {
     this.db.run("PRAGMA journal_mode = TRUNCATE");
     this.db.run("PRAGMA synchronous = FULL");
     this.db.run("PRAGMA cache_size = -4000");
+    this.db.run(`PRAGMA user_version = ${FORMAT}`);
     this.db.run(`CREATE TABLE IF NOT EXISTS town (id INTEGER PRIMARY KEY CHECK (id = 1), state TEXT NOT NULL)`);
     this.db.run(`CREATE TABLE IF NOT EXISTS facts (id INTEGER PRIMARY KEY, t INTEGER NOT NULL, weight INTEGER NOT NULL, kind TEXT NOT NULL, json TEXT NOT NULL)`);
     this.db.run(`CREATE INDEX IF NOT EXISTS facts_t ON facts (t, weight)`);

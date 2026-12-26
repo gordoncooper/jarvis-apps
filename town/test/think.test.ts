@@ -60,6 +60,10 @@ test("a story may use only the names and numbers of the facts it cites", () => {
 test("a story may not add a place, a day, a number or a grave thing its facts don't have", () => {
   const f = town.happen("council", ["joaquim"], { thing: "the town greenhouse", about: "the town greenhouse", place: "hall", weight: 48 });
   const day = dateOf(town.day).split(",")[0]!;
+  const why = (body: string) => { let said = ""; checkStory(town, { facts: [f.id], head: "Hands up", body }, new Set([f.id]), (reason) => { said = reason; return undefined; }); return said; };
+  expect(why("The council voted for the town greenhouse, and Bartholomew cheered.")).toBe("a name nobody has: Bartholomew");
+  expect(why("The council voted for the town greenhouse, up at the lighthouse.")).toBe("a place the facts don't have: light");
+  expect(why("The council voted for the town greenhouse by forty votes.")).toBe("a number the facts don't have: 40");
   const story = (body: string, head = "Hands up for a greenhouse") => checkStory(town, { facts: [f.id], head, body }, new Set([f.id]))?.body;
   for (const ok of [
     "The council voted at the hall to build the town greenhouse. Joaquim, as mayor, was there.",

@@ -159,9 +159,9 @@ function go(town: Town, id: string, place: PlaceId, inside: boolean, then: Doing
 
 /** Two people who've met, getting on with what they met for: seated, at the water's edge or walking, and until the same minute. */
 export function company(town: Town, id: string, other: string, thing: string, place: PlaceId, minutes: number): void {
-  const pose: Pose = thing === "an hour's fishing" ? "fish" : thing === "a walk" ? "stand" : "sit";
+  const pose: Pose = thing === "shelter" ? "sit" : thing === "an hour's fishing" ? "fish" : thing === "a walk" ? "stand" : "sit";
   const roam = thing === "a walk" && STROLLS[place] !== undefined;
-  const label = thing === "a walk" ? `out for a walk with ${town.short(other)}` : `having ${thing} with ${town.short(other)}`;
+  const label = thing === "shelter" ? `sitting out the rain with ${town.short(other)}` : thing === "a walk" ? `out for a walk with ${town.short(other)}` : `having ${thing} with ${town.short(other)}`;
   const then = doing(town, place === "tavern" ? "drink" : "rest", label, pose, minutes, { with: other, alone: `still at ${PLACE[place].name}, ${town.short(other)} having gone`, ...(roam ? { roam } : {}) });
   const l = town.live(id);
   if (l.go) { const { x, z } = town.spot(id); l.at = { ...l.go.to, x, z, spot: 98 }; l.go = null; }
@@ -205,7 +205,7 @@ const cosy = (place: PlaceId): boolean => !PLACE[place].open;
 
 const keeperOf = (place: PlaceId): string | undefined => (place === "quay" ? undefined : IDS.find((id) => CAST[id]!.work === place));
 
-function openNow(town: Town, place: PlaceId): boolean {
+export function openNow(town: Town, place: PlaceId): boolean {
   if (place === "tavern") return weekday(town.day) !== 0 && (town.minute >= 660 || town.minute < 15);
   const keeper = keeperOf(place);
   return PLACE[place].open || !keeper || town.atWorkHour(keeper);
@@ -264,11 +264,12 @@ function keep(town: Town, id: string, plan: Plan): void {
   const place = plan.place!;
   const them = plan.who ? town.short(plan.who) : "";
   const wet = town.s.sky.rain > 0.35;
-  const inside = cosy(place) && (plan.do === "meet" || plan.do === "hand in" || plan.do === "council" || plan.do === "sit with" || wet);
+  const inside = cosy(place) && (plan.do === "meet" || plan.do === "shelter" || plan.do === "hand in" || plan.do === "council" || plan.do === "sit with" || wet);
   const more: More = plan.do === "help" ? { with: plan.who!, alone: plan.mine ? `waiting for ${them}, and a hand with ${plan.thing}` : `waiting for ${them}, to help with ${plan.thing}` }
     : plan.do === "sit with" ? { with: plan.who!, alone: `finding ${them} up and about` } : {};
   const label = plan.do === "help" && plan.mine ? `getting a hand with ${plan.thing}`
     : plan.do === "help" ? `giving ${them} a hand with ${plan.thing}`
+    : plan.do === "shelter" ? `getting out of the rain with ${them}`
     : plan.do === "meet" ? `waiting for ${them} at ${PLACE[place].name}`
     : plan.do === "festival" ? `at ${plan.thing}`
     : plan.do === "council" ? "at the council meeting"
@@ -277,7 +278,7 @@ function keep(town: Town, id: string, plan: Plan): void {
     : plan.do === "sit with" ? `sitting with ${them}, who is ill`
     : `at ${PLACE[place].name}`;
   const pose: Pose = plan.do === "help" ? "work" : plan.do === "sit with" || plan.do === "council" ? "sit" : "stand";
-  const kind: DoingKind = plan.do === "help" ? "work" : plan.do === "meet" || plan.do === "scene" ? "errand" : "watch";
+  const kind: DoingKind = plan.do === "help" ? "work" : plan.do === "meet" || plan.do === "shelter" || plan.do === "scene" ? "errand" : "watch";
   // Looking lasts as long as it's interesting; the rest until it's over.
   if (plan.do === "look") town.drop(id, plan);
   go(town, id, place, inside, doing(town, kind, label, pose, Math.min(plan.do === "look" ? town.rng.int(18, 45) : left, 45), more));

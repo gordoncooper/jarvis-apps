@@ -5,7 +5,7 @@ import type { Seed } from "./rng.ts";
 import type { HappeningKind, WorkKind } from "../web/scene/contract.ts";
 
 export type Kind =
-  | "past" | "quarrel" | "madeup" | "spoke" | "helped" | "letdown" | "stoodup" | "met" | "gave" | "lent" | "repaid" | "dunned" | "letoff"
+  | "past" | "quarrel" | "madeup" | "spoke" | "helped" | "sheltered" | "letdown" | "stoodup" | "met" | "gave" | "lent" | "repaid" | "dunned" | "letoff"
   | "incident" | "out" | "ill" | "visited" | "well" | "courting" | "refused" | "engaged" | "wed" | "parted" | "won" | "festival"
   | "council" | "begun" | "built" | "damage" | "whale" | "balloon" | "fire" | "goose" | "marrow" | "fiddler" | "crate" | "lights"
   | "gale" | "returned" | "kept" | "note" | "snow" | "turned" | "swam" | "decided" | "got" | "visitor";
@@ -51,7 +51,7 @@ export interface Tie {
 }
 
 export type Errand = "apologise" | "confront" | "confess" | "dun" | "repay" | "give" | "tell" | "ask" | "propose";
-export type Date_ = "meet" | "help" | "scene" | "festival" | "council" | "look" | "sit with" | "hand in";
+export type Date_ = "meet" | "shelter" | "help" | "scene" | "festival" | "council" | "look" | "sit with" | "hand in";
 
 /** Something a person means to do. An errand is about finding someone; a date has a place and an hour. */
 export interface Plan {

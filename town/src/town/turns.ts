@@ -4,10 +4,10 @@
 import { DAY, YEAR_DAYS, dayOf, ofYear, seasonOf, weekday } from "./clock.ts";
 import { WANTS } from "./cast.ts";
 import { INCIDENTS } from "./incidents.ts";
-import { PLACE, type PlaceId } from "./map.ts";
+import { PLACE, route, type PlaceId } from "./map.ts";
 import { diaries, issue, dayRow } from "./press.ts";
 import { REVEALS } from "./reveals.ts";
-import { company } from "./days.ts";
+import { company, openNow } from "./days.ts";
 import type { Going, Plan, Sky } from "./state.ts";
 import { mind } from "./talks.ts";
 import { wantChoice } from "./think.ts";
@@ -132,17 +132,17 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
     const here = isAt(town, id, plan.place);
     if (here && isAt(town, other, plan.place) && t >= plan.at - 12 && well(id) && well(other)) {
       clear();
-      town.happen("met", [id, other], { place: plan.place, thing: plan.thing!, about: plan.thing!, weight: 16 });
-      const lasts = town.rng.int(35, 60);
-      const talking = [id, other].some((x) => town.live(x).doing.kind === "talk");
-      for (const [x, y] of [[id, other], [other, id]] as const) {
-        const l = town.live(x);
-        if (!talking) company(town, x, y, plan.thing!, plan.place, lasts);
-        if (plan.thing === "supper") { l.food = Math.min(100, l.food + 60); l.last.meal = t; town.pay(x, -3); town.pay("selim", 3); }
-        town.feel(x, y, 5);
-        town.cheer(x, 9);
-        town.tie(x, y).at = Math.min(town.tie(x, y).at, t - 80);
+      // Rain sends them in under the nearest roof, and that's what's told of it.
+      const roof = PLACE[plan.place].open && town.s.sky.rain > 0.35 ? shelter(town, plan.place) : undefined;
+      if (roof) {
+        for (const [x, y] of [[id, other], [other, id]] as const) {
+          town.plan(x, { do: "shelter", who: y, place: roof, at: t, until: t + 75, thing: plan.thing! });
+          if (town.live(x).doing.kind !== "talk") town.live(x).doing.until = t;
+        }
+        return false;
       }
+      town.happen("met", [id, other], { place: plan.place, thing: plan.thing!, about: plan.thing!, weight: 16 });
+      settleIn(town, id, other, plan);
       return false;
     }
     if (here && t > plan.at + 42 && t - (plan.came ?? t) >= 25 && !coming(town, other, plan.place)) {
@@ -157,6 +157,13 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
     if (t > plan.at + 70) { clear(); return false; }
     return true;
     function clear() { town.drop(id, plan); if (theirs) town.drop(other, theirs); }
+  }
+  if (plan.do === "shelter" && plan.who && plan.place && isAt(town, id, plan.place) && isAt(town, plan.who, plan.place) && well(id) && well(plan.who)) {
+    const other = plan.who;
+    for (const x of [id, other]) town.live(x).plans = town.live(x).plans.filter((p) => p.do !== "shelter");
+    town.happen("sheltered", [id, other], { place: plan.place, thing: plan.thing!, about: `${plan.thing} in the rain`, weight: 18 });
+    settleIn(town, id, other, plan);
+    return false;
   }
   if (plan.do === "sit with" && plan.who && plan.place && isAt(town, id, plan.place)) {
     town.drop(id, plan);
@@ -181,19 +188,37 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
   if (plan.do === "help" && plan.mine && plan.who && plan.place && t > plan.at + 45 && t - (plan.came ?? t) >= 25 && isAt(town, id, plan.place) && !coming(town, plan.who, plan.place)) {
     const other = plan.who;
     const theirs = town.live(other).plans.find((p) => p.do === "help" && !p.mine && p.who === id && p.at === plan.at);
+    // Late, but at it now.
+    if (theirs && isAt(town, other, plan.place) && well(other)) return true;
     town.drop(id, plan);
     if (theirs) town.drop(other, theirs);
-    if (town.live(other).ill > t) return false;
-    if (plan.seen || theirs?.came !== undefined) {
-      // They came. A few minutes at it is a hand given; a head round the door is neither one thing nor the other.
-      if (theirs && (plan.both ?? 0) >= 5) helped(town, other, id, plan);
-      return false;
-    }
+    // Whoever looked in and left again neither helped nor stayed away.
+    if (town.live(other).ill > t || plan.seen || theirs?.came !== undefined) return false;
     const fact = town.happen("letdown", [other, id], { place: plan.place, thing: plan.thing!, about: `the promised hand with ${plan.thing}`, weight: 30 });
     mind(town, id, other, fact, 15);
     return false;
   }
   return true;
+}
+
+/** Two who came for each other's company get it, till the same minute. */
+function settleIn(town: Town, id: string, other: string, plan: Plan): void {
+  const lasts = town.rng.int(35, 60);
+  const talking = [id, other].some((x) => town.live(x).doing.kind === "talk");
+  for (const [x, y] of [[id, other], [other, id]] as const) {
+    const l = town.live(x);
+    if (!talking) company(town, x, y, plan.do === "shelter" ? "shelter" : plan.thing!, plan.place!, lasts);
+    if (plan.thing === "supper") { l.food = Math.min(100, l.food + 60); l.last.meal = town.t; town.pay(x, -3); town.pay("selim", 3); }
+    town.feel(x, y, 5);
+    town.cheer(x, 9);
+    town.tie(x, y).at = Math.min(town.tie(x, y).at, town.t - 80);
+  }
+}
+
+/** Where people go in out of the rain: the nearest roof that's nobody's front room. */
+function shelter(town: Town, from: PlaceId): PlaceId {
+  const roofs = (["netloft", "boatyard", "mill", "farm", "hall", "library", "tavern"] as PlaceId[]).filter((id) => id !== "tavern" || openNow(town, id));
+  return roofs.reduce((best, id) => (route(PLACE[from].node, PLACE[id].node).len < route(PLACE[from].node, PLACE[best].node).len ? id : best));
 }
 
 function helped(town: Town, id: string, other: string, plan: Plan): void {

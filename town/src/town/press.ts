@@ -3,7 +3,7 @@
 // done in front of the town, and every story carries the facts it stands on.
 
 import { PAST, PEOPLE } from "./cast.ts";
-import { claimsNothing, claimsOf, within } from "./claims.ts";
+import { beyond, claimsNothing, claimsOf } from "./claims.ts";
 import { DAY, WEEK, clockOf, dateOf, dayOf, minuteOf, weekday } from "./clock.ts";
 import { HEARD_WORDS, MINE, fill } from "./facts.ts";
 import { INCIDENTS } from "./incidents.ts";
@@ -11,7 +11,7 @@ import { line } from "./days.ts";
 import { PLACE, type PlaceId } from "./map.ts";
 import { DIGEST, NOTICES, QUIET, SIGNOFF, STORY, WEATHER } from "./pressroom.ts";
 import type { Fact, Kind, Thought } from "./state.ts";
-import { BUDGET, KNOWN, namesIn, strangers, systemFor, tidy, words, type Ask } from "./think.ts";
+import { BUDGET, KNOWN, namesIn, strangers, systemFor, tidy, unknown, words, type Ask, type Why } from "./think.ts";
 import { WORKS, feastOn } from "./turns.ts";
 import { CAST, IDS, cap } from "./folk.ts";
 import { VOICES } from "./voices/index.ts";
@@ -52,7 +52,7 @@ export function copy(town: Town): Fact[] {
     if (!s.knows.dervla![key] && saw < 4) continue;
     const stale = s.used[`k.${fact.kind}`] ?? -9;
     const worn = town.day - stale < 4 ? 0.62 : 1;
-    list.push({ fact, w: fact.weight * worn * (fact.kind === "met" ? 0.5 : 1) });
+    list.push({ fact, w: fact.weight * worn * (fact.kind === "met" || fact.kind === "sheltered" ? 0.5 : 1) });
   }
   list.sort((x, y) => y.w - x.w || x.fact.id - y.fact.id);
   const seen = new Map<string, number>();
@@ -132,13 +132,13 @@ const roots = (word: string): string[] => {
   const cut = /^(.{3,}?)(?:ing|ed|ly|es|er|est|s)$/.exec(word)?.[1];
   return cut ? [cut, `${cut}e`, cut.replace(/(.)\1$/, "$1"), cut.replace(/i$/, "y")] : [];
 };
-/** Whether a sentence opens with a capitalised word that's neither plain English nor a name known here: a name inside one is `strangers`' business. */
-export function strangeStart(text: string, ground = ""): boolean {
+/** The capitalised word a sentence opens with, where it's neither plain English nor a name known here: a name inside one is `strangers`' business. */
+export function strangeStart(text: string, ground = ""): string | undefined {
   vocabulary ??= new Set([...Object.values(STORY).flatMap((s) => [...s.heads, ...s.bodies]), ...QUIET.map((q) => `${q.head} ${q.body}`), ...NOTICES.map((n) => n.text), ...SIGNOFF, ...Object.values(WEATHER).flat(),
     OPENERS, ...INCIDENTS.map((i) => i.said), ...PAST.map((p) => p.said), ...PEOPLE.flatMap((p) => [p.portrait, p.voice, ...p.sample]), ...Object.values(VOICES).flatMap((v) => Object.values(v).flat() as string[])].flatMap(wordsOf));
   const near = new Set(wordsOf(ground));
   const plain = (word: string) => vocabulary!.has(word) || near.has(word);
-  return [...text.matchAll(/(?:^|[.!?:]\s+)([A-Z][a-zà-öø-ÿ]{2,})/g)].some(([, word]) => !KNOWN.has(word!) && ![word!.toLowerCase(), ...roots(word!.toLowerCase())].some(plain));
+  return [...text.matchAll(/(?:^|[.!?:]\s+)([A-Z][a-zà-öø-ÿ]{2,})/g)].map(([, word]) => word!).find((word) => !KNOWN.has(word) && ![word.toLowerCase(), ...roots(word.toLowerCase())].some(plain));
 }
 
 /** All that a story resting on these facts may name. What an unsigned note says is somebody's word, not a fact. */
@@ -159,18 +159,24 @@ function groundOf(facts: readonly Fact[]): { text: string; claims: ReturnType<ty
 }
 
 /** A story holds up when every name, place, weekday and number in it is in the facts it cites, and nothing grave is said that they don't say. */
-export function checkStory(town: Town, raw: unknown, allowed: ReadonlySet<number>): { head: string; body: string; facts: Fact[] } | undefined {
+export function checkStory(town: Town, raw: unknown, allowed: ReadonlySet<number>, no: Why = () => undefined): { head: string; body: string; facts: Fact[] } | undefined {
   const got = raw as { facts?: unknown; head?: unknown; body?: unknown } | null;
-  if (!got || !Array.isArray(got.facts)) return undefined;
+  if (!got || !Array.isArray(got.facts)) return no("it names no facts");
   const facts = [...new Set(got.facts)].filter((id): id is number => typeof id === "number" && allowed.has(id)).map((id) => town.fact(id)).filter((f): f is Fact => !!f).slice(0, 4);
   const head = tidy(got.head, 80)?.replace(/[.]$/, "");
   const body = tidy(got.body, 520);
-  if (!facts.length || !head || !body || body.length < 30) return undefined;
+  if (!facts.length) return no("the facts it names aren't yesterday's");
+  if (!head || !body || body.length < 30) return no("a head or a body missing, or not plain text");
   const ground = groundOf(facts);
   const there = new Set([...facts.flatMap((f) => f.who), ...namesIn(ground.text), "dervla"]);
   const text = `${head}. ${body}`;
-  if (namesIn(text).some((id) => !there.has(id)) || strangers(text).length || strangeStart(text, ground.text) || !within(claimsOf(text), ground.claims)) return undefined;
-  if (/[“”"]/.test(body)) return undefined;
+  const other = namesIn(text).find((id) => !there.has(id));
+  if (other) return no(`somebody the facts don't mention: ${town.short(other)}`);
+  const odd = strangers(text)[0] ?? strangeStart(text, ground.text);
+  if (odd) return no(unknown([odd]));
+  const over = beyond(claimsOf(text), ground.claims);
+  if (over) return no(over);
+  if (/[“”"]/.test(body)) return no("a quotation");
   return { head, body, facts };
 }
 
@@ -182,12 +188,16 @@ export function usePaper(town: Town, th: Thought, raw: unknown): void {
   const stories: { head: string; body: string; facts: Fact[] }[] = [];
   const used = new Set<number>();
   if (got && Array.isArray(got.stories)) for (const one of got.stories.slice(0, 5)) {
-    const story = checkStory(town, one, allowed);
-    if (story && !story.facts.some((f) => used.has(f.id))) { stories.push(story); for (const f of story.facts) used.add(f.id); }
+    const no: Why = (reason) => { town.judge("story", "dropped", reason); return undefined; };
+    const story = checkStory(town, one, allowed, no);
+    if (story?.facts.some((f) => used.has(f.id))) { no("a fact told twice"); continue; }
+    if (story) { town.judge("story", "kept"); stories.push(story); for (const f of story.facts) used.add(f.id); }
   }
   // The last line is about nothing in particular, so it names nobody, nowhere, no day and no number.
   const last = tidy(got?.signoff, 120);
-  print(town, facts, { stories, signoff: last && !strangers(last).length && !strangeStart(last) && !namesIn(last).length && claimsNothing(last) ? last : undefined }, cut);
+  const fit = last && !strangers(last).length && !strangeStart(last) && !namesIn(last).length && claimsNothing(last);
+  if (got) { if (fit) town.judge("last line", "kept"); else town.judge("last line", "dropped", last ? `it names something: ${last}` : "not plain text"); }
+  print(town, facts, { stories, signoff: fit ? last : undefined }, cut);
 }
 
 /** One fact as the editor would set it with nobody to help. */
@@ -317,10 +327,14 @@ export function useDiary(town: Town, th: Thought, raw: unknown): void {
   const got = raw as { entry?: unknown; mind?: unknown } | null | undefined;
   const entry = tidy(got?.entry, 520);
   const near = (th.about.facts as number[]).map((id) => town.fact(id)?.said ?? "").join(" ");
-  const good = entry && entry.length > 30 && !strangers(entry).length && !strangeStart(entry, near) ? entry : undefined;
+  const odd = entry ? strangers(entry)[0] ?? strangeStart(entry, near) : undefined;
+  const good = entry && entry.length > 30 && !odd ? entry : undefined;
+  if (got) { if (good) town.judge("diary", "kept"); else town.judge("diary", "dropped", odd ? unknown([odd]) : "too short, or not plain text"); }
   write(town, th.who[0]!, th.about.day as number, good);
   const mindful = tidy(got?.mind, 120);
-  if (good && mindful && !strangers(mindful).length && !strangeStart(mindful, near)) { town.live(th.who[0]!).mind = mindful; town.live(th.who[0]!).last.mind = town.t; }
+  const off = mindful ? strangers(mindful)[0] ?? strangeStart(mindful, near) : undefined;
+  if (good) { if (mindful && !off) town.judge("thought", "kept"); else town.judge("thought", "dropped", off ? unknown([off]) : "not plain text"); }
+  if (good && mindful && !off) { town.live(th.who[0]!).mind = mindful; town.live(th.who[0]!).last.mind = town.t; }
 }
 
 function write(town: Town, id: string, day: number, text: string | undefined): void {
