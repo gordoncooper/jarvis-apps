@@ -11,7 +11,7 @@ import { promptFor } from '../src/story/prompts'
 import { EASY, evening } from './players'
 
 const [many = '100', ...only] = process.argv.slice(2), N = Number(many)
-const spread = (list: number[], digits = 0) => { const a = [...list].sort((x, y) => x - y), at = (p: number) => a[Math.min(a.length - 1, Math.floor(a.length * p))]!.toFixed(digits); return `${at(0.05)} to ${at(0.95)}, middle ${at(0.5)}, most ${at(1)}` }
+const spread = (list: number[], digits = 0) => { const a = [...list].sort((x, y) => x - y), at = (p: number) => a[Math.min(a.length - 1, Math.floor(a.length * p))]!.toFixed(digits); return `${at(0.05)} to ${at(0.95)} in nine of ten, ${at(0)} to ${at(1)} in all` }
 const minutes: number[] = [], asked: number[] = [], letters: number[] = []
 
 for (const id of only.length ? only : Object.keys(adventures)) {
@@ -36,11 +36,11 @@ for (const id of only.length ? only : Object.keys(adventures)) {
     }
     minutes.push(...mine)
     const share = (n: number) => `${Math.round(100 * n / N)}%`
-    console.log(`  ${people} people, ${tone}: ${spread(mine)} minutes; ${(scenes / N).toFixed(1)} scenes played`)
+    console.log(`  ${people} people, ${tone}: minutes: ${spread(mine)}; ${(scenes / N).toFixed(1)} scenes played`)
     console.log(`    a player loses ${(hurt / N).toFixed(1)} hearts, and ${share(out)} of them are out at some point; the clock fills in ${share(full)}; nobody had the light more than ${unfair} times more than anybody else`)
     console.log(`    ${Object.entries(ends).sort((a, b) => b[1] - a[1]).map(([e, n]) => `${e} ${share(n)}`).join(', ')}`)
   }
 }
-console.log(`\nAll of them: ${spread(minutes)} minutes`)
+console.log(`\nMinutes: ${spread(minutes)}`)
 console.log(`Asked of the storyteller in an evening: ${spread(asked)}`)
 console.log(`Tokens in a question, at four letters each: ${spread(letters.map(n => n / 4))}`)

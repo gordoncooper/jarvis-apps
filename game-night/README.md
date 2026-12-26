@@ -19,7 +19,7 @@ You're a broke travelling theatre company, famous for one play. The goat has eat
 | **The House Is Full Tonight** | A shut theatre, one night's work, very good money. The audience has been waiting. |
 | **The Duchess Has a Cold** | Somebody has to be the Duchess at dinner, or there'll be a war by the cheese. |
 
-**How long it takes:** 40 to 50 minutes of story and dice, measured on scripted players who choose in twelve seconds and never chat. A real sofa argues, laughs and fetches things, so count on an hour or a bit more. It doesn't pad itself out to fill an evening.
+**How long it takes:** 40 to 50 minutes of story and dice as a rule, measured on scripted players who choose in twelve seconds and never chat. A real sofa argues, laughs and fetches things, so count on an hour or a bit more. It doesn't pad itself out to fill an evening.
 
 **Stop whenever you like.** Every tap is saved. Open the page weeks later, on the same TV or another, and it says where you were and carries on. People may come late, leave, or lose their phone; the part keeps, and can be picked up on another phone two minutes after the old one goes quiet.
 
@@ -51,8 +51,8 @@ The adventures are written, and the code holds everything that has to be right: 
 
 | | |
 | --- | --- |
-| Requests | One at a time, 9 to 20 in an evening |
-| Prompts | About 500 to 950 tokens, and answers up to 260 (330 for the last) |
+| Requests | One at a time, 8 to 20 in an evening |
+| Prompts | Usually 500 to 800 tokens, 1,000 at the most, and answers up to 260 (330 for the last) |
 | What it's told | Only what the players know. No secret, no twist, and nobody the story hasn't brought in yet, so it can't give one away. For its one odd choice it's shown the next scene too, and told to keep that out of its telling |
 | What it answers | JSON to a schema, read a sentence at a time. A sentence that brings in a stranger, or somebody before their time, hands something out, kills somebody, swears at the family table or talks about the rules is left out. That's done by lists of words, so it catches most of them and not all. Whatever gets through is only words: the code still holds who's alive and who has what |
 | When it's slow | The narrator reads what has come so far, and shadow puppets fill the gap |
