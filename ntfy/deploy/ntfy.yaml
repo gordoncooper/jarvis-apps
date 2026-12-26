@@ -10,7 +10,7 @@ spec:
     requests:
       storage: 1Gi
 ---
-# In a ConfigMap of its own, and not in env below, so the env's Secret can replace it.
+# In a ConfigMap, and not in env below, so the env's Secret can replace them.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -18,6 +18,9 @@ metadata:
 data:
   # Anyone who can reach ntfy may write to home; "*" is a caller with no login.
   NTFY_AUTH_ACCESS: "*:home:wo"
+  # Live connections per address, 30 upstream. Behind the Gateway the whole house is one address, and the web app opens one
+  # for each topic in every tab.
+  NTFY_VISITOR_SUBSCRIPTION_LIMIT: "300"
 ---
 apiVersion: apps/v1
 kind: Deployment

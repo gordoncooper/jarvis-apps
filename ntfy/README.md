@@ -72,7 +72,7 @@ Titles, priorities, tags and buttons: [ntfy's publishing guide](https://docs.ntf
 
 ## Logins, rules and tokens
 
-All are in the same Secret, which can hold any other [ntfy setting](https://docs.ntfy.sh/config/#config-options) too, but for the ones under `env` in `deploy/ntfy.yaml`.
+All are in the same Secret, which can hold any other [ntfy setting](https://docs.ntfy.sh/config/#config-options) too, but for the ones under `env` in `deploy/ntfy.yaml`. Put every value in single quotes, numbers too. Otherwise Kubernetes refuses the whole Secret, and ntfy goes on with the old one or, the first time, doesn't start.
 
 | Key | Value |
 | --- | --- |
@@ -99,6 +99,6 @@ If ntfy can't read what you wrote, it doesn't start and its log says why. What y
 
 - **Any device on your network can write to `home`,** through the web address, and can replace or delete a notice whose sequence ID it can guess. It can't read one. For notices that have to be genuine, use another topic: only a login or a token can write to it.
 - **A message's body is text, up to 4,096 bytes.** ntfy refuses a longer one, and files. It would keep those under links that open without a login, so they are off.
-- **One caller gets 60 requests at once, then one every five seconds,** and `429` after that. Each app counts on its own. All phones and browsers count as one, because they come through the Gateway. If they run into it, raise `NTFY_VISITOR_REQUEST_LIMIT_BURST`.
+- **One caller gets 60 requests at once, then one every five seconds,** and `429` after that. Each app counts on its own. All phones and browsers count as one, because they come through the Gateway. If they run into it, raise it in the Secret: `NTFY_VISITOR_REQUEST_LIMIT_BURST: '200'`.
 - **Wrong passwords count together too:** thirty, then one a minute. A handful of devices that keep trying an old password use that up, and then ntfy refuses right ones as well, phones already set up included.
 - **Messages are kept for twelve hours,** and the volume isn't backed up. If it's lost, so are they, and browsers sign in again. Phones carry on.
