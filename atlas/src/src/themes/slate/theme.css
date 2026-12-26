@@ -346,6 +346,7 @@
 .atlas-slate .trace-chain li{padding-left:15px;border-left:1px solid #4a5561}
 .atlas-slate .trace-chain .hop{position:relative;width:100%;padding:5px 0}
 .atlas-slate .trace-chain .hop::before{content:"";position:absolute;left:-19px;top:12px;width:7px;height:7px;border-radius:50%;background:#8492a1;box-shadow:0 0 0 3px var(--bg)}
+.atlas-slate .trace-chain .with .hop::before{display:none}
 .atlas-slate .trace-chain [aria-current=true]::before{background:var(--text)}
 .atlas-slate .trace-chain b{display:block;font-weight:400;overflow-wrap:anywhere}
 .atlas-slate .trace-chain small{color:var(--faint)}
