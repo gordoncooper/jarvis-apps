@@ -10,8 +10,10 @@
 //     n       how many findings it folds together
 // A: data/analyze.js; alerts: telemetry's { <device key>: [{ sev, t }] }; lab: the store's joined layout.
 
-/** A pod's workload: the Deployment, StatefulSet, DaemonSet, CronJob or Job it belongs to, or the pod itself. */
+/** A pod's workload: the Deployment, StatefulSet, DaemonSet, CronJob or Job it belongs to, or the pod itself. When the
+    workloads were not read, by how Kubernetes names what they own. */
 export function workloadOf(p) {
+  if (p.wk) return p.wk.name;
   const o = p.owner;
   if (!o) return p.name;
   return o.kind === 'ReplicaSet' ? o.name.replace(/-[a-z0-9]{8,10}$/, '') : o.kind === 'Job' ? o.name.replace(/-\d{8}$/, '') : o.name;      // a CronJob names a run by its minute
@@ -29,10 +31,12 @@ export function incidents(A, alerts = {}, lab = null) {
     const r = A.R[id];
     if (!r || depth > 5) return id;
     if (r.flux) return fluxRoot(r);
-    if (r.kind === 'Pod') return r.node && !r.node.ready ? r.node.id : wlKey(r);
+    if (r.kind === 'Pod') return r.node && !r.node.ready ? r.node.id : heldBy(r) ?? wlKey(r);
+    if (r.want !== undefined) return r.pods.some((p) => !p.ready && !p.done) ? rootOf(r.pods.find((p) => !p.ready && !p.done).id, depth + 1) : id;
     if (r.kind === 'Service') {
       const down = r.eps.length && !r.eps.some((e) => e.ready) ? r.backs.find((p) => !p.ready && !p.done) : null;
-      return down ? rootOf(down.id, depth + 1) : empty(r) && !A.nsMap[r.ns].pods.length ? A.nsMap[r.ns].id : id;      // nothing runs in the whole namespace
+      const few = empty(r) ? r.idle ?? r.by.find((w) => w.want > 0 && !w.have) : null;
+      return down ? rootOf(down.id, depth + 1) : few ? few.id : empty(r) && !A.nsMap[r.ns].pods.length ? A.nsMap[r.ns].id : id;      // nothing runs in the whole namespace
     }
     const behind = r.backs ?? r.targets ?? (r.kind === 'APIService' && r.svc ? [r] : []);
     for (const b of behind) {
@@ -43,6 +47,8 @@ export function incidents(A, alerts = {}, lab = null) {
     return id;
   }
   const empty = (s) => !!s.sel && !s.eps.length;
+  /** What keeps a pod from any machine: its volume can be used on none that is here, or only on ones that are not Ready. */
+  const heldBy = (p) => { const v = p.unfit && p.vols.find((x) => x.tied && !x.tied.some((n) => n.ready)); return v ? v.tied[0]?.id ?? v.id : null; };
   /** A Flux object that isn't Ready, followed through what it waits on to the one that waits on nothing broken. */
   function fluxRoot(f) {
     const path = [f];
@@ -82,8 +88,10 @@ export function incidents(A, alerts = {}, lab = null) {
       const crash = p.loop || CRASH.test(p.reason || '') || evs.some((e) => CRASH.test(e.reason));
       const lost = sick.length && sick.every((x) => !x.nodeName), unfit = lost && sick.some((x) => x.unfit);      // the scheduler said so
       const title = !sick.length ? (p.loop ? `${name} keeps restarting` : `${name}: ${ev.reason}`) : unfit ? `${name} fits on no machine` : lost ? `${name} has no machine yet` : sick.every((x) => x.phase === 'Failed') ? `${name} failed` : sick.length < all.length ? `${name} is degraded` : `${name} is down`;
-      const bits = [];
-      if (sick.length && all.length > 1) bits.push(`${all.length - sick.length} of ${all.length} pods ready`);
+      const bits = [], of = Math.max(all.length, p.wk?.want ?? 0);
+      if (sick.length && of > 1) bits.push(`${all.length - sick.length} of ${of} pods ready`);
+      const unbound = lost ? p.vols.filter((v) => v.phase === 'Pending') : [];
+      if (unbound.length) bits.push(`${unbound.length === 1 ? 'Volume' : 'Volumes'} ${unbound.map((v) => v.name).join(', ')} not bound yet`);
       if (p.reason) bits.push(p.reason);
       if (!sick.length && p.loop) bits.push(p.loop);
       if (ev) bits.push(ev.msg);
@@ -95,9 +103,9 @@ export function incidents(A, alerts = {}, lab = null) {
     }
     const r = A.R[key];
     if (r?.kind === 'Node' && (!r.ready || r.netUn)) {
-      const gone = r.pods.filter((p) => !p.svclb && !p.ready);
-      out.push({ ...base, id: r.id, title: r.ready ? `${r.short} has no network` : `${r.short} is not Ready`, why: gone.length ? `${gone.length} ${gone.length === 1 ? 'pod' : 'pods'} on it not ready` : '', where: r.ip, node: r.id,
-        impact: [...hosts, ...rest, ...gone.map((p) => ({ id: p.id, t: p.name }))], cmd: `kubectl describe node ${r.name}` });
+      const gone = r.pods.filter((p) => !p.svclb && !p.ready), held = iss.map((i) => A.R[i.id]).filter((p) => p?.kind === 'Pod' && !p.node);      // held: its volume is here, so it waits
+      out.push({ ...base, id: r.id, title: r.ready ? `${r.short} has no network` : `${r.short} is not Ready`, why: [gone.length ? `${gone.length} ${gone.length === 1 ? 'pod' : 'pods'} on it not ready` : '', held.length ? `${held.length} ${held.length === 1 ? 'waits for a volume' : 'wait for volumes'} tied to it` : ''].filter(Boolean).join(' · '), where: r.ip, node: r.id,
+        impact: [...hosts, ...rest, ...[...gone, ...held].map((p) => ({ id: p.id, t: p.name }))], cmd: `kubectl describe node ${r.name}` });
       continue;
     }
     if (r?.kind === 'App' && r.find.some((f) => f.sev !== 'info')) {      // Jarvis: what its file asks for against what it was granted, worst first
@@ -114,13 +122,18 @@ export function incidents(A, alerts = {}, lab = null) {
         where: r?.kind === 'Namespace' ? '' : r?.ns ?? key.slice(4).split('/')[0], node: null, impact: named });
       continue;
     }
+    if (r?.want === 0) {      // asked for no pods, and still needed
+      const refused = hit.filter((x) => x.kind.endsWith('WebhookConfiguration')).length;
+      out.push({ ...base, id: r.id, title: `${r.kind} ${r.name} is scaled to 0`, why: refused ? `The API server refuses what ${refused === 1 ? '1 webhook covers' : `${refused} webhooks cover`}` : '', where: r.ns, node: null, impact: [...hosts, ...rest] });
+      continue;
+    }
     if (r?.flux && r.bad) {
       const mine = iss.find((i) => i.of === key), more = new Set(iss.map((i) => i.of)).size - 1;
       out.push({ ...base, id: mine.id, title: `Flux ${r.kind} ${r.name} is not Ready`, why: [up(r.msg.replace(/[.\s]+$/, '')), more ? `${more} more ${more === 1 ? 'waits' : 'wait'} on it` : ''].filter(Boolean).join('. '), where: r.ns, node: null });
       continue;
     }
     // anything else is its own cause: its worst finding, cut where the sentence turns to the reason
-    const first = iss.find((i) => i.sev === sev), cut = /, so |: |\. /.exec(first.t);
+    const first = iss.find((i) => i.sev === sev && i.id === key) ?? iss.find((i) => i.sev === sev), cut = /, so |: |\. /.exec(first.t);
     const why = cut ? first.t.slice(cut.index + cut[0].length) : '';
     out.push({ ...base, id: first.id, title: (cut ? first.t.slice(0, cut.index) : first.t).replace(r?.ns ? `${r.ns}/` : /$^/, ''), why: up(why),
       where: r?.ns || '', node: null,

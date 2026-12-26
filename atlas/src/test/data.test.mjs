@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { itemsOf, DUMP_COMMAND, createStatsAdapter } from '../src/data/source.js';
 import { analyze, isPrivate } from '../src/data/analyze.js';
 import { sampleCluster } from '../src/data/sample-cluster.js';
@@ -16,6 +19,14 @@ test('itemsOf reads a List, an array, and documents back to back', () => {
   assert.equal(itemsOf(JSON.stringify([pod, node])).length, 2);
   assert.equal(itemsOf(JSON.stringify(pod) + '\n' + JSON.stringify({ kind: 'List', items: [node] })).length, 2);
   assert.throws(() => itemsOf('not json'), /no Kubernetes objects/);
+});
+
+test('the dump command works on a cluster that lacks some of the kinds', () => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'dump-')), plain = 'nodes pods deployments persistentvolumes persistentvolumeclaims cronjobs';
+  /* as kubectl does: a kind the cluster doesn't have fails the whole call */
+  fs.writeFileSync(join(dir, 'kubectl'), `#!/bin/bash\ncase " ${plain} " in *" $2 "*) echo "{\\"kind\\":\\"List\\",\\"items\\":[{\\"kind\\":\\"$2\\",\\"metadata\\":{\\"name\\":\\"x\\"}}]}";; *) echo "error: the server doesn't have a resource type" >&2; exit 1;; esac\n`, { mode: 0o755 });
+  execFileSync('bash', ['-c', DUMP_COMMAND], { cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+  assert.deepEqual(itemsOf(fs.readFileSync(join(dir, 'cluster.json'), 'utf8')).map((o) => o.kind).sort(), plain.split(' ').sort());
 });
 
 test('the dump command never reads Secrets', () => {

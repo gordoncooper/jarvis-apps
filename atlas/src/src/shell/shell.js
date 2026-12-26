@@ -10,7 +10,7 @@
 // what the options allow: keys on window ('global' or 'focus'), the URL hash (hash: true) and window.__atlas
 // (debug: true). destroy() removes every listener, timer, the renderer and the markup.
 import { createStore } from '../core/store.js';
-import { rampCSS, rampGradient, clamp, rate, rateText, STATUS_TEXT } from '../core/util.js';
+import { rampCSS, rampGradient, clamp, rate, rateText, STATUS_TEXT, clip, sinceRead } from '../core/util.js';
 import { morph, drawSparks, copyBeside } from './dom.js';
 import { THEMES, themeOf } from '../themes/index.js';
 import { sampleSource, itemsOf, DUMP_COMMAND } from '../data/source.js';
@@ -365,7 +365,7 @@ function renderLeft() {
   if (!W.built) return;
   const f = document.activeElement, key = f?.closest?.('#leftBody,[data-slot]') && ui.contains(f) ? (f.id ? '#' + f.id : ['lens', 'details', 'mode', 'preset', 'group', 'color', 'go'].map((k) => f.dataset[k] != null && `[data-${k}="${CSS.escape(f.dataset[k])}"]`).find(Boolean)) : null;
   placeControls((el, h) => { el.innerHTML = h; el.querySelectorAll('details[data-keep]').forEach((d) => { if (folds.has(d.dataset.keep)) d.open = folds.get(d.dataset.keep); }); });
-  if (key) ui.querySelector(key)?.focus();
+  if (key) ui.querySelector(key)?.focus({ preventScroll: true });      // the same control again, so nothing moves
 }
 /** The controls again after a reading or a selection, changed in place. On Network only the extras hold readings. */
 const refreshLeft = () => { if (W.built) (W.st.alt < 2 ? placeControls : placeExtras)(morph); };
@@ -486,7 +486,7 @@ function card(id) {
 }
 /* ---- "If this goes offline": the same question as an incident's "Takes down", asked while all is well. Never both. ---- */
 let whatIf = false;      // opened; it stays so from one selection to the next, until it or the selection is closed
-const offlineNote = () => { const jarvis = W.A.detect.jarvis; return `Read from the cluster's objects: owners, endpoints, routes${jarvis ? ' and the needs apps declare' : ''}. What is set only inside an app does not show${jarvis ? '' : ', nor which app needs which'}, nor whether something would start again on another machine.`; };
+const offlineNote = () => { const { detect: { jarvis }, keeps } = W.A; return `Read from the cluster's objects: owners, endpoints, routes${keeps ? ', volumes' : ''}${jarvis ? ' and the needs apps declare' : ''}. What is set only inside an app does not show${jarvis ? '' : ', nor which app needs which'}, nor whether something would start again on another machine${keeps ? ', unless a volume ties it to its own' : ''}.`; };
 /** The problem behind a selection; an app's is its pod's. */
 const incidentFor = (id) => store.incidentOf(id) ?? (W.A.R[id]?.kind === 'App' ? W.A.nsMap[W.A.R[id].ns].pods.map((p) => store.incidentOf(p.id)).find(Boolean) : null) ?? null;
 function ifOffline(id) {
@@ -551,7 +551,7 @@ function renderRight(soft) {
   if (!panel) { lastRight = ''; return; }
   const replay = store.playT != null ? `Replaying ${fmtAgo(store.metrics.t - store.playT)} ago. The machines, their lights and readings show that moment; the cluster objects are as last read.` : '';
   const h = lens?.length ? theme.parts.details({ t: W.net.lensesNow().find((l) => l.id === W.st.lens).t, replay, sections: lens }, html)
-    : theme.parts.findings({ replay, incidents: store.incidents, clear: ['Nothing is broken in what was read.', W.A?.part].filter(Boolean).join(' ') }, html);
+    : theme.parts.findings({ replay, incidents: store.incidents.map((x) => ({ ...x, why: clip(x.why) })), clear: ['Nothing is broken in what was read.', W.A?.part].filter(Boolean).join(' ') }, html);
   if (h === lastRight) return;
   const key = lens ? W.st.lens : panel;
   if (soft && lastRight) morph(body, h);
@@ -603,19 +603,17 @@ function updateTop() {
   $('#ctxName').textContent = clusterName() || distro();
   const refreshable = kind === 'live' && typeof source.refresh === 'function';
   $('#refreshBtn').hidden = !refreshable;
-  if (refreshable) {
-    const s = store.source.fetchedAt ? Math.max(0, Math.round((Date.now() - Date.parse(store.source.fetchedAt)) / 1000)) : 0;
-    $('#refreshAge').textContent = s < 45 ? 'just now' : `${Math.floor(s / 60)}m ago`;
-  }
+  const read = sinceRead(store.source), old = read.old && !store.paused;      // paused: it isn't asked for
+  if (refreshable) $('#refreshAge').textContent = read.t;
   const live = $('#live'); live.hidden = !m;
-  live.classList.toggle('replay', store.playT != null);
+  live.classList.toggle('replay', store.playT != null || old);
   live.setAttribute('aria-pressed', String(!store.paused));
-  $('#liveText').textContent = store.playT != null ? 'Replay −' + fmtAgo(m.t - store.playT) : store.paused ? 'Paused' : 'Live';
+  $('#liveText').textContent = store.playT != null ? 'Replay −' + fmtAgo(m.t - store.playT) : store.paused ? 'Paused' : old ? `Read ${read.t}` : 'Live';
   if (!A) return;
   const ready = A.nodes.filter((n) => n.ready).length, pods = A.pods.filter((p) => !p.svclb), pr = pods.filter((p) => p.ready || p.done).length;
   const xs = store.incidents, bad = xs.filter((x) => x.sev === 'bad').length, risk = xs.length - bad, sb = $('#statusBtn');
-  sb.classList.remove('ok', 'warn', 'bad'); sb.classList.add(bad ? 'bad' : risk ? 'warn' : 'ok');
-  morph(sb, theme.parts.status(bad ? { n: bad, t: 'broken', more: risk ? `${risk} at risk` : '', bad, risk } : { n: risk || '', t: risk ? 'at risk' : A.part ? 'None found' : 'All clear', more: '', bad, risk }));
+  sb.classList.remove('ok', 'warn', 'bad'); sb.classList.add(bad ? 'bad' : risk || old ? 'warn' : 'ok');
+  morph(sb, theme.parts.status(bad ? { n: bad, t: 'broken', more: risk ? `${risk} at risk` : '', bad, risk } : { n: risk || '', t: risk ? 'at risk' : old ? read.t.replace('ago', 'old') : A.part ? 'None found' : 'All clear', more: '', bad, risk, old }));
   const kpi = (t, v, u, w, go, title, s = '') => ({ t, v: String(v), u, w, go, title, s }), k = [
     kpi('Nodes', ready, `/${A.nodes.length}`, 'ready', 'floor', 'The machines on the Floor', ready < A.nodes.length ? 'bad' : ''),
     kpi('Pods', pr, `/${pods.length}`, 'ready', 'floor', 'Where the pods run, on the Floor', pr < pods.length ? 'warn' : ''),
@@ -789,7 +787,9 @@ function buildIndex() {
   [...A.routes, ...A.ings].forEach((r) => out.push({ id: r.id, t: r.name, k: (r.kind || 'Ingress') + ' · ' + r.ns, al: r.hosts || [] }));
   A.japps.forEach((x) => out.push({ id: x.id, t: x.name, k: 'Jarvis app', al: [] }));
   A.certs.forEach((c) => out.push({ id: c.id, t: c.name, k: 'Certificate · ' + c.ns, al: c.dns || [] }));
-  return out.filter((x) => W.has(x.id) || /^(node|dev|ns):/.test(x.id));
+  A.vols.forEach((v) => out.push({ id: v.id, t: v.name, k: 'volume · ' + v.ns, al: [v.pv] }));
+  A.wks.filter((w) => !w.pods.length).forEach((w) => out.push({ id: w.id, t: w.name, k: w.kind + ' · ' + w.ns, al: [] }));      // with pods, those are what stands for it
+  return out.filter((x) => W.has(x.id) || /^(node|dev|ns|wk):/.test(x.id));
 }
 function entityHits(q) {
   index ??= buildIndex();

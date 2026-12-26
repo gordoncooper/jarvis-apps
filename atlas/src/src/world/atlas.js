@@ -28,7 +28,7 @@ import { esc, clamp } from '../core/util.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const COL = { teal: 0x4fd8ff, mint: 0x3fe0b0, yel: 0xffc233, org: 0xff8a1f, red: 0xff4d5e, blue: 0x8f9bff, deep: 0x5c8dff, light: 0xdde5f0, mute: 0x7d8aa0, plumb: 0xaeb8c7, rose: 0xff6fb5, salmon: 0xff8a5c, ok: 0x3ddc84, violet: 0xc98bff };
+const COL = { teal: 0x4fd8ff, mint: 0x3fe0b0, yel: 0xffc233, org: 0xff8a1f, red: 0xff4d5e, blue: 0x8f9bff, deep: 0x5c8dff, light: 0xdde5f0, mute: 0x7d8aa0, plumb: 0xaeb8c7, rose: 0xff6fb5, salmon: 0xff8a5c, ok: 0x3ddc84, violet: 0xc98bff, lime: 0xa2e05c };
 const SC = { ok: COL.ok, warn: COL.yel, bad: COL.red };
 export const ALTS = [
   { id: 'hardware', t: 'Hardware', d: 'The boxes as they stand and as they are cabled.' },
@@ -62,7 +62,7 @@ export const NET_LENSES = LENS;
 const WIDTH = { in: 0.075, lb: 0.06, back: 0.035, mesh: 0.03, dnsq: 0.035, pull: 0.035, phys: 0.06 };
 const svcColor = (s) => (s.type === 'LoadBalancer' ? COL.yel : s.type === 'NodePort' ? COL.org : s.headless ? COL.mute : COL.deep);
 const isPod = (t) => t === 'pod' || t === 'gpupod';      // a pod with a GPU claim is drawn as its own kind
-const TOP = { pod: 0.35, gpupod: 0.35, svch: 0.1, gw: 0.62, rt: 0.12, svclb: 0.1, app: 0.45, cert: 0.32, flux: 0.3, pin: 0.28, token: 0.06 };
+const TOP = { pod: 0.35, gpupod: 0.35, svch: 0.1, gw: 0.62, rt: 0.12, svclb: 0.1, app: 0.45, cert: 0.32, flux: 0.3, vol: 0.32, pin: 0.28, token: 0.06 };
 
 /** Fallback when createAtlas is used with a custom store that has no lab set. */
 const synthLab = (A) => synthesizeLab(A);
@@ -452,10 +452,10 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     }
     if (r.t === 'token') { const p = R; return p?.types?.includes('Egress') && !p.types.includes('Ingress') ? COL.org : COL.blue; }
     let c = isPod(r.t) ? (R.hostNet ? COL.rose : COL.light) : r.t === 'svc' || r.t === 'lbsvc' || r.t === 'svch' ? svcColor(R) : r.t === 'gw' || r.t === 'rt' ? COL.mint
-      : r.t === 'app' ? COL.violet : r.t === 'flux' ? COL.blue : COL.plumb;
+      : r.t === 'app' ? COL.violet : r.t === 'flux' ? COL.blue : r.t === 'vol' ? COL.lime : COL.plumb;
     if (isPod(r.t) && st.alt === 1) return s && s !== 'ok' ? SC[s] : LAYER_C[layerOf(A.nsMap[R.ns])];       // the Floor: trouble first, then which layer it belongs to
-    if (mode === 'health' && s && /^(pod|svc|rt|ir|gw|cert|flux):/.test(id)) c = SC[s];
-    if (mode === 'maker' && R?.maker && /^(pod|svc|rt|ir|gw|cert|app|ing):/.test(id)) c = net.makerColor(R.maker.who);
+    if (mode === 'health' && s && /^(pod|svc|rt|ir|gw|cert|flux|vol):/.test(id)) c = SC[s];
+    if (mode === 'maker' && R?.maker && /^(pod|svc|rt|ir|gw|cert|app|ing|vol):/.test(id)) c = net.makerColor(R.maker.who);
     return c;
   }
   function paint() {
