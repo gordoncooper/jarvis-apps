@@ -49,6 +49,7 @@ export function readCluster(items, at = null) {
 const rate = (now, was, dt) => (now != null && was != null && now >= was && dt > 0 ? (now - was) / dt : null);
 const secondsOf = (r, at) => Date.parse(r.cpuTime || '') / 1000 || at;
 const MINUTE = 4;                         // polls a pod's traffic is evened out over
+const STUCK = 60;                         // seconds a kubelet may repeat a measurement: a well one makes a new one every 10 to 20
 
 export function createRates() {
   let t = null, every = 15;
@@ -84,9 +85,11 @@ export function createRates() {
       const here = new Set(Object.keys(raw.nodes || {}));
       for (const [name, r] of Object.entries(raw.nodes || {})) {
         const was = nodes.get(name), answered = num(r.cpuNanoSeconds) != null || num(r.memWorkingSetBytes) != null || Array.isArray(r.interfaces);
+        const read = answered ? machine(was?.read, r, at) : was?.read ?? null;
+        // `moved`: when it last had a new measurement. A kubelet can go on answering with an old one
         nodes.set(name, {
-          ready: r.ready !== false, cores: num(r.cores), memBytes: num(r.memBytes), gpus: r.gpus || [], answered,
-          heard: answered ? at : was?.heard ?? null, first: was?.first ?? at, read: answered ? machine(was?.read, r, at) : was?.read ?? null,
+          ready: r.ready !== false, cores: num(r.cores), memBytes: num(r.memBytes), gpus: r.gpus || [], answered, read,
+          heard: answered ? at : was?.heard ?? null, moved: answered && !read.again ? at : was?.moved ?? null, first: was?.first ?? at,
         });
       }
       for (const n of [...nodes.keys()]) if (!here.has(n)) nodes.delete(n);
@@ -100,8 +103,10 @@ export function createRates() {
 }
 
 /**
- * The machines: [{ name, state, cordoned, heard, silentFor, cores, memBytes, cpu, mem, rx, tx, gpus, pods, own }].
- *   state      'ready' | 'notready' | 'silent' (its kubelet gave no counters twice: everything below is what was last read)
+ * The machines: [{ name, short, state, cordoned, heard, silentFor, cores, memBytes, cpu, mem, rx, tx, gpus, pods, own }].
+ *   short      the first part of its name, where that alone tells the machines apart
+ *   state      'ready' | 'notready' | 'silent' (its kubelet gave no counters twice, or the same ones for STUCK seconds:
+ *              everything below is what was last read)
  *   cpu, mem   of the whole machine, 0 to 1; rx, tx in bytes a second; null when not read
  *   late       set by the page's reader: seconds since cluster-read last had news of any of them, or 0
  *   told       how many seconds old the list is that says Ready, GPUs and pods, for a machine and for each of its pods
@@ -113,9 +118,10 @@ export function join(rates, cluster) {
   for (const [key, p] of rates.pods) (by[p.node] ??= {})[key] = p.read;
   // listed and not measured: it can't start, or its machine is silent. One that is measured elsewhere has moved since
   for (const [key, p] of Object.entries(known)) if (rates.nodes.has(p.node) && !rates.pods.has(key) && (p.trouble || rates.nodes.get(p.node).answered === false)) (by[p.node] ??= {})[key] = null;
+  const first = (name) => name.split('.')[0], firsts = [...rates.nodes.keys()].map(first), apart = new Set(firsts).size === firsts.length && firsts.every((f) => /[a-z]/.test(f));
   return [...rates.nodes].map(([name, n]) => {
     // a busy kubelet may miss one of cluster-read's questions: that is no news, and two are
-    const r = n.read, silent = !n.answered && (n.heard == null || rates.t - n.heard > 1.5 * rates.every);
+    const r = n.read, stuck = n.heard != null && n.heard - n.moved > STUCK, silent = stuck || (!n.answered && (n.heard == null || rates.t - n.heard > 1.5 * rates.every));
     const pods = Object.entries(by[name] || {}).map(([key, p]) => {
       const k = known[key], [ns, ...rest] = key.split('/'), own = k && !k.shared, started = k?.trouble === 'Pending' && p?.mem;
       return {
@@ -132,8 +138,8 @@ export function join(rates, cluster) {
     for (const g of gpus) { const p = pods.find((q) => q.key === g.by); if (p) p.gpu = true; }
     const inPods = pods.reduce((s, p) => s + (p.mem || 0), 0), share = (v, all) => (v != null && all ? Math.min(1, Math.max(0, v / all)) : null);
     return {
-      name, state: silent ? 'silent' : n.ready ? 'ready' : 'notready', cordoned: !!cluster?.nodes[name]?.cordoned, told,
-      heard: n.heard, silentFor: silent ? rates.t - (n.heard ?? n.first) : 0, everHeard: n.heard != null,
+      name, short: apart ? first(name) : name, state: silent ? 'silent' : n.ready ? 'ready' : 'notready', cordoned: !!cluster?.nodes[name]?.cordoned, told,
+      heard: n.heard, silentFor: silent ? rates.t - ((stuck ? n.moved : n.heard) ?? n.first) : 0, everHeard: n.heard != null,
       cores: n.cores, memBytes: n.memBytes, cpu: share(r?.cores, n.cores), mem: share(r?.mem, n.memBytes), rx: r?.rxRate ?? null, tx: r?.txRate ?? null,
       own: r?.mem != null && n.memBytes ? Math.max(0, (r.mem - inPods) / n.memBytes) : null, gpus, pods,
     };

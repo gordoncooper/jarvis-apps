@@ -25,11 +25,12 @@ export const quiet = (n) => n.state === 'silent' || n.late > 0;
 export const label = (n, p) => (n.pods.some((q) => q !== p && q.app === p.app) ? p.name.replace(/(-[bcdf-hj-np-tv-z2456789]{6,10})?-[bcdf-hj-np-tv-z2456789]{5}$/, '') : p.app);
 
 /** Why there is nothing to show. A 503 is cluster-read's first minute; a gateway's own words mean nobody is there to ask. */
-export const why = (error) => (error === '503' ? 'cluster-read is still taking its first look at the cluster.' : error === 'none' ? 'This phone can’t reach the cluster.' : `No answer from cluster-read (${error}). Check that it’s on, and that Goggles has the grant “provide cluster cluster-read:http”.`);
+export const why = (error) => (error === '503' ? 'cluster-read is still taking its first look at the cluster.' : error === 'none' ? 'This phone can’t reach the cluster.' : error === 'slow' ? 'cluster-read takes too long to answer.' : `No answer from cluster-read (${error}). Check that it’s on, and that Goggles has the grant “provide cluster cluster-read:http”.`);
 const owner = (n, g) => n.pods.find((p) => p.key === g.by)?.app || g.by?.split('/')[1];
 export function gpu(n) {
   if (!n.gpus.length) return '';
-  const taken = n.gpus.filter((g) => g.taken), many = n.gpus.length > 1 ? ` ${taken.length} of ${n.gpus.length}` : '';
-  if (n.gpus.some((g) => g.taken == null)) return n.gpus.length > 1 ? `${n.gpus.length} GPUs` : 'GPU';
-  return taken.length ? `GPU${many}: ${owner(n, taken[0]) || 'taken'}` : `GPU${many} free`;
+  const taken = n.gpus.filter((g) => g.taken), all = n.gpus.length, free = all - taken.length;
+  if (n.gpus.some((g) => g.taken == null)) return all > 1 ? `${all} GPUs` : 'GPU';
+  if (all > 1) return !free ? `${all} GPUs in use` : free === all ? `${all} GPUs free` : `${free} of ${all} GPUs free`;
+  return taken.length ? `GPU: ${owner(n, taken[0]) || 'taken'}` : 'GPU free';
 }

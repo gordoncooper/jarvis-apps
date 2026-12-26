@@ -87,7 +87,7 @@ test('numbers and states in words', () => {
   assert.equal(state({ state: 'ready', late: 130 }), 'No reading for 2 min');
   assert.deepEqual([{ state: 'ready', late: 0 }, { state: 'notready' }, { state: 'ready', late: 61 }, { state: 'silent' }].map(quiet), [false, false, true, true]);
   const pods = [{ key: 'app-m/m-0', app: 'model' }];
-  assert.deepEqual([[], [{ taken: null }], [{ taken: false }], [{ taken: true, by: 'app-m/m-0' }], [{ taken: true, by: null }], [{ taken: true, by: 'app-m/m-0' }, { taken: false }]].map((gpus) => gpu({ gpus, pods })), ['', 'GPU', 'GPU free', 'GPU: model', 'GPU: taken', 'GPU 1 of 2: model']);
+  assert.deepEqual([[], [{ taken: null }], [{ taken: false }], [{ taken: true, by: 'app-m/m-0' }], [{ taken: true, by: null }], [{ taken: true, by: 'app-m/m-0' }, { taken: false }], [{ taken: false }, { taken: false }], [{ taken: true }, { taken: true }]].map((gpus) => gpu({ gpus, pods })), ['', 'GPU', 'GPU free', 'GPU: model', 'GPU: taken', '1 of 2 GPUs free', '2 GPUs free', '2 GPUs in use']);
 });
 
 test('a pod goes by its app, and several of one app by their own names', () => {

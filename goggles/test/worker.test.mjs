@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-let now = 1_800_000_000_000, next = null, asked = [], server = {};
+let now = 1_800_000_000_000, next = null, asked = [], server = {}, behind = 0;   // behind: how far cluster-read's clock is, in ms
 const posts = [], real = { now: Date.now, timeout: globalThis.setTimeout, fetch: globalThis.fetch };
 const settle = () => new Promise((ok) => real.timeout(ok, 5));
 const stats = (s, cpu = s) => ({ t: s, intervalSeconds: 15, nodes: { a: { ready: true, cores: 1, memBytes: 1e9, cpuTime: new Date(s * 1000).toISOString(), cpuNanoSeconds: cpu * 0.5e9, memWorkingSetBytes: 1e8, interfaces: [] } }, pods: {} });
@@ -14,7 +14,8 @@ test('it catches up after a sleep, says when news stops, and starts over when th
   globalThis.fetch = async (url) => {
     const name = url.slice(5), body = server[name]?.();
     asked.push(name);
-    return body ? new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }) : new Response('', { status: 502 });
+    if (body === 'never') throw new DOMException('', 'TimeoutError');
+    return body ? new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json', date: new Date(now - behind).toUTCString() } }) : new Response('', { status: 502 });
   };
   globalThis.postMessage = (m) => posts.push(m);
   globalThis.onmessage = null;
@@ -44,8 +45,21 @@ test('it catches up after a sleep, says when news stops, and starts over when th
   assert.deepEqual([last().error, last().machines[0].late], ['', 0]);
 
   // cluster-read's own clock goes back an hour
-  server = { ...good, stats: () => stats(S() - 3600), 'stats/history': () => ({ samples: [] }) };
+  server = { ...good, stats: () => stats(S() - 3600), 'stats/history': () => ({ samples: [] }) }; behind = 3_600_000;
   await tick(15);
   await tick(15);
   assert.deepEqual([last().machines[0].late, last().machines[0].cpu], [0, 0.5]);
+
+  // it takes too long, and then answers with what it read an hour before
+  server = { stats: () => 'never' };
+  await tick(5);
+  assert.equal(last().error, 'slow');
+  // a page opened on readings an hour and more old says so at once
+  behind = 0; now += 4_320_000;
+  const old = S() - 4320;
+  server = { ...good, stats: () => stats(old), 'stats/history': () => ({ samples: [stats(old - 15)] }) };
+  await import('../src/data/data.worker.js?another');
+  globalThis.onmessage({ data: { sample: false } });
+  await settle();
+  assert.deepEqual([last().error, Math.round(last().machines[0].late)], ['', 4320]);
 });

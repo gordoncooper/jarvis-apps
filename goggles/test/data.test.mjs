@@ -90,6 +90,26 @@ test('one question missed is no news, and two are', () => {
   assert.deepEqual([one(r).state, one(r).silentFor], ['silent', 30]);
 });
 
+test('a kubelet that repeats its last measurement is as good as silent after a minute', () => {
+  const r = createRates();
+  for (const s of [0, 15]) r.push({ t: T + s, nodes: { a: node(read(s, s)) }, pods: {} });
+  for (let s = 30; s <= 75; s += 15) r.push({ t: T + s, nodes: { a: node(read(15, 15)) }, pods: {} });
+  assert.deepEqual([one(r).state, one(r).cpu], ['ready', 0.25]);
+  r.push({ t: T + 90, nodes: { a: node(read(15, 15)) }, pods: {} });
+  assert.deepEqual([one(r).state, one(r).silentFor], ['silent', 75]);
+  r.push({ t: T + 105, nodes: { a: node() }, pods: {} });
+  assert.equal(one(r).silentFor, 90, 'and as long when it says nothing at all');
+  r.push({ t: T + 120, nodes: { a: node(read(118, 40)) }, pods: {} });
+  assert.equal(one(r).state, 'ready');
+});
+
+test('the first part of a name does where it tells the machines apart', () => {
+  const short = (...names) => { const r = createRates(); r.push({ t: T, nodes: Object.fromEntries(names.map((n) => [n, node(read(0, 0))])), pods: {} }); return join(r).map((n) => n.short); };
+  assert.deepEqual(short('node1.lab.example.com', 'node2.lab.example.com'), ['node1', 'node2']);
+  assert.deepEqual(short('node.a.example.com', 'node.b.example.com'), ['node.a.example.com', 'node.b.example.com']);
+  assert.deepEqual(short('10.0.0.1', '10.0.0.2'), ['10.0.0.1', '10.0.0.2']);
+});
+
 test("a machine's Ready is as old as the list it stands in", () => {
   const r = createRates();
   r.push({ t: T, nodes: { a: node({ ...read(0, 0), ready: false }) }, pods: {} });

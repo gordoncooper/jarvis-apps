@@ -47,7 +47,7 @@ export function createWords(gl) {
   }
   /** From further off: the name, whether it is Ready, and two numbers. */
   function far(n) {
-    put(n.name, W / 2, 128, 142, NAME, CREAM);
+    put(n.short || n.name, W / 2, 128, 142, NAME, CREAM);
     const word = state(n), size = fit(word, 76, 430, TEXT, 750), w = g.measureText(word).width;
     g.fillStyle = n.state === 'ready' ? (n.cordoned ? '#ffc44d' : '#7ff0b2') : '#ff6b57';
     g.beginPath(); g.arc(W / 2 - w / 2 - 18, 202, 19, 0, 7); g.fill();
@@ -66,7 +66,7 @@ export function createWords(gl) {
       return;
     }
     if (small && !quiet(n)) return far(n);
-    put(n.name, W / 2, 104, 112, NAME, CREAM);
+    put(n.short || n.name, W / 2, 104, 112, NAME, CREAM);
     if (quiet(n)) {
       // dark words on a light plate: nothing else here looks like this
       const mute = n.state === 'silent';
@@ -86,14 +86,14 @@ export function createWords(gl) {
       put(label, x, 358 + low, 58, TEXT, 'rgba(255,240,214,.8)', { weight: 650 });
     }
     traffic(n, 432 + 2 * low, 56);
-    if (card) put(card, W / 2, 504, 58, TEXT, /free/.test(card) ? DIM : '#8ff7d2', { weight: 750 });
+    if (card) put(card, W / 2, 504, 58, TEXT, n.gpus.some((g) => g.taken) ? '#8ff7d2' : DIM, { weight: 750 });
   }
 
   return {
     /** A texture with a machine's words; painted again only when they changed. */
     of(n, small = false) {
       const id = `${small ? 'far' : 'near'} ${n.name}`;
-      return keep(id, n.state ? [n.state, state(n), percent(n.cpu), percent(n.mem), speed(n.rx), speed(n.tx), gpu(n)].join('|') : n.lines.join('|'), c, () => paint(n, small)).tex;
+      return keep(id, n.state ? [n.short, n.state, state(n), percent(n.cpu), percent(n.mem), speed(n.rx), speed(n.tx), gpu(n)].join('|') : n.lines.join('|'), c, () => paint(n, small)).tex;
     },
     /** A pod's name, to lie on its wax: { tex, ratio } of its width to its height. */
     name(text, cool) {

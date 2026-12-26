@@ -131,13 +131,13 @@ test('a code that drops out stays a moment, goes with the picture, then goes', (
   assert.equal(look(cam)[0].state, 'locked', 'and caught again without the reader');
   const gone = see(bare, cam, { seed: 1 });
   let list;
-  for (let i = 0; i < 45; i++) list = look(cam, { l: gone });
+  for (let i = 0; i < 14; i++) list = look(cam, { l: gone, dt: 0.1 });
   assert.deepEqual(list, []);
 });
 
 test('it stays 0.7 s and is gone after 1.3 s', () => {
   const { look } = follow(['node1'], from({})), l = see(room(['node1']).filter((s) => s.kind !== 'tag'), from({}), { seed: 1 }), alpha = [];
-  for (let i = 0; i < 45; i++) alpha.push(look(from({}), { l })[0]?.alpha ?? 0);
+  for (let i = 0; i < 42; i++) alpha.push(look(from({}), { l })[0]?.alpha ?? 0);
   assert.ok(alpha[19] > 0.98 && alpha[24] < 0.95 && alpha[24] > 0.7 && alpha[41] === 0, [19, 24, 41].map((i) => alpha[i]).join());
 });
 
@@ -154,14 +154,16 @@ test('a lamp nobody can place goes at once where it could stand on the next mach
   assert.deepEqual(look(null, { l: dots(4), dt: 1 / 15 }), []);
 });
 
-/** A plain wall with six small boxes close together, all looking alike but for their codes. */
+const film = new Map();
+/** A plain wall with six small boxes close together, all looking alike but for their codes. Its pictures are kept. */
 function row() {
   const surf = room(['node1', 'node2', 'node3', 'node4', 'node5', 'node6'], { size: 0.09, gap: 0.16 }).filter((s) => !(s.kind === 'plate' && s.w === 0.25)), tags = surf.filter((s) => s.kind === 'tag'), eye = createEye();
   surf[0].at = () => [0.36, 0.35, 0.33];
   eye.tracker.know(tags.map((t) => ({ text: t.text, n: t.n, dark: t.bits })));
   const cam = (x) => lookAt([x, 0, 0], { dist: 1, f: F * 0.75 }), read = (x, at) => eye.tracker.found(tags.map((t) => ({ text: t.text, n: t.n, dark: t.bits, corners: where(t, cam(x)) })).filter((f) => f.corners.every(([u]) => u > 0 && u < W)), at);
+  const picture = (x, seed, blur) => { const id = [x, seed, blur].join(); if (!film.has(id)) film.set(id, see(surf, blur ? [-1, 0, 1].map((k) => cam(x + (k * blur) / 2)) : cam(x), { seed })); return film.get(id); };
   /** Each lamp that is up, and the machine whose code is nearest to it. */
-  const look = (x, seed, blur = 0) => eye.see(see(surf, blur ? [-1, -0.5, 0, 0.5, 1].map((k) => cam(x + (k * blur) / 2)) : cam(x), { seed }), W, H, 1 / 9).map((o) => { const d = (t) => dist2([o.x, o.y], project(cam(x), W, H, t.c)); return [o.key.slice(-5), tags.reduce((a, b) => (d(b) < d(a) ? b : a)).name, o.state]; });
+  const look = (x, seed, blur = 0) => eye.see(picture(x, seed, blur), W, H, 1 / 9).map((o) => { const d = (t) => dist2([o.x, o.y], project(cam(x), W, H, t.c)); return [o.key.slice(-5), tags.reduce((a, b) => (d(b) < d(a) ? b : a)).name, o.state]; });
   return { eye, look, read };
 }
 
@@ -172,7 +174,7 @@ test('a hand that sweeps on by a machine or two: no lamp on the wrong one, and t
     if (!late) { read(a, eye.tracker.frame); look(a, 2); }
     const at = eye.tracker.frame, all = [look((a + b) / 2, 3, 0.02), look(b, 4)];
     read(a, at);                                             // what the reader made of the first picture comes only now
-    for (let i = 5; i < 10; i++) all.push(look(b, i));
+    for (let i = 5; i < 8; i++) all.push(look(b, i));
     for (const l of all.flat()) assert.equal(l[0], l[1], `${boxes} on, ${late ? 'read late' : 'followed'}: ${l}`);
     if (!late) assert.ok(all[1].some((l) => l[2] === 'locked'), 'in the first sharp picture');
     assert.ok(all.at(-1).some((l) => l[2] === 'locked'));

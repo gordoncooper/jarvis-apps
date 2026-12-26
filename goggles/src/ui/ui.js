@@ -31,6 +31,8 @@ export function createUi(root, { sample, look, leave, pick }) {
   root.append(bar, tip, news, welcome, sheet, cover);
   bar.hidden = tip.hidden = true;
   sheet.addEventListener('keydown', (e) => e.key === 'Escape' && choose(null));
+  // on a phone, Back closes a card
+  window.addEventListener('popstate', () => { if (!sheet.hidden && !history.state?.card) choose(null); });
 
   const show = (m) => { mode = m; welcome.hidden = m !== 'welcome'; bar.hidden = tip.hidden = m !== 'on'; cover.hidden = m !== 'list'; document.body.dataset.mode = m; if (m !== 'on') choose(null); };
 
@@ -48,7 +50,8 @@ export function createUi(root, { sample, look, leave, pick }) {
   /** `c` is { node, key }: a pod, '…' for those drawn as one, or null for the machine. */
   function choose(c) {
     const was = !sheet.hidden;
-    if (c && !was) from = document.activeElement;
+    if (c && !was) { from = document.activeElement; if (!history.state?.card) history.pushState({ card: true }, ''); }
+    if (!c && was && history.state?.card) history.back();    // the card's own step back
     chosen = c;
     pick(c?.key ? c : null);
     tell();
@@ -144,7 +147,8 @@ export function createUi(root, { sample, look, leave, pick }) {
     node(name) { first = name; list(); go(); },
     data(m, error) {
       const once = !machines && m, old = Math.max(0, ...(m || []).map((n) => n.told));
-      const text = error && !m ? why(error) : error && m.some((n) => n.late) ? `No news from the cluster. ${why(error)}` : old > 420 ? `Ready, GPUs and the list of pods are from ${ago(old)} ago: cluster-read can’t renew them.` : '';
+      const late = Math.max(0, ...(m || []).map((n) => n.late));
+      const text = error && !m ? why(error) : late ? (error ? `No news from the cluster. ${why(error)}` : `cluster-read answers, but its last reading is from ${ago(late)} ago.`) : old > 420 ? `Ready, GPUs and the list of pods are from ${ago(old)} ago: cluster-read can’t renew them.` : '';
       machines = m;
       news.hidden = !text;
       if (news.textContent !== text) news.textContent = text;

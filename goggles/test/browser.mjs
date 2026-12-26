@@ -99,6 +99,21 @@ await way('leaving for the list turns the camera and the wake lock off, also whi
   await page.waitForTimeout(1200);
   assert.deepEqual(await page.evaluate(() => [document.body.dataset.mode, window.tracks.map((t) => t.readyState), window.locks.map((l) => l.on)]), ['list', ['ended', 'ended'], [false]]);
 });
+await way('Back closes a card and stays in Goggles', { url: '/?source=sample#node=node1' }, async ({ page, see }) => {
+  await see('All 8 pods');
+  const sheet = page.locator('.sheet'), at = page.url();
+  for (const close of [() => page.goBack(), () => page.keyboard.press('Escape'), () => page.goBack()]) {
+    await page.locator('.pod').nth(1).click();
+    assert.ok(await sheet.isVisible());
+    await close();
+    await page.waitForTimeout(300);
+    assert.deepEqual([await sheet.isVisible(), page.url(), await page.evaluate(() => history.state?.card ?? null)], [false, at, null]);
+  }
+});
+await way('readings from an hour ago are old at once', { url: '/#node=node1', api: (() => { const t = Date.now() / 1000 - 4320; return (name) => ({ cluster: () => ({ items: sampleItems() }), stats: () => sampleStats(0, t), 'stats/history': () => ({ samples: [sampleStats(-15, t)] }) })[name]?.() ?? 404; })() }, async ({ see }) => {
+  await see('No reading for 72 min', 5000);
+  await see('cluster-read answers, but its last reading is from 72 min ago', 5000);
+});
 await way('behind another page for a minute, it lets go of the camera, and has it again when it comes back', { init: FAKE }, async ({ page }) => {
   await page.waitForFunction(() => document.body.dataset.mode === 'on');
   await page.clock.install();
