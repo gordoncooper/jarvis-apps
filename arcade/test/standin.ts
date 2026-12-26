@@ -9,8 +9,9 @@ const dir = join(import.meta.dir, "games"),
   say = (f: string) => readFileSync(join(dir, `${f}.js`), "utf8"),
   wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** What a trick may do to one call: answer with an error status, stop in the middle, say so in the stream, or say something else. */
-type Trick = number | "cut" | "error" | { text: string; end?: string };
+/** What a trick may do to one call: answer with an error status, stop in the middle, say so in the stream, keep the line open
+ *  for good with nothing but comments, or say something else. */
+type Trick = number | "cut" | "error" | "hum" | { text: string; end?: string };
 
 export function standIn(
   port = 0,
@@ -86,7 +87,7 @@ export function standIn(
             chunk = (delta: object, end: string | null = null) =>
               put(`data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: end }] })}\n\n`);
           try {
-            for (let t = 0; t < hold; t += 500) {
+            for (let t = 0; t < hold || (trick === "hum" && !req.signal.aborted); t += 500) {
               put(": still here\n\n");
               await wait(500);
             }

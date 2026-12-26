@@ -16,7 +16,6 @@ let shots = 5
 let pulls = 0             // how many on this hole: 1 is a hole in one
 let holes = 0, widest = 0 // how many holes are done, and the widest turn so far in degrees
 let ghost = []            // the last flight stays on the screen, to learn from
-let grip = W / 2          // camera.x when the press began: the world may slide on under a held finger
 let old = null, course = null, next = null
 while (!next) next = makeCourse(1, 0)
 arrive()
@@ -86,7 +85,7 @@ function tee() {
 
 const canPull = () => shots > 0 && (mode === 'aim' || mode === 'fly')
 function aim() {
-  const dx = input.fromX - input.x + camera.x - grip, dy = input.fromY - input.y
+  const dx = input.fromX - input.x, dy = input.fromY - input.y
   const size = Math.max(1, Math.hypot(dx, dy)), k = POWER * Math.min(1, LONGEST / size)
   return { vx: dx * k, vy: dy * k, power: Math.min(1, size / LONGEST) }
 }
@@ -137,7 +136,7 @@ function fly(dt) {
 
 function update(dt) {
   if (!next) next = makeCourse(holes + 2, course.left + W) // one try a frame, so the game never stutters
-  if (input.tap) { grip = camera.x; sfx(mode === 'fly' ? 'whoosh' : 'click', 0.6) }
+  if (input.tap) sfx(mode === 'fly' ? 'whoosh' : 'click', 0.6)
   if (input.release && canPull() && aim().power > 0.15) shoot() // a shorter pull is a change of mind
   if (mode === 'fly' || mode === 'saved') fly(dt)
   if (mode === 'aim') comet.ice -= dt / ramp(16, 6, 120) // it melts on the tee, so nobody can wait for ever

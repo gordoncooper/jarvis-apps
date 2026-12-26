@@ -5,19 +5,21 @@ import { html, raw } from './dom.js';
 
 const known = () => [...new Set([me.name, ...state.names].filter(Boolean))].slice(0, 7);
 
-/** ok: a button of its own, for where the name is all that's asked. */
-export function askName(question, { chosen = me.name, ok = true } = {}) {
+/**
+ * On an order (`now` false) a name is one of the things chosen before the form is sent. After a go it's all that's asked, so
+ * each name is a button that settles it: an arrow key goes past the others without signing for them.
+ */
+export function askName(question, { chosen = me.name, now = true } = {}) {
   const all = known(),
     only = !all.length;
+  const plate = (n, words) =>
+    now
+      ? html`<button type="button" name="who" value="${n}"><span>${words}</span></button>`
+      : html`<label><input type="radio" name="who" value="${n}" ${n && n === chosen && raw(' checked')} /><span>${words}</span></label>`;
+  const skip = now && html`<button type="button" class="link skip">Not now</button>`;
   return html`<fieldset class="who">
     <legend>${question}</legend>
-    ${
-      !only &&
-      html`<div class="plates">
-        ${all.map((n) => html`<label><input type="radio" name="who" value="${n}" ${n === chosen && raw(' checked')} /><span>${n}</span></label>`)}
-        <label><input type="radio" name="who" value="" class="someone" /><span>Someone new</span></label>
-      </div>`
-    }
+    ${!only && html`<div class="plates">${all.map((n) => plate(n, n))}${plate('', 'Someone new')}${skip}</div>`}
     <div class="new-name" ${only ? '' : raw(' hidden')}>
       <input
         name="newname"
@@ -27,27 +29,32 @@ export function askName(question, { chosen = me.name, ok = true } = {}) {
         enterkeyhint="done"
         placeholder="Your name"
         aria-label="Your name"
-      />${ok && html`<button class="btn ply" type="submit">OK</button>`}
+      />${now && html`<button class="btn ply" type="submit">OK</button>`}${only && skip}
     </div>
   </fieldset>`;
 }
-/** Calls done(name) as soon as there is one; with now: false it only opens the box for a new name. */
-export function hearName(form, done, { now = true } = {}) {
-  const box = form.querySelector('.new-name'),
-    field = form.newname;
-  form.addEventListener('change', (e) => {
-    if (e.target.name !== 'who') return;
-    const fresh = !e.target.value;
-    box.hidden = !fresh;
-    if (fresh) field.focus();
-    else if (now) done(e.target.value);
-  });
-  if (now)
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const n = field.value.trim();
-      if (n) done(n);
-      else field.focus();
-    });
+const openNew = (form, fresh) => {
+  form.querySelector('.new-name').hidden = !fresh;
+  if (fresh) form.newname.focus();
+};
+/** On an order: open the box for a new name when that's what is chosen. */
+export function hearNew(form) {
+  form.onchange = (e) => {
+    if (e.target.name === 'who') openNew(form, !e.target.value);
+  };
+}
+/** After a go: calls done(name) once there is one, or skip(). */
+export function hearName(form, done, skip) {
+  form.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (b?.name === 'who') b.value ? done(b.value) : openNew(form, true);
+    else if (b?.classList.contains('skip')) skip();
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const n = form.newname.value.trim();
+    if (n) done(n);
+    else form.newname.focus();
+  };
 }
 export const nameIn = (form) => (form.querySelector('[name=who]:checked')?.value || form.newname?.value || '').trim();

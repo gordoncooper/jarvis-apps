@@ -18,7 +18,11 @@ class Doc {
 }
 type Kit = Record<string, any>;
 /** A window with the kit in it and `game` running, one 60th of a second at a time. */
-function boot(game: (k: Kit) => { update?: (dt: number) => void } = () => ({}), settings: object = {}) {
+function boot(
+  game: (k: Kit) => { update?: (dt: number) => void } = () => ({}),
+  settings: object = {},
+  [innerWidth, innerHeight] = [360, 640],
+) {
   let frame: ((now: number) => void) | null = null,
     now = 0,
     words: Kit = {},
@@ -35,8 +39,9 @@ function boot(game: (k: Kit) => { update?: (dt: number) => void } = () => ({}), 
     navigator: {},
     MessageChannel,
     crypto,
-    innerWidth: 360,
-    innerHeight: 640,
+    innerWidth,
+    innerHeight,
+    focus() {},
     devicePixelRatio: 1,
     addEventListener: hear,
   };
@@ -213,6 +218,24 @@ describe("time", () => {
     a.run(0.2);
     expect(taps.filter(Boolean).length).toBe(1);
   });
+  test("a hold from the title card goes on into a game of one button, and is neither a tap nor a release", () => {
+    const seen: string[] = [],
+      a = boot((k) => ({ update: () => void seen.push(["tap", "hold", "release"].filter((w) => k.input[w]).join()) }), { controls: "tap" });
+    a.fire("keydown", { code: "KeyP" }); // pause, and carry on with a press that stays down
+    a.fire("keydown", { code: "Space" });
+    seen.length = 0;
+    a.run(0.1);
+    expect([...new Set(seen)]).toEqual(["hold"]);
+    a.fire("keyup", { code: "Space" });
+    seen.length = 0;
+    a.run(0.1);
+    expect([...new Set(seen)]).toEqual([""]);
+    a.fire("keydown", { code: "Space" });
+    a.run(0.05);
+    a.fire("keyup", { code: "Space" });
+    a.run(0.05);
+    expect([...new Set(seen)]).toEqual(["", "tap,hold", "hold", "release"]);
+  });
   test("points are counted, and the end is told once, with the score", () => {
     const a = boot((k) => ({
       update: () => {
@@ -233,4 +256,39 @@ describe("time", () => {
     a.run(1);
     expect(a.said.filter((m) => m.t === "broke")).toMatchObject([{ message: "TypeError: goat is not a goat" }]);
   });
+});
+
+test("a pull is the finger's own, on the board, beside it or across its edge", () => {
+  // A wide game on an upright phone: a strip of 390 by 219 with empty space above and below.
+  const pull = (from: number[], to: number[], camera = 0) => {
+    let got = [0, 0],
+      released = 0;
+    const a = boot(
+      (k) => ({
+        update: () => {
+          if (k.input.hold) k.camera.x += camera;
+          got = [k.input.fromX - k.input.x, k.input.fromY - k.input.y].map(Math.round);
+          if (k.input.release) released++;
+        },
+      }),
+      { controls: "drag", view: "wide" },
+      [390, 844],
+    );
+    const at = ([clientX, clientY]: number[]) => ({ pointerId: 1, pointerType: "touch", clientX, clientY });
+    a.fire("pointerdown", at(from));
+    a.run(0.05);
+    a.fire("pointermove", at(to));
+    a.run(0.05);
+    a.fire("pointerup", at(to));
+    a.run(1 / 60);
+    expect(released).toBe(1);
+    return got;
+  };
+  const scale = 640 / 390,
+    real = (x: number, y: number) => [Math.round(x * scale), Math.round(y * scale)];
+  expect(pull([260, 340], [170, 400])).toEqual(real(90, -60));
+  expect(pull([260, 600], [170, 660])).toEqual(real(90, -60)); // all of it below the strip, where a thumb rests
+  expect(pull([260, 600], [170, 540])).toEqual(real(90, 60));
+  expect(pull([20, 340], [-40, 700])).toEqual(real(60, -360));
+  expect(pull([260, 340], [170, 400], 5)).toEqual(real(90, -60)); // and a world that slides on under it changes nothing
 });

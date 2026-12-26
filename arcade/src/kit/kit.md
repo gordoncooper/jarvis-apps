@@ -27,7 +27,7 @@ The whole file runs again from the top for every new play, so never write restar
 - 'tap': one button. `input.tap` is true on the frame of a press, `input.hold` while it's held, `input.release` when it ends.
 - 'steer': left and right. `input.dx` runs from -1 to 1.
 - 'stick': every direction. `input.dx` and `input.dy`, from -1 to 1. Add `button: 'Jump'` to game() for one button, read as `input.tap` and `input.hold`.
-- 'drag': a finger or mouse. `input.x`, `input.y`, `input.hold`, `input.tap`, `input.release`; `input.fromX`, `input.fromY` is where the press began, for pull-and-let-go aiming.
+- 'drag': a finger or mouse. `input.x`, `input.y`, `input.hold`, `input.tap`, `input.release`; `input.fromX`, `input.fromY` is where the press began. For pull-and-let-go aiming the pull is fromX - x and fromY - y.
 - 'point': tapping things. When `input.tap`, look at `input.x`, `input.y`.
 - 'swipe': `input.swipe` is 'left', 'right', 'up' or 'down' on the frame of a swipe or an arrow key, otherwise ''. A tap without a swipe sets `input.tap`.
 

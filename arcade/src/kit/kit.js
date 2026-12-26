@@ -11,16 +11,19 @@ K.main = (meta, factory, lock) => {
     TAU = Math.PI * 2;
   const raf = win.requestAnimationFrame.bind(win),
     clockNow = win.performance.now.bind(win.performance);
+  // Bound here, before any game runs. A game may replace what every function and list inherits, `call` too, and would be
+  // handed whatever the kit passes through it: so nothing of the page may go that way later on.
+  const make = Document.prototype.createElement.bind(doc);
   const makeCanvas = (w, h) => {
-    const c = make.call(doc, 'canvas');
+    const c = make('canvas');
     c.width = Math.max(1, w);
     c.height = Math.max(1, h);
     return c;
   };
-  const make = Document.prototype.createElement,
-    bitmap = win.createImageBitmap?.bind(win);
+  const bitmap = win.createImageBitmap?.bind(win);
   const pads = win.navigator.getGamepads?.bind(win.navigator),
     vibrate = win.navigator.vibrate?.bind(win.navigator),
+    takeKeys = win.focus.bind(win),
     touchy = win.matchMedia?.('(pointer: coarse)').matches ?? false;
   const Channel = win.MessageChannel,
     unique = win.crypto.getRandomValues(new Uint32Array(1))[0];
@@ -847,6 +850,7 @@ K.main = (meta, factory, lock) => {
     stick = { id: null, x: 0, y: 0, dx: 0, dy: 0 },
     holds = new Set(); // every finger, key and button now pressing, so none can be left behind
   let tapped = false,
+    carried = false, // the press that started the play is still down
     flick = '',
     buzz = 0,
     usesTouch = touchy,
@@ -884,12 +888,20 @@ K.main = (meta, factory, lock) => {
     holds.add(who);
     tapped = true;
   };
+  // Holding on from the title card counts as holding, in a game of one button. It's no tap, and letting go is no release.
+  const carry = (who) => {
+    act();
+    if (state !== 'play' || scheme() !== 'tap') return;
+    holds.add(who);
+    carried = true;
+  };
   on('pointerdown', (e) => {
-    e.preventDefault();
+    e.preventDefault(); // which also stops the press from bringing the keyboard here
+    takeKeys();
     usesTouch = e.pointerType !== 'mouse';
     cursor = 0;
     sound.wake();
-    if (state !== 'play') return act();
+    if (state !== 'play') return carry(e.pointerId);
     const [x, y] = toView(e.clientX, e.clientY),
       c = scheme();
     if (c === 'stick' && usesTouch) {
@@ -960,7 +972,7 @@ K.main = (meta, factory, lock) => {
     }
     if (again || keys.has(code)) return;
     sound.wake();
-    if (state !== 'play') return k === 'a' && act();
+    if (state !== 'play') return k === 'a' && carry(code);
     keys.add(code);
     usesTouch = false;
     cursor = 1;
@@ -978,7 +990,7 @@ K.main = (meta, factory, lock) => {
     ptr.down = false;
     ptr.id = stick.id = null;
     stick.dx = stick.dy = 0;
-    tapped = false;
+    tapped = carried = false;
     flick = '';
   };
   on('blur', () => {
@@ -1080,8 +1092,14 @@ K.main = (meta, factory, lock) => {
     [raw.x, raw.y] = world(ptr.x, ptr.y);
     raw.tap = tapped;
     raw.hold = holds.size > 0 || tapped;
-    if (tapped) [raw.fromX, raw.fromY] = ptr.down ? world(ptr.sx, ptr.sy) : [raw.x, raw.y];
-    raw.release = was && !raw.hold;
+    raw.release = was && !raw.hold && !carried;
+    if (!raw.hold || tapped) carried = false;
+    if (tapped && !ptr.down) [ptr.sx, ptr.sy] = [ptr.x, ptr.y]; // a key presses where the cursor is
+    if (raw.hold || raw.release) {
+      // The finger may be beside the board, where x and y stop at its edge. The pull from start to finger is always the true one.
+      raw.fromX = raw.x - (ptr.x - ptr.sx) / (camera.zoom || 1);
+      raw.fromY = raw.y - (ptr.y - ptr.sy) / (camera.zoom || 1);
+    }
     raw.swipe = flick;
     tapped = false;
     flick = '';

@@ -128,6 +128,8 @@ function words(job, { quiet, lines, falling }) {
       'Biscuit is out',
       'The computer that writes the games is not answering. Your place is kept, and he starts by himself when it is back.',
     ];
+  if (job.note === 'dropped')
+    return ['He was cut off', 'The computer that writes the games hung up on him. Your place is kept, and he tries again in a moment.'];
   const hush = quiet && 'Biscuit has gone quiet. He does that when he thinks hard.';
   switch (job.state) {
     case 'queued':
@@ -379,7 +381,7 @@ export const build = {
 
     /* ---------- one stage at a time ---------- */
     const poseNow = () => {
-      if (job.note === 'away') return 'away';
+      if (job.note) return 'away';
       if (falling) return 'oops';
       if (isQuiet(job)) return 'sip';
       return (
@@ -397,7 +399,7 @@ export const build = {
       el.dataset.phase = phase;
       floor.pose(poseNow());
       if (text && job.state !== 'queued') wrote = true; // once out, the plank and the pegs stay out
-      el.toggleAttribute('data-rest', job.note === 'away' || (quiet && !wrote));
+      el.toggleAttribute('data-rest', !!job.note || (quiet && !wrote));
       el.toggleAttribute('data-text', wrote);
     }
     function tick() {

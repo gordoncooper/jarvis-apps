@@ -198,6 +198,36 @@ test("a damaged file is put aside, and the newest sound copy takes its place", (
   expect(readdirSync(dir).some((f) => f.startsWith("arcade.db.torn-"))).toBe(true);
 });
 
+for (const [how, lose] of [
+  ["missing", (f: string) => rmSync(f)],
+  ["empty", (f: string) => writeFileSync(f, "")],
+  ["a database with nothing in it", (f: string) => (rmSync(f), new Database(f, { create: true }).exec("CREATE TABLE x(y)"))],
+] as const)
+  test(`a file that is ${how} goes back to the newest copy that has something in it`, () => {
+    const dir = fresh(),
+      s = at(dir);
+    add(s, "g");
+    s.addScore("g", "Mia", 7, "d");
+    s.copy();
+    s.close();
+    Bun.sleepSync(3);
+    writeFileSync(join(dir, "copies", `arcade-${Date.now()}.db`), ""); // newer, and worth nothing
+    Bun.sleepSync(3);
+    lose(join(dir, "arcade.db"));
+    const quiet = spyOn(console, "error").mockImplementation(() => {}),
+      again = at(dir);
+    expect(quiet).toHaveBeenCalled(); // and says so in the log
+    quiet.mockRestore();
+    expect(again.board("g").map((r) => r.name)).toEqual(["Mia"]);
+  });
+
+test("the very first start is no accident, and says nothing", () => {
+  const quiet = spyOn(console, "error").mockImplementation(() => {});
+  expect(at(fresh()).healed).toBeNull();
+  expect(quiet).not.toHaveBeenCalled();
+  quiet.mockRestore();
+});
+
 test("a copy that can't be made stops nothing else", () => {
   const dir = fresh();
   mkdirSync(join(dir, "copies", "unfinished", "in the way"), { recursive: true }); // as a full disk would be

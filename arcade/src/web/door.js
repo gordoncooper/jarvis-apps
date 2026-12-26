@@ -35,15 +35,19 @@ export function jamb(el, signal) {
     const key = JSON.stringify([rows, H, unit]);
     if (key === drawn) return;
     drawn = key;
-    if (!rows.length) return put(room, html`<li class="none">No marks yet.<br>The first is yours.</li>`);
+    if (!rows.length) return put(room, html`<li class="none">No marks yet.<br />The first is yours.</li>`);
     const list = few(rows, Math.max(3, Math.floor(H / unit) + 1)),
       y = heights(list, H, unit),
       me = list.findIndex((r) => r.me),
       above = me - 1;
     put(
       room,
-      html`${list.map((r, i) => html`<li class="${r.me ? 'me' : ''}${i === above && me > 0 ? ' next' :
-        ''}" style="top:${y[i].toFixed(0)}px"><span>${r.name || 'you'}</span> <b>${number(r.score)}</b></li>`)}
+      html`${list.map(
+        (r, i) =>
+          html`<li class="${r.me ? 'me' : ''}${i === above && me > 0 ? ' next' : ''}" style="top:${y[i].toFixed(0)}px">
+            <span>${r.name || 'you'}</span> <b>${number(r.score)}</b>
+          </li>`,
+      )}
       ${me > 0 && html`<li class="to-go" aria-hidden="true" style="top:${y[above].toFixed(0)}px;height:${(y[me] - y[above]).toFixed(0)}px"></li>`}`,
     );
   };
@@ -57,10 +61,10 @@ export function jamb(el, signal) {
   };
 }
 
-/** This go among everyone's best. My own better score, if I have one, stays on the frame under my name. */
+/** This go among everyone's best. My own better score, if I have one, stays on the frame under my name. A tie goes to whoever was first. */
 export function withMe(board, score, name) {
   const others = board.filter((s) => !(s.name === name && s.score <= score)).map((s) => ({ name: s.name, score: s.score }));
-  return [...others, { name, score, me: true }].sort((a, b) => b.score - a.score || Number(!!b.me) - Number(!!a.me));
+  return [...others, { name, score, me: true }].sort((a, b) => b.score - a.score || Number(!!a.me) - Number(!!b.me));
 }
 export function chase(rows, name) {
   const at = rows.findIndex((r) => r.me),

@@ -115,8 +115,11 @@ export function cabinet(spec, { level = 'full', bench = false, patches = 0, wet 
       `M${lo[0] - 5} ${lo[1] + 2}L${w * 0.34} ${hi[1] - 6}H${w * 0.66}L${w + 12} ${lo[1] + 2}Z`,
       `M${lo[0] - 5} ${lo[1]}V${lo[1] - h * 0.3}H${w + 20}V${lo[1] - h * 0.16}H${lo[0] - 5}`,
     ][Math.floor(r() * 4)];
-    return `<clipPath id="${id}b"><path d="${bandPath(b)}"/></clipPath><path clip-path="url(#${id}b)" fill="${mix(coat.front, coat.side,
-      0.5)}" d="${d}"/>`;
+    return `<clipPath id="${id}b"><path d="${bandPath(b)}"/></clipPath><path clip-path="url(#${id}b)" fill="${mix(
+      coat.front,
+      coat.side,
+      0.5,
+    )}" d="${d}"/>`;
   };
   const timber = (b) =>
     bench ? `<g class="raw raw-${striped(b) ? 'head' : b.role}"><path d="${bandPath(b)}" fill="${bare[b.role] ?? PLY.light}"/></g>` : '';
@@ -198,23 +201,25 @@ export function cabinet(spec, { level = 'full', bench = false, patches = 0, wet 
       pw = table ? w * 0.62 : Math.min(w * 0.78, 78),
       t = spec.top,
       thin = ph < 18;
-    const words = (y, size, fill, what) =>
-      `<text y="${(y * ph).toFixed(1)}" font-family="Chicle" font-size="${(size * ph).toFixed(1)}" ` +
-      `text-anchor="middle" fill="${fill}">${what}</text>`;
-    const name = t && [...t.name].length > 8 ? 0.3 : 0.38;
+    // About how wide it comes out, in font sizes: a long name is written smaller, and never over the edge.
+    const wide = (text) => [...text].reduce((n, c) => n + (c > '\u2e7f' ? 1 : /[MWmw@%]/.test(c) ? 0.7 : 0.45), 0);
+    const words = (y, size, fill, text, more = '', moreText = '') =>
+      `<text y="${(y * ph).toFixed(1)}" font-family="Chicle" font-size="${Math.min(size * ph, (pw - 8) / wide(text + moreText)).toFixed(1)}" ` +
+      `text-anchor="middle" fill="${fill}">${esc(text)}${more}</text>`;
     const said = !t
       ? thin
         ? words(0.2, 0.62, '#B5291B', 'no scores yet')
         : words(-0.06, 0.34, '#26203A', 'no scores yet') + words(0.33, 0.36, '#B5291B', 'be the first')
       : thin
-        ? words(0.22, [...t.name].length > 8 ? 0.52 : 0.66, '#B5291B', `${esc(t.name)} <tspan fill="#26203A">${number(t.score)}</tspan>`)
-        : words(-0.08, name, '#B5291B', `Top: ${esc(t.name)}`) + words(0.35, 0.46, '#26203A', number(t.score));
+        ? words(0.22, 0.66, '#B5291B', `${t.name} `, `<tspan fill="#26203A">${number(t.score)}</tspan>`, number(t.score))
+        : words(-0.08, 0.38, '#B5291B', `Top: ${t.name}`) + words(0.35, 0.46, '#26203A', number(t.score));
     return (
       `<g class="plate" transform="translate(${cx} ${cy})">` +
       `<rect x="${-pw / 2 + 1.4}" y="${-ph / 2 + 1.6}" width="${pw}" height="${ph}" rx="4" fill="${pal.ink}" opacity=".35"/>` +
       `<rect x="${-pw / 2}" y="${-ph / 2}" width="${pw}" height="${ph}" rx="4" fill="#FFF6E3"/>` +
-      `<rect x="${-pw / 2 + 1.6}" y="${-ph / 2 + 1.6}" width="${pw - 3.2}" height="${ph -
-      3.2}" rx="2.6" fill="none" stroke="#26203A" stroke-width=".9"/>${said}</g>`
+      `<rect x="${-pw / 2 + 1.6}" y="${-ph / 2 + 1.6}" width="${pw - 3.2}" height="${
+        ph - 3.2
+      }" rx="2.6" fill="none" stroke="#26203A" stroke-width=".9"/>${said}</g>`
     );
   };
   const kickPlate = () => {
@@ -226,14 +231,17 @@ export function cabinet(spec, { level = 'full', bench = false, patches = 0, wet 
       painted = spec.plate?.length;
     const aw = Math.min(kw, kh * 4.9); // painted on a board of 100 by 21; a wider one leaves wood at the ends
     const art = painted
-      ? `<g transform="translate(${(kw -
-        aw) / 2} 0)" fill="none" stroke-width="${(kh * 0.1).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round">${strokes(spec.plate, aw,
-          kh)}</g>`
+      ? `<g transform="translate(${
+          (kw - aw) / 2
+        } 0)" fill="none" stroke-width="${(kh * 0.1).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round">${strokes(
+          spec.plate,
+          aw,
+          kh,
+        )}</g>`
       : `<g transform="translate(${kw / 2} ${kh / 2})">${lettering(spec.by ?? '', kw * 0.7, kh * 0.72, { fill: '#26203A', hand: 'bounce' })}</g>`;
     return (
       `<g class="k-kick" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})"><rect x="1" y="1.4"
-      width="${kw}" height="${kh}" fill="${pal.ink}" opacity=".4"/>` +
-      `<rect width="${kw}" height="${kh}" fill="${PLY.light}"/>${art}</g>`
+      width="${kw}" height="${kh}" fill="${pal.ink}" opacity=".4"/>` + `<rect width="${kw}" height="${kh}" fill="${PLY.light}"/>${art}</g>`
     );
   };
 
@@ -263,8 +271,9 @@ export function cabinet(spec, { level = 'full', bench = false, patches = 0, wet 
     `<g class="k-board" transform="translate(${sx.toFixed(1)} ${sy.toFixed(1)})"><path
     d="${board}" transform="translate(4 -1.8)" fill="${PLY.edge}"/>` +
     `<path d="${board}" transform="translate(2 -.9)" fill="${PLY.dark}"/>${bench ? `<path d="${board}" fill="${PLY.light}"/>` : ''}` +
-    `<g class="paint paint-board"><path d="${board}" fill="${coat.trim}"/><path d="${board}" transform="scale(${1 - 5 / sw} ${1 -
-    5 / sh})" fill="${coat.board}"/></g>` +
+    `<g class="paint paint-board"><path d="${board}" fill="${coat.trim}"/><path d="${board}" transform="scale(${1 - 5 / sw} ${
+      1 - 5 / sh
+    })" fill="${coat.board}"/></g>` +
     `<g transform="translate(0 ${dip})">${letters}</g></g>`;
 
   /* ---------- a plywood figure of the hero on top, clear of the sign ---------- */
@@ -274,8 +283,13 @@ export function cabinet(spec, { level = 'full', bench = false, patches = 0, wet 
     turn = r() < 0.3 ? -1 : 1;
   const topper =
     cast[0] && !toy && !body.posts && !body.awning
-      ? `<g class="k-topper" transform="translate(${figX.toFixed(1)} ${figY.toFixed(1)}) scale(${0.52 * turn} .52)"><g>${figure(cast[0], pal, {
-        cutout: true })}</g></g>`
+      ? `<g class="k-topper" transform="translate(${figX.toFixed(1)} ${figY.toFixed(1)}) scale(${0.52 * turn} .52)"><g>${figure(
+          cast[0],
+          pal,
+          {
+            cutout: true,
+          },
+        )}</g></g>`
       : '';
   const aerial = body.aerial
     ? `<path d="M${pt(P(w * 0.5, H, 30))}l-26 -34M${pt(P(w * 0.5, H, 30))}l22 -38" stroke="${pal.ink}" stroke-width="2.6" stroke-linecap="round"/>`
@@ -289,8 +303,9 @@ export function cabinet(spec, { level = 'full', bench = false, patches = 0, wet 
     : `<g class="k-lamps">${[16, w - 16]
         .map((x) => {
           const [X, Y] = P(x, 43, -28);
-          return `<circle cx="${X}" cy="${Y}" r="9.5" fill="${pal.ink}"/><circle cx="${X}" cy="${Y}" r="7.5" fill="${pal.gold}"/><circle cx="${X -
-            2}" cy="${Y - 2}" r="3" fill="${pal.paper}"/>`;
+          return `<circle cx="${X}" cy="${Y}" r="9.5" fill="${pal.ink}"/><circle cx="${X}" cy="${Y}" r="7.5" fill="${pal.gold}"/><circle cx="${
+            X - 2
+          }" cy="${Y - 2}" r="3" fill="${pal.paper}"/>`;
         })
         .join('')}</g>`;
   const handle = !body.handle

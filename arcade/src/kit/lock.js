@@ -57,6 +57,10 @@ const LOCK = () => {
           drop(I, k);
         } catch {}
   }
+  // The one thing in the sound engine that loads an address.
+  try {
+    drop(window.BaseAudioContext.prototype, 'audioWorklet');
+  } catch {}
   // Interfaces the kit still uses keep working, but stop leading anywhere.
   for (const name of names(window)) {
     if (keep.has(name) || !spare.test(name)) continue;

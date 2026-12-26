@@ -11,9 +11,19 @@ export type Ask = {
   schema?: object;
   hear?: (h: Heard) => void;
   signal?: AbortSignal;
+  /** How long the whole answer may take, in ms. */ within?: number;
 };
 export type Answer = { text: string; cut: boolean };
-export class Away extends Error {} // nobody there, or still loading: worth asking again later
+/** No answer, and worth asking again: nobody is there or it's still loading, or (`dropped`) the server took the question and let go of it. */
+export class Away extends Error {
+  constructor(
+    message: string,
+    readonly dropped = true,
+  ) {
+    super(message);
+  }
+}
+export class Late extends Error {} // it had all the time it was given
 
 const MOST = 200_000, // characters: more than ten games
   NOT_CHAT = /transcribe|speak|picture|whisper|parakeet|kokoro|piper|tts|embed|rerank|bge-|stable-?diffusion|\bsd[x-]|flux|vae|clip/i;
@@ -63,7 +73,7 @@ export function openModel(base: string, changed: () => void = () => {}, silence 
     const model = await look();
     if (!model) {
       asked = 0;
-      throw new Away("no model answers");
+      throw new Away("no model answers", false);
     }
     const body = (plain: boolean) =>
       JSON.stringify({
@@ -84,6 +94,7 @@ export function openModel(base: string, changed: () => void = () => {}, silence 
     const watch = setInterval(() => {
       if (Date.now() - last > silence) stop.abort(new Away("the model went silent"));
     }, silence / 100);
+    const bell = a.within && setTimeout(() => stop.abort(new Late("the answer took too long")), a.within);
     const signal = a.signal ? AbortSignal.any([a.signal, stop.signal]) : stop.signal;
     // Bun drops a quiet request after five minutes unless told not to.
     const send = (plain: boolean) =>
@@ -103,13 +114,13 @@ export function openModel(base: string, changed: () => void = () => {}, silence 
         if (a.signal?.aborted) throw e;
         asked = 0;
         name = null;
-        throw new Away(String((e as Error).message));
+        throw new Away(String((e as Error).message), (e as any).code !== "ECONNREFUSED");
       }
       if (!r.ok) {
         const why = (await r.text()).slice(0, 300);
         if (r.status >= 500 || r.status === 429 || r.status === 404) {
           asked = 0;
-          throw new Away(`the model answered ${r.status}: ${why}`);
+          throw new Away(`the model answered ${r.status}: ${why}`, r.status !== 503 && r.status !== 429); // those two say "not now"
         }
         throw new Error(`the model refused (${r.status}): ${why}`);
       }
@@ -167,6 +178,7 @@ export function openModel(base: string, changed: () => void = () => {}, silence 
       throw new Away(String((e as Error).message));
     } finally {
       clearInterval(watch);
+      if (bell) clearTimeout(bell);
     }
   };
   return {

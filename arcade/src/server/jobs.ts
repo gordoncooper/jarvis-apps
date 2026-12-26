@@ -3,15 +3,17 @@
 // model, up to three times. A restart picks every unfinished job up again.
 import { inspect, type Problem } from "./inspect.ts";
 import { kit } from "./kit.ts";
-import { Away, type Heard, type Model } from "./model.ts";
+import { Away, Late, type Heard, type Model } from "./model.ts";
 import { applyEdits, askChangedPlan, askGame, askMend, askPlan, PLAN, readPlan, starts, weigh, type Plan } from "./prompt.ts";
 import type { Job, Reel, Store, Stroke } from "./store.ts";
 
 export const MENDS = 3;
-/** How often one build may be let down by a model that is there before the next in line gets its turn. */
-const FALLS = 5;
+/** How often in a row the model server may take one order and let go of it. Its words may be what brings the server down, for
+ *  every other app too, so after that it's given up. */
+const FALLS = 3;
 const LEASE = 30_000,
-  FIRST_CALL = 12_000;
+  FIRST_CALL = 12_000,
+  WHOLE = 3 * 3_600_000; // of the model's time for one order, first word to last mend
 /** The part of a device's id that others may see. The rest is what lets it stop its own builds. */
 export const openly = (device: string) => device.slice(0, 8);
 export const live = (j: Job) => !["ready", "failed", "stopped"].includes(j.state);
@@ -22,15 +24,14 @@ export const newId = (n = 6) =>
 export type Told = (event: string, data: unknown) => void;
 export type Report = { lease: string; ok: boolean; problems: Problem[]; reel?: (Reel & { picture: Uint8Array }) | null };
 
-export function openJobs(store: Store, model: Model, tell: Told, waits = { away: 15_000, first: FIRST_CALL, lease: LEASE }) {
+export function openJobs(store: Store, model: Model, tell: Told, waits = { away: 15_000, first: FIRST_CALL, lease: LEASE, whole: WHOLE }) {
   const jobs = new Map(store.jobs().map((j) => [j.id, j]));
   for (const j of jobs.values())
     if (["thinking", "writing"].includes(j.state)) {
       j.state = j.code ? "mending" : "queued";
-      j.note = null;
       store.saveJob(j);
     }
-  /** What only matters while it happens: the text so far, who is trying it, when the model last spoke. */
+  /** What only matters while it happens: the text so far, who is trying it, when the model last spoke, when a dropped one may go again. */
   type Now = {
     text: string;
     heard: number;
@@ -38,16 +39,17 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     lease: string | null;
     leased: number;
     lost: number;
-    fell: number;
+    rest: number;
     stop: AbortController | null;
   };
   const now = new Map<string, Now>(),
     at = (id: string) => {
       let n = now.get(id);
-      if (!n) now.set(id, (n = { text: "", heard: 0, reading: null, lease: null, leased: 0, lost: 0, fell: 0, stop: null }));
+      if (!n) now.set(id, (n = { text: "", heard: 0, reading: null, lease: null, leased: 0, lost: 0, rest: 0, stop: null }));
       return n;
     };
   let closed = false,
+    away = false, // nobody can be asked: every order waits for the same thing
     stamp = 0; // counts up with every telling, so a page can drop news that arrives late
 
   const line = () =>
@@ -78,7 +80,7 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
       trouble: j.trouble,
       game: j.game,
       plate: j.plate,
-      note: j.note,
+      note: !needsModel(j) ? null : away ? "away" : n.rest > Date.now() ? "dropped" : null,
       stamp: (stamp = Math.max(stamp + 1, Date.now())),
       place: i,
       line: i ? line().length : 0,
@@ -92,6 +94,11 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     store.saveJob(j);
     tell("job", show(j));
   };
+  const out = (is: boolean) => {
+    if (away === is) return;
+    away = is;
+    for (const o of line()) tell("job", show(o));
+  };
   // The words are passed on in small bundles, a few a second, and always before the news that they're finished.
   let owed = new Map<string, string>();
   const flush = () => {
@@ -102,7 +109,7 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
   post.unref();
   const go = (j: Job, state: Job["state"], more: Partial<Job> = {}) => {
     flush();
-    Object.assign(j, { state, stage: Date.now(), note: null }, more);
+    Object.assign(j, { state, stage: Date.now() }, more);
     if (!live(j)) {
       j.ended = Date.now();
       at(j.id).text = "";
@@ -135,16 +142,22 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     const n = at(j.id);
     Object.assign(n, { text: "", heard: 0, reading: null });
     tell("job", show(j));
-    const left = model.room - weigh(messages) - 64;
-    return model.ask({
-      messages,
-      heat,
-      max: Math.max(1200, Math.min(o.max ?? 14_000, left)),
-      schema: o.schema,
-      think: o.think,
-      hear: hearing(j),
-      signal: n.stop!.signal,
-    });
+    const left = model.room - weigh(messages) - 64,
+      from = Date.now();
+    try {
+      return await model.ask({
+        messages,
+        heat,
+        max: Math.max(1200, Math.min(o.max ?? 14_000, left)),
+        schema: o.schema,
+        think: o.think,
+        hear: hearing(j),
+        signal: n.stop!.signal,
+        within: Math.max(1, waits.whole - j.spent),
+      });
+    } finally {
+      j.spent += Date.now() - from;
+    }
   };
 
   /** Look at what the model wrote. Good enough goes to a browser; the rest goes back. */
@@ -199,49 +212,61 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
   };
 
   let turning = false,
-    again: ReturnType<typeof setTimeout> | null = null;
+    again: ReturnType<typeof setTimeout> | undefined;
+  const later = (ms: number) => {
+    clearTimeout(again);
+    again = setTimeout(turn, ms);
+    again.unref?.();
+  };
+  const giveUp = (j: Job, message: string) => {
+    j.trouble = [...j.trouble, { round: j.mends, problems: [{ kind: "model", message }] }];
+    go(j, "failed");
+  };
   const turn = async () => {
     // one at a time: the model has one pair of hands
     if (turning || closed) return;
     turning = true;
     try {
-      for (let j; !closed && (j = line()[0]);) {
+      while (!closed && line().length) {
+        if (!(await model.look())) {
+          out(true);
+          return later(waits.away);
+        }
+        out(false);
+        const now_ = Date.now(),
+          j = line().find((o) => at(o.id).rest <= now_);
+        if (!j) return later(Math.max(1, Math.min(...line().map((o) => at(o.id).rest)) - now_));
         const n = at(j.id),
           was = j.state;
         n.stop = new AbortController();
         try {
-          if (!(await model.look())) throw new Away("no model answers"); // so a build doesn't seem to start, over and over
           await work(j);
-          n.fell = 0;
+          j.falls = 0;
         } catch (e) {
           if (closed) return;
           if (!live(j)) continue; // stopped by its maker
-          if (e instanceof Away && !(model.name && ++n.fell > FALLS)) {
+          const why = String((e as Error).message ?? e).slice(0, 300);
+          if (e instanceof Late) giveUp(j, why);
+          else if (e instanceof Away && e.dropped && ++j.falls > FALLS) giveUp(j, `the model server let go of it ${j.falls} times: ${why}`);
+          else if (e instanceof Away) {
             j.state = was === "mending" ? "mending" : "queued";
-            j.note = "away";
             n.text = "";
+            if (e.dropped) n.rest = Date.now() + waits.away * 2 ** (j.falls - 1); // the others go on meanwhile
             save(j);
-            again ??= setTimeout(() => {
-              again = null;
-              turn();
-            }, waits.away);
-            again.unref?.();
-            return;
+            if (e.dropped) continue;
+            out(true);
+            return later(waits.away);
+          } else {
+            console.error(`build ${j.id}:`, e);
+            trouble(j, [{ kind: "model", message: why }]);
           }
-          n.fell = 0;
-          console.error(`build ${j.id}:`, e);
-          trouble(j, [{ kind: "model", message: String((e as Error).message ?? e).slice(0, 300) }]);
         } finally {
           n.stop = null;
         }
       }
     } catch (e) {
       console.error("the records can't be written:", e); // a full disk, say: try again later, and let people go on playing
-      again ??= setTimeout(() => {
-        again = null;
-        turn();
-      }, waits.away);
-      again.unref?.();
+      later(waits.away);
     } finally {
       turning = false;
     }
@@ -264,9 +289,10 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
       maker: string;
       device: string;
       broke?: Problem;
-    }): Job | "full" => {
+    }): Job | "full" | "yours" => {
       const open = [...jobs.values()].filter(live);
-      if (open.length >= 12 || open.filter((j) => j.device === o.device).length >= 4) return "full";
+      if (open.length >= 12) return "full";
+      if (open.filter((j) => j.device === o.device).length >= 4) return "yours";
       const { broke, ...rest } = o,
         j: Job = {
           ...rest,
@@ -282,7 +308,8 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
           trouble: [],
           game: null,
           plate: null,
-          note: null,
+          falls: 0,
+          spent: 0,
         };
       if (broke && o.parent)
         Object.assign(j, { state: "mending", mends: 1, code: store.source(o.parent)!.code, trouble: [{ round: 0, problems: [broke] }] }); // it broke in someone's hands
@@ -369,7 +396,7 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     close: () => {
       closed = true;
       clearInterval(post);
-      if (again) clearTimeout(again);
+      clearTimeout(again);
       for (const n of now.values()) n.stop?.abort();
     },
   };

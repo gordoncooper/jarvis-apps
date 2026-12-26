@@ -52,6 +52,7 @@ for (let i = 0; i < 12; i++) far.push({ x: rnd(0, W), y: rnd(0, H), r: rnd(1.5, 
 
 // The rope, when there is one: its lantern, the angle round it, its length, and its speeds round and outwards.
 let rope = { lamp: lamps[0], a: 1.9, len: ROPE, spin: 0, out: 0 }    // it hangs at rest until the first press
+let swung = false
 every(0.1, () => { if (rope && input.hold) note(38 + Math.abs(rope.spin) / 30, 0.1, 'horn') }) // it hums with speed
 
 function nearest() {
@@ -131,8 +132,8 @@ function update(dt) {
   const top = sun.y - sun.r
   while (lamps[lamps.length - 1].y > camera.y - H) addLamp()
   each(lamps, (it) => { it.x = it.home + Math.sin(time * 1.6 + it.n) * it.drift; if (it.y > top + 60) it.gone = true })
-  if (rope && input.tap) hook(rope.lamp)                             // the first press sets it swinging
-  if (rope && input.release) letGo()
+  if (!swung && input.hold) { swung = true; hook(rope.lamp) }        // the first press sets it swinging
+  if (rope && swung && !input.hold) letGo()
   if (!rope && input.hold && bat.air >= 0 && nearest()) hook(nearest())
   if (!rope && input.tap) sfx('squeak')                              // nothing to catch, but the thumb gets an answer
   if (rope) swing(dt)

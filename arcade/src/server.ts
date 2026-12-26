@@ -249,7 +249,9 @@ const server = Bun.serve({
           device,
           broke,
         });
-        return j === "full" ? no(429, "The line is full. Try again when a game is done.") : json(jobs.show(j), 201);
+        if (j === "full") return no(429, "The line is full. Try again when a game is done.");
+        if (j === "yours") return no(429, "Four of your games are on the way already. Try again when one is done.");
+        return json(jobs.show(j), 201);
       }
       if (b === "jobs" && c) {
         const j = jobs.get(c),

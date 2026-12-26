@@ -30,7 +30,7 @@ It asks for no internet and has no login. Anyone who can open the page can make 
 2. **It's planned:** a title, the controls, who's in it, how it ends. This takes the model a few seconds, and the page starts painting the cabinet from it.
 3. **It's written,** as one short JavaScript file on the house kit. If the model streams, you watch it arrive. If the answer is held until it's whole, as in Switchboard's background lane, the page says how long it has been and how long recent games took, and never guesses.
 4. **It's checked and tried.** The server reads the code without running it, finds slips such as a word that means nothing or a game that can't end, and puts a guard in every loop. Then a browser with the arcade open plays it hidden, minutes of play in a few seconds, with random input. The maker's own device is asked first; if it's gone, any other will do.
-5. **What fails goes back to the model,** with the line and the reason, up to three times. After that the page says what went wrong.
+5. **What fails goes back to the model,** with the line and the reason, up to three times. After that the page says what went wrong. An order the model server drops four times in a row is given up, since its words may be what brings the server down, and one that has had three hours of the model's time is too.
 
 What the model is told is `src/kit/kit.md`, one or two of the shipped games, and the rules in `src/server/prompt.ts`. It needs room for about 16,000 tokens, and is better at 32,000.
 
@@ -41,11 +41,11 @@ No game's code runs on the cluster: the server only reads it. In the browser the
 - **The frame.** A game's page is served with an origin of its own and a policy that allows no request, image, form, frame, worker or window, and one script, named by its hash. The arcade's page may frame nothing but games, so a game that sends itself elsewhere is stopped before a byte leaves.
 - **The lock.** No policy covers everything: WebRTC sends packets whatever it says, in Chrome at least. So before the game's first line runs, the kit removes the browser from under it. What's left is the JavaScript language and the kit.
 
-Two things are left. A game can send its page a score, and the page believes any number: someone who wants to cheat at the family arcade can. And a game written to hang will hang its own frame. In Chrome the arcade's page carries on and you leave as usual; in a browser that runs both together, close the tab.
+Two things are left. A game can send its page a score, and the page believes any number: someone who wants to cheat at the family arcade can. And a game written to hang, or to use up all the memory, takes its own frame with it. In Chrome the arcade's page carries on and you leave as usual; in a browser that runs both together, close the tab.
 
 ## What it keeps
 
-One SQLite file on the volume `data`, with a safe copy beside it each hour, keeping three. If a restored file turns out damaged, the arcade starts from the newest sound copy and keeps the damaged one aside. A game keeps the kit it was made with, whatever later versions do.
+One SQLite file on the volume `data`, with a safe copy beside it each hour, keeping three. If the file is missing, empty or damaged when the arcade starts, it goes on from the newest sound copy, and keeps a damaged one aside. To start over on purpose, empty the whole volume. A game keeps the kit it was made with, whatever later versions do.
 
 ## Developing
 

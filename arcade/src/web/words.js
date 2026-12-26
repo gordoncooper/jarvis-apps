@@ -24,6 +24,7 @@ export const CONTROLS = {
 /** What a build is doing, short enough for a small sign. */
 export function doing(job, quiet = false) {
   if (job.note === 'away') return 'Biscuit is out';
+  if (job.note === 'dropped') return 'Starting over soon';
   if (quiet && ['thinking', 'writing', 'mending'].includes(job.state)) return 'Thinking quietly';
   if (job.state === 'queued') return job.place > 1 ? `Number ${job.place} in line` : 'Next up';
   return (

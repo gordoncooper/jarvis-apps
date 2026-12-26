@@ -1,7 +1,10 @@
 // Builds (src/server/jobs.ts, model.ts): from an order to a game, against a stand-in model, with this
 // test playing the browser that tries each file out.
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { live, openJobs, type Jobs } from "../src/server/jobs.ts";
@@ -11,7 +14,7 @@ import { standIn } from "./standin.ts";
 
 const ME = "a".repeat(24),
   OTHER = "b".repeat(24),
-  WAITS = { away: 40, first: 120, lease: 200 };
+  WAITS = { away: 40, first: 120, lease: 200, whole: 60_000 };
 type Mind = ReturnType<typeof standIn>;
 let dir = "",
   ends: (() => void)[] = [];
@@ -26,7 +29,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function arcade(mind: Mind | string) {
+function arcade(mind: Mind | string, waits: Partial<typeof WAITS> = {}) {
   const told: [string, any][] = [],
     store: Store = openStore(dir),
     model = openModel(typeof mind === "string" ? mind : mind.url);
@@ -36,7 +39,7 @@ function arcade(mind: Mind | string) {
     (t, d) => {
       told.push([t, structuredClone(d)]);
     },
-    WAITS,
+    { ...WAITS, ...waits },
   );
   let up = true;
   const close = () => {
@@ -257,11 +260,15 @@ test("no model: the order waits without seeming to start, and goes on when one t
   const m = mind({ loading: () => loading }),
     a = arcade(m),
     j = a.order("a goat");
-  await a.until(() => a.jobs.get(j.id)!.note === "away");
+  const later = a.order("another goat");
+  await a.until(() => a.jobs.show(a.jobs.get(j.id)!).note === "away");
+  expect(a.jobs.show(a.jobs.get(later.id)!).note).toBe("away"); // everyone in line is told the same
   expect(a.told.some(([, d]) => d.state === "thinking")).toBe(false);
   expect(m.asked.length).toBe(0);
   loading = false;
   expect((await a.tries(j)).state).toBe("ready");
+  expect((await a.tries(later)).state).toBe("ready");
+  expect(a.told.filter(([t, d]) => t === "job" && d.id === later.id).at(-1)![1].note).toBeNull();
 }, 15_000);
 
 for (const how of ["cut", "error", 503] as const)
@@ -273,14 +280,74 @@ for (const how of ["cut", "error", 503] as const)
     expect(m.asked.length).toBe(3);
   });
 
-test("one order the model can't stomach doesn't hold up the line for ever", async () => {
-  const m = mind({ trick: (_, b) => (/cursed/.test(b.messages.at(-1).content) ? 500 : undefined) }),
-    a = arcade(m),
+/** A model server that hangs up on any request with `word` in it before a word of an answer, as one that crashes does. */
+const crashesOn = async (m: Mind, word: string) => {
+  let sent = 0;
+  const s = createServer(async (req, res) => {
+    let body = "";
+    for await (const c of req) body += c;
+    if (body.includes(word)) {
+      sent++;
+      return req.socket.destroy();
+    }
+    const r = await fetch(m.url + req.url, {
+      method: req.method,
+      body: body || undefined,
+      headers: { "content-type": "application/json" },
+    });
+    res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "" });
+    res.end(Buffer.from(await r.arrayBuffer()));
+  }).listen(0);
+  await once(s, "listening");
+  ends.push(() => s.close());
+  return { url: `http://localhost:${(s.address() as AddressInfo).port}`, sent: () => sent };
+};
+
+test("an order that brings the model down is given up after four tries, and holds nobody up meanwhile", async () => {
+  const m = await crashesOn(mind(), "cursed"),
+    a = arcade(m.url, { away: 150 }),
     bad = a.order("a cursed goat"),
     good = a.order("a goat");
+  await a.until(() => a.jobs.get(good.id)!.state === "trying");
+  expect(m.sent()).toBe(1); // the next in line didn't wait for it
+  expect(a.jobs.show(a.jobs.get(bad.id)!).note).toBe("dropped");
+  await a.until(() => a.jobs.get(bad.id)!.state === "failed");
+  expect(m.sent()).toBe(4);
+  expect(a.jobs.get(bad.id)!.trouble.at(-1).problems[0]).toMatchObject({ kind: "model" });
+  await Bun.sleep(100);
+  expect(m.sent()).toBe(4);
+});
+
+test("starting the arcade again doesn't start that count again", async () => {
+  const m = await crashesOn(mind(), "cursed"),
+    a = arcade(m.url),
+    bad = a.order("a cursed goat");
+  await a.until(() => m.sent() === 2);
+  await Bun.sleep(5);
+  a.close();
+  const b = arcade(m.url);
+  await b.until(() => b.jobs.get(bad.id)!.state === "failed");
+  expect(m.sent()).toBe(4);
+});
+
+test("a server that says 'not now' costs an order nothing, however often", async () => {
+  let busy = 0;
+  const m = mind({ trick: () => (busy++ < 7 ? 503 : undefined) }), // as while it loads a model, with its list of models already up
+    a = arcade(m),
+    j = await a.tries(a.order("a goat"));
+  expect(j).toMatchObject({ state: "ready", mends: 0, trouble: [] });
+});
+
+test("an order has so much of the model's time and no more, whatever the line says to stay open", async () => {
+  const m = mind({ trick: (_, b) => (/endless/.test(b.messages.at(-1).content) ? "hum" : undefined) }),
+    a = arcade(m, { whole: 700 }),
+    bad = a.order("an endless goat"),
+    good = a.order("a goat");
+  await a.until(() => a.jobs.get(bad.id)!.state === "failed");
+  expect(m.asked.filter((b) => /endless/.test(b.messages.at(-1).content)).length).toBe(1);
+  expect(a.jobs.get(bad.id)!.trouble.at(-1).problems[0].message).toContain("too long");
   expect((await a.tries(good)).state).toBe("ready");
-  await a.until(() => a.jobs.get(bad.id)!.state === "failed", 9000);
-}, 20_000);
+});
 
 test("closing the arcade loses nothing: a new one picks every order up where it was", async () => {
   const m = mind({ pace: 3 }),
@@ -337,7 +404,7 @@ test("the maker's device is asked to try first, then anyone's, and three that ne
 test("the line has an end", () => {
   const a = arcade("http://model.invalid");
   for (let i = 0; i < 4; i++) expect(a.order(`goat ${i}`)).toBeObject();
-  expect(a.order("one more")).toBe("full" as any);
+  expect(a.order("one more")).toBe("yours" as any); // four at once is one device's share
   for (let d = 0; d < 2; d++) for (let i = 0; i < 4; i++) a.order("x", { device: `${d}`.repeat(24) });
   expect(a.order("x", { device: OTHER })).toBe("full" as any);
 });

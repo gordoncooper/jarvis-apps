@@ -6,7 +6,7 @@ import { icon } from '../draw/icons.js';
 import { specOf, stand } from '../draw/mount.js';
 import { figure, has } from '../draw/sprites.js';
 import { calm, html, listen, put, raw, say } from '../dom.js';
-import { askName, hearName, nameIn } from '../names.js';
+import { askName, hearNew, nameIn } from '../names.js';
 import { jotted } from '../kept.js';
 import { onward } from '../nav.js';
 import { allLive, hear, on, state } from '../state.js';
@@ -165,7 +165,7 @@ export const order = {
                     </li>`,
                 )}
               </ul>
-              ${askName('Whose game is it?', { ok: false })}
+              ${askName('Whose game is it?', { now: false })}
               <div class="send">
                 <button class="btn big" type="submit" name="go">Build it</button>
                 <p class="when" role="status"></p>
@@ -249,7 +249,7 @@ export const order = {
           if (!signal.aborted) stand(el.querySelector('.mount'), spec);
         });
 
-      hearName(form, () => {}, { now: false });
+      hearNew(form);
       form.onsubmit = async (e) => {
         e.preventDefault();
         const request = words.value.trim(),

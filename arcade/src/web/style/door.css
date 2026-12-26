@@ -20,7 +20,7 @@
   border-bottom: .19rem solid #8b8499; border-radius: 0 0 2.5rem .1rem / 0 0 .2rem .1rem; transform: translateY(-100%) rotate(-.6deg); }
 .marks li:nth-child(even) { transform: translateY(-100%) rotate(.7deg); }
 .marks span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-block: .15em .1em; margin-block: -.15em -.1em; }
-.marks b { font-weight: 400; }
+.marks b { flex: none; font-weight: 400; }
 .marks .me { color: var(--red); border-color: var(--red); border-bottom-width: .3rem; font-size: 1.5rem; }
 .marks .me::after { content: ""; position: absolute; left: 0; right: 0; bottom: -.32rem; height: .34rem; background: #FFFBF0;
   transform-origin: 100% 50%; animation: pencil .7s .4s var(--slow) forwards; }

@@ -30,7 +30,7 @@ export function hangTag() {
         ? job.state === 'ready'
           ? 'proud'
           : 'sorry'
-        : job.note === 'away'
+        : job.note
           ? 'stand'
           : quiet
             ? 'sip'
@@ -40,8 +40,8 @@ export function hangTag() {
       drawn = key;
       put(
         tag,
-        html`<svg viewBox="-56 -224 146 134" aria-hidden="true">${raw(biscuit(pose))}</svg><span
-          class="what"><b>${jobTitle(job)}</b><span></span></span>`,
+        html`<svg viewBox="-56 -224 146 134" aria-hidden="true">${raw(biscuit(pose))}</svg
+          ><span class="what"><b>${jobTitle(job)}</b><span></span></span>`,
       );
       tag.classList.toggle('done', job.state === 'ready');
     }

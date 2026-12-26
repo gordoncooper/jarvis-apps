@@ -108,7 +108,7 @@ function strangers(tree: N): Map<string, number> {
       return;
     }
     if (n.type === "LabeledStatement") return visit(n.body, scopes);
-    if (n.type === "BreakStatement" || n.type === "ContinueStatement") return;
+    if (n.type === "BreakStatement" || n.type === "ContinueStatement" || n.type === "MetaProperty") return; // labels, and new.target
     if (n.type === "VariableDeclarator") {
       pattern(n.id, scopes);
       if (n.init) visit(n.init, scopes);

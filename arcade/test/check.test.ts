@@ -86,6 +86,7 @@ describe("what is fine is left alone", () => {
       "burst(); time += dt",
     ],
     ["words from other kits", "", "x += randInt(1, 3) + random(2); playSound('coin'); drawText('hi', 1, 2)"],
+    ["new.target", "function Fox() { return new.target }", "x += Fox() ? 1 : 0"],
     ["comparing with something called script", "const script = 'abc'", "for (let i = 0; i<script.length; i++) x++"],
     ["default values that use other parameters", "const f = (a, b = a * 2) => a + b", "x += f(1)"],
   ])

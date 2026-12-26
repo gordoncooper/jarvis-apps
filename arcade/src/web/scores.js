@@ -22,6 +22,8 @@ export async function keep(id, score) {
     return null;
   }
 }
+/** Whoever made the unsigned ones won't sign: they're not to go up under the next name this device hears. */
+export const drop = () => owe(owed().filter((s) => s.name));
 let busy = false;
 export async function flush() {
   if (busy) return;

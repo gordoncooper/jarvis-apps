@@ -45,19 +45,23 @@ export type Job = {
   trouble: any[];
   game: string | null;
   plate: Stroke[] | null;
-  note: string | null;
+  /** How often in a row the model server took this one and let go of it. */ falls: number;
+  /** How long the model has worked on it, in ms. */ spent: number;
 };
 
 const KEEP = 3,
   HOUR = 3_600_000;
-/** Whether a database reads right from end to end. It's opened for writing, since one that was cut off in the
+/** Whether a database is one of ours and reads right from end to end. It's opened for writing, since one that was cut off in the
  *  middle of a save is put right by the next that opens it, and only then is it worth judging. Any trouble but
  *  damage (a full disk, a folder that can't be read) is thrown: that is no reason to put someone's games aside. */
 const sound = (file: string) => {
   let d: Database | null = null;
   try {
     d = new Database(file, { readwrite: true, create: false });
-    return (d.query("PRAGMA integrity_check").get() as any)?.integrity_check === "ok";
+    return (
+      (d.query("PRAGMA integrity_check").get() as any)?.integrity_check === "ok" && // an empty file passes that
+      !!d.query("SELECT 1 FROM sqlite_master WHERE name = 'games'").get()
+    );
   } catch (e: any) {
     if (/^SQLITE_(CORRUPT|NOTADB)/.test(e?.code ?? "")) return false;
     throw e;
@@ -79,10 +83,11 @@ export function openStore(dir: string) {
         .filter((f) => /^arcade-\d+\.db$/.test(f))
         .sort((a, b) => when(b) - when(a));
   let healed: string | null = null;
-  if (existsSync(file) && !sound(file)) {
-    // torn: put it aside and carry on from the newest good copy
+  const there = existsSync(file);
+  if (there ? !sound(file) : copies().length) {
+    // torn, emptied or gone: put aside what there is, and carry on from the newest good copy
     const aside = `${file}.torn-${Date.now()}`;
-    renameSync(file, aside);
+    if (there) renameSync(file, aside);
     for (const s of ["-journal", "-wal", "-shm"]) rmSync(file + s, { force: true });
     const good = copies().find((c) => {
       try {
@@ -93,7 +98,7 @@ export function openStore(dir: string) {
     });
     if (good) copyFileSync(join(dir, "copies", good), file);
     healed = good ?? "nothing";
-    console.error(`arcade.db was damaged: kept as ${aside}, carried on from ${healed}`);
+    console.error(`arcade.db was ${there ? `damaged: kept as ${aside}` : "missing"}, carried on from ${healed}`);
   }
   const db = new Database(file, { create: true });
   db.exec("PRAGMA journal_mode=TRUNCATE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=4000;");

@@ -248,6 +248,7 @@ try {
   }
   const trojan = await say(mia, 'a hostile goat');
   check('a hostile game is a game like any other', await mia.seen('h1:has-text("It works")', 40_000));
+  check('and came through as it was written', (await mia.api('build', trojan)).mends === 0);
   await mia.go(`#/play/${(await mia.api('build', trojan)).game}`);
   await wait(900);
   await mia.p.touchscreen.tap(195, 600);
@@ -285,6 +286,49 @@ try {
   await say(ana, 'a forgetful goat', 'Ana');
   check('with storage blocked a game can still be made', await ana.seen('h1:has-text("It works")', 40_000));
   check('and the name holds until the page closes', (await named(ana)) === 'Ana', await named(ana));
+
+  /* a keyboard, and a press beside the game */
+  const zoe = await person('Zoe', { viewport: { width: 1440, height: 900 } }),
+    has = (who) => who.p.evaluate(() => document.activeElement?.tagName);
+  await zoe.go(`#/play/${made}`);
+  await zoe.p.keyboard.press('Space');
+  await zoe.p.mouse.click(200, 700);
+  await wait(100);
+  check('a press on the painted side leaves the keyboard with the game', (await has(zoe)) === 'IFRAME', await has(zoe));
+  await zoe.p.evaluate(() => document.activeElement.blur());
+  await zoe.p.mouse.click(720, 500);
+  await wait(100);
+  check('and a press on the game brings it back', (await has(zoe)) === 'IFRAME', await has(zoe));
+  const finish = async (who) => {
+    // points enough to be worth a name, then the end
+    for (let i = 0; i < 90 && !(await who.p.locator('.board').count()); i++) {
+      await who.p.keyboard.press('Space');
+      await wait(380);
+    }
+    await who.seen('.board');
+    await wait(600);
+    return Number((await who.text('.got')).replace(/\D/g, ''));
+  };
+  const names = async () => (await mia.api('game', made)).board.length;
+  let got = 0;
+  for (let i = 0; i < 6 && !(got = await finish(zoe)); i++) await zoe.p.keyboard.press('Enter');
+  const before = await names();
+  check('a new face is asked', await zoe.p.locator('.ask-name').isVisible(), String(got));
+  await zoe.shot('names-desk');
+  await zoe.p.locator('.ask-name button').first().focus();
+  await zoe.p.keyboard.press('ArrowRight');
+  await zoe.p.keyboard.press('ArrowRight');
+  await wait(300);
+  check('going past a name with the arrows signs for nobody', (await zoe.p.locator('.ask-name').isVisible()) && !(await named(zoe)));
+  await zoe.p.locator('.ask-name .skip').click();
+  check('nobody has to say who they are', await zoe.p.getByRole('button', { name: 'Leave', exact: true }).last().isVisible());
+  check('and what they made is not kept for the next name', (await zoe.p.evaluate(() => localStorage.getItem('arcade.owed'))) === '[]');
+  await zoe.p.getByRole('button', { name: 'Sign it' }).click();
+  await zoe.p.locator('.ask-name [name=who][value=""]').click();
+  await zoe.p.locator('.ask-name [name=newname]').fill('Zoe');
+  await zoe.p.keyboard.press('Enter');
+  await wait(600);
+  check('until they do', (await score(made, 'Zoe')) === got && (await names()) === before + 1, `${await score(made, 'Zoe')} ${got}`);
 
   /* odd addresses */
   for (const h of ['#/game/%', '#/constructor', '#/play/nope', '#/build/nope']) {

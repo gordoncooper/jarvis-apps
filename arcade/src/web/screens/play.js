@@ -11,10 +11,12 @@ import { open } from '../frame.js';
 import { askName, hearName } from '../names.js';
 import { back } from '../nav.js';
 import { played } from '../played.js';
-import { flush, keep } from '../scores.js';
+import { drop, flush, keep } from '../scores.js';
 import { hear as hearJob, on, state } from '../state.js';
 import { number } from '../words.js';
 
+/** Someone here would rather not say who they are, so nobody asks again until the page is opened anew. */
+let shy = false;
 const SHAPE = { tall: 9 / 16, square: 1 }; // a wide game takes any room it's given
 
 export const play = {
@@ -168,8 +170,7 @@ export const play = {
     async function ended({ score: got }) {
       over = Date.now();
       busy(false);
-      const name = me.name,
-        worth = got > 0;
+      const worth = got > 0;
       const door = make(
         html`<div class="board door" data-top role="dialog" aria-label="Your score">
           <div class="through" aria-hidden="true">
@@ -212,48 +213,53 @@ export const play = {
         if (over) q('.again')?.focus({ preventScroll: true });
       }, 340); // a thumb still tapping must not choose
       show();
-      const ask = (question) => {
-        put(form, askName(question, { chosen: null }));
+      const ask = (question, done, skip = () => {}) => {
+        put(form, askName(question));
         form.hidden = false;
         door.classList.add('asking');
+        const answered = (then) => (n) => {
+          if (n) me.name = n;
+          form.hidden = true;
+          door.classList.remove('asking');
+          q('.again').focus({ preventScroll: true });
+          then(n);
+        };
+        hearName(form, answered(done), answered(skip));
       };
-      const take = (n) => {
-        me.name = n;
-        form.hidden = true;
-        door.classList.remove('asking');
-        q('.again').focus({ preventScroll: true });
-      };
-      if (worth && !name) {
-        // the only time this device is asked
-        ask("Who's this?");
-        hearName(form, async (n) => {
-          take(n);
-          await flush();
-          board = (await api.game(id).catch(() => null))?.board ?? withMe(board, got, n);
-          if (door.isConnected) {
-            show();
+      const sign_ = () => {
+        keep(id, got); // it waits for a name, here and after the page is closed
+        ask(
+          "Who's this?",
+          async (n) => {
+            await flush();
+            board = (await api.game(id).catch(() => null))?.board ?? withMe(board, got, n);
+            if (door.isConnected) {
+              show();
+              turns();
+            }
+          },
+          () => {
+            shy = true;
+            drop();
             turns();
-          }
-        });
-        keep(id, got);
-      } else if (worth) {
+          },
+        );
+      };
+      const turns = () => {
+        // one device, many players
+        const link = q('.turn') ?? make(html`<button type="button" class="link turn"></button>`);
+        q('.tally').append(link);
+        say(link, me.name ? "Someone else's turn" : 'Sign it');
+        link.onclick = me.name ? () => ask('Whose turn is it?', (n) => say(link, `${n} is next`)) : sign_;
+        link.hidden = !me.name && !worth;
+      };
+      if (me.name || shy || !worth) {
+        turns();
+        if (!me.name || !worth) return;
         const now = await keep(id, got);
         if (now) board = now;
         if (door.isConnected && over) show();
-      }
-      const turns = () => {
-        // one device, many players
-        const link = make(html`<button type="button" class="link turn">Someone else's turn</button>`);
-        q('.tally').append(link);
-        link.onclick = () => {
-          ask('Whose turn is it?');
-          hearName(form, (n) => {
-            take(n);
-            say(link, `${n} is next`);
-          });
-        };
-      };
-      if (me.name) turns();
+      } else sign_();
     }
 
     /* ---------- when a game goes wrong ---------- */
@@ -290,7 +296,7 @@ export const play = {
           location.hash = `#/build/${j.id}`;
         } catch (e) {
           mend.disabled = false;
-          say(mend, e.status === 429 ? 'The line is full' : 'Ask once more');
+          say(mend, e.status === 429 ? 'Too many in line' : 'Ask once more');
         }
       };
     }
@@ -358,6 +364,17 @@ export const play = {
           e.preventDefault();
           again();
         }
+      },
+      signal,
+    );
+    // A press beside the game would take the keyboard away from it.
+    listen(
+      el,
+      'mousedown',
+      (e) => {
+        if (over || !frame || e.target.closest('button, .sign')) return;
+        e.preventDefault();
+        frame.focus();
       },
       signal,
     );
