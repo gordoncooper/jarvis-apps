@@ -43,7 +43,7 @@ jarvis encrypt --env <env> --folder app-ntfy --name ntfy-credentials <file>
       - internet      # only if someone has an iPhone
 ```
 
-**4. Let an app send notices:** add `provide notify ntfy:http` to that app's own `grants`. Its file has to ask for `notify`.
+**4. Let an app send notices:** add `provide notify ntfy:http` to that app's own `grants`. Its file has to ask for `notify`. Paperless does, and can tell you when a document is in.
 
 Then `jarvis render --env <env>`, `jarvis validate`, commit and push. The web app is at `https://ntfy.apps.<dns suffix>`: sign in, subscribe to `home`, and send yourself a message.
 
@@ -68,7 +68,7 @@ An app asks for `needs: [notify]` in its `app.yaml` and reads the address as `${
 curl -H "Title: Laundry" -d "The washer is done" "http://<address>/home"
 ```
 
-Titles, priorities, tags and buttons: [ntfy's publishing guide](https://docs.ntfy.sh/publish/).
+Make the title the app's name, so a phone shows who sent it. Priorities, tags and buttons: [ntfy's publishing guide](https://docs.ntfy.sh/publish/).
 
 ## Logins, rules and tokens
 
@@ -97,7 +97,7 @@ If ntfy can't read what you wrote, it doesn't start and its log says why. What y
 
 ## Limits
 
-- **Any device on your network can write to `home`,** through the web address, and can replace or delete a notice whose sequence ID it can guess. It can't read one. For notices that have to be genuine, use another topic: only a login or a token can write to it.
+- **Any device on your network can write to `home`,** through the web address. Its notice can carry a link or a button like any other, and it can replace or delete one whose sequence ID it can guess. It can't read one. For notices that have to be genuine, use another topic: only a login or a token can write to it.
 - **A message's body is text, up to 4,096 bytes.** ntfy refuses a longer one, and files. It would keep those under links that open without a login, so they are off.
 - **One caller gets 60 requests at once, then one every five seconds,** and `429` after that. Each app counts on its own. All phones and browsers count as one, because they come through the Gateway. If they run into it, raise it in the Secret: `NTFY_VISITOR_REQUEST_LIMIT_BURST: '200'`.
 - **Wrong passwords count together too:** thirty, then one a minute. A handful of devices that keep trying an old password use that up, and then ntfy refuses right ones as well, phones already set up included.
