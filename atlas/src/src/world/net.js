@@ -162,6 +162,7 @@ function describe0(id){const r=A.R[id],R=A.R;if(id.startsWith('edge:'))return de
  return{k,t:id,rows:[]}}
 function describe(id){const d=describe0(id),r=A.R[id];if(!r||!d.rows)return d;
  {const es=edgesFor(id);if(es.length){const c={};es.forEach(f=>c[EK[f.k].t]=(c[EK[f.k].t]||0)+1);d.rows.push(['Paths',es.length+(r.kind==='Namespace'?', counting everything on the deck':'')+'\n'+Object.entries(c).map(([k,n])=>n+' '+k).join('\n')])}}
+ if(r.kind==='Namespace'&&r.applies)d.rows.unshift(['Jarvis layer','no label; the platform\'s namespaces say they are applied from here']);
  if(r.kind==='Namespace'&&r.layer)d.rows.unshift(['Jarvis layer',r.layer==='app'?'a hosted app'+(r.labels['hosting.jarvis.io/app']?' ('+r.labels['hosting.jarvis.io/app']+')':''):'core, '+r.layer]);
  if(r.kind==='Namespace'&&(r.apps||[]).length)d.rows.push(['Jarvis App',r.apps.map(a=>a.name).join(', ')]);
  if(r.kind==='Namespace'&&(r.certs||[]).length)d.rows.push(['Certificates',r.certs.map(c=>c.name+(c.days!==null?', '+(c.days<0?'expired':c.days+' days left'):'')).join('\n')]);
@@ -190,10 +191,16 @@ function colorLegend(m){
  if(m==='kind')return[legend([['#ffc233','LoadBalancer'],['#ff8a1f','NodePort'],['#5c8dff','ClusterIP'],['#dde5f0','pod'],['#ff6fb5','host network'],['#3fe0b0','Gateway, route'],['#c98bff','Jarvis app'],...(A.keeps?[['#a2e05c','volume']]:[]),['#ff4d5e','path to something broken']])];
  return[]}
 function worth(){const freeNs=A.egress.filter(e=>e.kind==='open'),np=A.pub.filter(p=>p.via==='np'),openNs=A.nsList.filter(n=>n.pods.some(p=>!p.hostNet)&&!n.ingPols.length&&!n.egPols.length),jf=A.japps.flatMap(a=>a.find.filter(f=>f.sev!=='info'));
+ /* ways in: a port is counted once, however many nodes answer on it */
+ const via=v=>A.pub.filter(p=>p.via===v),ports=ps=>new Set(ps.map(p=>p.what+'|'+p.port+'|'+p.proto)).size,whose=ps=>[...new Set(ps.map(p=>p.what))].join(', '),many=(n,w)=>n+' '+w+(n===1?'':'s');
+ const lb=via('lb'),own=[...via('host'),...via('hostport')],hosts=new Set([...A.routes,...A.ings].flatMap(r=>r.hosts||[])).size,ways=[...(lb.length?[many(ports(lb),'LoadBalancer port')]:[]),...(hosts?[many(hosts,'hostname')]:[])];
  return[
   ...(np.length?[row('lens:exposure/np','NodePorts open on every node',[...new Set(np.map(p=>p.what))].join(', ')+', on all '+A.nodes.length+' nodes','Exposure','warn')]:[]),
+  ...(own.length?[row('lens:exposure/'+own[0].via,many(ports(own),'port')+" on a node's own network",whose(own),'Exposure','warn')]:[]),
   ...(!A.pols.length?[row('lens:reach','No NetworkPolicy was read','Nothing says who may reach whom','Reachability','info')]:[
-   ...(openNs.length?[row('lens:reach/open',openNs.length+(openNs.length===1?' namespace':' namespaces')+' with no NetworkPolicy',openNs.map(n=>n.name).join(', '),'Reachability','warn')]:[]),
+   ...(openNs.length?[row('lens:reach/open',openNs.length+(openNs.length===1?' namespace':' namespaces')+' with no NetworkPolicy',openNs.map(n=>n.name).join(', '),'Reachability','warn')]:[])]),
+  ...(ways.length?[row(lb.length?'lens:exposure/lb':'lens:exposure',ways.join(', '),(lb.length?whose(lb):'Through Gateways and Ingresses'),'Exposure','info')]:[]),
+  ...(!A.pols.length?[]:[
    ...(freeNs.length?[row('lens:egress/open',freeNs.length+(freeNs.length===1?' namespace':' namespaces')+' with no egress policy','No NetworkPolicy limits where its pods send','Egress','info')]:[])]),
   ...(A.japps.length?[row('lens:jarvis',jf.length?jf.length+(jf.length===1?' Jarvis mismatch':' Jarvis mismatches'):A.japps.every(a=>a.read)?'Every Jarvis grant matches an ask':'No Jarvis mismatch in what was read',jf.length?jf.slice(0,2).map(f=>f.t).join('; '):A.japps.length+' hosted apps read','Jarvis',jf.length?(jf.some(f=>f.sev==='bad')?'bad':'warn'):'ok')]:[])]}
 /** A lens: its controls, before (head) and after (more) the list of what its details hold, and the details. */
@@ -219,7 +226,7 @@ function lensPanel(L=state.lens){const ln=LENS.find(x=>x.id===L),head=[],more=[]
   say('closed','Asked for, not granted',of(true));
   say('apps','Hosted apps',A.japps.map(a=>{const n=a.find.filter(f=>f.sev!=='info').length,need=a.asks.filter(q=>q.k!=='web'&&q.k!=='lan-port'),got=need.filter(q=>a.grants.some(g=>g.ask===q)).length,lan=a.grants.filter(g=>g.k==='lan-port').length;
    return row(a.id,a.name,(!need.length?'asks for nothing':a.read?got+' of '+pl(need.length,'ask')+' granted':pl(need.length,'ask')+'; its grants were not read')+(lan?', '+pl(lan,'LAN port'):'')+(n?'; '+n+(n===1?' mismatch':' mismatches'):''),a.ns,a.sev)}),'No App objects were read, so Jarvis was found from labels only. Add apps.hosting.jarvis.io to the dump.');
-  say('core','Core namespaces',A.nsList.filter(n=>n.layer==='platform'||n.layer==='feature').map(n=>row(n.id,n.name,n.layer+'; '+(n.pols.length?n.pols.length+' NetworkPolicies':'no NetworkPolicy'))));
+  say('core','Core namespaces',A.nsList.filter(n=>n.layer==='platform'||n.layer==='feature'||n.applies).map(n=>row(n.id,n.name,(n.layer||'applies the others')+'; '+(n.pols.length?n.pols.length+' NetworkPolicies':'no NetworkPolicy'))));
   say('roles','Node roles',A.nodes.filter(n=>n.jroles.length).map(n=>row(n.id,n.short,n.jroles.join(', '))))}
  if(L==='exposure'){const g={};A.pub.forEach(p=>{const k=p.via+'|'+p.what+'|'+p.port+'|'+p.proto;(g[k]=g[k]||{p,n:[]}).n.push(p.node.short)});
   const lab={lb:'LoadBalancer',np:'NodePort',host:'host network',hostport:'hostPort'};

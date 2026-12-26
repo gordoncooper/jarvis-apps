@@ -150,7 +150,7 @@
 .atlas-graphite .layg details[open]{padding-bottom:7px}
 .atlas-graphite .layg>button{position:absolute;right:8px;top:0;min-height:33px;font-size:12.2px;font-feature-settings:"tnum";color:var(--faint)}
 .atlas-graphite .layg>button:hover{color:var(--text)}
-.atlas-graphite .lay{display:flex;align-items:center;gap:10px;min-height:25px;cursor:pointer}
+.atlas-graphite .lay{position:relative;display:flex;align-items:center;gap:10px;min-height:25px;cursor:pointer}
 .atlas-graphite .lay input,.atlas-graphite .sw input{position:absolute;opacity:0;pointer-events:none}
 .atlas-graphite .lay i{flex:none;width:14px;height:2.5px;border-radius:1px;background:var(--c)}
 .atlas-graphite .lay em{margin-left:auto;font-size:12.2px;font-feature-settings:"tnum";color:var(--faint)}
@@ -159,7 +159,7 @@
 .atlas-graphite .lay input:not(:checked)~span{color:var(--faint)}
 .atlas-graphite .lay:hover input:not(:checked)~span{color:var(--dim)}
 .atlas-graphite .lay input:focus-visible~span{outline:2px solid #8f8f99;outline-offset:3px;border-radius:3px}
-.atlas-graphite .sw{display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer}
+.atlas-graphite .sw{position:relative;display:flex;align-items:center;justify-content:space-between;gap:16px;cursor:pointer}
 .atlas-graphite .sw+.sw{margin-top:15px}
 .atlas-graphite .sw b{display:block;font-weight:400}
 .atlas-graphite .sw small{display:block;line-height:1.35;color:var(--faint)}

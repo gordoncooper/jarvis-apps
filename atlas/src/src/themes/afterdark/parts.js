@@ -38,7 +38,7 @@ const lamps = (x, color) => `<span class="lamps"><i style="width:${Math.max(x > 
 /** Broken / at risk, each in its own color; nothing of a kind leaves its digit unlit. */
 export const status = (x) => {
   const said = `${x.n} ${x.t}`.trim(), n = `${x.bad}${x.risk}`.length, clear = !x.bad && !x.risk, num = (v, c) => `<b class="${v ? c : 'off'}" data-t="${v}"><i>${v}</i></b>`;
-  return `<span class="wall pl"><span class="glass"></span><span class="tally" style="--fs:${Math.min(104, 132 / (n * .51 + .45)).toFixed(0)}px" aria-hidden="true">${num(x.bad, 'bad')}<b class="off"><i>/</i></b>${num(x.risk, 'risk')}</span><small aria-hidden="true">${clear ? esc(x.t) : '<i class="bad">broken</i> / <i class="risk">at risk</i>'}</small><span class="said">${esc(said)} ${esc(x.more)}</span></span><span class="lbox pl"><span class="box">Needs attention${NEXT}</span></span>`;
+  return `<span class="wall pl"><span class="glass"></span><span class="tally" style="--fs:${Math.min(104, 132 / (n * .51 + .45)).toFixed(0)}px" aria-hidden="true">${num(x.bad, 'bad')}<b class="off"><i>/</i></b>${num(x.risk, 'risk')}</span><small aria-hidden="true">${clear ? esc(x.t) : '<i class="bad">broken</i> / <i class="risk">at risk</i>'}</small><span class="said">${esc(said)} ${esc(x.more)}</span></span><span class="lbox pl"><span class="box${clear ? ' rest' : ''}">Needs attention${NEXT}</span></span>`;
 };
 export const kpis = (b) => {
   const p = b.items.find((k) => k.t === 'Pods');
