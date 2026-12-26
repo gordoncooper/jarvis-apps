@@ -60,15 +60,15 @@ One SQLite file on the volume `data`, with a safe copy beside it each hour in `c
 
 ## Developing
 
-`src/` ships as it is. The pod's init container unpacks it and has the same Bun bundle the page, so no built file is committed. three.js is npm's own file, unchanged, in `src/web/vendor/`.
+`src/src/` ships as it is. The pod's init container unpacks it and has the same Bun bundle the page, so no built file is committed. three.js is npm's own file, unchanged, in `src/src/web/vendor/`.
 
-- `src/town/`: the simulation, with no server or browser in it. `town.ts` is a minute; `days.ts` what each person does next; `talks.ts` who stops for whom and what comes of it; `turns.ts` weather, mishaps, secrets, festivals; `think.ts` what the model is asked and how it's checked; `claims.ts` what a sentence claims; `press.ts` the paper and diaries; `cast.ts`, `voices/`, `incidents.ts`, `reveals.ts` and `pressroom.ts` the writing.
-- `src/server/` and `server.ts`: records, the model, and the page's live line.
-- `src/web/`: the page. `scene/contract.ts` is what the 3D town must do; `scene/print/` does it.
-- `tools/`: `writing.md` and `drawing.md`, on how the town is written and drawn, to read before adding to either; `vendor.ts`, which copies three.js and the fonts from npm.
+- `src/src/town/`: the simulation, with no server or browser in it. `town.ts` is a minute; `days.ts` what each person does next; `talks.ts` who stops for whom and what comes of it; `turns.ts` weather, mishaps, secrets, festivals; `think.ts` what the model is asked and how it's checked; `claims.ts` what a sentence claims; `press.ts` the paper and diaries; `cast.ts`, `voices/`, `incidents.ts`, `reveals.ts` and `pressroom.ts` the writing.
+- `src/src/server/` and `server.ts`: records, the model, and the page's live line.
+- `src/src/web/`: the page. `scene/contract.ts` is what the 3D town must do; `scene/print/` does it.
+- `src/tools/`: `writing.md` and `drawing.md`, on how the town is written and drawn, to read before adding to either; `vendor.ts`, which copies three.js and the fonts from npm.
 
 ```bash
-cd town && npm ci && npm run types
+cd town/src && npm ci && npm run types
 bun test ./test/                        # the simulation, the checks, the server
 bun --smol test/proof.ts                # thirty town days: time, size, and the same twice
 node test/browser.mjs /tmp/shots        # the main flow in a headless browser; needs Playwright. --picture remakes picture.webp

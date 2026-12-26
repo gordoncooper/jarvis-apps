@@ -65,7 +65,7 @@ try {
       const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/webp", quality: 0.82 })).arrayBuffer());
       return btoa(bytes.reduce((text, byte) => text + String.fromCharCode(byte), ""));
     }, png);
-    writeFileSync(join(app, "picture.webp"), Buffer.from(webp, "base64"));
+    writeFileSync(join(app, "../picture.webp"), Buffer.from(webp, "base64"));
   };
   const picture = async (page, name) => {
     await page.evaluate(() => { window.town.state.still = true; });
