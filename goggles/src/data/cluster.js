@@ -1,6 +1,6 @@
 // data/cluster.js: from cluster-read's raw answers to what a lamp shows. Pure: no fetch, no clock, no page.
 //
-//   readCluster(items)       GET /cluster: which pods, apps and GPU claims there are (up to five minutes old)
+//   readCluster(items)       GET /cluster: which pods, apps and GPU claims there are (as old as the list's own `every`)
 //   createRates()            GET /stats: counters in, rates out (every 15 seconds)
 //   join(rates, cluster)     the machines, as the page draws them
 //
@@ -10,8 +10,10 @@
 const VIRTUAL = /^(lo$|flannel|cni|veth|docker|tailscale|kube-ipvs|cilium|wg|virbr|br|bond|cali|tun|tap|dummy)|[.@]/;
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-/** `at`: when cluster-read read them, in seconds. */
-export function readCluster(items, at = null) {
+const OVERDUE = 120;                      // seconds past its time after which a list isn't merely on its way
+
+/** `at`: when cluster-read read them, `every`: how often it does, in seconds. */
+export function readCluster(items, at = null, every = 300) {
   const nodes = {}, pods = {}, ns = {}, gpus = [];
   for (const o of items || []) {
     const m = o?.metadata;
@@ -42,7 +44,7 @@ export function readCluster(items, at = null) {
       if (g) { g.taken = true; if (pod) g.by = `${m.namespace}/${pod.name}`; }
     }
   }
-  return { nodes, pods, gpus, at };
+  return { nodes, pods, gpus, at, every };
 }
 
 /** What a counter did between two readings, per second. A counter that went back (a restart) says nothing. */
@@ -110,11 +112,12 @@ export function createRates() {
  *   cpu, mem   of the whole machine, 0 to 1; rx, tx in bytes a second; null when not read
  *   late       set by the page's reader: seconds since cluster-read last had news of any of them, or 0
  *   told       how many seconds old the list is that says Ready, GPUs and pods, for a machine and for each of its pods
+ *   overdue    is that so old that cluster-read must have failed to renew it?
  *   own        memory the machine uses outside its pods, 0 to 1
  *   pods       [{ key, ns, name, app, cores, mem, rx, tx, shared, restarts, ready, trouble, told, gpu }], largest first
  */
 export function join(rates, cluster) {
-  const by = {}, known = cluster?.pods || {}, told = cluster?.at ? Math.max(0, rates.t - cluster.at) : 0;
+  const by = {}, known = cluster?.pods || {}, told = cluster?.at ? Math.max(0, rates.t - cluster.at) : 0, overdue = told > cluster?.every + OVERDUE;
   for (const [key, p] of rates.pods) (by[p.node] ??= {})[key] = p.read;
   // listed and not measured: it can't start, or its machine is silent. One that is measured elsewhere has moved since
   for (const [key, p] of Object.entries(known)) if (rates.nodes.has(p.node) && !rates.pods.has(key) && (p.trouble || rates.nodes.get(p.node).answered === false)) (by[p.node] ??= {})[key] = null;
@@ -138,7 +141,7 @@ export function join(rates, cluster) {
     for (const g of gpus) { const p = pods.find((q) => q.key === g.by); if (p) p.gpu = true; }
     const inPods = pods.reduce((s, p) => s + (p.mem || 0), 0), share = (v, all) => (v != null && all ? Math.min(1, Math.max(0, v / all)) : null);
     return {
-      name, short: apart ? first(name) : name, state: silent ? 'silent' : n.ready ? 'ready' : 'notready', cordoned: !!cluster?.nodes[name]?.cordoned, told,
+      name, short: apart ? first(name) : name, state: silent ? 'silent' : n.ready ? 'ready' : 'notready', cordoned: !!cluster?.nodes[name]?.cordoned, told, overdue,
       heard: n.heard, silentFor: silent ? rates.t - ((stuck ? n.moved : n.heard) ?? n.first) : 0, everHeard: n.heard != null,
       cores: n.cores, memBytes: n.memBytes, cpu: share(r?.cores, n.cores), mem: share(r?.mem, n.memBytes), rx: r?.rxRate ?? null, tx: r?.txRate ?? null,
       own: r?.mem != null && n.memBytes ? Math.max(0, (r.mem - inPods) / n.memBytes) : null, gpus, pods,

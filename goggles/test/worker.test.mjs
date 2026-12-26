@@ -34,6 +34,16 @@ test('it catches up after a sleep, says when news stops, and starts over when th
   assert.equal(asked[0], 'stats/history', 'it slept: the readings between come first');
   assert.equal(last().machines[0].late, 0);
 
+  // the feed says how often it renews its list: the same one, three minutes on, is late for one of a minute
+  const list = (ttlSeconds) => { const fetchedAt = new Date(now).toISOString(); return () => ({ fetchedAt, ttlSeconds, items: [] }); }, usual = server.cluster;
+  for (const [every, overdue] of [[60, true], [300, false]]) {
+    server.cluster = list(every);
+    await tick(45); await tick(200); await tick(15);
+    assert.deepEqual([last().machines[0].overdue, last().machines[0].late], [overdue, 0]);
+  }
+  server.cluster = usual;
+  await tick(45);
+
   const good = server;
   server = {};
   await tick(5);

@@ -126,6 +126,7 @@ await way('behind another page for a minute, it lets go of the camera, and has i
   await page.clock.runFor(1000);
   await page.waitForFunction(() => window.tracks.length === 2 && window.tracks[1].readyState === 'live');
 });
+await way('a list that is not renewed says so by the time the feed gives it', { api: (() => { const t = Date.now() / 1000, at = new Date((t - 200) * 1000).toISOString(); return (name) => ({ cluster: () => ({ fetchedAt: at, ttlSeconds: 60, items: sampleItems() }), stats: () => sampleStats(Date.now() / 1000 - t, t) })[name]?.() ?? 404; })() }, async ({ see }) => { await see('Ready, GPUs and the list of pods are from 3 min ago: cluster-read can’t renew them.'); });
 await way('back from the list, no lamp stands where one was before', { url: '/?source=sample' }, async ({ page, lamps }) => {
   await lamps(2);
   await page.getByRole('button', { name: 'List' }).click();

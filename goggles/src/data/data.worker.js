@@ -4,7 +4,7 @@ import { createRates, join, readCluster } from './cluster.js';
 import { sampleItems, sampleStats } from './sample.js';
 
 const WAIT = 10_000;                      // ms for an answer that cluster-read has ready
-const LIST = 30_000;                      // cluster-read renews its list of pods every five minutes; an unchanged one costs nothing
+const LIST = 30_000;                      // ms between questions for the list of pods; one that hasn't been renewed since costs nothing
 let rates = createRates(), cluster = null, etag = null, listed = 0, hidden = false, heard = Date.now(), asked = -Infinity, error = '', timer = 0, sample = false;
 
 const get = async (path, headers, wait = WAIT) => {
@@ -26,7 +26,7 @@ async function list() {
     const r = await get('cluster', etag ? { 'If-None-Match': etag } : {}, 60_000);
     if (r.status === 304) return;
     const c = await r.json();
-    cluster = readCluster(c.items, Date.parse(c.fetchedAt || '') / 1000 || null);
+    cluster = readCluster(c.items, Date.parse(c.fetchedAt || '') / 1000 || null, c.ttlSeconds || undefined);
     etag = r.headers.get('etag');
     post();
   } catch { listed -= LIST - 15_000; }                      // the lamps stand without it; try again soon

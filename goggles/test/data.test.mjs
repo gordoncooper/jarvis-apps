@@ -117,6 +117,14 @@ test("a machine's Ready is as old as the list it stands in", () => {
   assert.equal(state(one(r, listed({}, T - 240))), 'Not ready, 4 min ago');
 });
 
+test('the list is overdue two minutes after its own time, whichever that is', () => {
+  const r = createRates(), overdue = (age, every) => one(r, readCluster([], T - age, every)).overdue;
+  r.push({ t: T, nodes: { a: node(read(0, 0)) }, pods: {} });
+  assert.deepEqual([overdue(170, 60), overdue(190, 60)], [false, true]);
+  assert.deepEqual([overdue(410, 300), overdue(430, 300)], [false, true]);
+  assert.deepEqual([overdue(410), overdue(430), one(r).overdue], [false, true, false], 'a feed that does not say, and no list yet');
+});
+
 test('one never heard from says so', () => {
   const r = createRates();
   r.push({ t: T, nodes: { a: node({ ready: false }) }, pods: {} });

@@ -57,8 +57,8 @@ A lamp looks the same from every side. So how far a code is turned, which a flat
 
 ## Limits
 
-- **Anyone who can open the page can read what `cluster-read` hands an app:** the whole cluster but its Secrets, and that includes pods' environment values and `HelmRelease` values. A password written there in plain is readable. There is no login, so grant it only where the people on your network may see all that.
-- Readings come every 15 seconds. The list of pods, and whether a machine is Ready or a GPU is held, is up to five minutes old. Bad news from it says how old it is, and the page says so when the list can't be renewed.
+- **Anyone who can open the page can read what `cluster-read` hands an app:** the whole cluster but its Secrets. The environment values, commands and arguments of pods and the values of charts are left out, but core up to v0.14.0 still hands those over. There is no login, so grant it only where the people on your network may see all that.
+- Readings come every 15 seconds. The list of pods, and whether a machine is Ready or a GPU is held, comes every minute, and with core up to v0.14.0 every five. Bad news from it says how old it is, and the page says so when the list is two minutes overdue.
 - No temperatures and no switch ports: `cluster-read` has none.
 - From 2 m, the lamp the phone points at covers part of its neighbours, so that it can be read. Twelve codes at once is the most.
 - Measured in headless Chrome on a rendered film, not yet on a real phone. The lens is taken to be an ordinary main camera's.

@@ -148,9 +148,9 @@ export function createUi(root, { sample, look, leave, pick }) {
     /** One machine, asked for by its code. */
     node(name) { first = name; list(); go(); },
     data(m, error) {
-      const once = !machines && m, old = Math.max(0, ...(m || []).map((n) => n.told));
+      const once = !machines && m, old = Math.max(0, ...(m || []).map((n) => n.overdue && n.told));
       const late = Math.max(0, ...(m || []).map((n) => n.late));
-      const text = error && !m ? why(error) : late ? (error ? `No news from the cluster. ${why(error)}` : `cluster-read answers, but its last reading is from ${ago(late)} ago.`) : old > 420 ? `Ready, GPUs and the list of pods are from ${ago(old)} ago: cluster-read can’t renew them.` : '';
+      const text = error && !m ? why(error) : late ? (error ? `No news from the cluster. ${why(error)}` : `cluster-read answers, but its last reading is from ${ago(late)} ago.`) : old ? `Ready, GPUs and the list of pods are from ${ago(old)} ago: cluster-read can’t renew them.` : '';
       machines = m;
       news.hidden = !text;
       if (news.textContent !== text) news.textContent = text;
