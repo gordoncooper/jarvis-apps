@@ -4,9 +4,9 @@ Say what a game should be, and play it a few minutes later. Your cluster's own l
 
 ![The arcade](shots/shelf.webp)
 
-| | |
-| --- | --- |
-| ![Biscuit building a game while its code comes in](shots/making.webp) | ![Night Post on a big screen](shots/play.webp) |
+| | | |
+| --- | --- | --- |
+| ![Biscuit building a game while its code comes in](shots/making.webp) | ![Night Post on a big screen](shots/play.webp) | <img src="shots/phone.webp" alt="Rattlepan on a phone" width="200"> |
 
 Six games made by hand ship with it, so there's something to play from the first minute, with or without a model: swing a bat up through the night, set off popcorn, fling a comet round planets, sing with frogs, climb out of the sea, keep a candle alive among moths. `/?source=sample` shows the arcade with made-up games, scores and a pretend build.
 
