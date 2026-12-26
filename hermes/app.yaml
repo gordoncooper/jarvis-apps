@@ -79,11 +79,11 @@ spec:
         - name: npm_config_cache
           value: /work/.cache/npm
       extraResources:
+        # Where the env provides the need background, the review after a chat, schedules and helpers go
+        # there. The review needs the model by name, or it stays with the chat, and a queue can be silent
+        # for longer than Hermes's own 900 seconds. The env's settings win over these.
         - |
           {{- $config := omit (include "hermes-agent.effectiveConfig" . | fromYaml) "model" }}
-          {{- /* With the need background provided, the review after a chat, schedules and helpers go there. The
-                 review needs the model by name, or it stays with the chat. A queue can be silent for longer
-                 than Hermes's 900 seconds. The env's own settings win. */}}
           {{- with "${need_background:=}" }}
           {{- $model := $.Values.config.model.default }}
           {{- $config = merge $config (dict
