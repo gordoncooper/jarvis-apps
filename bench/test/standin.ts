@@ -40,6 +40,8 @@ export interface Nature {
   temperature: number;
   /** Whether it answers like a plain OpenAI server, with no facts and no timings. */
   bare: boolean;
+  /** Models for other work, listed before its own. */
+  beside: string[];
   /** A router that serves these, loading each when it's asked something. */
   models: string[];
   /** Said at the end of any open answer: markup, say, that a page must show and never run. */
@@ -47,7 +49,7 @@ export interface Nature {
 }
 const USUAL: Nature = {
   name: 'someone/Heron-9B-GGUF:Q4_K_M', skill: 1, reads: 200_000, writes: 20_000, thinks: 0, wobble: 0.04, context: 32768, slots: 1,
-  vision: true, remembers: true, holds: false, state: 'ready', fails: [], mostAsked: Infinity, stumbles: 0, dawdles: 0, preamble: 6, tags: false, temperature: 0.8, bare: false, models: [], adds: '',
+  vision: true, remembers: true, holds: false, state: 'ready', fails: [], mostAsked: Infinity, stumbles: 0, dawdles: 0, preamble: 6, tags: false, temperature: 0.8, bare: false, beside: [], models: [], adds: '',
 };
 
 /** The same number between 0 and 1 for the same words. */
@@ -165,7 +167,7 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
       if (is.dawdles) await Bun.sleep(is.dawdles);
       if (is.state === 'loading') return error(503, 'unavailable_error', 'Loading model');
       if (pathname === '/health') return Response.json({ status: 'ok' });
-      if (pathname === '/v1/models') return Response.json({ object: 'list', data: is.models.length ? is.models.map((id) => model(id)) : [model()] });
+      if (pathname === '/v1/models') return Response.json({ object: 'list', data: [...is.beside.map((id) => ({ id, object: 'model' })), ...(is.models.length ? is.models.map((id) => model(id)) : is.name ? [model()] : [])] });
       if (is.bare) return error(404, 'not_found_error', 'File Not Found');
       if (pathname === '/props') return Response.json({
         default_generation_settings: { n_ctx: is.context, params: { temperature: is.temperature, top_k: 40, top_p: 0.95, min_p: 0.05 } }, total_slots: is.slots,

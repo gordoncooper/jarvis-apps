@@ -33,7 +33,7 @@ Where Switchboard runs, make it `provide baseline switchboard:background`. A run
 **A newcomer beside it,** on a server of its own, is a second line. Straight to that server is right, since nobody else waits for it. It can be:
 
 - **a second `llama-cpp`,** `provide candidate llama-cpp-two:api`: an entry of that name with `app: llama-cpp`, its own grants and its own `values`. It needs a second card of 16 GB.
-- **a small model in LocalAI,** `provide candidate localai-chat:api`: a copy of its own with one model, `chat`, on a smaller card or a CPU. LocalAI gives only that name, whatever is behind it, so each start is a new run and nothing is added to a kept one.
+- **a small model in LocalAI,** `provide candidate localai-chat:api`: as `chat`, on a smaller card or a CPU. LocalAI gives only that name, whatever is behind it, so each start is a new run and nothing is added to a kept one. Bench skips its models for other work: `transcribe`, `speak`, `embeddings` and `picture`.
 
 Bench asks for no GPU of its own. `/?source=sample` shows the whole page with made-up models and no server.
 

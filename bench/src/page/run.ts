@@ -69,6 +69,7 @@ const chosen: StartWish = { passes: 3, again: false };
 /** The one button, with as much about it as someone needs who has never been here. */
 export function start(s: State, go: (w: StartWish) => Promise<unknown>): HTMLElement {
   const seats = (['baseline', 'candidate'] as SeatName[]).filter((n) => s.seats[n].models.length && !s.seats[n].twin);
+  const mute = Object.values(s.seats).some((x) => x.state === 'ready' && !x.models.length);
   const measured = s.runs.some((r) => r.answered > 0), waiting = Object.values(s.seats).some((x) => x.state === 'loading'), silent = Object.values(s.seats).some((x) => x.state === 'silent');
   const model = (n: SeatName) => s.seats[n].models.find((m) => m.id === chosen[n]) ?? s.seats[n].models[0]!;
   for (const n of seats) chosen[n] = model(n).id;
@@ -112,7 +113,7 @@ export function start(s: State, go: (w: StartWish) => Promise<unknown>): HTMLEle
         : 'Everything is kept, so this asks only what’s new: a model that changed, a task you added, or more goes at each question.')
     : h('p.b', waiting ? 'The model server is still loading its model. This page looks again by itself.' : silent
       ? 'The model server doesn’t answer. Look at the app that serves it: this page tries again by itself.'
-      : 'No model server is within reach. In your env’s values/apps.yaml, give Bench the one you run. It’s enough: measure, put another model on it, and measure again. A newcomer with a server of its own can come in beside it, as candidate.');
+      : (mute ? 'The server Bench was given has no language model. ' : 'No model server is within reach. ') + 'In your env’s values/apps.yaml, give Bench the one you run. It’s enough: measure, put another model on it, and measure again. A newcomer with a server of its own can come in beside it, as candidate.');
   if (seats.length) draw();
   const host = h('div.rig'), first = !measured && seats.length > 0;
   if (first) {

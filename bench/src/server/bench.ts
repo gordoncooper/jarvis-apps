@@ -147,8 +147,8 @@ export class Bench {
     if (this.store.job()?.state === 'going' && !this.runner.broke) throw new Wrong('It’s already running.');
     if (!PASSES.includes(w?.passes)) throw new Wrong('Choose once or three times.');
     this.seen.clear();
-    const wanted = this.wanted(await this.held(), w);
-    if (!wanted.length) throw new Wrong('No model server is answering. Check the app that serves it, then try again.');
+    const held = await this.held(), wanted = this.wanted(held, w);
+    if (!wanted.length) throw new Wrong(Object.values(held.states).includes('ready') ? 'The server has no language model to measure.' : 'No model server is answering. Check the app that serves it, then try again.');
     const runs = wanted.map((r) => (r.id > 0 ? r.id : this.store.addRun(r.seat, r.where, r.model)));
     this.store.setJob({ runs, passes: w.passes, state: 'going', note: '', started: Date.now() });
     this.runner.wake();

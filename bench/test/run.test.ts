@@ -329,6 +329,18 @@ describe('manners', () => {
     expect(r.store.answered(3).length).toBe(PASS - PICTURES + TASTE.length);
   }, 60_000);
 
+  beside('speech, embeddings and pictures listed in front of the language model are never offered, nor asked anything', async ({ folder, server, bench }) => {
+    const others = ['embeddings', 'transcribe', 'speak', 'picture'], s = server({ name: 'chat', bare: true, beside: others }), r = bench(folder(), s.where);
+    expect((await r.b.state()).seats.baseline.models.map((m) => m.id)).toEqual(['chat']);
+    await r.b.start(once);
+    await until(() => r.store.answered(1).length > 5);
+    expect(r.store.runs().map((x) => x.model.id)).toEqual(['chat']);
+    // A server with nothing else has no language model to measure.
+    const mute = server({ name: '', bare: true, beside: others }), t = bench(folder(), mute.where);
+    expect((await t.b.state()).seats.baseline).toEqual({ state: 'ready', models: [] });
+    await expect(t.b.start(once)).rejects.toThrow('has no language model');
+  }, 60_000);
+
   beside('a server that never takes a question isn’t marked at all', async ({ folder, server, bench }) => {
     const s = server({ state: 'refusing' }), r = bench(folder(), s.where);
     await measured(r);

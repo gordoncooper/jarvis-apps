@@ -27,6 +27,9 @@ const sampling = (props: any): ModelFacts['sampling'] => {
 /** A router is asked about one model, without waking it. */
 const of = (id: string, router?: boolean) => (router ? `?model=${encodeURIComponent(id)}&autoload=false` : '');
 
+/** What a shared server calls its models for other work, whatever is behind them. It lists them beside its language model, in any order. */
+const OTHER_WORK = new Set(['transcribe', 'speak', 'embeddings', 'picture']);
+
 /** What the server holds. Several models when it's a router, which loads one when it's asked something. */
 export async function look(base: string, stop?: AbortSignal): Promise<Found> {
   try {
@@ -35,7 +38,7 @@ export async function look(base: string, stop?: AbortSignal): Promise<Found> {
     const all = Array.isArray(body?.data) ? body.data.filter((m: any) => text(m?.id)) : [];
     if (!all.length) return { state: status === 200 ? 'ready' : 'silent', models: [] };
     // A router also lists what it's still fetching.
-    const list = all.filter((m: any) => !['downloading', 'incomplete'].includes(m.status?.value));
+    const list = all.filter((m: any) => !OTHER_WORK.has(m.id) && !['downloading', 'incomplete'].includes(m.status?.value));
     const router = list.some((m: any) => m.status);
     const models: ModelFacts[] = [];
     for (const m of list) {
