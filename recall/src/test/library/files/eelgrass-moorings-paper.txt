@@ -1,0 +1,282 @@
+Scour, shade and slow return: swinging moorings and eelgrass in a small tidal harbour
+
+R. Quillfeather (1), D. Amankwah-Ross (1), S. Ito-Brandvold (2)
+(1) Aldermouth Marine Station   (2) Institute for Shallow Seas, Port Aldane
+Working paper 26-03, not yet reviewed. Comments welcome.
+
+
+ABSTRACT
+
+Boats left on swinging moorings are held by a heavy chain that drags across the bed as the
+tide turns. Where the bed is covered by eelgrass (Zostera marina) the chain leaves a bare
+circle. We mapped 64 such circles in Saltmere Harbour between 2017 and 2025, using a camera
+towed behind a rowing boat and, at low water springs, a tape measure. The mean bare circle
+was 78 square metres. It depended on the length of slack chain and hardly at all on the size
+of the boat. Shade from hulls had an effect that we could measure only where a boat stayed
+all year. After nine moorings were lifted, and eleven more were changed to a screw anchor
+with an elastic line, we followed the regrowth. We suggest that harbour authorities count
+chain, not boats.
+
+
+1. INTRODUCTION
+
+Eelgrass is a flowering plant and not a seaweed. It has roots, it sets seed, and it lives
+where it is sheltered enough to stand up and light enough to grow, which in our waters means
+between the lowest tides and a depth of about four metres. Those are the depths at which
+people like to keep small boats. It is therefore no surprise that the two are found together
+and that the plant generally comes off worse.
+
+The value of eelgrass beds is well known and we will not go through it at length. They feed
+geese in winter, hide young bass and cuttlefish in summer, hold the mud still and store
+carbon in it. Saltmere had an estimated 41 hectares in 1931, when a wasting disease passed
+along the whole coast. The first aerial photograph after that, in 1947, shows 6. The beds have
+been coming back since, though not evenly.
+
+That swinging moorings leave bare patches has been reported from many places. Most studies
+have been made from the air, once, in summer. We had the luxury of a small harbour, a patient
+harbour trust and nine years.
+
+We asked three questions. How big are the patches, and what decides their size? Does the
+shadow of the boat matter as well as the drag of the chain? And if the chain is taken away,
+does the grass return, and how fast?
+
+
+1.1 Earlier work
+
+There have been three kinds of study. The first kind counts bare patches from the air. It is quick
+and covers whole coasts, but a photograph can't tell a patch made by a chain from one made by a
+bait digger or by the ground itself, and patches of less than about three metres across are missed.
+We compared our own map with an aerial survey of the harbour in the same month. The photograph
+found 41 of our 64 patches, and three that turned out to be weed.
+
+The second kind drags a chain through a tank. Here everything is known except whether it is true
+outdoors. The tanks agree with one another that the damage is done in the first few turns of the
+tide and that a lighter chain which moves more can be worse than a heavy one that stays put.
+
+The third kind changes the tackle and waits. There are few of these, because waiting is hard to
+get paid for. The longest that we know of ran for three years, in a deeper and clearer place than
+ours, and found hardly any regrowth. It is often quoted as proof that the damage is for good. We
+think that they stopped too early, and until 2022 we would have written the same.
+
+
+2. THE HARBOUR
+
+Saltmere Harbour is a drowned valley 2.3 km long and 600 m across at its widest. It is open to
+the south-west but protected by a bar known as the Combs. The range is 4.6 m at springs and
+2.1 m at neaps. The stream runs at up to 1.4 knots at the bend by the perch and at less than
+half a knot over the beds. Fresh water enters from two streams. The bottom is muddy sand above
+stiff clay.
+
+There were 143 licensed moorings in 2017, of which 88 were of the swinging kind and the others
+fore-and-aft between piles. Of the 88, 64 were laid in eelgrass or within ten metres of it.
+Those 64 are our sample. They are a complete count and not a selection.
+
+A traditional mooring here is a block of concrete of between 500 and 1,200 kg, a length of
+heavy ground chain, a lighter riser and a buoy. The harbour's rule is that the whole should be
+three times as long as the depth at high water springs. At low water, therefore, about two
+thirds of it lies on the bottom, and travels.
+
+
+3. METHODS
+
+3.1 Mapping. Each site was visited once a year between 10 July and 20 August. A downward
+camera on a small sledge was towed across the site on eight bearings from the buoy. The edge
+of the bare patch was taken to be the place at which cover first passed 20 per cent and
+stayed there for one metre. The area was computed from the eight radii as a polygon.
+
+At 17 sites which dry at the lowest springs we also measured on foot. The two methods agreed
+to within 6 per cent, the camera giving the smaller figure.
+
+3.2 Density. At each site we counted shoots in quadrats of 25 cm at 1, 3, 6, 10 and 20 metres
+from the edge. The same person counted throughout, except in 2020, when she could not travel
+and her brother did it under instruction by telephone.
+
+3.3 Light. Loggers were fixed to canes at the height of the leaves beneath twelve boats, and at
+twelve matching places in the open. They recorded every ten minutes for a year. Loggers need
+wiping. Ours were wiped every nine days on average, and the readings between wipings were
+corrected by a straight line.
+
+3.4 Tackle. The owners' diver told us the length and weight of the chain. We checked fourteen
+ourselves. Eleven were as described. Three were longer, one of them by nine metres.
+
+3.5 Removal and exchange. Between November 2018 and March 2019, nine moorings were lifted for
+reasons unconnected with this work and were not replaced. In the same winter, eleven were
+changed for a helical anchor screwed 1.8 m into the bed, with a line which stretches and is
+held off the bottom by a small float. The remaining 44 were left as they were and serve as our
+comparison.
+
+3.6 Statistics. We fitted the bare area with a linear mixed model, with site as a random effect
+and year, slack chain, boat length and exposure as fixed effects. Intervals are 95 per cent.
+The data and the code are at data.example.org/saltmere-eelgrass.
+
+
+4. RESULTS
+
+4.1 The size of the patches
+
+The mean bare area in 2017 was 78 square metres (range 9 to 233). All together the 64 patches
+came to half a hectare, which is 2.1 per cent of the bed. If the thinned zone round each patch
+is counted, the figure is 5.8 per cent.
+
+Slack chain at low water explained most of the difference between sites. Each extra metre
+added 11.4 square metres (9.8 to 13.1). The length of the boat added nothing once the chain
+was known. We had expected a larger boat to sweep a larger circle, and the two do go together,
+but only because large boats are given more chain.
+
+The patches are not circles. They are stretched along the direction of the stream, on average
+1.6 times as long as they are wide, and nearly all have a deeper hollow at the upstream end.
+
+4.2 Around the edge
+
+Shoot density at one metre from the edge was 46 per cent of that at twenty metres. By six
+metres the difference could not be seen. Leaves near the edge were shorter and carried more
+silt. We think that the cause is mud stirred by the chain and not contact with it.
+
+4.3 Shade
+
+Beneath boats which stayed on their moorings all year, light at leaf height was 37 per cent
+lower than in the open, and density was lower by about a fifth. Beneath boats which were
+taken ashore from October to April there was no difference in density that we could measure,
+although summer light was reduced as much. The plant seems able to pay for a dark summer out
+of what it has put by, so long as it has the spring.
+
+4.4 What happened when the tackle was lifted
+
+At the nine sites with nothing left in place, the first seedlings were seen after two summers.
+Half of the bare area had closed after 4.1 years (3.3 to 5.2). By the end of the study, more
+than six years on, the mean closure was 71 per cent, and at the present rate the last of the
+hollow will not be gone before about 2031. The deep upstream end is always the last to fill.
+
+At the eleven sites with the elastic line, closure followed the same course for the first three
+years and then fell behind, reaching 58 per cent. Two of the lines had lost their floats, and
+at these there was no closure at all.
+
+At the 44 sites left alone the bare area grew by 1.3 square metres a year.
+
+4.5 Things that went wrong
+
+In 2021 a storm in the third week of July moved so much sand that five patches could not be
+found and were surveyed again in September. A swan took an interest in the sledge. In 2022 one
+owner, who shall not be named, laid a new block in the middle of a recovering site, apologised,
+and moved it. Leaving out these sites does not change the results.
+
+
+4.6 Animals
+
+This was no part of the plan. But the person who counts shoots sees what lives among them, and she
+wrote it down. In the open bed we found on average 3.1 snakelocks anemones, 0.8 pipefish and 0.4
+cuttlefish egg clusters to every ten quadrats. In the thinned zone there were about half as many of
+each. In the bare patches there were none, but there were more lugworm casts and, in two of the
+deepest hollows, lobsters, which had moved in beneath the block and seemed very content. When those
+blocks were lifted the lobsters were carried to the breakwater in a bucket. One was back within a
+week.
+
+Seahorses are reported from the harbour every few years. We saw one, on 2 August 2023, holding on to
+the elastic line of a mooring. We make no claim on the strength of it.
+
+4.7 What the owners thought
+
+At the end we asked the eleven owners with elastic lines what they thought of them. Nine would have
+another. Several said that the boat lay more quietly, since the line takes up the snatch that a
+chain passes on. The two who would not had both been asked to dive for the float.
+
+Cost was mentioned by all. In 2019 a screw anchor with its line came to £870 fitted, against £340 for
+a block and chain. Over fifteen years the two come out nearly even, because a chain here wears thin in
+four to five years and the line in eight, but nobody buys a mooring for fifteen years.
+
+
+5. DISCUSSION
+
+The rule most often used in planning is a number of boats per hectare. Our figures show that
+this counts the wrong thing. Ten boats on short, well-matched tackle did less harm than three
+on chain that somebody had been given for nothing. A harbour that wanted to halve its bare
+ground without losing a single berth could do so by having the riser cut to suit the depth
+and by asking divers to report the true length.
+
+Elastic lines are not magic. They work while they are looked after. The two failures here were
+both due to a lost float, which costs about £15 and can be seen from a dinghy. We recommend a
+check each May, and again after any gale.
+
+Recovery is real and it is slow. Six years is longer than most licences and longer than any
+grant. An authority that removes a mooring and looks a year later will find mud and may
+conclude that the money was wasted. We nearly did so ourselves.
+
+5.1 Limits of this study
+
+One harbour, however well surveyed, is one harbour. Ours has clear water; where the water is
+murky the plant lives closer to the limit of its light, and shade may matter much more. The nine
+sites that were cleared were not chosen at random. They were, on the whole, those that owners
+were glad to give up, being shallow and awkward, and shallow sites may recover sooner.
+
+5.1a What we would do differently
+
+We would weigh the chain and not only measure it. Late in the work it became clear that two chains of
+the same length and very different weight behave differently, and by then half of the owners had
+changed theirs. We would also have begun with a year of doing nothing at all, so as to know how much
+the edge of a patch wanders by itself. And we would have asked the harbour's oldest boatmen first and
+not last. One of them told us in 2024, over a cup of tea, where the grass had stood in 1950, and he was
+right to within a few metres.
+
+
+5.2 A note on anchors
+
+We have said nothing about boats that anchor for a night. A count from the shore on forty summer
+days gave an average of 2.6 anchored boats, nearly all of them on sand off the east beach, where
+there is no grass to harm. This may change if the beach becomes better known.
+
+
+5.3 Why the upstream end is slowest
+
+The hollow at the upstream end is up to 40 cm deep. Drifting weed collects in it, shades whatever
+has sprouted there, and rots. It also holds finer mud than its surroundings, in which a seedling
+gets no grip. At two sites we filled the hollow level with sand from the bar, eleven barrow loads
+each, brought out by boat. Both closed nearly twice as fast afterwards. Two is not a number on which
+to base advice, but it is cheap and somebody should try it with twenty.
+
+5.4 What it would mean for the whole harbour
+
+If all 64 moorings were changed to elastic lines and looked after, and if closure went on as we have
+seen it, about 0.4 of a hectare would be regained by 2036. This is a small part of what was lost in
+1931. We say so because larger figures have been quoted in the harbour in our name. The reason to do
+it is not the area. It is that the patches break the bed into pieces, and beds in pieces come apart in
+storms; three of the four largest losses since 1998 began at a line of moorings.
+
+
+6. RECOMMENDATIONS
+
+(a) Record the length of chain on every licence, and check one in ten each year.
+(b) Cut slack chain to what the depth requires. This is the cheapest measure by far.
+(c) When a block fails, replace it with a screw anchor and an elastic line, and not with another
+    block.
+(d) Inspect the floats each May.
+(e) Where a mooring is given up, leave the place empty for ten years and write down why, so that
+    whoever is in the office by then does not let it again.
+
+
+ACKNOWLEDGEMENTS
+
+We thank the Saltmere Harbour Trust and in particular B. Teale; the Saltmere Community Boat Club
+for the loan of a very steady rowing boat and its rower; and thirty-one owners who allowed us to
+be rude about their chain. The work was paid for by a grant from the Shallow Seas Fund, which had
+no say in what we wrote.
+
+
+APPENDIX A. AREA OF BARE PATCHES, MEANS IN SQUARE METRES
+
+  Year    Left alone (44)    Lifted (9)    Elastic line (11)
+  2017         76.9             81.3             79.2
+  2018         78.0             82.0             80.5
+  2019         79.5             80.8             79.9
+  2020         80.4             70.1             71.6
+  2021         82.2             58.4             60.0
+  2022         83.1             46.7             48.8
+  2023         84.6             37.9             42.1
+  2024         85.7             29.6             37.0
+  2025         87.3             23.7             33.7
+
+
+APPENDIX B. THE LEAST YOU NEED TO DO THIS YOURSELF
+
+A camera in a housing (£90), a sledge made of drain pipe, 40 m of thin line marked at each metre,
+a person who can row in a straight line, and another who doesn't mind counting. One site takes
+fifty minutes. Do not wear anything you are fond of.
