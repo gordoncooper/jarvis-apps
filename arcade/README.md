@@ -59,7 +59,7 @@ One SQLite file on the volume `data`, with a safe copy beside it each hour, keep
 ```bash
 bun test ./arcade/test/                                    # the server, the check, the builds, the records
 node arcade/test/browser.mjs /tmp/shots                    # making, playing, changing and scoring; the walls; needs Playwright
-node arcade/tools/try.mjs arcade/src/games/swingby.js      # one game: the check, then the robot; --shots <dir> for pictures
+node arcade/tools/try.mjs arcade/src/games/night-post.js      # one game: the check, then the robot; --shots <dir> for pictures
 bun arcade/test/standin.ts 9090 &                          # a stand-in for the model
 MODEL_URL=http://localhost:9090 DATA_DIR=/tmp/arcade bun arcade/src/server.ts
 ```

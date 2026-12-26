@@ -55,7 +55,7 @@ test("the shelf starts with six games, each with a recording", async () => {
 });
 
 test("scores go up by name, and nonsense doesn't", async () => {
-  const say = (b: object) => post("/api/games/swingby/scores", { device: ME, ...b }).then((r) => r.status);
+  const say = (b: object) => post("/api/games/night-post/scores", { device: ME, ...b }).then((r) => r.status);
   expect(await say({ name: " Mia\u202e ", score: 41.6 })).toBe(200);
   for (const bad of [
     { name: "", score: 1 },
@@ -66,7 +66,7 @@ test("scores go up by name, and nonsense doesn't", async () => {
     { name: "x", score: 5, device: "short" },
   ])
     expect(await say(bad)).toBe(400);
-  expect(((await (await get("/api/games/swingby")).json()) as any).board).toMatchObject([{ name: "Mia", score: 42 }]);
+  expect(((await (await get("/api/games/night-post")).json()) as any).board).toMatchObject([{ name: "Mia", score: 42 }]);
   expect((await post("/api/games/nope/scores", { device: ME, name: "x", score: 1 })).status).toBe(404);
 });
 
@@ -106,12 +106,12 @@ test("odd requests get an answer, and the server stays up", async () => {
 
 describe("a game's page", () => {
   test("opened by itself, sends you to the arcade", async () => {
-    const r = await get("/play/swingby", { "sec-fetch-dest": "document" });
+    const r = await get("/play/night-post", { "sec-fetch-dest": "document" });
     expect(r.status).toBe(302);
-    expect(r.headers.get("location")).toBe("/#/game/swingby");
+    expect(r.headers.get("location")).toBe("/#/game/night-post");
   });
   test("comes with its wall, and the arcade's page may frame nothing else", async () => {
-    const g = await get("/play/swingby", { "sec-fetch-dest": "iframe" });
+    const g = await get("/play/night-post", { "sec-fetch-dest": "iframe" });
     expect(g.headers.get("content-security-policy")).toContain("sandbox allow-scripts");
     expect(g.headers.get("permissions-policy")).toContain("camera=()");
     const p = (await get("/")).headers.get("content-security-policy")!;
@@ -144,7 +144,7 @@ test("an order, start to finish, over the line the page listens on", async () =>
   expect((await get(`/play/try/${j.id}`)).status).toBe(200);
   const { lease } = (await (await post(`/api/jobs/${j.id}/claim`, { device: ME })).json()) as any;
   expect((await post(`/api/jobs/${j.id}/claim`, { device: ME })).status).toBe(409);
-  const jpeg = readFileSync(join(import.meta.dir, "../src/games/swingby.jpg")).toString("base64");
+  const jpeg = readFileSync(join(import.meta.dir, "../src/games/night-post.jpg")).toString("base64");
   const r = await post(`/api/jobs/${j.id}/report`, {
     device: ME,
     lease,

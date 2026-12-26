@@ -67,7 +67,7 @@ try {
   await steer(page);
   if (!bad) {
     const t = Date.now(),
-      report = await page.evaluate(([f]) => open_(f, 'trial', {}), [file]);
+      report = await page.evaluate(([f]) => open_(f, 'trial', { budget: 60000 }), [file]);
     console.log('robot:', JSON.stringify({ ...report, colors: undefined }), `in ${Date.now() - t} ms`);
     if (!report.ok) bad = 1;
     const film = await page.evaluate(() => window.reel);

@@ -20,7 +20,7 @@ function update(dt) { }  // the rules. Called 60 times a second; dt is 1/60. Spe
 function draw() { }      // the picture. The backdrop is already there; what you draw later goes on top
 ```
 
-The whole file runs again from the top for every new play, so never write restart, menu or reset code. W and H are the size of the picture: tall is 360 by about 640 to 780, wide is about 640 by 360, square is 480 by 480. Always place things with W and H, never with fixed numbers for the edges. The kit shows the score at the top, so keep the first 80 pixels clear of things that matter.
+The whole file runs again from the top for every new play, so never write restart, menu or reset code. W and H are the size of the picture: tall is 360 by about 640 to 780, wide is about 640 by 360, square is 480 by 480. Always place things with W and H, never with fixed numbers for the edges. The kit shows the score at the top, so keep the first 80 pixels clear of things that matter. With 'stick', a phone's thumb controls lie over the bottom 110 pixels: keep the floor above them.
 
 ## Controls: pick one, read `input`
 
@@ -29,7 +29,7 @@ The whole file runs again from the top for every new play, so never write restar
 - 'stick': every direction. `input.dx` and `input.dy`, from -1 to 1. Add `button: 'Jump'` to game() for one button, read as `input.tap` and `input.hold`.
 - 'drag': a finger or mouse. `input.x`, `input.y`, `input.hold`, `input.tap`, `input.release`; `input.fromX`, `input.fromY` is where the press began, for pull-and-let-go aiming.
 - 'point': tapping things. When `input.tap`, look at `input.x`, `input.y`.
-- 'swipe': `input.swipe` is 'left', 'right', 'up' or 'down' on the frame of a swipe or an arrow key, otherwise ''.
+- 'swipe': `input.swipe` is 'left', 'right', 'up' or 'down' on the frame of a swipe or an arrow key, otherwise ''. A tap without a swipe sets `input.tap`.
 
 ## Drawing
 
@@ -49,11 +49,11 @@ Sprites ready to use: {{sprites}}.
 
 ## Making it feel alive
 
-- burst(x, y, color, count) sparks; trail(x, y, color, size) behind a moving thing, every frame; pop('Nice!', x, y) words that float up; say('Wave 2') a big banner; confetti()
+- burst(x, y, color, count) sparks; trail(x, y, color, size) behind a moving thing, every frame; pop('Nice!', x, y, color, size) words that float up; say('Wave 2') a big banner; confetti()
 - shake(0.4); flash('paper'); freeze(0.06) a tiny stop on a hit
 - sfx(name, pitch) with pitch 1 as normal. Names: {{effects}}
 - note(60, 0.3, 'pluck') plays a tone: 60 is middle C; 'pluck', 'bell', 'horn', 'voice', 'drum', 'chip'
-- `beat` counts the music's beats as a number that climbs, 3.5 is halfway between two. Add `bpm: 110` to game() to set the speed
+- `beat` counts the music's beats as a number that climbs, 3.5 is halfway between two. Add `bpm: 110` to game() to set the speed, or call music('chase', 140) to change the tune and the speed as you play
 
 ## Score and end
 
@@ -63,11 +63,11 @@ Sprites ready to use: {{sprites}}.
 
 ## Helpers
 
-- rnd(a, b) a random number, rint(a, b) a whole one, pick(list), chance(0.2), shuffle(list), clamp(v, low, high), lerp(a, b, t)
+- rnd(a, b) a random number, rint(a, b) a whole one that may be a, b or anything between, pick(list), chance(0.2), shuffle(list) mixes the list itself and returns it, clamp(v, low, high), lerp(a, b, t)
 - hit(a, b) do two things touch? Something with r is a circle placed by its middle, something with w and h is a box placed by its top left. dist(a, b), angle(a, b)
 - ramp(from, to, seconds) a value that moves from one to the other over the play: the way to make a game harder. wave(speed, size) swings between -size and size, speed times a second
 - every(seconds, fn) and after(seconds, fn) timers; tween(thing, { x: 100 }, seconds, 'out') glides, also 'in', 'inout', 'back', 'bounce', 'elastic'
-- each(list, (it) => { ... }) goes through a list safely; set it.gone = true to drop the thing from the list
+- each(list, (it) => { ... }) goes through a list safely; set it.gone = true to drop the thing from the list, and never set it back
 - walk(body, solids, dt) moves a box { x, y, w, h, vx, vy } with gravity against boxes; then body.ground, body.wall and body.roof say what it touches. Jump with body.vy = -560
 - const g = grid(cols, rows) a board laid out on the screen: g.cx(c), g.cy(r) the middle of a cell, g.size, g.at(x, y) gives { c, r } or null, g.get(c, r), g.set(c, r, v), g.each((v, c, r) => { }), g.around(c, r)
 

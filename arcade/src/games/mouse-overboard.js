@@ -1,19 +1,19 @@
 // It shows how to run, jump and climb with walk(): one-way crates, a level made as you go, a camera that only goes up.
 game({
-  title: 'High Tide', how: 'Climb! Bounce on gulls. Every catch pays more, until you land.',
+  title: 'Mouse Overboard', how: 'Climb! Bounce on gulls. Every catch pays more, until you land.',
   view: 'tall', controls: 'stick', button: 'Jump', colors: 'ocean', backdrop: 'clouds', music: 'bouncy',
 })
 
-// How the otter feels, in pixels and seconds. The gravity is walk()'s own.
+// How the mouse feels, in pixels and seconds. The gravity is walk()'s own.
 const RUN = 235
-const JUMP = 620      // held, it lifts the otter 120 pixels: more than any step on the way up
+const JUMP = 620      // held, it lifts the mouse 120 pixels: more than any step on the way up
 const BOUNCE = 760    // off a gull
 const LIFT = 1250     // off the golden gull at the end of a flock
 const LATE = 0.1      // you can still jump this long after running off an edge
 const EARLY = 0.12    // and a press this long before landing still counts
 const BOX = 34        // a crate is a row of boxes this big
 
-const otter = { x: W / 2 - 15, y: H - 270, w: 30, h: 50, vx: 0, vy: 0, late: 0, early: 0, jumping: false }
+const mouse = { x: W / 2 - 15, y: H - 270, w: 30, h: 50, vx: 0, vy: 0, late: 0, early: 0, jumping: false }
 const pose = { squash: 0, spin: 0, left: false }
 const sea = { y: H, speed: 1, shark: W / 2 }
 const walls = [{ x: -60, y: -1e6, w: 60, h: 2e6 }, { x: W, y: -1e6, w: 60, h: 2e6 }]
@@ -21,7 +21,7 @@ const crates = [], gulls = [], shells = []
 const flock = { left: 0, side: 1, wait: 5 }   // steps left in it, its side of the tower, steps until the next
 let last = addCrate(W / 2 - BOX * 2.5, H - 180, 5)
 let hearts = 3, metres = 0
-let chain = 0, best = 0   // what the otter has caught since it last stood on wood, and the most it ever did
+let chain = 0, best = 0   // what the mouse has caught since it last stood on wood, and the most it ever did
 grow()   // so there is a tower behind the title already
 
 function addCrate(x, y, boxes, weak = false) {   // oneWay: it stops you only from above
@@ -61,30 +61,30 @@ function addFlock() {
 }
 
 function stretch(amount) { pose.squash = amount; tween(pose, { squash: 0 }, 0.35, 'back') }
-function throwUp(speed) { otter.vy = -speed; otter.jumping = false; stretch(-0.35) }
+function throwUp(speed) { mouse.vy = -speed; mouse.jumping = false; stretch(-0.35) }
 function move(dt) {
   const push = clamp(input.dx * 1.4, -1, 1)   // a thumb never points quite level
-  otter.vx = lerp(otter.vx, push * RUN, otter.ground ? 0.3 : 0.16)   // quick on wood, softer in the air
+  mouse.vx = lerp(mouse.vx, push * RUN, mouse.ground ? 0.3 : 0.16)   // quick on wood, softer in the air
   if (Math.abs(input.dx) > 0.2) pose.left = input.dx < 0
-  otter.late = otter.ground ? LATE : otter.late - dt
-  otter.early = input.tap ? EARLY : otter.early - dt
-  if (otter.early > 0 && otter.late > 0) {
-    throwUp(JUMP); otter.jumping = true; otter.early = otter.late = 0
-    sfx('jump'); burst(otter.x + 15, otter.y + 50, 'paper', 5)
+  mouse.late = mouse.ground ? LATE : mouse.late - dt
+  mouse.early = input.tap ? EARLY : mouse.early - dt
+  if (mouse.early > 0 && mouse.late > 0) {
+    throwUp(JUMP); mouse.jumping = true; mouse.early = mouse.late = 0
+    sfx('jump'); burst(mouse.x + 15, mouse.y + 50, 'paper', 5)
   }
-  if (input.release && otter.jumping) otter.vy = Math.max(otter.vy, -200)   // a short press is a short hop
-  const speed = otter.ground ? 0 : otter.vy
-  walk(otter, [...walls, ...crates], dt)
-  if (otter.ground && speed > 0) land(speed)
+  if (input.release && mouse.jumping) mouse.vy = Math.max(mouse.vy, -200)   // a short press is a short hop
+  const speed = mouse.ground ? 0 : mouse.vy
+  walk(mouse, [...walls, ...crates], dt)
+  if (mouse.ground && speed > 0) land(speed)
 }
 function land(speed) {
   stretch(clamp(speed / 1800, 0.08, 0.35)); sfx('land')
   if (chain > 4) { say(chain + ' in a row!'); sfx('level') }
-  if (chain > 9 && chain > best) { burst(otter.x + 15, otter.y, 'gold', 60); sfx('power') }
+  if (chain > 9 && chain > best) { burst(mouse.x + 15, mouse.y, 'gold', 60); sfx('power') }
   best = Math.max(best, chain)
 }
 function standsOn(c) {
-  return otter.ground && Math.abs(otter.y + otter.h - c.y) < 2 && otter.x < c.x + c.w && c.x < otter.x + otter.w
+  return mouse.ground && Math.abs(mouse.y + mouse.h - c.y) < 2 && mouse.x < c.x + c.w && c.x < mouse.x + mouse.w
 }
 function caught(it, color) {
   chain += 1
@@ -94,11 +94,11 @@ function caught(it, color) {
 
 function update(dt) {
   move(dt)
-  if (otter.ground) chain = 0
+  if (mouse.ground) chain = 0
   each(crates, (c) => {
     const on = standsOn(c), before = c.x
     c.x = c.home + Math.sin(time * 1.2 + c.y) * c.slide
-    if (on) otter.x += c.x - before   // a sliding crate takes the otter along
+    if (on) mouse.x += c.x - before   // a sliding crate takes the mouse along
     if (on && c.weak && !c.crack) { c.crack = 0.6; sfx('crunch') }
     if (c.crack) c.crack -= dt
     if (c.crack < 0) { c.gone = true; burst(c.x + BOX, c.y + 10, 'tan', 16); sfx('crash') }
@@ -106,7 +106,7 @@ function update(dt) {
   })
   each(gulls, (g) => {
     if (!g.used) g.x = g.home + Math.sin(time * 2 + g.y) * ramp(8, 34, 150)
-    if (otter.vy > 0 && !g.used && hit(g, otter)) {
+    if (mouse.vy > 0 && !g.used && hit(g, mouse)) {
       g.used = true; tween(g, { y: g.y + 130, r: 0 }, 0.7, 'in')   // it flutters away
       caught(g, 'paper'); throwUp(g.golden ? LIFT : BOUNCE)
       sfx('bounce', 1 + chain * 0.06); sfx('squeak'); freeze(0.04)
@@ -115,30 +115,30 @@ function update(dt) {
     if (g.r === 0 || g.y > sea.y) g.gone = true
   })
   each(shells, (s) => {
-    if (hit(s, otter)) { caught(s, 'gold'); sfx('coin', 1 + chain * 0.05); s.gone = true }
+    if (hit(s, mouse)) { caught(s, 'gold'); sfx('coin', 1 + chain * 0.05); s.gone = true }
     if (s.y > sea.y) s.gone = true
   })
-  if (chain > 2) trail(otter.x + 15, otter.y + 30, 'gold', 9)
-  const up = Math.floor((H - 230 - otter.y) / 50)
+  if (chain > 2) trail(mouse.x + 15, mouse.y + 30, 'gold', 9)
+  const up = Math.floor((H - 230 - mouse.y) / 50)
   if (up > metres) {
     addScore(up - metres); metres = up
     if (up % 100 === 0) { say(up + ' m up!'); sfx('level') }
   }
 
-  camera.y = Math.min(camera.y, lerp(camera.y, otter.y - H * 0.03, 0.1))
+  camera.y = Math.min(camera.y, lerp(camera.y, mouse.y - H * 0.03, 0.1))
   grow()
   // The sea climbs by itself, faster and faster, and hurries when you leave it far below.
   sea.y -= ramp(16, 200, 270) * sea.speed * dt
   sea.y = Math.min(sea.y, lerp(sea.y, camera.y + H / 2 - 90, 0.05))
-  sea.shark = lerp(sea.shark, otter.x + 15, 0.03)
-  if (otter.y + 30 > sea.y) splash()
+  sea.shark = lerp(sea.shark, mouse.x + 15, 0.03)
+  if (mouse.y + 30 > sea.y) splash()
 }
-// The sea throws the otter back out, twice, with a crate to land on. The third time it keeps it.
+// The sea throws the mouse back out, twice, with a crate to land on. The third time it keeps it.
 function splash() {
   hearts -= 1; chain = 0; sfx('splash'); sfx('crunch')
-  burst(otter.x + 15, sea.y, 'paper', 40); shake(0.6)
+  burst(mouse.x + 15, sea.y, 'paper', 40); shake(0.6)
   if (hearts === 0) return gameOver('The sea got you ' + metres + ' m up. Best in a row: ' + best)
-  const raft = addCrate(clamp(otter.x + 15 - BOX * 2, 8, W - 8 - BOX * 4), sea.y - 110, 4)
+  const raft = addCrate(clamp(mouse.x + 15 - BOX * 2, 8, W - 8 - BOX * 4), sea.y - 110, 4)
   pop('Snap!', raft.x + raft.w / 2, sea.y - 30); throwUp(950)
 }
 every(26, () => {
@@ -189,10 +189,10 @@ function draw() {
     if (g.golden && !g.used) ring(g.x, g.y, 38 + wave(1, 4), 'gold', 3)
     sprite(g.golden ? 'golden gull' : 'gull', g.x, g.y, g.r * 2.3, { flip: g.x > W / 2 })
   })
-  const mid = otter.x + 15, feet = otter.y + otter.h + 2, near = clamp(1 - (sea.y - feet) / 200, 0, 1)
-  const angle = pose.spin + otter.vx / 1800 + (otter.ground ? wave(4, otter.vx / 2500) : 0)   // it waddles as it runs
-  sprite('otter', mid, feet - 32 * (1 - pose.squash), 64, { flip: pose.left, squash: pose.squash, angle })
-  if (chain > 1) text('x' + chain, mid, otter.y - 28, Math.min(22 + chain, 46), 'good')
+  const mid = mouse.x + 15, feet = mouse.y + mouse.h + 2, near = clamp(1 - (sea.y - feet) / 200, 0, 1)
+  const angle = pose.spin + mouse.vx / 1800 + (mouse.ground ? wave(4, mouse.vx / 2500) : 0)   // it waddles as it runs
+  sprite('mouse', mid, feet - 32 * (1 - pose.squash), 64, { flip: pose.left, squash: pose.squash, angle, tint: 'hero' })
+  if (chain > 1) text('x' + chain, mid, mouse.y - 28, Math.min(22 + chain, 46), 'good')
   drawWater(sea.y - 8, -1.7, 'sky', 0.7)
   sprite('shark', sea.shark, sea.y + 48 - near * 50, 100, { flip: sea.shark > mid })
   drawWater(sea.y, 2.5, 'deep', 0.75)

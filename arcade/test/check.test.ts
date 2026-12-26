@@ -77,7 +77,7 @@ describe("what is fine is left alone", () => {
   ])
     test(what, () => expect(said(game(body, top))).toEqual([]));
   test("every shipped game", () => {
-    expect(house.map((h) => h.id)).toEqual(["comet-golf", "frog-choir", "high-tide", "moth-season", "popcorn", "swingby"]);
+    expect(house.map((h) => h.id)).toEqual(["frog-choir", "moth-season", "mouse-overboard", "night-post", "rattlepan", "scenic-route"]);
     for (const h of house) expect(h.teaches).toStartWith("It shows ");
   });
 });

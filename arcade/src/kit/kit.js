@@ -1626,22 +1626,24 @@ K.main = (meta, factory, lock) => {
       base();
       const rows = wrapped(cfg.title, 50, wide),
         how = wrapped(cfg.how, 21, wide),
-        y = H * 0.3 - (1 - k) * 60;
-      text(rows.join('\n'), W / 2, y, 50, 'gold', { max: wide });
-      const y2 = H * 0.3 + rows.length * 29 + 26 + how.length * 12;
+        low = W > H, // a wide view has little height: everything sits closer
+        top = H * (low ? 0.2 : 0.3);
+      text(rows.join('\n'), W / 2, top - (1 - k) * 60, 50, 'gold', { max: wide });
+      const y2 = top + rows.length * 29 + (low ? 18 : 26) + how.length * 12,
+        y3 = Math.min(H * (low ? 0.62 : 0.72), y2 + how.length * 13 + (low ? 46 : 62));
       text(how.join('\n'), W / 2, y2, 21, 'paper');
-      gesture(t, Math.min(H * 0.72, y2 + how.length * 13 + 62));
+      gesture(t, y3);
       const [touch, keys2] = HINT[cfg.controls];
       text(
         usesTouch
           ? touch + (cfg.button && cfg.controls === 'stick' ? `, right for ${cfg.button.toLowerCase()}` : '')
           : keys2 + (cfg.button && cfg.controls === 'stick' ? `, Space to ${cfg.button.toLowerCase()}` : ''),
         W / 2,
-        Math.min(H * 0.72, y2 + how.length * 13 + 62) + 54,
+        y3 + (low ? 44 : 54),
         18,
         'paper',
       );
-      text(usesTouch ? 'Tap to start' : 'Press Space to start', W / 2, H - 46, 26 + Math.sin(t * 5) * 1.5, 'hero');
+      text(usesTouch ? 'Tap to start' : 'Press Space to start', W / 2, H - (low ? 30 : 46), 26 + Math.sin(t * 5) * 1.5, 'hero');
     }
     if (state === 'paused') {
       veil(0.55);
@@ -2032,7 +2034,7 @@ K.main = (meta, factory, lock) => {
       ok: !problems.length,
       problems,
       endless: !problems.length && real.length > 2 && !ended.length,
-      scoreless: real.every((r) => !r.score),
+      plays: real.map((r) => [Math.round(r.score), Math.round(r.secs)]), // score and seconds of each, for whoever tunes a game
       secs: Math.round(real.reduce((n, r) => n + r.secs, 0)),
       title: cfg.title,
       how: cfg.how,
