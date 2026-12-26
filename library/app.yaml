@@ -1,0 +1,14 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: library
+spec:
+  network:
+    # https://library.apps.<dns suffix>: core routes it to Service library, port 80.
+    web:
+      - service: library
+        port: 80
+    # What the env runs, read-only: core's feature cluster-read (provide cluster cluster-read:http).
+    # The apps repository is read by the browser, so the app itself asks for no internet.
+    needs: [cluster]
+  volumes: []

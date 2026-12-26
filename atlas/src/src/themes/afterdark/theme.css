@@ -175,8 +175,8 @@
 .atlas-afterdark .lbox .box{position:absolute;inset:8px;display:flex;align-items:center;justify-content:space-between;padding:0 14px 0 13px;font-size:19px;font-weight:600;color:var(--ink);border-radius:3px 9px 3px 9px;box-shadow:inset 0 0 0 1.2px #9a6224,inset 0 0 0 2.2px #ffe59a38,0 0 0 1.6px #0a0604,0 0 6px 1px #ffa52e60;
   background:linear-gradient(90deg,#6a3204b0,#0000 11% 89%,#5a2f04b0),linear-gradient(180deg,#a86a1e,#f3c953 11%,#fce67c 21%,#f9dc6b 30%,#f2c149 39%,#eab03a 48%,#f2c149 57%,#f9db6a 67%,#fce67c 78%,#f0c24c 89%,#a86a1e)}
 .atlas-afterdark .lbox svg{width:21px;height:21px;stroke-width:2.2}
-.atlas-afterdark .status.ok .box{color:var(--dim);box-shadow:inset 0 0 0 1.2px #3a2f2a,0 0 0 1.6px #0a0604;background:linear-gradient(180deg,#ffffff0c,#0000 50%),#120e0e}
-.atlas-afterdark .status:not(.ok):hover .box{box-shadow:inset 0 0 0 1.2px #c98a3a,0 0 0 1.6px #0a0604,0 0 14px 2px #ffb84aa0}
+.atlas-afterdark .status .box.rest{color:var(--dim);box-shadow:inset 0 0 0 1.2px #3a2f2a,0 0 0 1.6px #0a0604;background:linear-gradient(180deg,#ffffff0c,#0000 50%),#120e0e}
+.atlas-afterdark .status:hover .box:not(.rest){box-shadow:inset 0 0 0 1.2px #c98a3a,0 0 0 1.6px #0a0604,0 0 14px 2px #ffb84aa0}
 .atlas-afterdark .kpis{grid-area:3/1/4/2;z-index:1;position:relative;display:grid;grid-template-columns:repeat(6,1fr);grid-auto-rows:60px;gap:8px}
 .atlas-afterdark .kpi{grid-column:span 2;display:block;min-width:0;padding:7px 7px 0;--rT:linear-gradient(90deg,#e5442a,#9c6449 30%,#574439);--rB:linear-gradient(90deg,#c63215,#945e18 35%,#443215);--face:linear-gradient(90deg,#7e2516,#4d1e12 24%,#3d200e 70%,#2d1d15)}
 .atlas-afterdark .kpi:nth-of-type(-n+2),.atlas-afterdark .kpi:nth-of-type(3):nth-last-of-type(2),.atlas-afterdark .kpi:nth-of-type(4):last-of-type{grid-column:span 3}
@@ -327,7 +327,7 @@
 .atlas-afterdark .layg details[open]{padding-bottom:4px}
 .atlas-afterdark .layg>button{position:absolute;right:0;top:0;min-height:27px;font-size:13.5px;color:var(--dim)}
 .atlas-afterdark .layg>button:hover{color:#fff}
-.atlas-afterdark .lay{display:flex;align-items:center;gap:11px;min-height:22.5px;font-size:15px;color:var(--soft);cursor:pointer}
+.atlas-afterdark .lay{position:relative;display:flex;align-items:center;gap:11px;min-height:22.5px;font-size:15px;color:var(--soft);cursor:pointer}
 .atlas-afterdark .lay i{flex:none;width:19px;height:3.6px;border-radius:2px;background:var(--c);box-shadow:0 0 6px var(--c),0 0 0 1px #000}
 .atlas-afterdark .lay em{margin-left:auto}
 .atlas-afterdark .lay:hover{color:#fff}
