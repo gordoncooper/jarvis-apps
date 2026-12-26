@@ -161,7 +161,7 @@ describe("lists, numbers and the board", () => {
   test("a board stays on the screen and knows its cells", () => {
     const g = k.grid(7, 8);
     expect(g.x).toBeGreaterThanOrEqual(0);
-    expect(g.y).toBeGreaterThanOrEqual(130); // clear of the score
+    expect(k.grid(4, 9).y).toBeGreaterThanOrEqual(130); // a tall one, still clear of the score
     expect(g.y + g.h).toBeLessThan(k.H);
     expect(g.at(g.cx(3), g.cy(5))).toEqual({ c: 3, r: 5 });
     expect(g.at(g.x - 1, g.cy(0))).toBeNull();
