@@ -3,6 +3,8 @@
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** Escape, and allow line breaks after . / : so long hostnames wrap. */
 export const wb = (v) => esc(v).replace(/([./:])/g, '$1<wbr>');
+/** A list's share of a long reason, cut at a word. The object's card has all of it. */
+export const clip = (t, n = 140) => (t && t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + ' …' : t);
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 /** A rate in Gb/s, in the unit that says something: [value, unit]. */
@@ -24,3 +26,10 @@ export function rampRGB(x) {
 }
 export const rampCSS = (x) => `rgb(${rampRGB(x).join(',')})`;
 export const rampGradient = () => `linear-gradient(90deg,${[0, 0.5, 0.75, 1].map(rampCSS).join(',')})`;
+
+/** How long ago a live cluster was read, and whether it's old: three of the feed's own intervals with nothing new. What
+    Atlas shows is then the last it was told, not how things are. */
+export function sinceRead(source, now = Date.now()) {
+  const at = source?.readAt ?? Date.parse(source?.fetchedAt), s = Math.max(0, Math.round((now - at) / 1000)) || 0;
+  return { s, t: s < 60 ? 'just now' : `${s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`} ago`, old: source?.kind === 'live' && s > 3 * (source.ttlSeconds || 300) };
+}

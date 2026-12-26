@@ -201,7 +201,7 @@
 .atlas-default .lens{display:grid;grid-template-columns:1fr auto auto;gap:9px;align-items:center;padding:3px 9px;border-radius:7px;color:var(--dim);text-align:left;font:500 13px var(--body);min-height:30px;width:100%}
 .atlas-default .lens:hover{background:#111824;color:var(--text)}
 .atlas-default .lens[aria-current=true]{background:#0f2231;color:#d8f6ff;box-shadow:inset 2px 0 0 var(--sel)}
-.atlas-default .lens .kbd{opacity:.7}
+.atlas-default .lens .kbd{grid-column:3;opacity:.7}
 /* what the lens lists: a line each, opened in the right panel */
 .atlas-default .conts{display:grid;margin:8px -6px 6px;border-top:1px solid var(--rule)}
 .atlas-default .conts>*{display:flex;gap:9px;align-items:center;min-height:32px;padding:3px 7px 3px 9px;border-bottom:1px solid var(--rule);text-align:left;font:500 13px var(--body);color:var(--text)}
@@ -219,7 +219,7 @@
 .atlas-default .badge{display:inline-block;min-width:22px;padding:0 6px;border-radius:9px;font:600 10.5px/18px var(--mono);text-align:center;background:#3a1218;color:#ffb3bb}
 .atlas-default .badge.warn{background:#2a2108;color:#ffd98a}
 .atlas-default .badge.ok{background:#0c2418;color:#9fe7bf}
-.atlas-default .sw{display:flex;gap:11px;align-items:center;min-height:40px;cursor:pointer;font-size:13px}
+.atlas-default .sw{position:relative;display:flex;gap:11px;align-items:center;min-height:40px;padding:4px 0;cursor:pointer;font-size:13px}
 .atlas-default .sw input{position:absolute;opacity:0;pointer-events:none}
 .atlas-default .knob{flex:none;width:34px;height:20px;border-radius:10px;background:#1b2535;position:relative;border:1px solid var(--rule2)}
 .atlas-default .knob::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#6c7890;transition:transform .15s}
@@ -422,6 +422,8 @@
 .atlas-default .trace-chain li::before { content: ''; position: absolute; left: 4px; top: 10px; bottom: -10px; width: 1.5px; background: rgba(79, 216, 255, .32); }
 .atlas-default .trace-chain li:last-child::before { display: none; }
 .atlas-default .trace-chain li::after { content: ''; position: absolute; left: 1.5px; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--info); }
+.atlas-default .trace-chain li.with::before { top: 5px; }
+.atlas-default .trace-chain li.with::after { display: none; }      /* beside the one before it: one step, one dot */
 .atlas-default .trace-chain .hop {
   width: 100%; text-align: left; padding: 5px 8px; border-radius: 6px;
   border: 1px solid var(--rule); background: rgba(15, 23, 36, .65);

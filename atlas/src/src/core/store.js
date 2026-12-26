@@ -35,15 +35,14 @@ export function createStore() {
     setCluster(items, source, { preserve = false } = {}) {
       const A = analyze(items, { at: source?.fetchedAt });
       if (!A.nodes.length && !A.pods.length) throw new Error('No Nodes or Pods in what was loaded');
-      const prevSel = preserve ? S.sel : null;
+      const kept = preserve && S.sel, was = S.cluster?.R[kept];
       S.items = items; S.cluster = A;
       if (source) S.source = source;
       if (!explicitLab) S.lab = resolveLab(A);
       S.join();
-      if (prevSel && (A.R[prevSel] || S.lab?.byId?.[prevSel])) S.sel = prevSel;
-      else S.sel = null;
+      S.sel = kept && (!was || A.R[kept] || S.lab?.byId?.[kept]) ? kept : null;      // a cable or the internet is no object: only what is gone lets go
       S.emit('data', { what: 'cluster', preserve });
-      if (!preserve) S.select(null);
+      if (!preserve || (kept && !S.sel)) S.select(null);
     },
     /** Load an explicit lab layout (jarvis.lab/1), or null to synthesize one from the cluster's nodes. Throws if invalid. */
     setLab(layout) {

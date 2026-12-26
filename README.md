@@ -17,6 +17,14 @@ Most apps fit as they are: their own manifests, a vendor's Helm chart, or a bare
                   # or none, when app.yaml names an upstream Helm chart (chart:) instead
   VERSION         # <major>.<minor>.<patch>; main tags each new one <name>/v<VERSION>
   README.md       # optional; nothing outside app.yaml and deploy/ (or the chart) reaches the cluster
+  catalog.yaml    # optional: how the library/ app shows it (title, tagline, category, and extras: the needs it works without)
+  icon.svg        # optional, for the same; src/src/icon.svg does as well, where the app's own page uses it
+  picture.webp    # optional, for the same and for the README: the one picture an app keeps
+  src/            # where there's code of our own: all it takes to make the app again from nothing
+    src/          # the code that ships, every file as it is, libraries and fonts included
+    test/         # its tests and what they read: *.test.ts and *.test.mjs run on Bun, test_*.py with pytest
+    tools/        # each script that made something in src/, such as the one that fetches its libraries
+    package.json  # and its like
 ci/               # this repository's own checks (not an app)
 ```
 
@@ -47,7 +55,9 @@ ci/               # this repository's own checks (not an app)
   A `deploy/` app reads the address of a need the env provides as `${need_<need>}`, and the LAN number of one of its named ports as `${lan_port_<named port>}`, dashes as underscores, with a default (`${need_database:=db.invalid}`) where an env may provide none. A chart app gets them from the env's `values`.
 - The image and the probes are the app's own concern; the cluster does not check them. This repository's convention is to pin images by digest (`image: <repo>@sha256:...`) and to put probes in the app's own `deploy/` manifests or chart values.
 
-**An app with code of its own** runs it on a stock image; no image is built. Its code is `<name>/src/`, where every file ships as it is, libraries included (tests go in `<name>/test/`). `ci/pack <name>` puts that folder in ConfigMaps under `deploy/bundle/` and writes `deploy/kustomization.yaml`, which adds them to the Deployment named after the app as volume `bundle`; an init container unpacks it with `cat /bundle/* | tar -x -C <an emptyDir>`. From there `nginxinc/nginx-unprivileged` serves a page alone, with `/api/` proxied to its need, and `oven/bun` runs a page with a server, `server.ts` as it is. Pack again after a change and commit what it writes: CI's `ci/pack --check` fails when the bundle isn't its `src/`, so what ships is what was reviewed. Atlas packs itself, with its own script.
+**An app with code of its own** runs it on a stock image; no image is built. Its code is `<name>/src/src/`, where every file ships as it is. `ci/pack <name>` puts that folder in ConfigMaps under `deploy/bundle/` and writes `deploy/kustomization.yaml`, which adds them to the Deployment named after the app as volume `bundle`; an init container unpacks it with `cat /bundle/* | tar -x -C <an emptyDir>`. From there `nginxinc/nginx-unprivileged` serves a page alone, with `/api/` proxied to its need, and `oven/bun` runs a page with a server, `server.ts` as it is. Pack again after a change and commit what it writes: CI's `ci/pack --check` fails when the bundle isn't its `src/src/`, so what ships is what was reviewed. Atlas packs itself, with its own script.
+
+What an app is made from stays inside its `src/`: with one, nothing but the files above stands beside it, and `ci/pack --check` names any other and its place. An app that ships upstream's software has a `src/` for tests or tools of our own alone. CI runs the tests in `src/test/` for each app a pull request changes, and for all of them on `main` or when `ci/` changes; on your machine it's `bun test ./<name>/src/test/`.
 
 ## Versions
 

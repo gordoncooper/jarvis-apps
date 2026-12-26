@@ -82,4 +82,4 @@ export const ports = (b) => `<ol class="ports">${b.items.map((p) => `<li><svg vi
 export const gpus = (b) => `<div class="list rows">${b.items.map((g) => (g.by
   ? row({ id: g.by.id, t: g.t, sub: `${g.sub}. In use by ${g.by.t}`, m: 'In use', sev: 'ok' })
   : `<p class="free"><span class="lamp"></span><span class="t">${esc(g.t)}</span><span class="v">Free</span>${g.sub ? `<small>${esc(g.sub)}</small>` : ''}</p>`)).join('')}</div>`;
-export const trace = (b) => `<ol class="chain">${b.items.map((h) => `<li class="${esc(h.kind)}"><button type="button" data-go="${esc(h.id)}" aria-current="${h.on}">${esc(h.t)}<small>${esc(h.sub)}</small></button></li>`).join('')}</ol>`;
+export const trace = (b) => `<ol class="chain">${b.items.map((h) => `<li class="${esc(h.kind)}${h.with ? ' with' : ''}"><button type="button" data-go="${esc(h.id)}" aria-current="${h.on}">${esc(h.t)}<small>${esc(h.sub)}</small></button></li>`).join('')}</ol>`;
