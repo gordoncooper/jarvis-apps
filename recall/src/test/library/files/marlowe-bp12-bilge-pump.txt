@@ -1,0 +1,49 @@
+MARLOWE BP-12 AUTOMATIC BILGE PUMP
+Fitting and care                                          sheet BP12/6
+
+A small submersible pump with a built-in float for open boats and dinghies up to 6 m.
+The larger BP-20 looks the same from above. Turn it over: the BP-12 has a grey base,
+the BP-20 a blue one.
+
+FIGURES
+  Voltage                 12 V d.c.
+  Current, running        2.8 A
+  Fuse                    5 A, within 200 mm of the battery
+  Flow, no lift           1,900 litres an hour
+  Flow, 1 m lift          1,250 litres an hour
+  Hose                    19 mm bore, smooth inside
+  Switches on at          55 mm of water
+  Switches off at         20 mm of water
+  Cable                   2 m, tinned
+
+FITTING
+Set it at the lowest point where the boat lies when nobody is aboard, which is not
+always the lowest point when she is sailing. Screw the base down through the pads and
+not through the hull. The hose must climb all the way to the skin fitting with no dip.
+A dip holds water, and the pump cannot push air past it.
+
+Put the skin fitting at least 200 mm above the waterline. If she heels, more. Add a
+loop. A pump that is off is an open pipe, and the sea will find it.
+
+Join the cable above the highest water you can imagine, with heat-shrink joints.
+Brown is live, black returns, brown with a white stripe is the manual switch.
+
+THE LIGHT
+A small red light in the lid shows through the grating.
+  steady          running
+  1 blink         battery under 11 V, the pump rests to save it
+  2 blinks        the float is stuck up: something is under it
+  3 blinks        spinning but moving no water. Air lock. Lift the hose off, let it
+                  burp, put it back
+  4 blinks        ran for more than 30 minutes. Find the hole
+
+CARE
+Monthly: lift out the basket, rinse, wipe the float.
+Every season: check the hose clips. Two clips on every end below the waterline.
+Every third season: a new rotor, kit K-12. Hair and fishing line wear it.
+Winter: take it out, dry it, keep it above freezing. Do not oil the seal, oil swells it.
+
+GUARANTEE
+Three years from the date on the receipt. It ends if the cable has been cut shorter
+than 300 mm or the pump has been run dry, which leaves a brown ring on the shaft that
+we can see.
