@@ -2,9 +2,9 @@
 // and prompt, one after another. A wrong [pass] is silence for someone who was talking to Jarvis; one that's missing
 // keeps it awake beside a television. In the running pod, which has the code but not this file:
 //
-//   kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-out-loud exec -i deploy/out-loud -- bun run - < out-loud/test/judge.ts
+//   kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-out-loud exec -i deploy/out-loud -- bun run - < out-loud/src/test/judge.ts
 //
-// TIMES=3 asks each three times. From a checkout: APP=$PWD/out-loud/src MODEL=<host:port> bun out-loud/test/judge.ts
+// TIMES=3 asks each three times. From a checkout: APP=$PWD/out-loud/src/src MODEL=<host:port> bun out-loud/src/test/judge.ts
 const app = process.env.APP ?? "/app", times = Number(process.env.TIMES ?? 1);
 const { createConversation } = await import(`${app}/server/conversation.ts`), { createModel } = await import(`${app}/server/model.ts`), { createTools } = await import(`${app}/server/tools.ts`);
 

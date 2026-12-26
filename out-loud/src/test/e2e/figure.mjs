@@ -1,10 +1,10 @@
-// Draws the figure in each state for the README (figure.jpg), and times it: node test/e2e/figure.mjs [WIDTHxHEIGHT]
+// Draws the figure in each state for the README (picture.webp), and times it: node test/e2e/figure.mjs [WIDTHxHEIGHT]
 import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { home, launch, sleep } from './harness.mjs';
 
 const STATES = ['asleep', 'ready', 'hearing', 'thinking', 'speaking', 'trouble'];
-const [width, height] = (process.argv[2] ?? '800x1280').split('x').map(Number), out = new URL('../../figure.jpg', import.meta.url).pathname;
+const [width, height] = (process.argv[2] ?? '800x1280').split('x').map(Number), out = new URL('../../../picture.webp', import.meta.url).pathname;
 const h = await home({ needs: [], port: 8700 }), browser = await launch();
 // The page's own figure, moved by hand: each call is `seconds` of a state, with a voice in it, and draws the last frame.
 const setup = async ({ w, h, scale = 1 }) => {
@@ -27,7 +27,7 @@ try {
   const context = await browser.newContext({ viewport: { width: 520, height: 700 } }), page = await context.newPage(), files = [];
   await page.goto(h.url); await sleep(500); await page.evaluate(setup, { w: 520, h: 700 });
   for (const state of STATES) { await page.evaluate(state => move(state, 4.1), state); const file = `/tmp/figure-${state}.png`; await page.screenshot({ path: file, clip: { x: 0, y: 0, width: 520, height: 600 } }); files.push(file); }
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...files.flatMap(file => ['-i', file]), '-filter_complex', 'xstack=inputs=6:layout=0_0|w0_0|w0+w1_0|0_h0|w0_h0|w0+w1_h0', '-q:v', '4', out]); files.forEach(file => rmSync(file));
+  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...files.flatMap(file => ['-i', file]), '-filter_complex', 'xstack=inputs=6:layout=0_0|w0_0|w0+w1_0|0_h0|w0_h0|w0+w1_h0', '-c:v', 'libwebp', '-quality', '86', out]); files.forEach(file => rmSync(file));
   const large = await (await browser.newContext({ viewport: { width, height } })).newPage(); await large.goto(h.url); await sleep(500); await large.evaluate(setup, { w: width, h: height });
   console.log(`${width}x${height}, drawn without a graphics card`); for (const state of STATES) console.log(state.padEnd(9), JSON.stringify(await large.evaluate(state => cost(state), state)));
   const slow = await large.context().newCDPSession(large); await slow.send('Emulation.setCPUThrottlingRate', { rate: 6 });

@@ -2,7 +2,7 @@
 
 Talk to Jarvis from a phone, or from a tablet on the wall. It answers in a voice, and you can talk over it. Everything runs on the env's own machines: the app keeps nothing that's said and logs none of it, and its page can only talk to its own server. What the servers behind it keep is up to them: `localai`'s README says what it does, and it keeps no file of a spoken answer when it's asked the way this app asks.
 
-![The figure in each state](figure.jpg)
+![The figure in each state](picture.webp)
 
 *Asleep, your turn, hearing you; thinking, speaking, something's wrong. Only its own words fly.*
 
@@ -50,7 +50,7 @@ It speaks English. The fixed lines ("Let me look", "My voice is out") are record
 Whether a model can tell what's meant for Jarvis decides how this works in a full room. To find out, this asks the one you granted forty sentences, and says which it got wrong:
 
 ```sh
-kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-out-loud exec -i deploy/out-loud -- bun run - < out-loud/test/judge.ts
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-out-loud exec -i deploy/out-loud -- bun run - < out-loud/src/test/judge.ts
 ```
 
 ## How quick it is
@@ -61,18 +61,18 @@ Your words are sent before it's certain you've finished, and the model may be as
 
 ## Developing
 
-`src/` is what ships; after a change, run `ci/pack out-loud` from the repository's root. It has no build step and no packages.
+`src/src/` is what ships; after a change, run `ci/pack out-loud` from the repository's root. It has no build step and no packages.
 
-- `src/page/turns.js` decides whose turn it is, and nothing else does. `src/page/figure.js` is the figure.
-- `src/server/tools.ts` lists everything Jarvis can do besides talk. A new ability is one entry there.
+- `src/src/page/turns.js` decides whose turn it is, and nothing else does. `src/src/page/figure.js` is the figure.
+- `src/src/server/tools.ts` lists everything Jarvis can do besides talk. A new ability is one entry there.
 
 ```sh
-bun test out-loud/test                                          # turns, whole conversations in made-up time, words, the server
-NODE_PATH=$(npm root -g) node out-loud/test/e2e/run.mjs         # whole conversations in a browser, needs playwright
-NODE_PATH=$(npm root -g) node out-loud/test/e2e/times.mjs       # how long the first word takes
-NODE_PATH=$(npm root -g) node out-loud/test/e2e/figure.mjs      # redraws figure.jpg, and times it
-PORT=9000 bun out-loud/test/standin.ts                          # plays all three needs
-MODEL=localhost:9000 VOICE=localhost:9000 CLUSTER=localhost:9000 bun out-loud/src/server.ts     # http://localhost:8080
+bun test ./out-loud/src/test                                    # turns, whole conversations in made-up time, words, the server
+NODE_PATH=$(npm root -g) node out-loud/src/test/e2e/run.mjs     # whole conversations in a browser, needs playwright
+NODE_PATH=$(npm root -g) node out-loud/src/test/e2e/times.mjs   # how long the first word takes
+NODE_PATH=$(npm root -g) node out-loud/src/test/e2e/figure.mjs  # redraws picture.webp, and times it
+PORT=9000 bun out-loud/src/test/standin.ts                      # plays all three needs
+MODEL=localhost:9000 VOICE=localhost:9000 CLUSTER=localhost:9000 bun out-loud/src/src/server.ts # http://localhost:8080
 ```
 
-Shipped from elsewhere: [Silero VAD](https://github.com/snakers4/silero-vad)'s weights (MIT, `src/page/vad.LICENSE.txt`; `tools/vad-weights.py`), recordings made with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0; `tools/clips.py`), and the typeface [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) (OFL, `src/page/font/LICENSE.txt`; the file `latin-wght-normal` of npm's `@fontsource-variable/atkinson-hyperlegible-next` 5.3.1, unchanged). `tools/icon.mjs` draws `icon.png` from `icon.svg`.
+Shipped from elsewhere: [Silero VAD](https://github.com/snakers4/silero-vad)'s weights (MIT, `src/src/page/vad.LICENSE.txt`; `src/tools/vad-weights.py`), recordings made with [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0; `src/tools/clips.py`), and the typeface [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) (OFL, `src/src/page/font/LICENSE.txt`; the file `latin-wght-normal` of npm's `@fontsource-variable/atkinson-hyperlegible-next` 5.3.1, unchanged). `src/tools/icon.mjs` draws `icon.png` from `icon.svg`.
