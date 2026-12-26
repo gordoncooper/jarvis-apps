@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { margin: 0; width: 700px; height: 760px; overflow: hidden; } svg { display: block; } text { font: bold 24px 'Liberation Sans', Arial, sans-serif; fill: #b0281c; }</style>
+<body>
+<svg width="700" height="760" viewBox="0 0 700 760">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfd9dd"/><stop offset="1" stop-color="#aebcc2"/></linearGradient>
+    <linearGradient id="glass" x1="0" x2="1"><stop offset="0" stop-color="#8fa3ab"/><stop offset=".1" stop-color="#dfe8ea"/><stop offset=".85" stop-color="#dce6e8"/><stop offset="1" stop-color="#8fa3ab"/></linearGradient>
+    <linearGradient id="milk" x1="0" x2="1"><stop offset="0" stop-color="#d9d3c4"/><stop offset=".14" stop-color="#fbf8ef"/><stop offset=".8" stop-color="#f8f4e8"/><stop offset="1" stop-color="#cfc8b7"/></linearGradient>
+  </defs>
+  <rect width="700" height="760" fill="url(#bg)"/><rect y="640" width="700" height="120" fill="#a9825b"/><rect y="640" width="700" height="6" fill="#8d6a48"/>
+  <ellipse cx="332" cy="686" rx="230" ry="20" fill="#000" opacity=".22"/>
+  <path d="M498 190 C640 170 650 470 492 480" fill="none" stroke="#9db0b7" stroke-width="30"/><path d="M498 190 C640 170 650 470 492 480" fill="none" stroke="#e2eaec" stroke-width="14"/>
+  <path d="M120 92 L78 76 L124 130 L146 676 Q147 688 160 688 L482 688 Q495 688 496 676 L516 92 Z" fill="url(#glass)" stroke="#7b9098" stroke-width="4"/>
+  <g id="s"></g>
+  <path d="M470 120 L486 120 L474 640 L462 640 Z" fill="#fff" opacity=".5"/>
+</svg>
+<script>
+  // Level with the 0 at 668 and the 1000 at 148.
+  const y = (ml) => 668 - ml * .52, side = (yy) => 124 + (yy - 130) * (22 / 546), right = (yy) => 516 - (yy - 92) * (20 / 584);
+  const L = y(650);
+  let o = `<path d="M${side(L) + 3} ${L} L${right(L) - 3} ${L} L${right(676) - 3} 676 Q${right(676) - 4} 684 482 684 L160 684 Q150 684 149 676 Z" fill="url(#milk)"/><line x1="${side(L) + 3}" x2="${right(L) - 3}" y1="${L}" y2="${L}" stroke="#a89e86" stroke-width="3"/>`;
+  for (let ml = 50; ml <= 1000; ml += 50) {
+    const big = ml % 200 === 0;
+    o += `<line x1="226" x2="${big ? 292 : 262}" y1="${y(ml)}" y2="${y(ml)}" stroke="#b0281c" stroke-width="${big ? 4 : 3}"/>`;
+    if (big) o += `<text x="304" y="${y(ml) + 8}">${ml}</text>`;
+  }
+  o += '<text x="226" y="122">ml</text>';
+  document.getElementById('s').innerHTML = o;
+</script>
+</body>

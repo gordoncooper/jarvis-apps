@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>body { margin: 0; width: 700px; height: 680px; overflow: hidden; background: #b9c4b4; } svg { display: block; }</style>
+<body>
+<svg width="700" height="680" viewBox="0 0 700 680">
+  <defs>
+    <linearGradient id="wall" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c9d3c3"/><stop offset="1" stop-color="#a3b09e"/></linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b5148"/><stop offset=".5" stop-color="#2e2823"/><stop offset="1" stop-color="#4a4038"/></linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbf8ef"/><stop offset="1" stop-color="#e6e0d0"/></linearGradient>
+  </defs>
+  <rect width="700" height="680" fill="url(#wall)"/>
+  <ellipse cx="372" cy="366" rx="272" ry="270" fill="#000" opacity=".12"/><ellipse cx="364" cy="356" rx="268" ry="266" fill="#000" opacity=".14"/>
+  <g transform="translate(350 336)">
+    <circle r="262" fill="url(#rim)"/><circle r="232" fill="#1f1b18"/><circle r="228" fill="url(#face)"/>
+    <g id="marks" stroke="#2a2623"></g>
+    <g id="hands" stroke-linecap="round"></g>
+    <circle r="13" fill="#2a2623"/><circle r="4" fill="#b9a98f"/>
+    <path d="M-150 -160 A220 220 0 0 1 40 -216 L10 -150 A160 160 0 0 0 -108 -108 Z" fill="#fff" opacity=".28"/>
+  </g>
+</svg>
+<script>
+  const at = (deg, r) => [Math.sin(deg * Math.PI / 180) * r, -Math.cos(deg * Math.PI / 180) * r].map((x) => x.toFixed(2));
+  const line = (deg, from, to, w, c = '') => { const [a, b] = at(deg, from), [x, y] = at(deg, to); return `<line x1="${a}" y1="${b}" x2="${x}" y2="${y}" stroke-width="${w}" ${c}/>`; };
+  const svg = (id, s) => { document.getElementById(id).innerHTML = s; };
+  svg('marks', Array.from({ length: 60 }, (_, i) => line(i * 6, i % 5 ? 206 : i % 15 ? 184 : 172, 216, i % 5 ? 3 : i % 15 ? 8 : 13)).join(''));
+  const [h, m] = [3, 50];
+  const hand = (deg, to, w) => `<g transform="translate(6 8)">${line(deg, -34, to, w, 'stroke="#000" opacity=".16"')}</g>${line(deg, -34, to, w, 'stroke="#2a2623"')}`;
+  svg('hands', hand((h + m / 60) * 30, 116, 15) + hand(m * 6, 178, 8));
+</script>
+</body>
