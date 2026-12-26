@@ -8,8 +8,8 @@ import {
   diceFor, ENCORES, HEARTS, ROLE_CARDS, ROLES, rollBlanksAgain, seeded, stars, throwDice, tierOf, tierOfAll, TONES,
 } from './rules'
 import type { Card, Company, Deed, Evening, Job, Judged, Line, Mark, Next, Option, Player, Stage, Told } from './state'
-import { asThing, clean, lines, paragraphs, tidyAnswer, type Vars } from './text'
-import type { Adventure, Beat, Choice, Do, Outcome, Role, Say, SpotBeat, Tier, Tone, Way } from './types'
+import { asThing, clean, lines, naming, paragraphs, tidyAnswer, type Vars } from './text'
+import type { Adventure, Beat, Choice, Do, Outcome, Person, Role, Say, SpotBeat, Tier, Tone, Way } from './types'
 
 /** How long things take, in milliseconds. Tests make them short. */
 export const PACE = {
@@ -172,6 +172,20 @@ export class Engine {
     this.tell(this.said(prologue.text), { go: 'prologue' }, { title: { over: 'Before anything else', title: prologue.title } })
   }
 
+  /** The story may have been edited since this was saved. Go by the scene's name, and if there's no such
+   *  scene any more, by the act. True if it isn't where it was. */
+  moved(): boolean {
+    const e = this.c.evening
+    if (!e || e.ending || e.act < 0) return false
+    const acts = this.a.acts, id = e.scene
+    e.act = Math.min(e.act, acts.length - 1)
+    if (id === undefined || this.beat()?.id === id) return e.beat >= acts[e.act]!.beats.length
+    const at = acts.findIndex(x => x.beats.some(b => b.id === id))
+    if (at >= 0) Object.assign(e, { act: at, beat: acts[at]!.beats.findIndex(b => b.id === id) })
+    else Object.assign(e, { beat: -1, done: false, scene: undefined })
+    return true
+  }
+
   /** Another day: wait until whoever's here tonight says so, tell them where they were, then go on. */
   previously() {
     const e = this.e
@@ -210,8 +224,17 @@ export class Engine {
     )
   }
 
+  /** Whoever is named in what's read out has come into the story. */
+  private meet(text: string[]) {
+    const e = this.e, all = text.join(' ')
+    for (const [k, p] of Object.entries(this.a.people)) if (!e.met?.includes(k) && naming(p).test(all)) e.met = [...(e.met ?? []), k]
+  }
+  /** The people in the story whom the table hasn't met yet. */
+  strangers(): Person[] { return Object.entries(this.a.people).flatMap(([k, p]) => this.e.met?.includes(k) ? [] : [p]) }
+
   private tell(text: string[], next: Next, more: Partial<Extract<Stage, { at: 'telling' }>> = {}) {
     const first = this.e.arrivals.splice(0)
+    this.meet(text)
     this.e.tellings++
     this.set({
       at: 'telling', id: this.e.tellings, heard: 0, next, skips: [], ...more,
@@ -945,6 +968,7 @@ export class Engine {
       const cost = (d: string) => /^((all )?(heart|encore)|clock|next) /.test(d)
       this.apply(told.effect && w.allowed.includes(told.effect) ? [...(w.own.do ?? []).filter(d => !cost(d)), told.effect] : w.own.do, p, this.player(w.rope), marks)
       const more = [...this.said(wrote ? w.own.still : w.own.say), ...this.goatly(w.goats.map(g => this.player(g)!), marks), ...this.falls(marks)]
+      this.meet(more)
       s.lines.push(...more.flatMap(x => lines(x)).map((text): Line => ({ text })))
       s.marks = marks
       this.e.pending = undefined

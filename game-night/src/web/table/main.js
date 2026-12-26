@@ -166,13 +166,15 @@ function lobby() {
   var text = !n ? 'Take out your phone. There’s a part in it for you.' : !old && !here ? 'Everybody’s phone has wandered off. Open it again, and you’re back.' : old && !here ? 'Welcome back, ' + v.company + '. Take out your phones.' : old ? v.company + (missing.length ? ', all but ' + and(missing) + '. ' : '. All here. ') + picks : n === 1 ? v.cast[0].name + ' is here. Two is a company. Six is a crowd.' : n < 6 ? 'That’s ' + NUM[n] + ' of you. When everybody’s in, ' + picks : 'Six. That’s a full wagon. ' + picks;
   if (foyer.text !== text) { foyer.text = text; speak([text]); }
 }
+/* The house signs its own addresses, and a phone that has never been told so says something alarming. */
+var WARN = location.protocol === 'https:' && 'Your phone may warn you about this address. It’s this house’s own, so carry on.';
 function sign() {
   var d = H.drop().sign, c; H.clear(d); if (!v.code) return;
-  if (!sign.art) { var o = { pins: true, nicks: false, ambient: '#eadbc6' }; o.seed = 77; sign.art = T.playbill(0, 0, 428, 476, o).el; o.seed = 78; sign.art2 = T.playbill(464, 0, 654, 306, o).el; }
+  if (!sign.art) { var o = { pins: true, nicks: false, ambient: '#eadbc6' }; o.seed = 77; sign.art = T.playbill(0, 0, 428, 476, o).el; o.seed = 78; sign.art2 = T.playbill(464, 0, 654, WARN ? 330 : 306, o).el; }
   d.appendChild(sign.art); d.appendChild(sign.art2);
   if (c = code()) d.appendChild(c);
   el('print point', d, 'Point your phone at this');
-  el('print join', d, 'or type these four letters'); H.fit(el('show code', d, v.code), 164, 90, 600); H.fit(el('print how', d, 'at ' + location.host + '/phone'), 38, 24, 590); document.getElementById('early').textContent = v.code + '\n' + location.host;
+  el('print join', d, 'or type these four letters'); H.fit(el('show code', d, v.code), WARN ? 140 : 164, 90, 600); H.fit(el('print how', d, 'at ' + location.host + '/phone'), 38, 24, 590); if (WARN) { d.classList.add('wary'); el('print warn', d, WARN); } document.getElementById('early').textContent = v.code + '\n' + location.host;
 }
 
 function code() {

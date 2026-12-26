@@ -53,12 +53,12 @@ const adventure: Adventure = {
   people: {
     mayor: { name: 'the Mayor', is: 'runs Little Sorrow, and talks as if somebody is taking the minutes: “Item two. Gratitude.”' },
     osk: { name: 'Osk', is: 'the carpenter, who is proud of his hinges and ends his sentences with “not that I’d know”' },
-    nan: { name: 'Nan Bunting', is: 'keeps the inn, The Bucket, and puts a price on everything, even advice' },
+    nan: { name: 'Nan Bunting', also: ['innkeeper'], is: 'keeps the inn, The Bucket, and puts a price on everything, even advice' },
     pim: { name: 'Pim', is: 'nine years old, and speaks only in questions' },
     baker: { name: 'the baker', is: 'a large, kind man who is usually in the way' },
     sprake: { name: 'Mr Sprake', is: 'the tax collector, small and exact, who counts things out loud and writes down only what he sees' },
     drum: { name: 'Ma Drum', is: 'started the company, and went out seven years ago in the interval; she calls everybody dear and gives them notes' },
-    bishop: { name: 'Bishop', is: 'a goose that has never lost' },
+    bishop: { name: 'Bishop', also: ['goose'], is: 'a goose that has never lost' },
   },
   names: ['Little Sorrow', 'Hither', 'Yon', 'the Margrave', 'The Bucket', 'the blacksmith'],
 

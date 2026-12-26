@@ -1,6 +1,7 @@
 /* What every page shares. Drawing is done by the scripts; CSS only sets type and moves sheets. */
-@font-face { font-family: Besley; src: url(../fonts/besley.woff2) format('woff2'); font-weight: 400 900; font-display: block; }
-@font-face { font-family: Caslon; src: url(../fonts/caslon-condensed.woff2) format('woff2'); font-weight: 400 700; font-display: block; }
+@font-face { font-family: Besley; src: url(../fonts/besley-900.woff2) format('woff2'); font-weight: 900; font-display: block; }
+@font-face { font-family: Caslon; src: url(../fonts/caslon-600.woff2) format('woff2'); font-weight: 600; font-display: block; }
+@font-face { font-family: Caslon; src: url(../fonts/caslon-700.woff2) format('woff2'); font-weight: 700; font-display: block; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { background: #07060c; color: #fbeccb; overflow: hidden; }
 .house { position: relative; overflow: hidden; }

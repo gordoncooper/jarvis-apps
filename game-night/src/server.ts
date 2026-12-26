@@ -4,9 +4,10 @@ import { existsSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
 import type { ServerWebSocket } from 'bun'
 import { adventures } from './adventures'
+import { Line } from './io/line'
 import { log } from './io/log'
 import { Model } from './io/model'
-import { Room, WAITS, type World } from './io/room'
+import { Room, WAITS, type Screen, type World } from './io/room'
 import { sample } from './io/sample'
 import { Store } from './io/store'
 import { kindOf, Studio } from './io/studio'
@@ -55,26 +56,75 @@ function room(code: string | undefined, make = false): Room | undefined {
   return r
 }
 
-interface Seat { room?: Room; count: number; since: number; table?: boolean; heard: number }
-type Socket = ServerWebSocket<Seat>
-const sockets = new Set<Socket>()
+/** One screen's end of a line, whichever way it reached us. */
+interface Seat { screen: Screen; hang(): void; room?: Room; count: number; since: number; table?: boolean; heard: number }
+type Socket = ServerWebSocket<{ seat?: Seat }>
+const seats = new Set<Seat>(), lines = new Map<string, { line: Line; seat: Seat }>()
+/** Lines without a socket: more than one house has phones. */
+const LINES = 200
+function sit(screen: Screen, hang: () => void): Seat {
+  const seat: Seat = { screen, hang, count: 0, since: Date.now(), heard: Date.now() }
+  seats.add(seat)
+  return seat
+}
+function leave(seat: Seat) {
+  seats.delete(seat)
+  const r = seat.room
+  if (!r) return
+  seat.room = undefined
+  r.drop(seat.screen)
+  if (r.alone) samples.delete(r)
+}
 /** A flat battery and a walk out of the Wi-Fi say no goodbye, and what's sent to them keeps the line
  *  looking alive. Every page says something at least three times in this long. */
 function listen(now: number) {
-  for (const ws of sockets) {
-    const d = ws.data
-    if (now - d.heard <= (d.table ? WAITS.table : WAITS.phone)) continue
-    leave(ws)
-    ws.terminate()
+  for (const seat of seats) if (now - seat.heard > (seat.table ? WAITS.table : WAITS.phone)) { leave(seat); seat.hang() }
+}
+/** Something a screen says. A socket and a line without one both end here, and nowhere else. */
+function hear(d: Seat, raw: string) {
+  const now = d.heard = Date.now()
+  if (now - d.since > 1000) { d.since = now; d.count = 0 }
+  if (++d.count > 40) return
+  let m: Record<string, unknown>
+  try { m = JSON.parse(raw) } catch { return }
+  if (!m || typeof m !== 'object') return
+  if (m.t === 'ping') { d.room?.lives(d.screen); return void d.screen.send('{"t":"pong"}') }
+  if (d.room) { d.room.hear(d.screen, m); d.room?.lives(d.screen); return }
+  d.table = m.t === 'table'
+  const code = typeof m.code === 'string' ? m.code.toUpperCase() : undefined
+  if (m.sample) { if (samples.size >= SAMPLES) return; d.room = sample(world, String(m.adventure ?? ''), m.t === 'phone'); samples.add(d.room); if (m.t === 'phone') d.room.addPhone(d.screen, 'sample'); else d.room.addTable(d.screen); return }
+  if (m.t === 'table') { d.room = room(code, true); d.room?.addTable(d.screen); return }
+  if (m.t === 'phone') {
+    const device = typeof m.device === 'string' && /^[\w-]{16,64}$/.test(m.device) ? m.device : undefined
+    const r = room(code)
+    if (!r || !device) return void d.screen.send('{"t":"nowhere"}')
+    d.room = r
+    r.addPhone(d.screen, device)
   }
 }
-function leave(ws: Socket) {
-  sockets.delete(ws)
-  const r = ws.data.room
-  if (!r) return
-  ws.data.room = undefined
-  r.drop(ws)
-  if (r.alone) samples.delete(r)
+/** Only our own pages may talk to a game: another site open on a phone here may not. */
+const ours = (req: Request) => { const origin = req.headers.get('origin'); return !origin || origin.replace(/^https?:\/\//, '') === req.headers.get('host') }
+
+/** The way in for a page whose browser won't open a socket (see web/kit/line.js). A line is known by an
+ *  id nobody else is told, and what goes down it is what the room sent to that one screen. */
+async function plainly(req: Request, id: string): Promise<Response> {
+  const say = (o: object, status = 200) => Response.json(o, { status, headers: { ...SAFE, 'cache-control': 'no-store' } })
+  if (!id) {
+    if (!ours(req)) return say({}, 403)
+    if (lines.size >= LINES) return say({}, 503)
+    const key = crypto.randomUUID(), line = new Line(() => { lines.delete(key) })
+    lines.set(key, { line, seat: sit(line, () => line.close()) })
+    return say({ id: key })
+  }
+  const it = lines.get(id)
+  if (!it) return say({}, 404)
+  let m: { after?: unknown; say?: unknown; bye?: unknown }
+  try { m = Object(await req.json()) } catch { return say({}, 400) }
+  if (m.bye) { leave(it.seat); it.line.close(); return say({}) }
+  if (Array.isArray(m.say)) { for (const x of m.say.slice(0, 40)) if (typeof x === 'string') hear(it.seat, x); return say({}) }
+  it.seat.heard = Date.now()
+  const got = await it.line.wait(Number(m.after) || 0, req.signal)
+  return got ? say({ got }) : say({}, 410)
 }
 
 const TYPES: Record<string, string> = {
@@ -103,18 +153,18 @@ async function page(path: string, req: Request): Promise<Response | undefined> {
   return new Response(f.body, { headers })
 }
 
-const server = Bun.serve<Seat>({
+const server = Bun.serve<{ seat?: Seat }>({
   port: Number(process.env.PORT ?? 8080),
   hostname: '0.0.0.0',
   idleTimeout: 60,
+  maxRequestBodySize: 16_384,
   async fetch(req, server) {
     const { pathname } = new URL(req.url)
     if (pathname === '/ws') {
-      // Only our own pages may talk to a game: another site open on a phone here may not.
-      const origin = req.headers.get('origin')
-      if (origin && origin.replace(/^https?:\/\//, '') !== req.headers.get('host')) return new Response('no', { status: 403 })
-      return server.upgrade(req, { data: { count: 0, since: Date.now(), heard: Date.now() } }) ? undefined : new Response('websocket only', { status: 426 })
+      if (!ours(req)) return new Response('no', { status: 403 })
+      return server.upgrade(req, { data: {} }) ? undefined : new Response('websocket only', { status: 426 })
     }
+    if (req.method === 'POST' && /^\/line(\/[\w-]{36})?$/.test(pathname)) return plainly(req, pathname.slice(6))
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('no', { status: 405 })
     if (pathname === '/healthz') return new Response('ok\n')
     if (pathname === '/api/status') return Response.json({ storyteller: world.model.status(), voice: world.voice.status(), studio: world.studio.status(), tables: rooms.size })
@@ -134,30 +184,9 @@ const server = Bun.serve<Seat>({
   websocket: {
     maxPayloadLength: 8192,
     idleTimeout: 120,
-    open(ws: Socket) { sockets.add(ws) },
-    message(ws: Socket, raw): void {
-      const d = ws.data
-      const now = d.heard = Date.now()
-      if (now - d.since > 1000) { d.since = now; d.count = 0 }
-      if (++d.count > 40) return
-      let m: Record<string, unknown>
-      try { m = JSON.parse(String(raw)) } catch { return }
-      if (!m || typeof m !== 'object') return
-      if (m.t === 'ping') { d.room?.lives(ws); return void ws.send('{"t":"pong"}') }
-      if (d.room) { d.room.hear(ws, m); d.room.lives(ws); return }
-      d.table = m.t === 'table'
-      const code = typeof m.code === 'string' ? m.code.toUpperCase() : undefined
-      if (m.sample) { if (samples.size >= SAMPLES) return; d.room = sample(world, String(m.adventure ?? ''), m.t === 'phone'); samples.add(d.room); if (m.t === 'phone') d.room.addPhone(ws, 'sample'); else d.room.addTable(ws); return }
-      if (m.t === 'table') { d.room = room(code, true); d.room?.addTable(ws); return }
-      if (m.t === 'phone') {
-        const device = typeof m.device === 'string' && /^[\w-]{16,64}$/.test(m.device) ? m.device : undefined
-        const r = room(code)
-        if (!r || !device) return void ws.send('{"t":"nowhere"}')
-        d.room = r
-        r.addPhone(ws, device)
-      }
-    },
-    close(ws: Socket) { leave(ws) },
+    open(ws: Socket) { ws.data.seat = sit(ws, () => ws.terminate()) },
+    message(ws: Socket, raw): void { if (ws.data.seat) hear(ws.data.seat, String(raw)) },
+    close(ws: Socket) { if (ws.data.seat) leave(ws.data.seat) },
   },
 })
 

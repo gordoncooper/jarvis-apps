@@ -5,6 +5,7 @@ import type { Engine } from '../game/engine'
 import { ROLE_CARDS } from '../game/rules'
 import type { Job } from '../game/state'
 import type { Player } from '../game/state'
+import { naming } from '../game/text'
 import type { Tone } from '../game/types'
 
 export interface Ask { system: string; user: string; schema: Record<string, unknown>; tokens: number }
@@ -26,7 +27,7 @@ const holds_ = (p: Player) => p.props.map(x => x.name).join(', ') || 'nothing'
 
 export function system(g: Engine): string {
   const words = guarded(g)
-  const people = Object.values(g.a.people).filter(p => !mentions(`${p.name} ${p.is}`, words))
+  const strangers = g.strangers(), people = Object.values(g.a.people).filter(p => !strangers.includes(p) && !mentions(`${p.name} ${p.is}`, words))
   const v = g.vars()
   return [
     'You are the storyteller of a game played on a sofa. Everything you write is read aloud by a narrator.',
@@ -35,14 +36,14 @@ export function system(g: Engine): string {
     'Never mention dice, rules, points or choices. Never give anybody an object. Never bring in a new person, place or name. Never kill, wound or cure anybody, or take anything from anybody. The story goes on after you, so nothing you write settles it. Never say what a player thinks or feels. Never hint at what is coming. Never explain a joke.',
     `The players are a broke travelling theatre company, ${v.company}, famous for one play, “${v.play}”. They make everything up, because their goat, ${v.goat}, ate the script.`,
     `Tonight: ${g.cast.map(card).join('; ')}.`,
-    `The people they may meet: ${people.map(p => `${p.name} (${p.is})`).join('; ')}`,
+    people.length ? `Who has come into the story so far: ${people.map(p => `${p.name} (${p.is})`).join('; ')}. Nobody else has, so name nobody else.` : 'Nobody else has come into the story yet, so name nobody.',
     'Answer with JSON only.',
   ].join('\n')
 }
 
 function remembered(g: Engine): string {
   const words = guarded(g)
-  const facts = g.e.told.filter(f => g.a.facts[f]).slice(-4).map(f => g.said(g.a.facts[f])[0]!).filter(f => !mentions(f, words))
+  const facts = g.e.told.filter(f => g.a.facts[f]).slice(-4).map(f => g.said(g.a.facts[f])[0]!).filter(f => !mentions(f, words) && !g.strangers().some(p => naming(p).test(f)))
   return facts.length ? `So far: ${facts.join(' ')}` : ''
 }
 const here = (g: Engine) => {
@@ -60,7 +61,7 @@ function nextUp(g: Engine): { ask: string; schema: Record<string, unknown> } | u
   // A scene that gives a secret away isn't mentioned until it has.
   if (!next?.p || next.beat.kind !== 'spot' || !next.beat.own || next.beat.tells || mentions(`${next.beat.gist} ${next.beat.ask}`, guarded(g))) return
   return {
-    ask: `Next: ${g.said(next.beat.gist)[0]} The question will be: “${g.said(next.beat.ask)[0]}” It will be up to ${next.p.name}, who carries ${holds_(next.p)}.\n“choices”: exactly one odd, tempting thing ${next.p.name} could do then that grows out of what has just happened. At most nine words, starting with a verb. With “way”: bold, sharp or warm.`,
+    ask: `“choices”: this part alone is about a later scene. None of it has happened yet, and nobody listening knows about it, so keep every bit of it out of “narration”. Later: ${g.said(next.beat.gist)[0]} The question then: “${g.said(next.beat.ask)[0]}” It will be up to ${next.p.name}, who carries ${holds_(next.p)}. Give exactly one odd, tempting thing ${next.p.name} could do then that grows out of what has just happened. At most nine words, starting with a verb. With “way”: bold, sharp or warm.`,
     schema: { type: 'array', minItems: 1, maxItems: 1, items: shape({ say: string, way: WAY }) },
   }
 }

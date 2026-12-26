@@ -14,8 +14,9 @@ function send(o) { if (socket && socket.readyState === 1) socket.send(JSON.strin
 
 function dial() {
   clearTimeout(dialTimer);
-  var ws; try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'); } catch (e) { return again(); }
+  var ws; try { ws = Line.open(); } catch (e) { return again(); }
   socket = ws;
+  setTimeout(function () { if (ws === socket && ws.readyState === 0) { socket = null; try { ws.close(); } catch (e) { /* never mind */ } again(); } }, 8000);
   ws.onopen = function () {
     last = Date.now();
     send(sample ? { t: 'table', sample: true, adventure: q.get('adventure') || undefined } : { t: 'table', code: q.get('code') || saved() });

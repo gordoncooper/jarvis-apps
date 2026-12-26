@@ -38,8 +38,9 @@ function theatre(dir = folder()) {
   }
   const phone = (r: Room, device: string) => { const s = new Fake(); r.addPhone(s, device); return s }
   const close = (r: Room, ...screens: Fake[]) => { for (const s of screens) r.drop(s); r.save(true); rooms.splice(rooms.indexOf(r), 1) }
-  return { dir, store, table, phone, close }
+  return { dir, store, table, phone, close, world }
 }
+const world = (t: Theatre) => t.world
 type Theatre = ReturnType<typeof theatre>
 const join_ = (r: Room, s: Fake, name: string, role: string) => r.hear(s, { t: 'join', name, role })
 const act = (r: Room, s: Fake, a: Record<string, unknown>) => r.hear(s, { t: 'act', a: { turn: s.v.turn, ...a } })
@@ -362,6 +363,49 @@ describe('the saved games', () => {
     for (let i = 0; i < 15; i++) { const { r } = t.table(`QRS${'BCDFGHJKLMNPQRS'[i]}`), p = t.phone(r, `passer-by-${i}-0123456789`); r.hear(p, { t: 'join', name: `P${i}`, role: 'lead' }); r.save(true); t.close(r, p) }
     const door = t.phone(t.table('CDFG').r, 'somebody-new-0123456789').got.at(-1)!
     expect(door.v.saved.map((c: any) => c.players.join())).toEqual(['Sam,Ana,Theo'])
+  })
+  test('a company can be forgotten, by whoever has the say, once the story is over', () => {
+    const t = theatre(), x = begun(t), sam = x.phones[0]!; firstMoment(x)
+    const { id } = x.r.g.c, stored = () => new Database(join(t.dir, 'game-night.db'), { readonly: true }).query('SELECT count(*) AS n FROM company WHERE id = ?').get(id) as { n: number }
+    x.r.save(true)
+    x.r.hear(sam, { t: 'forget' })
+    expect([x.r.g.c.id, stored().n]).toEqual([id, 1])
+    x.r.hear(sam, { t: 'stop' })
+    x.r.hear(sam, { t: 'forget' })
+    expect(stored().n).toBe(0)
+    expect(t.store.bound('BCDF')).toBeUndefined()
+    // Every phone is at the door of a new table, and nobody is offered it again.
+    for (const p of x.phones) expect([p.kind, p.v.saved, p.v.parts.some((q: any) => q.taken)]).toEqual(['door', [], false])
+    x.r.save(true)
+    expect(t.store.companies()).toEqual([])
+    join_(x.r, sam, 'Sam', 'lead')
+    expect(sam.v.me.name).toBe('Sam')
+  })
+  test('a story that has been edited since is taken up at the same scene', () => {
+    const t = theatre(), x = begun(t), lit = firstMoment(x)
+    act(x.r, lit, { do: 'pass' })
+    const beats = x.r.g.a.acts[x.r.g.e.act]!.beats, was = x.r.g.beat()!.id, at = x.r.g.e.beat
+    x.r.save(true)
+    t.close(x.r, x.tv, ...x.phones)
+    const saved = JSON.stringify(t.store.load(x.r.g.c.id))
+    const open = (edit: (b: typeof beats) => typeof beats) => {
+      const dragon = structuredClone(adventures.dragon!)
+      dragon.acts[0]!.beats = edit(dragon.acts[0]!.beats)
+      const r = new Room('CDFG', { ...world(t), shelf: { ...adventures, dragon } }, JSON.parse(saved), false)
+      return [r.g.beat()?.id, !!r.g.e.again]
+    }
+    expect(open(b => b)).toEqual([was, false])
+    // One scene more before it, and one fewer after: the same scene, told again.
+    expect(open(b => [{ ...b[0]!, id: 'new-one' }, ...b.slice(0, -1)])).toEqual([was, true])
+    // Not there any more: from the top of the act.
+    expect(open(b => b.filter((_, i) => i !== at))).toEqual([undefined, true])
+    const dragon = structuredClone(adventures.dragon!)
+    dragon.acts[0]!.beats.splice(at, 1)
+    const r = new Room('CDFG', { ...world(t), shelf: { ...adventures, dragon } }, JSON.parse(saved), false), tv = new Fake(), phone = new Fake()
+    r.addTable(tv); r.addPhone(phone, 'device-of-Sam-0000')
+    act(r, phone, { do: 'resume' })
+    readOn(r, tv)
+    expect(r.g.beat()!.id).toBe(dragon.acts[0]!.beats[0]!.id)
   })
   test('one company that can’t be read is nobody else’s trouble', () => {
     const t = theatre(), x = begun(t); firstMoment(x)

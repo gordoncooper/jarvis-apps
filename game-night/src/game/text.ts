@@ -1,5 +1,5 @@
 import { holds, type Known } from './cond'
-import type { Say } from './types'
+import type { Person, Say } from './types'
 
 export type Vars = Record<string, string | string[]>
 
@@ -20,6 +20,11 @@ export function fill(text: string, vars: Vars): string {
     return open && shut ? say(joined(v.map(x => `“${x}”`))) : open + say(joined(v)) + shut
   }).replace(/([!?…])\.(?=\s|$|”)/g, '$1')
 }
+
+/** Finds somebody of the story's in a text, by the parts of their name that are theirs alone, and with
+ *  `also` by whatever else gives them away. */
+export const naming = (p: Person, also = false): RegExp =>
+  new RegExp(`(?<![\\p{L}])(${[...p.name.split(' ').filter(w => !/^(the|of|Mr|Miss|Ma|Yon)$/.test(w)), ...(also ? p.also ?? [] : [])].join('|')})(?![\\p{L}])`, 'u')
 
 /** What somebody typed, made fit for a screen: one line, no control characters, no markup, and never
  *  half an emoji. */

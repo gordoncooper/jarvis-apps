@@ -8,6 +8,8 @@ export const TIMES = { first: 25_000, whole: 60_000, away: 15_000, tardy: 12_000
 /** An answer is a few hundred words. A server that never stops isn't answering. */
 const LONGEST = 16_000
 type Style = 'schema' | 'json' | 'plain'
+/** What a shared server calls the models that don't talk. It lists them all, in any order. */
+const OTHERS = ['transcribe', 'speak', 'embeddings', 'picture']
 
 export class Model {
   private name?: string
@@ -28,8 +30,10 @@ export class Model {
     const r = await fetch(`${this.base}/v1/models`, { signal })
     if (!r.ok) throw new Error(`models: ${r.status}`)
     const list = ((await r.json()) as { data?: { id?: string }[] }).data ?? []
-    const name = list.find(m => m.id)?.id
-    if (!name) throw new Error('models: none')
+    const talks = list.flatMap(m => m.id && !OTHERS.includes(m.id) ? [m.id] : [])
+    // The one it has been, for as long as it's there.
+    const name = this.name && talks.includes(this.name) ? this.name : talks[0]
+    if (!name) throw new Error('models: none that talks')
     this.asked = Date.now()
     return (this.name = name)
   }

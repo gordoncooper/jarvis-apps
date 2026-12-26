@@ -6,6 +6,7 @@ import type { Engine } from '../src/game/engine'
 import type { Job } from '../src/game/state'
 import { judge } from '../src/story/fallback'
 import { outcomes } from '../src/game/check'
+import { naming } from '../src/game/text'
 import { goodChoice, refuse, sentences } from '../src/story/guard'
 import { Reader } from '../src/story/parse'
 import { guarded, promptFor } from '../src/story/prompts'
@@ -13,9 +14,18 @@ import { events } from '../src/io/model'
 import { company, EASY, evening, play } from './players'
 
 function inTheMiddle(adventure = 'dragon', act = 0): Engine {
+  const g = at(adventure, x => x.e.act === act)
+  // As if everybody had come into it by then.
+  g.e.met = Object.keys(g.a.people)
+  return g
+}
+/** With the light on somebody, in the first scene that will do. */
+function at(adventure: string, yes: (g: Engine) => boolean, seed = 7): Engine {
   const clock = { t: 0 }, g = company(['Sam', 'Ana', 'Theo', 'Bea'], () => clock.t)
-  g.begin(adventure, 'family', 7)
-  return play(g, clock, 7, EASY, undefined, undefined, x => x.e.act === act && x.stage?.at === 'choosing' && x.stage.kind === 'spot').g
+  g.begin(adventure, 'family', seed)
+  play(g, clock, seed, { ...EASY, ideas: 0 }, undefined, undefined, x => x.stage?.at === 'choosing' && x.stage.kind === 'spot' && yes(x))
+  expect(g.stage?.at).toBe('choosing')
+  return g
 }
 
 test('every question it’s asked, in whole evenings, is short and spoils nothing', () => {
@@ -33,6 +43,44 @@ test('every question it’s asked, in whole evenings, is short and spoils nothin
   expect([...kinds].sort()).toEqual(['attempt', 'judge', 'legends', 'outcome'])
   // About a thousand tokens, so an eight-billion-parameter model on a small card answers in seconds.
   expect(longest).toBeLessThan(4200)
+})
+
+describe('what hasn’t happened yet', () => {
+  const street = () => at('dragon', g => g.beat()?.id === 'stretcher'), crate = () => at('dragon', g => g.beat()?.id === 'goose')
+  test('Bishop is left out until his crate is carried in', () => {
+    for (const s of ['But the goose Bishop took a bite.', 'The goose never lost.', 'Bishop looks at you, sideways.']) {
+      expect([s, refuse(s, street())]).toEqual([s, 'brings in Bishop too soon'])
+      expect([s, refuse(s, crate())]).toEqual([s, undefined])
+    }
+    // Osk and the Mayor are there from the first line.
+    expect(refuse('Osk writes that down, and the Mayor claps, once.', street())).toBeUndefined()
+  })
+  test('unless he was somebody’s idea', () => {
+    const g = street(), pid = (g.stage as { pid: string }).pid
+    g.tap(pid, { do: 'idea', text: 'I ask if anybody has a goose', turn: g.e.turn })
+    expect(refuse('Nobody will own up to a goose.', g)).toBeUndefined()
+  })
+  test('the storyteller hears of nobody before the table does', () => {
+    expect(promptFor(street(), { id: 'x', kind: 'judge', pid: 'p1', idea: 'I bow' }).system).not.toMatch(/Bishop|goose|Pim|Nan Bunting/)
+    expect(promptFor(crate(), { id: 'x', kind: 'judge', pid: 'p1', idea: 'I bow' }).system).toContain('Bishop (a goose that has never lost)')
+    let asked = 0, later = 0
+    for (const id of Object.keys(adventures)) for (let seed = 1; seed <= 25; seed++) evening(id, 2 + seed % 5, seed, 'family', { ...EASY, ideas: 0.5 }, undefined, (j, g) => {
+      const q = promptFor(g, j), [now, then] = q.user.split('“choices”: this part alone')
+      asked++
+      if (then) { later++; expect(then).toContain('None of it has happened yet') }
+      const said = `${q.system}\n${j.kind === 'judge' ? now!.replace(j.idea, '') : now!.replace(/Straight after you the narrator says:.*/, '')}`
+      for (const p of g.strangers()) expect([id, g.beat()?.id, j.kind, p.name, naming(p).test(said)]).toEqual([id, g.beat()?.id, j.kind, p.name, false])
+      if (j.kind === 'judge') g.judged(j.id, { say: 'You try it.', way: 'warm' }); else if (j.kind === 'outcome') g.storyDone(j.id, {})
+    })
+    expect(asked).toBeGreaterThan(700)
+    expect(later).toBeGreaterThan(200)
+  })
+  test('and the choice for the next scene may be about whoever is in it', () => {
+    const g = street(), next = g.peek()!
+    expect(next.beat.id).toBe('goose')
+    expect(goodChoice('Bow to the goose', g, next.p?.id)).toBe('Bow to the goose')
+    expect(goodChoice('Ask Pim what she thinks', g, next.p?.id)).toBeUndefined()
+  })
 })
 
 describe('a sentence nobody will hear', () => {
@@ -89,6 +137,15 @@ test('it may say what the company is called, whatever that is', () => {
   g.c.vars.goat = 'Death'
   expect(refuse('Death looks at you, and chews.', g)).toBeUndefined()
 })
+test('an idea with somebody in it brings in that somebody, and nobody else', () => {
+  const g = inTheMiddle()
+  g.e.ideas = ['I give the dragon a mirror and ask for a wizard']
+  for (const s of ['A tall stranger walks out of the crowd.', 'Three soldiers ride into the street.']) expect([s, refuse(s, g)]).toEqual([s, 'brings in a stranger'])
+  expect(refuse('A wizard comes out of the bakery, chewing.', g)).toBeUndefined()
+  g.e.ideas = []
+  expect(refuse('A wizard comes out of the bakery, chewing.', g)).toBe('brings in a stranger')
+})
+
 test('late at night a stranger may come to a bad end, but nobody anybody knows', () => {
   const g = inTheMiddle()
   g.e.tone = 'midnight'

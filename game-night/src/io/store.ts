@@ -78,6 +78,12 @@ export class Store {
 
   save(c: Company) { this.shelf = undefined; this.db.run('INSERT INTO company VALUES (?1, ?2, ?3) ON CONFLICT (id) DO UPDATE SET at = ?2, state = ?3', [c.id, c.at, JSON.stringify(c)]) }
   load(id: string): Company | undefined { return this.read((this.db.query('SELECT state FROM company WHERE id = ?').get(id) as { state: string } | null)?.state) }
+  /** Gone from the shelf at once, and from the copies as they're replaced, within three hours. */
+  forget(id: string) {
+    this.shelf = undefined
+    this.db.run('DELETE FROM company WHERE id = ?', [id])
+    this.db.run('DELETE FROM stage WHERE company = ?', [id])
+  }
   /** One company that can't be read any more is that company's trouble, and nobody else's. */
   private read(state: string | undefined): Company | undefined {
     try {

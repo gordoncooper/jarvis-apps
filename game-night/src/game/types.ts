@@ -109,7 +109,8 @@ export interface Act {
   end?: Do
 }
 
-export interface Person { name: string; is: string }
+/** `also`: other words that would bring them into the story before their time. */
+export interface Person { name: string; is: string; also?: string[] }
 export interface Scene {
   place: string
   /** For whoever cuts the paper. */

@@ -25,7 +25,7 @@ function dial() {
   if (off || !(code || sample)) return
   const old = socket
   let ws
-  try { ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`) } catch { return again() }
+  try { ws = Line.open() } catch { return again() }
   socket = ws
   if (old) try { old.close() } catch { /* it was */ }
   proof = setTimeout(() => { if (ws === socket && ws.readyState !== 1) { socket = null; try { ws.close() } catch { /* never mind */ } again() } }, 6000)

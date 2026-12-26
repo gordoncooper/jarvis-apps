@@ -65,10 +65,11 @@ export class Room {
     for (const p of c.players) { if (p.here) p.away = c.evening?.at ?? c.at; p.here = false }
     const e = c.evening
     if (e) {
-      const gap = Date.now() - e.at
-      if (e.again) return g
+      const gap = Date.now() - e.at, moved = g.moved()
+      if (e.again && !moved) return g
       e.at = e.since = Date.now()
-      if (gap > WAITS.long) g.previously()
+      // What's on the phones may not be in the story any more, so the scene is told again.
+      if (gap > WAITS.long || moved) g.previously()
       // The server went away in the middle of something: pick up whatever it was waiting for.
       else if (e.stage.at === 'telling' && e.stage.wait) g.storyDone(e.stage.wait.job, {})
       else if (e.stage.at === 'choosing' && e.stage.kind === 'spot' && e.stage.judging) g.jobs.push({ id: e.stage.judging.job, kind: 'judge', pid: e.stage.pid, idea: e.stage.judging.text })
@@ -86,6 +87,14 @@ export class Room {
     if (this.keep && c) this.world.store?.bind(this.code, c.id)
     for (const phone of this.phones.values()) { const p = this.mine(phone); if (p) this.g.back(p.id) }
     this.push()
+  }
+
+  /** Everybody in it, and all they made up. The table is a new one, with nobody at it. */
+  private forget() {
+    const { id } = this.g.c
+    this.g.c.players = []
+    this.swap(undefined)
+    this.world.store?.forget(id)
   }
 
   get alone() { return !this.tables.size && !this.phones.size }
@@ -155,6 +164,7 @@ export class Room {
         if (c) this.swap(c)
       } else if (!p) return
       else if (m.t === 'fresh') { if (!this.g.c.evening) this.swap(undefined) }
+      else if (m.t === 'forget') { if (!this.g.c.evening) this.forget() }
       else if (m.t === 'begin') {
         const tone = text('tone') as Tone
         if (this.g.c.evening || !Object.hasOwn(this.world.shelf, text('adventure')) || !Object.hasOwn(TONES, tone)) return
@@ -260,6 +270,7 @@ export class Room {
 
   save(now = false) {
     if (!this.keep || !this.world.store || !this.g.c.players.length) return
+    if (this.g.c.evening) this.g.c.evening.scene = this.g.beat()?.id
     const { evening, ...rest } = this.g.c
     const key = JSON.stringify([rest, evening && { ...evening, minutes: 0, at: 0, since: 0 }])
     if (key === this.saved && !(now && Date.now() - this.savedAt > 1000)) return

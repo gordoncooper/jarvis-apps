@@ -330,7 +330,8 @@ const SHEET = {
       U.code && h('p', { class: 'note', key: 'type' }, 'Or they type ', h('b', {}, U.code), ` at ${location.host}/phone`),
       sure(U, 'leave', 'Step out', 'Your part keeps. You can come back.', 'Yes, step out', () => T.leave()),
       v.me.host && on && sure(U, 'stop', 'Stop tonight’s adventure', 'For everybody. The story so far is lost.', 'Yes, stop it for everybody', () => T.stop()),
-      v.me.host && !on && v.company && sure(U, 'fresh', 'Start a new company', `${v.company} is kept for another night.`, 'Yes, a new company', () => T.fresh())]
+      v.me.host && !on && v.company && sure(U, 'fresh', 'Start a new company', `${v.company} is kept for another night.`, 'Yes, a new company', () => T.fresh()),
+      v.me.host && !on && sure(U, 'forget', 'Forget this company', 'Everybody’s name, and everything you made up. It can’t be brought back.', 'Yes, forget all of it', () => T.forget())]
   },
   parts(v, U) {
     const by = {}; for (const f of v.friends) by[f.role] = f.name

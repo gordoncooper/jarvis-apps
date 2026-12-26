@@ -73,10 +73,10 @@ const adventure: Adventure = {
   people: {
     pardoe: { name: 'Mr Wendell Pardoe', is: 'the stage manager, seventy-one and alive. Neat, dry, always standing up. Speaks in cues. Wants nothing in this building to change.' },
     fontaine: { name: 'Miss Evangeline Fontaine', is: 'a voice behind the door with the star on it. Very grand for one sentence, then not grand at all.' },
-    kit: { name: 'Kit', is: 'the call-boy, a ghost. He is nine. He was forty-six before he was nine. Wants to finish a job he was given.' },
-    olive: { name: 'Olive Tapp', is: 'the usher, a ghost with a torch. Whispers, calls everybody dear, and wants every seat filled.' },
-    alf: { name: 'Alf Tunny', is: 'an eel merchant, a ghost since Thursday. Shouts, but kindly. Has left a pan on.' },
-    wray: { name: 'Mr Cuthbert Wray', is: 'a critic, a ghost with a notebook. Talks as if he were already in print. Wants the last word.' },
+    kit: { name: 'Kit', also: ['call-boy'], is: 'the call-boy, a ghost. He is nine. He was forty-six before he was nine. Wants to finish a job he was given.' },
+    olive: { name: 'Olive Tapp', also: ['usher'], is: 'the usher, a ghost with a torch. Whispers, calls everybody dear, and wants every seat filled.' },
+    alf: { name: 'Alf Tunny', also: ['eel', 'eels'], is: 'an eel merchant, a ghost since Thursday. Shouts, but kindly. Has left a pan on.' },
+    wray: { name: 'Mr Cuthbert Wray', also: ['critic'], is: 'a critic, a ghost with a notebook. Talks as if he were already in print. Wants the last word.' },
   },
   names: ['the Paragon Theatre', 'A Light at Marrow Point', 'Marrow Point', 'Tanner’s Lane', 'Row C', 'Row M', 'Ma Drum', 'Hither', 'Yon'],
 

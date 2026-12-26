@@ -4,9 +4,9 @@
 // so they catch the plain ways of saying it and not every way. What must hold is held by the engine.
 import { ROLE_CARDS } from '../game/rules'
 import type { Engine } from '../game/engine'
-import { allSays } from '../game/text'
+import { allSays, naming } from '../game/text'
 import { outcomes } from '../game/check'
-import type { Adventure } from '../game/types'
+import type { Adventure, Beat } from '../game/types'
 import { guarded } from './prompts'
 
 const COMMON = 'a about after again all almost already also although always an and another any anybody anyone anything are around as at away back be because before behind below beside between both but by can come could day did do does doors down each eight either eleven even eventually every everybody everyone everything except far few finally first five for four from further get give go good half have having he heads heaven her here hers his how however i if in inside instead into is it its just last later least left less let like long look luckily many maybe meanwhile moments more most much my near nearly never next nine no nobody none nor not nothing now of off oh on once one only or others otherwise our out outside over perhaps please quite rather really right same second seconds see seven several she since six so some somebody someone something somehow sometimes somewhere soon still such ten than thank that the their them then there these they this those three through to together too twice two under unfortunately until up very wait was well were what when where which while who whose why will with within without would yes yet you your'.split(' ')
@@ -49,8 +49,8 @@ export function sentences(text: string): string[] {
   return text.replace(/\s+/g, ' ').split(/(?<=[.!?…][”"’')]*)\s+(?=[“"‘(]*[\p{Lu}\d])/u).map(s => s.trim()).filter(Boolean)
 }
 
-/** Why a sentence may not be said, or nothing if it may. */
-export function refuse(sentence: string, g: Engine): string | undefined {
+/** Why a sentence may not be said, or nothing if it may. `then`: it's for this scene, which comes next. */
+export function refuse(sentence: string, g: Engine, then?: Beat): string | undefined {
   const s = sentence.trim()
   if (s.length < 4 || !/\p{L}/u.test(s)) return 'empty'
   if (s.split(/\s+/).length > 45) return 'too long'
@@ -66,7 +66,7 @@ export function refuse(sentence: string, g: Engine): string | undefined {
   if (secret) return `gives away ${secret}`
   // What anybody has thought of tonight is part of the story: Happy Birthday, Elvis, a dog called Biscuit.
   const vars = [...Object.values(g.vars()).flat(), ...(g.e.ideas ?? [])].join(' '), ideas = new Set((g.e.ideas ?? []).join(' ').toLowerCase().match(/[\p{L}’'-]+/gu)?.map(bare))
-  if (STRANGER.exec(plain)?.[0].toLowerCase().split(/\s+/).every(w => !ideas.has(w) || COMMON.includes(` ${w} `) || /^(steps?|walks?|comes?)$/.test(w))) return 'brings in a stranger'
+  if (STRANGER.exec(plain)?.[0].toLowerCase().split(/\s+/).every(w => !ideas.has(w) || COMMON.includes(w) || /^(steps?|walks?|comes?)$/.test(w))) return 'brings in a stranger'
   const book = vocabulary(g.a)
   const known = new Set([...DAYS, 'I', 'I’m', 'I’ve', 'I’ll', 'I’d', 'Act', 'Mr', 'Mrs', 'Miss', ...book.names, ...(`${vars} ${g.c.players.map(p => `${p.name} ${ROLE_CARDS[p.role].name}`).join(' ')}`.match(/[\p{L}’'-]+/gu) ?? []).map(bare)])
   const caps = [...s.matchAll(/(^|[\p{L}\p{N},;:’”]\s+|[.!?…]\s*[”"’]*\s+|[“"‘(])(\p{Lu}[\p{L}’'-]*)/gu)]
@@ -87,8 +87,12 @@ export function refuse(sentence: string, g: Engine): string | undefined {
   if (FALLEN.test(plain) && /\byour?\b/i.test(plain)) return 'hurts somebody'
   if ((GAIN.test(plain) && us.test(s)) || HANDED.test(plain)) return 'hands something out'
   if (nouns(g).some(([noun]) => new RegExp(`\\b${GONE}\\b[^.]{0,30}\\b${escape(noun)}s?\\b|\\b${escape(noun)}s?\\b[^.]{0,20}\\b${GONE}\\b`, 'i').test(plain))) return 'takes something away'
-  return
+  // Somebody who's still on the way. Whoever has an idea about them may hear about them.
+  const early = g.strangers().find(p => { const them = naming(p, true); return them.test(plain) && !them.test((g.e.ideas ?? []).join(' ')) && !(then && naming(p).test(meets(then))) })
+  return early && `brings in ${early.name} too soon`
 }
+/** What everybody will have heard by the time a scene is theirs to act in. */
+const meets = (b: Beat): string => [...allSays(b.text), b.gist, 'ask' in b ? b.ask : ''].join(' ')
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** Everything somebody can be carrying, by the word people would use for it. */
@@ -101,12 +105,13 @@ export function missingProp(text: string, g: Engine, pid: string | undefined): b
   return nouns(g).some(([noun, name]) => new RegExp(`\\b${escape(noun)}s?\\b`, 'i').test(text) && !mine.includes(name))
 }
 
-export function goodChoice(say: unknown, g: Engine, pid?: string): string | undefined {
+/** One more choice for the next scene, if it's one that could be there. */
+export function goodChoice(say: unknown, g: Engine, pid?: string, then = g.peek()?.beat): string | undefined {
   if (typeof say !== 'string') return
   let s = say.replace(/\s+/g, ' ').replace(/^(I|You|we)( could| can| will)? /i, '').replace(/[.!]+$/, '').trim()
   s = s.charAt(0).toUpperCase() + s.slice(1)
   if (s.length < 6 || s.length > 64 || s.split(' ').length > 12) return
-  if (refuse(s, g)?.match(/^(?!nobody knows|hands something|takes something)/) || missingProp(s, g, pid)) return
-  const rest = refuse(`So you ${s.charAt(0).toLowerCase()}${s.slice(1)}`, g)
+  if (refuse(s, g, then)?.match(/^(?!nobody knows|hands something|takes something)/) || missingProp(s, g, pid)) return
+  const rest = refuse(`So you ${s.charAt(0).toLowerCase()}${s.slice(1)}`, g, then)
   return rest && !/^(hands|takes) something/.test(rest) ? undefined : s
 }

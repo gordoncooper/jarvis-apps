@@ -120,7 +120,7 @@
 
 /* before the show */
 .foyer { position: absolute; left: 214px; top: 166px; width: 1120px; height: 480px; opacity: 0; transition: opacity .5s; } .welcome .foyer { opacity: 1; }
-.qr { position: absolute; left: 34px; top: 34px; width: 360px; height: 360px; } .foyer .print, .foyer .show { position: absolute; text-align: center; white-space: nowrap; color: #48101a; } .foyer .point { left: 20px; width: 388px; top: 404px; font-size: 36px; } .foyer .join, .foyer .how, .foyer .code { left: 494px; width: 594px; } .foyer .join { top: 34px; font-size: 42px; } .foyer .code { top: 78px; line-height: 170px; color: #a5281f; } .foyer .how { top: 240px; color: #5a2a28; }
+.qr { position: absolute; left: 34px; top: 34px; width: 360px; height: 360px; } .foyer .print, .foyer .show { position: absolute; text-align: center; white-space: nowrap; color: #48101a; } .foyer .point { left: 20px; width: 388px; top: 404px; font-size: 36px; } .foyer .join, .foyer .how, .foyer .code { left: 494px; width: 594px; } .foyer .join { top: 34px; font-size: 42px; } .foyer .code { top: 78px; line-height: 170px; color: #a5281f; } .foyer .how { top: 240px; color: #5a2a28; } .foyer .warn { left: 504px; width: 574px; top: 234px; font-size: 30px; line-height: 35px; white-space: normal; color: #5a2a28; } .wary .join { top: 26px; font-size: 38px; } .wary .code { top: 58px; line-height: 144px; } .wary .how { top: 188px; }
 .crest { position: absolute; left: 660px; top: 85px; width: 220px; height: 28px; line-height: 28px; text-align: center; color: #4a1518; white-space: nowrap; }
 /* the curtain call */
 .high .title .over { font-size: 40px; } .high .title .headline { margin: 6px 0 0; }

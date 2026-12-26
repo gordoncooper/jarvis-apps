@@ -39,12 +39,12 @@ const adventure: Adventure = {
 
   people: {
     pellow: { name: 'Mr Crispin Pellow', is: 'steward to the Duchess of Hither. Neat, pale and never cross. He speaks as if he were folding a napkin, and he never looks at maids.' },
-    tib: { name: 'Tib', is: 'a tall scullery maid with a very bad cold. She says “pardod” to furniture, and she notices everything.' },
+    tib: { name: 'Tib', also: ['maid', 'scullery'], is: 'a tall scullery maid with a very bad cold. She says “pardod” to furniture, and she notices everything.' },
     archduke: { name: 'the Archduke of Yon', is: 'the guest who signs. Broad, shy and polite. He stands with his knees bent and talks as if across water.' },
     general: { name: 'General Grist', is: 'the guest who shoots. A brisk woman with four medals, warm hands and a firm grip. She tells people to breathe.' },
     baron: { name: 'the Baron', is: 'the guest who pays. A large, soft man in black who weeps beautifully and is sorry about everything.' },
-    noakes: { name: 'Noakes', is: 'the footman. He has waited eleven years to announce somebody properly, and he announces everything, in full.' },
-    dunnock: { name: 'Sergeant Dunnock', is: 'of the Hither guns. A patient man who talks about everything as if it were the weather.' },
+    noakes: { name: 'Noakes', also: ['footman'], is: 'the footman. He has waited eleven years to announce somebody properly, and he announces everything, in full.' },
+    dunnock: { name: 'Sergeant Dunnock', also: ['sergeant'], is: 'of the Hither guns. A patient man who talks about everything as if it were the weather.' },
   },
   names: ['Hither', 'Yon', 'Yonnish', 'Grist', 'Walter', 'Pellow', 'Noakes', 'Dunnock', 'Uncle Rupert', 'the Quadrille of Nine Bows', 'the Widow', 'Old Stephen'],
 

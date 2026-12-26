@@ -162,6 +162,7 @@ Object.assign(T, {
   sure(id) { U.sure = { id, at: Date.now() }; paint() },
   stop() { U.sheet = null; T.ask({ t: 'stop' }, 'stop') },
   fresh() { U.sheet = null; T.ask({ t: 'fresh' }, 'fresh') },
+  forget() { U.sheet = null; T.ask({ t: 'forget' }, 'forget') },
   leave() { U.sheet = null; Net.send({ t: 'act', a: { do: 'leave' } }); U.away = true; Feel.awake(false); setTimeout(() => { if (U.away) Net.hang() }, 200); paint() },
   comeBack() { U.away = false; U.view = null; Net.go(); paint() },
 

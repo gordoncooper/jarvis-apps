@@ -68,6 +68,10 @@ export interface Evening {
   since: number
   act: number
   beat: number
+  /** The beat's own name: a later version of the story may have moved it. */
+  scene?: string
+  /** Who has come into the story so far, by their key in `people`. */
+  met?: string[]
   /** The beat's outcome is in; what's left is telling it. */
   done: boolean
   flags: string[]
