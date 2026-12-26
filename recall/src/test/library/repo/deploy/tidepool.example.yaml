@@ -1,0 +1,19 @@
+# The least you need. Everything else has a default: docs/configuration-v3.md
+server:
+  listen: "*:8710"
+
+storage:
+  path: /var/lib/tidepool/tidepool.db
+
+retention:
+  raw_days: 90
+  # Channels that you would miss in full detail, a flood mark for example.
+  protect_channels: []
+
+alerts:
+  # webhook_url: https://push.example.org/hooks/tidepool
+  quiet_hours: "22:30-06:30"
+
+dashboard:
+  title: "My tidepool"
+  units: metric
