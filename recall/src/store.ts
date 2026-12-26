@@ -43,6 +43,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS vocabulary USING fts5vocab (words, row);
 CREATE TABLE IF NOT EXISTS vectors (piece INTEGER PRIMARY KEY, v BLOB NOT NULL);
 -- Pieces whose meaning isn't known yet.
 CREATE TABLE IF NOT EXISTS unlearned (piece INTEGER PRIMARY KEY);
+-- Those the embeddings server couldn't take, which are found by their words only.
+CREATE TABLE IF NOT EXISTS refused (piece INTEGER PRIMARY KEY);
 `;
 
 export const FILES = join(DATA, "files");
@@ -107,13 +109,13 @@ export function prepare(): void {
   }
   const db = open(16);
   // Written once and not at every start, so a full disk doesn't keep Recall from starting.
-  if (said || (db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== 1) db.transaction(() => {
+  if (said || (db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== 2) db.transaction(() => {
     db.run(SCHEMA);
     const add = db.query("INSERT OR IGNORE INTO sources (kind, key, title, added) VALUES (?, '', ?, ?)");
     add.run("notes", "Notes", Date.now());
     add.run("files", "Files", Date.now());
     if (said) set(db, "said", said);
-    db.run("PRAGMA user_version = 1");
+    db.run("PRAGMA user_version = 2");
   })();
   db.close();
 }

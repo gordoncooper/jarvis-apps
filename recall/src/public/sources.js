@@ -6,7 +6,8 @@ const NAMES = { notes: "note", files: "file", repo: "file", page: "page" };
 const rows = new Map(); // by id: { el, ... }
 
 /** The state of a source in a sentence or two, with what can be opened as a link. */
-function words(s) {
+const words = (s) => [stands(s), s.refused > 0 && ` The embeddings server couldn't take ${count(s.refused, "passage")}, so ${s.refused === 1 ? "it's" : "they're"} found by ${s.refused === 1 ? "its" : "their"} words only.`];
+function stands(s) {
   const open = (text) => h("a", { href: to({ docs: s.id }) }, text);
   const n = count(s.docs - s.failed, NAMES[s.kind]), left = Object.values(s.skipped?.counts ?? {}).reduce((a, b) => a + b, 0);
   const but = [s.failed > 0 && [", ", open(`couldn't read ${s.failed}`)], s.noted > 0 && [", ", open(`${s.noted} only in part`)], left > 0 && [", ", open(`left out ${left.toLocaleString("en-GB")}`)]];
@@ -42,7 +43,7 @@ function row(s) {
   const el = h(`li.so.band${small ? ".small" : ""}`, small ? h("div.top", h("div.names", title, st), more) : [title, st], ctl);
   let drawn = "";
   return { el, update(s) {
-    const key = JSON.stringify([s.title, s.state, s.problem, s.note, s.checked && when(s.checked), s.done, s.total, s.docs, s.failed, s.waiting, s.noted]);
+    const key = JSON.stringify([s.title, s.state, s.problem, s.note, s.checked && when(s.checked), s.done, s.total, s.docs, s.failed, s.waiting, s.noted, s.refused]);
     if (key !== drawn) { drawn = key; name.textContent = s.title || s.key; st.replaceChildren(...words(s).flat(3).filter(Boolean)); }
     el.className = `so band${small ? " small" : ""} ${dim(s) ? "l1" : "l3"}`;
     el.style.setProperty("--read", lit(s));

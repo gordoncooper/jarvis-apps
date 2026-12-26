@@ -1,9 +1,10 @@
 // The main flow as someone would go through it, in a headless browser, against the real server with stand-ins around it:
 //   node browser.mjs [folder for screenshots]        BUN=<path to bun> where it isn't on the PATH
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -63,6 +64,37 @@ await step("files: one that's read, and one that says why it can't be", async ()
   await shot(phone, "added");
 });
 
+await step("a folder: every file in it, whatever folder it's in, but not what's hidden", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "recall-folder-")), page = await open(`${empty.url}/#add`, WIDE);
+  // More than a hundred in one place, since that's how many the browser gives at a time, and more than a hundred that can't be read.
+  for (const [path, text] of [["Papers/bandicoot.md", "# Bandicoot\n\nIt digs."], ["Papers/2024/potoroo.md", "# Potoroo\n\nIt hops."], ["Papers/.obsidian/hidden.md", "# Hidden\n\nNobody asked for the thylacine."], ["Papers/.DS_Store", "thylacine"], ...Array.from({ length: 110 }, (_, i) => [`Papers/a few pictures/${i}.png`, `\x89PNG\r\n\x1a\n\0\0\0${i}`]), ...Array.from({ length: 130 }, (_, i) => [`Papers/days/day ${i + 1}.md`, `# Day ${i + 1}\n\nSeen: bettong number ${i + 1}.`])]) { mkdirSync(dirname(join(folder, path)), { recursive: true }); writeFileSync(join(folder, path), text); }
+  mkdirSync(join(folder, "Nothing/.hidden"), { recursive: true });
+  const devtools = await page.context().newCDPSession(page), docs = async () => (await (await fetch(`${empty.url}/api/state`)).json()).docs, before = await docs();
+  const drop = async (name) => { for (const type of ["dragEnter", "dragOver", "drop"]) await devtools.send("Input.dispatchDragEvent", { type, x: 400, y: 300, data: { items: [], files: [join(folder, name)], dragOperationsMask: 1 } }); };
+  await drop("Papers");
+  await page.locator("#rows li", { hasText: "Read. You can find it already." }).nth(59).waitFor({ timeout: 30_000 });
+  await shot(page, "folder");
+  if ((await docs()) !== before + 242) throw new Error(`${(await docs()) - before} files came in`);
+  for (const [word, n] of [["potoroo", 1], ["bandicoot", 1], ["thylacine", 0]]) {
+    const last = (await (await fetch(`${empty.url}/api/find?q=${word}`)).text()).trim().split("\n").at(-1);
+    if (JSON.parse(last).results.length !== n) throw new Error(`${word}: ${last}`);
+  }
+  await drop("Nothing");
+  await sees(page, "There's no file in that folder.");
+  rmSync(folder, { recursive: true });
+});
+await step("a file the browser can't open doesn't look like Recall being away", async () => {
+  const page = await open(`${empty.url}/#add`, WIDE);
+  await page.evaluate(() => { const data = new DataTransfer(), file = new File(["x"], "gone.md"); Object.defineProperty(file, "slice", { value: () => ({ arrayBuffer: () => Promise.reject(new DOMException("gone", "NotFoundError")) }) }); data.items.add(file); const e = new ClipboardEvent("paste", { clipboardData: data, cancelable: true, bubbles: true }); Object.defineProperty(e, "clipboardData", { value: { files: [file], getData: () => "" } }); document.getElementById("paste").dispatchEvent(e); });
+  await sees(page, "Your browser couldn't open this one, so it isn't in.");
+  if (await page.getByText("Recall isn't answering").count()) throw new Error("it says that Recall is away");
+});
+await step("a text the embeddings server won't take is said under Sources", async () => {
+  await fetch(`${empty.url}/api/note`, { method: "POST", body: JSON.stringify({ text: "The numbat eats termites." }) });
+  const page = await open(`${empty.url}/#sources`, WIDE);
+  await sees(page, "The embeddings server couldn't take 1 passage, so it's found by its words only.");
+  await shot(page, "refused");
+});
 await step("nothing that's typed is lost: the server away, a file sent meanwhile, a picture that comes with the words", async () => {
   const page = await open(empty.url, WIDE), away = (route) => route.abort();
   expected.push(/ERR_FAILED/);
@@ -138,6 +170,16 @@ await step("Ask: the library's own sentence in its place, and nothing the model 
   await night.getByRole("button", { name: "Ask" }).click();
   await night.locator(".ans mark", { hasText: "Agreed adult £92, family £150, junior £20, no increase for juniors." }).waitFor();
 });
+await step("Ask: no word from the model for a while, and then the answer", async () => {
+  await night.locator("#a").fill("How many tucks does nylon need, please?");
+  await night.getByRole("button", { name: "Ask" }).click();
+  await sees(night, /Reading the \d+ passages/);
+  await sees(night, "No word from the model yet. It may still be reading, or waiting its turn behind another chat.");
+  await shot(night, "ask-waiting");
+  await night.locator(".ans mark", { hasText: "Nylon and polyester are slippery and need five." }).waitFor();
+  await sees(night, /comes from/);
+  if (await night.getByText("No word from the model yet").count()) throw new Error("it still says that it's waiting");
+});
 await step("Ask: it isn't in here", async () => {
   await night.locator("#a").fill("What were the adult subs in 2024?");
   await night.getByRole("button", { name: "Ask" }).click();
@@ -168,10 +210,10 @@ await step("nothing found says so", async () => { await wide.goto(`${full.url}/#
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 const files = createServer((req, res) => {
   const path = new URL(req.url, "http://x").pathname;
-  try { const body = readFileSync(join(here, "../src/public", path === "/" ? "index.html" : path)); res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "text/html" }).end(body); } catch { res.writeHead(404).end(); }
+  try { const body = readFileSync(join(here, "../src", path.endsWith("/") ? `${path}index.html` : path)); res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "text/html" }).end(body); } catch { res.writeHead(404).end(); }
 }).listen(0, "127.0.0.1");
 await new Promise((done) => files.once("listening", done));
-const sample = await open(`http://127.0.0.1:${files.address().port}/?source=sample`, PHONE);
+const sample = await open(`http://127.0.0.1:${files.address().port}/public/?source=sample`, PHONE);
 await step("?source=sample, with no server behind it", async () => {
   await sample.locator("#q").fill("boiler pressure");
   await first(sample).locator("mark").first().waitFor();

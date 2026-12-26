@@ -23,7 +23,7 @@ export function web(at: { pages?: string; repo?: string } = {}) {
         rmSync(top, { recursive: true, force: true });
         cpSync(stand.repo, top, { recursive: true });
         const made = Bun.spawnSync(["tar", "-czf", "-", "-C", folder, `tidepool-${stand.commit}`]);
-        return new Response(made.stdout, { headers: { "content-type": "application/x-gzip" } });
+        return new Response(made.stdout as BlobPart as BodyInit, { headers: { "content-type": "application/x-gzip" } });
       }
       const file = Bun.file(join(pages, decodeURIComponent(pathname).replaceAll("..", "")));
       return file.size ? new Response(file, { headers: { "content-type": "text/html; charset=utf-8", etag: `"${file.lastModified}"` } }) : new Response("no", { status: 404 });
@@ -39,6 +39,10 @@ const free = () => { const s = Bun.serve({ port: 0, fetch: () => new Response() 
 export type Recall = Awaited<ReturnType<typeof start>>;
 /** The server, answering. `env` is added to what it's told. */
 export async function start(env: Record<string, string> = {}, data = mkdtempSync(join(tmpdir(), "recall-data-"))) {
+  // A port that was free a moment ago may have been taken since, and then it ends at once.
+  return (await tried(env, data)) ?? (await tried(env, data)) ?? Promise.reject(new Error("Recall didn't start"));
+}
+async function tried(env: Record<string, string>, data: string) {
   const port = free(), mcpPort = free();
   mkdirSync(data, { recursive: true });
   const child = Bun.spawn([process.execPath, "--no-install", join(import.meta.dir, "../src/server.ts")], {
@@ -68,8 +72,10 @@ export async function start(env: Record<string, string> = {}, data = mkdtempSync
     },
     async stop(signal: NodeJS.Signals = "SIGKILL") { child.kill(signal); await child.exited; },
   };
-  for (let i = 0; i < 200; i++) { if (await fetch(`${url}/healthz`).then((r) => r.ok, () => false)) return recall; await Bun.sleep(50); }
-  throw new Error("Recall didn't start");
+  const up = async () => { try { const said = await (await fetch(`${url}/healthz`)).text(); await fetch(recall.mcp); return said === "ok\n" && child.exitCode === null; } catch { return false; } };
+  for (let i = 0; i < 400 && child.exitCode === null; i++) { if (await up()) return recall; await Bun.sleep(50); }
+  await recall.stop();
+  return null;
 }
 
 /** Puts the library in and waits until it's read. Returns where each file of it went. */

@@ -167,10 +167,11 @@ function status(): object {
     FROM sources s LEFT JOIN docs d ON d.source = s.id AND d.state <> 'gone' WHERE s.state <> 'gone' GROUP BY s.id ORDER BY s.kind, s.title`).all() as Counted[];
   const pieces = sources.reduce((sum, s) => sum + s.pieces, 0);
   const unlearned = (db.query("SELECT count(*) AS n FROM unlearned").get() as { n: number }).n;
+  const refused = new Map((db.query("SELECT d.source, count(*) AS n FROM refused r JOIN pieces p ON p.id = r.piece JOIN docs d ON d.id = p.doc WHERE d.state <> 'gone' GROUP BY d.source").all() as { source: number; n: number }[]).map((r) => [r.source, r.n]));
   state = {
     version, pieces, docs: sources.reduce((sum, s) => sum + s.docs, 0), unlearned,
     embeddings: Boolean(EMBEDDINGS), learning, model: Boolean(MODEL), said: get<string>(db, "said") || trouble,
-    sources: sources.map(({ id, kind, key, title, shared, state, problem, note, added, checked, changed, total, done, skipped, docs, pieces, failed, waiting, noted }) => ({ id, kind, key, title, shared: Boolean(shared), state, problem, note, added, checked, changed, total, done, skipped: skipped ? JSON.parse(skipped) : null, docs, pieces, failed, waiting, noted })),
+    sources: sources.map(({ id, kind, key, title, shared, state, problem, note, added, checked, changed, total, done, skipped, docs, pieces, failed, waiting, noted }) => ({ id, kind, key, title, shared: Boolean(shared), state, problem, note, added, checked, changed, total, done, skipped: skipped ? JSON.parse(skipped) : null, docs, pieces, failed, waiting, noted, refused: refused.get(id) ?? 0 })),
   };
   made = performance.now(); cost = made - start;
   return state;
@@ -179,13 +180,14 @@ function status(): object {
 const DOC = "d.id, d.source, d.key, d.title, d.type, d.bytes, d.state, d.problem, d.note, d.pieces, d.lines, d.outline, d.added, d.changed, d.file <> '' AS original, s.kind, s.key AS url, s.title AS \"from\", s.tag, s.shared";
 const docOf = (id: number) => db.query(`SELECT ${DOC} FROM docs d JOIN sources s ON s.id = d.source WHERE d.id = ? AND d.state <> 'gone' AND s.state <> 'gone'`).get(id) as (Doc & { kind: string; url: string; from: string; tag: string; shared: number; original: number }) | null;
 
+const LISTED = "id, key, title, type, bytes, state, problem, note, pieces, added, changed";
 function documents(source: number, text: string, page: number, size: number): { docs: Doc[]; total: number } {
   const like = `%${text.replace(/[\\%_]/g, "\\$&")}%`;
   const where = "source = ? AND state <> 'gone' AND (title LIKE ? ESCAPE '\\' OR key LIKE ? ESCAPE '\\')";
   const { kind } = (db.query("SELECT kind FROM sources WHERE id = ?").get(source) as { kind: string } | null) ?? { kind: "" };
   return {
     total: (db.query(`SELECT count(*) AS n FROM docs WHERE ${where}`).get(source, like, like) as { n: number }).n,
-    docs: db.query(`SELECT id, key, title, type, bytes, state, problem, note, pieces, added, changed FROM docs WHERE ${where} ORDER BY state = 'failed' DESC, ${kind === "repo" ? "key" : "changed DESC, id DESC"} LIMIT ? OFFSET ?`).all(source, like, like, size, (page - 1) * size) as Doc[],
+    docs: db.query(`SELECT ${LISTED} FROM docs WHERE ${where} ORDER BY state = 'failed' DESC, ${kind === "repo" ? "key" : "changed DESC, id DESC"} LIMIT ? OFFSET ?`).all(source, like, like, size, (page - 1) * size) as Doc[],
   };
 }
 
@@ -289,9 +291,10 @@ const tools: Tools = {
 
 const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", woff2: "font/woff2", txt: "text/plain; charset=utf-8", webmanifest: "application/manifest+json", png: "image/png" };
 const pages = new Map<string, { body: Uint8Array; packed: Uint8Array | null; type: string; tag: string }>();
-for (const path of new Bun.Glob("**/*").scanSync(join(import.meta.dir, "public"))) {
+// The icon stands beside the code, where the Library looks for it too.
+for (const path of [...new Bun.Glob("**/*").scanSync(join(import.meta.dir, "public")), "../icon.svg"]) {
   const body = await Bun.file(join(import.meta.dir, "public", path)).bytes(), type = TYPES[path.slice(path.lastIndexOf(".") + 1)];
-  if (type) pages.set("/" + path, { body, packed: /woff2|png/.test(type) ? null : Bun.gzipSync(body as Uint8Array<ArrayBuffer>), type, tag: `"${Bun.hash(body).toString(36)}"` });
+  if (type) pages.set("/" + path.replace("../", ""), { body, packed: /woff2|png/.test(type) ? null : Bun.gzipSync(body as Uint8Array<ArrayBuffer>), type, tag: `"${Bun.hash(body).toString(36)}"` });
 }
 const GUARD = {
   "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
@@ -347,7 +350,9 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
       server.timeout(req, 0);
       return askStream(q, req);
     }
-    case "GET docs": return json(documents(number(p.get("source")), (p.get("name") ?? "").slice(0, 200), number(p.get("page"), 1) || 1, 100));
+    // Those that were just dropped in, wherever they'd stand in the list.
+    case "GET docs": if (p.has("ids")) return json({ docs: db.query(`SELECT ${LISTED} FROM docs WHERE state <> 'gone' AND id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(p.get("ids")!.split(",", 100).map(Number))) });
+      return json(documents(number(p.get("source")), (p.get("name") ?? "").slice(0, 200), number(p.get("page"), 1) || 1, 100));
     case "GET doc": {
       const doc = docOf(n);
       if (!doc) return json({ error: "That isn't in here any more. It may have been removed." }, 404);

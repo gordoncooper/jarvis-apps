@@ -111,6 +111,8 @@ export async function files(all) {
     for (let next; (next = waiting.shift()); ) {
       const [file, it] = next;
       try {
+        // Asked first, since sending one the browser can't open looks just like a server that's away.
+        if (!(await file.slice?.(0, 1).arrayBuffer().catch(() => null))) throw Object.assign(new Error("Your browser couldn't open this one, so it isn't in."), { said: true });
         if (file.size > 256 * 2 ** 20) throw Object.assign(new Error("It's bigger than 256 MB, which is more than Recall takes."), { said: true });
         let last = 0;
         const { id, title, had } = await api.file(file, (part) => { const now = Date.now(); if (now - last > 200 || part === 1) { last = now; line(it, part < 1 ? `Sending, ${Math.floor(part * 100)}%` : "Sent. Now it's being read."); } });
@@ -123,6 +125,20 @@ export async function files(all) {
   };
   await Promise.all([run(), run()]);
 }
+/** Every file in what was dropped, whatever folder it's in, but not what's hidden there. One that can't be opened comes back as it is. */
+async function within(entries) {
+  const all = [];
+  for (const entry of entries) {
+    try {
+      if (entry.isFile) { all.push(await new Promise((ok, no) => entry.file(ok, no))); continue; }
+      const reader = entry.createReader(), inside = [];
+      // It gives them a hundred at a time, and none when that was all.
+      for (let some; (some = await new Promise((ok, no) => reader.readEntries(ok, no))).length; ) inside.push(...some);
+      all.push(...(await within(inside.filter(({ name }) => !/^\.|^(?:thumbs\.db|desktop\.ini)$/i.test(name)).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })))));
+    } catch { all.push(entry); }
+  }
+  return all;
+}
 /** What became of what was added, while its rows are looked at. */
 onState(async (s) => {
   const open = added.filter((a) => a.link && !a.done);
@@ -132,10 +148,10 @@ onState(async (s) => {
     it.done = true; it.name = src.title;
     line(it, src.problem || `Read, ${count(src.docs, "document")}. You can find it already.`);
   }
-  const mine = open.filter((a) => a.id), store = s.sources.find((x) => x.kind === "files");
-  if (!mine.length || !store) return;
+  const mine = open.filter((a) => a.id);
+  if (!mine.length) return;
   try {
-    const { docs } = await api.docs(store.id);
+    const { docs } = await api.these(mine.map((a) => a.id));
     for (const it of mine) {
       const d = docs.find((x) => x.id === it.id);
       if (!d || /waiting|reading/.test(d.state)) continue;
@@ -162,6 +178,12 @@ addEventListener("drop", (e) => {
   if (!holds(e)) return;
   e.preventDefault();
   cover(false);
+  // They have to be taken now: once this is over, the browser gives nothing more.
+  const entries = [...e.dataTransfer.items].map((item) => (item.kind === "file" ? item.webkitGetAsEntry?.() : null)).filter(Boolean);
+  if (entries.some((entry) => entry.isDirectory)) {
+    go({ add: true });
+    return within(entries).then((all) => (all.length ? files(all) : tell("There's no file in that folder.")));
+  }
   if (e.dataTransfer.files.length) return files(e.dataTransfer.files);
   box.value = e.dataTransfer.getData("text/uri-list").split("\n")[0].trim(); asNote = false;
   go({ add: true });

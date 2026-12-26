@@ -12,7 +12,8 @@ const mind = model((prompt) => {
   if (/Question: .*adult subs.*2026/i.test(prompt)) return pick("Agreed adult £92, family £150, junior £20");
   if (/Question: .*E04.*boathouse/i.test(prompt)) return pick("Condensate cannot get away: the trap is full or the pipe is frozen");
   return [];
-}, { delay: 15 });
+}, { delay: 15, hold: (prompt) => (/Question: .*, please\?/.test(prompt) ? 7000 : 0) }); // as when it's behind someone else's chat
+meaning.never = "numbat";
 const recall = await start({ RECALL_TEST_HOSTS: stand.host, RECALL_TEST_GITHUB: stand.url, RECALL_EMBEDDINGS: meaning.host, RECALL_MODEL: mind.host });
 if (process.argv[2] !== "empty") await feed(recall, stand, true);
 console.log(JSON.stringify({ url: recall.url, mcp: recall.mcp, web: stand.url }));

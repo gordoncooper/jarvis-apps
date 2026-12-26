@@ -8,7 +8,7 @@ spec:
     web:
       - service: recall
         port: 80
-    # What other apps reach through a need of theirs (provide library recall:mcp): three tools that only read, over
+    # What other apps reach through a need of theirs (provide knowledge recall:mcp): three tools that only read, over
     # the Model Context Protocol, and only the sources someone shares on the page.
     ports:
       - name: mcp

@@ -199,7 +199,7 @@ export class Keeper {
   private dropPieces(doc: number, most = -1): number {
     const { db } = this;
     const ids = (db.query("SELECT id FROM pieces WHERE doc = ? LIMIT ?").all(doc, most) as { id: number }[]).map((r) => r.id);
-    const out = ["pieces WHERE id", "words WHERE rowid", "vectors WHERE piece", "unlearned WHERE piece"].map((where) => db.query(`DELETE FROM ${where} = ?`));
+    const out = ["pieces WHERE id", "words WHERE rowid", "vectors WHERE piece", "unlearned WHERE piece", "refused WHERE piece"].map((where) => db.query(`DELETE FROM ${where} = ?`));
     if (ids.length) db.transaction(() => { for (const id of ids) for (const each of out) each.run(id); set(db, "untidy", crypto.randomUUID()); })();
     this.pieces -= ids.length;
     this.dropped.push(...ids);
@@ -516,7 +516,12 @@ export class Keeper {
           // Unless it fails on any text as long as this: then it's the server, and the text is learned when it's well again.
           const well = await embed([PLAIN.slice(0, cut)], 60_000).then(() => true, () => false);
           cut = 2400;
-          if (well) { console.error(`keeper: learning: piece ${sent} is found by its words only: ${(error as Error).message}`); db.query("DELETE FROM unlearned WHERE piece = ?").run(sent); continue; }
+          if (well) {
+            console.error(`keeper: learning: piece ${sent} is found by its words only: ${(error as Error).message}`);
+            db.transaction(() => { if (db.query("DELETE FROM unlearned WHERE piece = ?").run(sent).changes) db.query("INSERT OR IGNORE INTO refused VALUES (?)").run(sent); })();
+            this.tell({ event: "changed" });
+            continue;
+          }
         }
         // Said once each time it stops answering, not at every try.
         if (wait === 1000 || !(error instanceof NoAnswer)) console.error("keeper: learning:", error instanceof NoAnswer ? error.message : error);
@@ -540,6 +545,7 @@ export class Keeper {
         db.run("DROP TABLE vectors");
         db.run("CREATE TABLE vectors (piece INTEGER PRIMARY KEY, v BLOB NOT NULL)");
         db.run("INSERT OR IGNORE INTO unlearned SELECT id FROM pieces");
+        db.run("DELETE FROM refused");
         set(db, "probe", new Uint8Array(now_.buffer));
         set(db, "scale", JSON.stringify(scale));
       })();

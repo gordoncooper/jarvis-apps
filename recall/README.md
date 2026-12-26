@@ -2,9 +2,11 @@
 
 One private place to find anything you've written, saved or pointed it at, for you and for your other apps. A small server of our own on the stock `oven/bun` image: no library fetched, no image built, nothing sent anywhere but to the needs your env provides and the sites you add.
 
+![A search for "boiler pressure" in the sample library: a note, a page of a manual, a web page and a line of code, each with the words marked and where it's from](picture.webp)
+
 ## What it does
 
-- **Takes in** notes you write there; files you drop in (text, Markdown, HTML, PDF, Word); public GitHub repositories, or one folder of one; web pages by address. It looks at each repository and page again once a day, and one that didn't change costs a single request. A page that suddenly gives much less, such as a sign-in form, keeps the text it had.
+- **Takes in** notes you write there; files you drop in, one by one or a whole folder (text, Markdown, HTML, PDF, Word); public GitHub repositories, or one folder of one; web pages by address. It looks at each repository and page again once a day, and one that didn't change costs a single request. A page that suddenly gives much less, such as a sign-in form, keeps the text it had.
 - **Finds** as you type. A new text is found by its words at once, and by its meaning soon after, once the env's `embeddings` has read it. Each result shows the passage, where it's from and why it's there, and opens at the spot. How well it matches is how much light it gets, so a weak search looks weak.
 - **Ask** answers with sentences from the library itself, word for word, each with what stands over and around it, or says that it isn't in here.
 - **Says what it couldn't read:** a scan with no text, a locked PDF, a file cut short because it's huge.
@@ -27,14 +29,16 @@ apps:
     grants:
       - internet
       - provide embeddings localai-voice:api
-      - provide model llama-cpp:api         # or switchboard:chat, so Ask never waits behind a background job
+      - provide model llama-cpp:api
 ```
+
+Where Switchboard runs, make the last one `provide model switchboard:chat`: someone is waiting for the answer, so it goes ahead of background jobs.
 
 Recall asks a new model a few questions it knows the answers to, to learn how it wants to be asked and what it calls near. When the model behind the name changes it notices, and works out the meaning of everything again; words go on finding meanwhile.
 
 ## For your other apps
 
-Named port `mcp`: the Model Context Protocol at any path, with three tools that only read, `search`, `read` and `list`. An app reaches it through a need of its own, such as `provide library recall:mcp`.
+Named port `mcp`: the Model Context Protocol at any path, with three tools that only read, `search`, `read` and `list`. An app reaches it through a need of its own, such as `provide knowledge recall:mcp`.
 
 Each source has a switch under **Sources**. Repositories and pages, which are public anyway, start shared; your notes and files start private. An app is told that there's more it can't see, never what.
 
@@ -58,9 +62,14 @@ RECALL_DATA=/tmp/recall bun recall/src/server.ts     # http://127.0.0.1:8080
 bun test ./recall/test/                              # its tests, about a minute
 bun recall/test/score.ts [host:port of embeddings]   # how well it finds, on the made-up library
 bun recall/test/hostile-run.ts                       # every broken and hostile file, while someone searches
-bun recall/test/scale.ts <folder of .tar.gz>         # 100,000 pieces: time and memory
+bun recall/test/scale.ts <folder>                    # 100,000 pieces: time and memory; fetches 210 MB into the folder once
+sudo bun recall/test/full-disk.ts                    # its disk full to the last byte, on a small RAM disk
 node recall/test/browser.mjs [folder]                # the main flow in a headless browser, with screenshots; needs Playwright
 ci/pack recall                                       # then commit deploy/
 ```
+
+After `npm install` in `recall/`: `npm run types` checks the types, `node recall/test/clients.mjs` reads it with the real MCP clients, old and new, and `node recall/tools/embeddings.mjs` is a small real embedding model for `score.ts`.
+
+`tools/` holds what made the parts that aren't written by hand: `vendor.sh` the PDF reader and the fonts, `tune.ts` the weights in `find.ts`, `picture.mjs` the picture above. `backup-growth.ts` says what each kind of change adds to a backup.
 
 `test/library/` and its questions are made up. `questions.json` is what search is tuned on; nobody tunes on `questions-holdout.json`. The PDF reader in `src/vendor/pdfjs/` is Mozilla's, unchanged.

@@ -25,18 +25,25 @@ async function ask(q) {
   stop?.abort();
   const mine = (stop = new AbortController()), items = [], mk = marker(q), list = h("ol"), status = line("Looking"), nearest = h("div");
   asked = q; waiting = false;
-  let passages = [];
+  let passages = [], late;
+  const reading = () => { clearTimeout(late); status.replaceChildren(`Reading the ${count(passages.length, "passage")} that come nearest`); };
+  mine.signal.addEventListener("abort", () => clearTimeout(late));
   out.replaceChildren(list, status, nearest);
   const hear = (part) => {
     if (mine.signal.aborted) return;
     if (part.passages) {
       passages = part.passages;
-      if (part.model) { status.replaceChildren(`Reading the ${count(passages.length, "passage")} that come nearest`); nearest.replaceChildren(near(passages, mk)); }
-    } else if (part.waiting) status.replaceChildren("Waiting for its turn with the model");
-    else if (part.item) { items.push(part.item); list.append(said(part.item, passages[part.item.passage], q)); nearest.replaceChildren(); }
-    else if (part.end) done(part, items, passages, mk, status, nearest, q);
+      if (part.model) {
+        reading(); nearest.replaceChildren(near(passages, mk));
+        // Behind someone else's chat it's as silent as while it reads.
+        late = setTimeout(() => status.replaceChildren("No word from the model yet. It may still be reading, or waiting its turn behind another chat."), 5000);
+      }
+    } else if (part.waiting) { clearTimeout(late); status.replaceChildren("Waiting for its turn with the model"); }
+    else if (part.item) { reading(); items.push(part.item); list.append(said(part.item, passages[part.item.passage], q)); nearest.replaceChildren(); }
+    else if (part.end) { clearTimeout(late); done(part, items, passages, mk, status, nearest, q); }
   };
   try { await api.ask(q, hear, mine.signal); } catch (error) {
+    clearTimeout(late);
     if (mine.signal.aborted) return;
     waiting = !error.said && !items.length;
     status.replaceChildren(waiting ? "Recall isn't answering. It'll ask again by itself." : "The answer stopped part way.");

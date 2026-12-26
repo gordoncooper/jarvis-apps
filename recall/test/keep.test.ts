@@ -276,7 +276,7 @@ test("a site that's away for long is still looked at when it's back", async () =
 test("a download that broke off is fetched whole the next time, though it's the same", async () => {
   const stand = also(web());
   let short = true;
-  const github = also(Object.assign(Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
+  const github = also(Object.assign(Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req): Promise<Response> {
     const path = new URL(req.url).pathname;
     if (path.endsWith("HEAD.tar.gz")) return Response.redirect(`http://127.0.0.1:${github.port}/tar/${stand.commit}`, 302);
     const body = await (await fetch(`${stand.url}/tar/${stand.commit}`)).bytes();
@@ -325,6 +325,25 @@ test("one that fails longer texts for a while isn't given up on", async () => {
   db.close();
 }, 40_000);
 
+test("a text the embeddings server won't take is counted where it's from, until it's changed or the model is", async () => {
+  const meaning = also(embeddings({ dims: 64 })), recall = also(await start({ RECALL_EMBEDDINGS: meaning.host }));
+  meaning.never = "numbat";
+  const { id } = await recall.ask("/api/note", { text: "The numbat eats termites." });
+  await recall.ask("/api/note", { text: "The quokka smiles." });
+  await file(recall, "numbat.txt", "Another numbat.");
+  const refused = async () => { const s = await recall.settle(true, 20_000); return [s.unlearned, ...["notes", "files"].map((kind) => s.sources.find((x: any) => x.kind === kind).refused)]; };
+  expect(await refused()).toEqual([0, 1, 1]);
+  expect((await recall.find("termites")).results).toHaveLength(1);
+  await recall.ask(`/api/note/${id}`, { text: "The bilby eats termites." });
+  expect(await refused()).toEqual([0, 0, 1]);
+  Object.assign(meaning, { never: "", salt: "another" });
+  await recall.stop();
+  const again = also(await start({ RECALL_EMBEDDINGS: meaning.host }, recall.data));
+  for (let i = 0; i < 100 && (await again.ask("/api/state")).sources.some((s: any) => s.refused); i++) await Bun.sleep(100);
+  const s = await again.settle(true, 20_000);
+  expect([s.unlearned, ...s.sources.map((x: any) => x.refused)]).toEqual([0, 0, 0]);
+}, 60_000);
+
 test("a page that gives a sign-in form in place of its text keeps the text, until it's back", async () => {
   const pages = mkdtempSync(join(tmpdir(), "recall-pages-")), write = (body: string, title = "Guide") => writeFileSync(join(pages, "a.html"), `<title>${title}</title><main>${body}</main>`);
   const guide = `<p>${"The stopcock is behind the washing machine. ".repeat(30)}</p>`;
@@ -346,7 +365,7 @@ test("a branch with a slash in it, and a file deleted while there's no room for 
   const copy = mkdtempSync(join(tmpdir(), "recall-repo-"));
   cpSync(join(LIBRARY, "repo"), copy, { recursive: true });
   const stand = also(web({ repo: copy })), asked: string[] = [];
-  const github = also(Object.assign(Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
+  const github = also(Object.assign(Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req): Promise<Response> {
     const { pathname } = new URL(req.url);
     asked.push(pathname);
     if (pathname === "/example/tidepool/archive/fix/123.tar.gz") return Response.redirect(`http://127.0.0.1:${github.port}/tar/${stand.commit}`, 302);

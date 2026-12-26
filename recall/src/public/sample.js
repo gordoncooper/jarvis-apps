@@ -297,6 +297,7 @@ export default {
     const mine = docs.filter((d) => d.source === Number(id) && `${d.title} ${d.key}`.toLowerCase().includes(name.toLowerCase())).sort((a, b) => (b.state === "failed") - (a.state === "failed") || b.changed - a.changed);
     return { docs: mine.slice((page - 1) * 100, page * 100).map(({ all, ...d }) => ({ ...d, pieces: all.length })), total: mine.length };
   },
+  async these(ids) { return { docs: docs.filter((d) => ids.includes(d.id)) }; },
   async note(text, id) { // nobody else is in here, so nothing can clash
     if (!text.trim()) throw no("There's nothing written yet.");
     if (id) docs.splice(docs.indexOf(docOf(id)), 1);

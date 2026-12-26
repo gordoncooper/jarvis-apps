@@ -8,7 +8,7 @@ const TOGETHER = ["allergic cashews never", "daughter pip", "computer laptop", "
 /** Texts with the same words lie near each other; `groups` makes words in one line of it the same word. */
 export function embeddings({ dims = 1024, delay = 0, salt = "", groups = [] as string[][] } = {}) {
   const same = new Map([...TOGETHER, ...groups].flatMap((g) => g.map((w) => [w, g[0]] as const)));
-  const seen = { texts: 0, calls: 0, up: true, salt, dims, delay, most: 0 };
+  const seen = { texts: 0, calls: 0, up: true, salt, dims, delay, most: 0, never: "" };
   const server = Bun.serve({
     port: 0, hostname: "127.0.0.1", idleTimeout: 200,
     async fetch(req) {
@@ -18,6 +18,7 @@ export function embeddings({ dims = 1024, delay = 0, salt = "", groups = [] as s
       seen.texts += texts.length; seen.calls++;
       if (seen.delay) await Bun.sleep(seen.delay * texts.length);
       if (seen.most && texts.some((t) => t.length > seen.most)) return new Response("input is too large to process", { status: 400 });
+      if (seen.never && texts.some((t) => t.includes(seen.never))) return new Response("input can't be read", { status: 400 });
       return Response.json({ object: "list", model: "embeddings", data: texts.map((text, index) => {
         const v = new Float32Array(seen.dims);
         for (const word of text.toLowerCase().match(/\p{L}+|\d+/gu) ?? []) {
@@ -32,8 +33,8 @@ export function embeddings({ dims = 1024, delay = 0, salt = "", groups = [] as s
 }
 
 export type Reply = { passage: number; quote: string };
-/** A model that answers with whatever `reply` makes of the prompt: a list of items, or any text at all. */
-export function model(reply: (prompt: string, body: any) => Reply[] | string, { delay = 0, wait = 0, refuse = false, error = false, stopped = "stop" } = {}) {
+/** A model that answers with whatever `reply` makes of the prompt: a list of items, or any text at all. It says nothing at all for `hold` ms first. */
+export function model(reply: (prompt: string, body: any) => Reply[] | string, { delay = 0, wait = 0, hold = (_prompt: string): number => 0, refuse = false, error = false, stopped = "stop" } = {}) {
   const seen = { prompts: [] as string[], bodies: [] as any[] };
   const server = Bun.serve({
     port: 0, hostname: "127.0.0.1", idleTimeout: 200,
@@ -44,6 +45,7 @@ export function model(reply: (prompt: string, body: any) => Reply[] | string, { 
       if (refuse && body.response_format) return new Response("response_format isn't supported", { status: 400 });
       const prompt = body.messages.map((m: any) => m.content).join("\n\n");
       seen.prompts.push(prompt);
+      await Bun.sleep(hold(prompt));
       const made = reply(prompt, body), text = typeof made === "string" ? made : JSON.stringify({ items: made });
       return new Response(new ReadableStream({
         async start(to) {
