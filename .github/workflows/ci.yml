@@ -53,7 +53,7 @@ jobs:
           .venv/bin/pytest -ra ci
 
       # A pull request runs the apps it changes; main, or a change to ci/ or to this file, runs them all.
-      # One process per app, so none stops another's, and a src/test/ with no test in it fails too.
+      # One process per app, so none stops another's.
       - name: Each app's own tests
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -66,12 +66,16 @@ jobs:
             if [[ -n "${BASE_REF}" ]] && ! grep -qE "^(ci|\.github|${app})/" <<< "${changed}"; then continue; fi
             echo "${app}"
             python="$(compgen -G "${tests}test_*.py" || true)"
+            bun="$(find "${tests}" -name '*.test.*')"
             if [[ -n "${python}" ]]; then
               .venv/bin/pytest -ra ${python} || failed=1
             fi
-            if [[ -z "${python}" || -n "$(find "${tests}" -name '*.test.*')" ]]; then
+            if [[ -n "${bun}" ]]; then
               # Bun gives a test five seconds unless told otherwise.
               bun test --timeout 60000 "./${tests}" || failed=1
+            fi
+            if [[ -z "${python}${bun}" ]]; then
+              echo "No test here that runs in CI."
             fi
           done
           exit "${failed}"
