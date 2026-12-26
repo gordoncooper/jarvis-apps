@@ -46,6 +46,7 @@ export function createScenery(scene) {
   world.add(ext, bands);
 
   function build(L, A, { hardware }) {
+    world.traverse((o) => o.geometry?.dispose());      // clear() lets go of them, the graphics card doesn't
     world.clear(); world.add(ext, bands); ext.clear(); bands.clear(); pads = {}; regs = {};
     /* node heat pads: a soft pool under each node, colored by load on the Floor */
     for (const n of A.nodes) {
