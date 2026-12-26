@@ -1,0 +1,141 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+  annotations:
+    backup: none
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+# In a ConfigMap, and not in env below, so the env's Secret can replace them.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ntfy
+data:
+  # Anyone who can reach ntfy may write to home; "*" is a caller with no login.
+  NTFY_AUTH_ACCESS: "*:home:wo"
+  # Live connections per address, 30 upstream. Behind the Gateway the whole house is one address, and the web app opens one
+  # for each topic in every tab.
+  NTFY_VISITOR_SUBSCRIPTION_LIMIT: "300"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ntfy
+spec:
+  replicas: 1
+  # The databases are SQLite files: the old pod closes them before the new one opens them.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ntfy
+  template:
+    metadata:
+      labels:
+        app: ntfy
+    spec:
+      priorityClassName: hosted-app
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ntfy
+          image: docker.io/binwiederhier/ntfy:v2.39.0@sha256:0d9454429e6ae94723076da75068319e9ad6a9a0d1a4cf73004ba9f21a48e16d
+          args: [serve]
+          envFrom:
+            - configMapRef:
+                name: ntfy
+            # Sealed by the env (README.md): the logins below, and any rule, token or other setting it adds.
+            - secretRef:
+                name: ntfy-credentials
+          env:
+            # Named here too, so the pod waits for it: with no login ntfy would run and nobody could read a message.
+            - name: NTFY_AUTH_USERS
+              valueFrom:
+                secretKeyRef:
+                  name: ntfy-credentials
+                  key: NTFY_AUTH_USERS
+            # Phones and the web app use exactly this address, and iPhone pushes carry its hash.
+            - name: NTFY_BASE_URL
+              value: https://${app_host}
+            # Upstream's 80 needs a privilege on some runtimes.
+            - name: NTFY_LISTEN_HTTP
+              value: ":8080"
+            # Messages survive a restart; with no file they are kept in memory only.
+            - name: NTFY_CACHE_FILE
+              value: /data/cache.db
+            - name: NTFY_AUTH_FILE
+              value: /data/user.db
+            # Nothing is open but what NTFY_AUTH_ACCESS opens; upstream's default is read and write for all.
+            - name: NTFY_AUTH_DEFAULT_ACCESS
+              value: deny-all
+            # The web app asks for a login first: without one it could show nothing.
+            - name: NTFY_ENABLE_LOGIN
+              value: "true"
+            - name: NTFY_REQUIRE_LOGIN
+              value: "true"
+            # Wakes iPhones, by a hash of the topic's address and a message number. Without the env's internet
+            # grant the call fails, is logged, and nothing else changes.
+            - name: NTFY_UPSTREAM_BASE_URL
+              value: https://ntfy.sh
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          startupProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 10m
+              memory: 256Mi
+            limits:
+              # Every request signed with a password costs one bcrypt check.
+              cpu: 500m
+              # It idles at 16Mi. A message sent in a header can be near 1 MB, and each phone that catches up reads them all.
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ntfy
+spec:
+  selector:
+    app: ntfy
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

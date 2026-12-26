@@ -1,0 +1,23 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: ntfy
+spec:
+  network:
+    # The web app, and the address phones subscribe to: https://ntfy.apps.<dns suffix>.
+    web:
+      - service: ntfy
+        port: 80
+    # What other apps reach as their notify need: provide notify ntfy:http.
+    ports:
+      - name: http
+        service: ntfy
+        port: 80
+        protocol: TCP
+    egress:
+      # iPhones only: Apple's push goes through ntfy.sh. The env decides.
+      internet: true
+  volumes:
+    # The last twelve hours of messages, and who is signed in on the web. Logins come from the Secret.
+    - name: data
+      backup: false
