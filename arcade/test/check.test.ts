@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { inspect, unwrap, words } from "../src/server/inspect.ts";
 import { kit, KIT, WORDS } from "../src/server/kit.ts";
-import { applyEdits, askGame, house, readPlan, weigh } from "../src/server/prompt.ts";
+import { applyEdits, askGame, house, readPlan, tokens, weigh } from "../src/server/prompt.ts";
 import { page } from "../src/server/wall.ts";
 
 const game = (body = "", top = "") =>
@@ -259,7 +259,10 @@ describe("what the model is asked", () => {
       askGame("a goat", plan, room, parent).at(-1)!.content.split("Here is a finished game").length - 1;
     expect(games(32_768)).toBe(2);
     expect(games(32_768, house[0].code)).toBe(1);
+    expect(games(16_384)).toBe(1);
     expect(games(8192)).toBe(0);
+    // A real model took 10,194 tokens for 27,266 characters of this: the guess may not be below that.
+    expect(tokens("x".repeat(27_266))).toBeGreaterThan(10_194);
     for (const room of [12_000, 16_384, 20_000]) if (games(room)) expect(weigh(askGame("a goat", plan, room)) + 6900).toBeLessThan(room);
   });
 });

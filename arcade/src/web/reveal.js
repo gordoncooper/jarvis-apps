@@ -141,24 +141,42 @@ const BITS = raw(
     ' stroke-width="3"/><path d="M180 48h26M180 44v8M236 40l22 10M234 45l5 -10" stroke="#6C808B" stroke-width="4" stroke-linecap="round"/></svg>',
 );
 
+// How it ended: the game kept breaking, or the model never got it written.
+const ENDS = {
+  model: [
+    'It never got written',
+    'The computer that writes the games let go of it.',
+    'Try again in a while, or ask in other words: something in these may be what stops it.',
+  ],
+  room: [
+    'No room for this one',
+    'The model here is too small to hold what a game takes.',
+    'A shorter order may fit. More room is set where the model runs: its context size.',
+  ],
+  game: [
+    "This one won't stand up",
+    'Biscuit mended it three times and it still falls over.',
+    'A second go often works. So does asking for fewer things at once.',
+  ],
+};
 export function failed(el, job, { signal, told }) {
   const p = lastProblem(job),
+    [title, lead, next] = ENDS[p?.kind] ?? ENDS.game,
     spec = specOfJob(job, state.byId, told);
   put(
     el,
-    html`${BACK}<header class="said"><h1>This one won't stand up</h1><p class="lead">Biscuit mended it three times and it still falls over. Sorry,
-      ${job.maker}.</p></header>
+    html`${BACK}<header class="said"><h1>${title}</h1><p class="lead">${lead} Sorry, ${job.maker}.</p></header>
     <div class="scene"><div class="wreck"><div class="mount"></div>${BROOM}</div><svg class="sorry" viewBox="-120 -232 240 240"
     aria-hidden="true">${raw(biscuit('sorry'))}</svg>${BITS}</div>
     <section class="slip"><h2>What went wrong</h2><p>${wrong(p)}</p>${p && html`<p class="exact">${p.message}${p.line ? ` (line ${p.line})` :
     ''}</p>`}
-      <h2>What you can do</h2><p>A second go often works. So does asking for fewer things at once.</p>${choices(job)}</section>`,
+      <h2>What you can do</h2><p>${next}</p>${choices(job)}</section>`,
   );
   if (spec) {
     const m = el.querySelector('.mount');
     stand(m, spec, { patches: 3, bench: true, picture: null });
     m.classList.add('still');
-    builder(m).finish().patch(3);
+    builder(m).finish().patch(job.mends);
   }
   wire(el, job, signal);
 }

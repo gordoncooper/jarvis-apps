@@ -1,6 +1,6 @@
 // Builds (src/server/jobs.ts, model.ts): from an order to a game, against a stand-in model, with this
 // test playing the browser that tries each file out.
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -8,7 +8,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { live, openJobs, type Jobs } from "../src/server/jobs.ts";
-import { openModel } from "../src/server/model.ts";
+import { openModel, tooLong } from "../src/server/model.ts";
+import { house } from "../src/server/prompt.ts";
 import { openStore, type Job, type Store } from "../src/server/store.ts";
 import { standIn } from "./standin.ts";
 
@@ -84,6 +85,8 @@ const mind = (o: Parameters<typeof standIn>[1] = {}) => {
   ends.push(m.stop);
   return m;
 };
+/** An answer that filled all it was given, and still had more to say. */
+const TOO_LONG = { text: "```js\ngame({ title: 'Long' })\n" + "let a = 1\n".repeat(3700) + "if (", end: "length" };
 const last = (m: Mind, n = -1) => m.asked.at(n).messages.at(-1).content as string;
 
 test("an order becomes a game: planned, written, tried, on the shelf", async () => {
@@ -151,13 +154,8 @@ test("what the check finds goes back without troubling a browser", async () => {
 });
 
 test("an answer that ran out of room is asked for again, shorter, with the plan", async () => {
-  const m = mind({
-    trick: (n) =>
-      n === 2
-        ? { text: "```js\ngame({ title: 'Long' })\nlet x = 1\nfunction update(dt) {\n  x += dt * 60 * 60 * 60\n  if (", end: "length" }
-        : undefined,
-  });
-  const a = arcade(m),
+  const m = mind({ trick: (n) => (n === 2 ? TOO_LONG : undefined) }),
+    a = arcade(m),
     j = await a.tries(a.order("a long goat"));
   expect(j).toMatchObject({ state: "ready", mends: 1 });
   expect(last(m)).toContain("in under 180 lines");
@@ -187,6 +185,81 @@ test("a game that broke in someone's hands is mended into a new one", async () =
   expect(m.asked.length).toBe(n + 1);
   expect(last(m)).toContain("TypeError: late (line 12)");
   expect(a.store.game(j.game!)!.parent).toBe(first.game);
+});
+
+describe("a model that holds less than it says", () => {
+  const asksGame = (b: any) => /Write the whole game now/.test(b.messages.at(-1).content),
+    shown = (b: any) => b.messages.at(-1).content.split("Here is a finished game").length - 1,
+    long = (b: any) => b.messages.reduce((n: number, x: any) => n + x.content.length, 0) / 2.67;
+  for (const late of [false, true])
+    test(`refuses what's too long, and is asked again without the example games, at no cost${late ? ", when it says so late too" : ""}`, async () => {
+      const m = mind({ room: 6000, late }),
+        a = arcade(m),
+        j = await a.tries(a.order("a goat"));
+      expect(j).toMatchObject({ state: "ready", mends: 0, trouble: [], falls: 0 });
+      const games = m.asked.filter(asksGame);
+      expect(games.map(shown)).toEqual([1, 0]);
+      expect(long(games[1]) + games[1].max_tokens).toBeLessThan(6000); // and the answer has room as well
+    });
+  test("stops in the middle for want of room, and is asked again in the same way", async () => {
+    const big = "```js\n" + house.find((h) => h.id === "night-post")!.code + "```",
+      m = mind({ room: 8192, trick: (_, b) => (asksGame(b) ? { text: big } : undefined) }),
+      a = arcade(m),
+      j = await a.tries(a.order("a goat"));
+    expect(j).toMatchObject({ state: "ready", mends: 0, trouble: [] });
+    expect(m.asked.filter(asksGame).map(shown)).toEqual([1, 0]);
+  });
+  test("but an answer that used all it was given is only too long", async () => {
+    const m = mind({ trick: (n) => (n === 2 ? TOO_LONG : undefined) }),
+      a = arcade(m),
+      j = await a.tries(a.order("a goat"));
+    expect(j).toMatchObject({ state: "ready", mends: 1 });
+    expect(j.trouble[0].problems[0].kind).toBe("cut");
+  });
+  test("and one that thought its room away isn't taken for a small one", async () => {
+    const said = (delta: object, end: string | null = null) => `data: ${JSON.stringify({ choices: [{ delta, finish_reason: end }] })}\n\n`,
+      s = Bun.serve({
+        port: 0,
+        fetch: (req) =>
+          req.url.endsWith("/v1/models")
+            ? Response.json({ data: [{ id: "thinker" }] })
+            : req.method === "POST"
+              ? new Response(said({ reasoning_content: "hmm ".repeat(3000) }) + said({ content: "game(" }, "length") + "data: [DONE]\n\n", {
+                  headers: { "content-type": "text/event-stream" },
+                })
+              : new Response("", { status: 404 }),
+      });
+    ends.push(() => s.stop(true));
+    const got = await openModel(`http://localhost:${s.port}`).ask({ messages: [{ role: "user", content: "a goat" }], max: 4000, heat: 0 });
+    expect(got).toMatchObject({ text: "game(", cut: true, used: 12_005 });
+  });
+});
+
+test("a model with too little room for any game is said to be that, at once", async () => {
+  const m = mind({ room: 2000 }),
+    a = arcade(m),
+    j = a.order("a goat");
+  await a.until(() => a.jobs.get(j.id)!.state === "failed");
+  expect(m.asked.length).toBe(2);
+  expect(a.jobs.get(j.id)!).toMatchObject({ mends: 0, plan: null });
+  expect(a.jobs.get(j.id)!.trouble).toMatchObject([
+    { problems: [{ kind: "room", message: expect.stringContaining("holds 2000 tokens") }] },
+  ]);
+});
+
+test("what servers say of a request that's too long", () => {
+  const says = (words: string) => [tooLong(words)?.room, tooLong(words)?.asked];
+  expect(says("request (10194 tokens) exceeds the available context size (8192 tokens), try increasing it")).toEqual([8192, 10194]);
+  expect(
+    says('{"error":{"code":400,"message":"the request exceeds the available context size","n_prompt_tokens":9001,"n_ctx":4096}}'),
+  ).toEqual([4096, 9001]);
+  expect(
+    says(
+      "This model's maximum context length is 8192 tokens. However, you requested 10194 tokens (3194 in the messages, 7000 in the completion).",
+    ),
+  ).toEqual([8192, 10194]);
+  expect(tooLong("the slot was taken")).toBeNull();
+  expect(tooLong("you requested 5 goats")).toBeNull();
 });
 
 test("a repair whose answer is cut off starts over from the game that broke, not from the stump", async () => {
@@ -391,7 +464,7 @@ for (const [how, junk] of [
     ]);
   });
   test(`and when it's ${how} again, the game is written from the request, with nothing made up`, async () => {
-    const m = mind({ trick: (n, b) => (isPlan(b) ? junk : n === 3 ? { text: "```js\ngame({", end: "length" } : undefined) }),
+    const m = mind({ trick: (n, b) => (isPlan(b) ? junk : n === 3 ? TOO_LONG : undefined) }),
       a = arcade(m),
       j = await a.tries(a.order("two penguins carry an egg, both players share one stick"));
     expect(j).toMatchObject({ state: "ready", plan: null, mends: 1 });

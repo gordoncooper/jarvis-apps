@@ -13,7 +13,8 @@ export type Ask = {
   signal?: AbortSignal;
   /** How long the whole answer may take, in ms. */ within?: number;
 };
-export type Answer = { text: string; cut: boolean };
+/** `used`: the characters it wrote, its thinking included. */
+export type Answer = { text: string; cut: boolean; used: number };
 /** No answer, and worth asking again: nobody is there or it's still loading, or (`dropped`) the server took the question and let go of it. */
 export class Away extends Error {
   constructor(
@@ -24,6 +25,21 @@ export class Away extends Error {
   }
 }
 export class Late extends Error {} // it had all the time it was given
+/** The request is longer than the model holds: `room` tokens. */
+export class TooLong extends Error {
+  constructor(
+    readonly room: number,
+    readonly asked: number | null,
+  ) {
+    super(`the model holds ${room} tokens, and this needs ${asked ? asked : "more"}`);
+  }
+}
+/** A refusal that names how much the model holds, in llama-server's words or OpenAI's; many servers never say until then. */
+export const tooLong = (words: string): TooLong | null => {
+  const room = words.match(/(?:context size \(|maximum context length is |"n_ctx": ?)(\d+)/i)?.[1],
+    asked = words.match(/(?:request \(|you requested |"n_prompt_tokens": ?)(\d+)/i)?.[1];
+  return room ? new TooLong(Number(room), asked ? Number(asked) : null) : null;
+};
 
 const MOST = 200_000, // characters: more than ten games
   NOT_CHAT = /transcribe|speak|picture|whisper|parakeet|kokoro|piper|tts|embed|rerank|bge-|stable-?diffusion|\bsd[x-]|flux|vae|clip/i;
@@ -113,15 +129,22 @@ export function openModel(base: string, changed: () => void = () => {}, silence 
       let r: Response;
       try {
         r = await send(false);
-        if (r.status === 400 && a.schema) r = await send(true);
+        if (r.status === 400 && a.schema) {
+          const long = tooLong(await r.text());
+          if (long) throw long;
+          r = await send(true); // it may be the schema it can't take
+        }
       } catch (e) {
-        if (a.signal?.aborted) throw e;
+        if (a.signal?.aborted || e instanceof TooLong) throw e;
         asked = 0;
         name = null;
         throw new Away(String((e as Error).message), (e as any).code !== "ECONNREFUSED");
       }
       if (!r.ok) {
-        const why = (await r.text()).slice(0, 300);
+        const words = await r.text(),
+          long = tooLong(words),
+          why = words.slice(0, 300);
+        if (long) throw long;
         if (r.status >= 500 || r.status === 429 || r.status === 404) {
           asked = 0;
           // "Not now" is no fault of the order's. Any other 503 is: the server was well a moment ago, and something in front of it
@@ -132,13 +155,17 @@ export function openModel(base: string, changed: () => void = () => {}, silence 
         throw new Error(`the model refused (${r.status}): ${why}`);
       }
       last = Date.now();
-      const choice = (c: any): Answer => ({ text: c?.message?.content ?? "", cut: c?.finish_reason === "length" });
+      const choice = (c: any): Answer => {
+        const text = c?.message?.content ?? "";
+        return { text, cut: c?.finish_reason === "length", used: text.length + (c?.message?.reasoning_content ?? "").length };
+      };
       if (!r.headers.get("content-type")?.includes("event-stream")) {
         const one = choice(((await r.json()) as any).choices?.[0]);
         a.hear?.({ text: one.text });
         return one;
       }
       let text = "",
+        thoughts = 0,
         cut = false, // it ran out of room
         whole = false, // it said it was finished
         rest = "";
@@ -154,14 +181,17 @@ export function openModel(base: string, changed: () => void = () => {}, silence 
         } catch {
           return;
         }
-        if (j.error) throw new Away(String(j.error.message ?? j.error));
+        if (j.error) throw tooLong(d) ?? new Away(String(j.error.message ?? j.error));
         if (j.prompt_progress?.total) a.hear?.({ reading: j.prompt_progress.processed / j.prompt_progress.total });
         const c = j.choices?.[0];
         if (!c) return;
         if (c.finish_reason) whole = true;
         if (c.finish_reason === "length") cut = true;
         const thought = c.delta?.reasoning_content ?? c.delta?.reasoning;
-        if (thought) a.hear?.({ thought });
+        if (thought) {
+          thoughts += thought.length;
+          a.hear?.({ thought });
+        }
         const t = c.delta?.content ?? c.message?.content;
         if (t) {
           text += t;
@@ -174,14 +204,14 @@ export function openModel(base: string, changed: () => void = () => {}, silence 
         const ls = rest.split(/\r?\n/);
         rest = ls.pop()!;
         ls.forEach(line);
-        if (text.length + rest.length > MOST) return { text, cut: true }; // leaving the loop hangs up
+        if (text.length + rest.length > MOST) return { text, cut: true, used: text.length }; // leaving the loop hangs up
       }
       if (rest) line(rest);
       if (!whole) throw new Away("the answer broke off in the middle");
-      return { text, cut };
+      return { text, cut, used: text.length + thoughts };
     } catch (e) {
       if (stop.signal.aborted) throw stop.signal.reason;
-      if (a.signal?.aborted || e instanceof Away || /refused/.test(String(e))) throw e;
+      if (a.signal?.aborted || e instanceof Away || e instanceof TooLong || /refused/.test(String(e))) throw e;
       throw new Away(String((e as Error).message));
     } finally {
       clearInterval(watch);

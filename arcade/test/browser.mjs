@@ -15,7 +15,8 @@ const shots = process.argv[2],
   here = import.meta.dirname,
   wait = (ms) => new Promise((r) => setTimeout(r, ms));
 if (shots) mkdirSync(shots, { recursive: true });
-const mind = () => spawn(bun, [path.join(here, 'standin.ts'), String(port + 1)], { env: { ...process.env, PACE: '6' }, stdio: 'ignore' });
+const mind = (more = {}) =>
+  spawn(bun, [path.join(here, 'standin.ts'), String(port + 1)], { env: { ...process.env, PACE: '6', ...more }, stdio: 'ignore' });
 let model = mind();
 const server = spawn(bun, ['--smol', path.join(here, '../src/server.ts')], {
   env: { ...process.env, PORT: port, DATA_DIR: dir, MODEL_URL: `http://localhost:${port + 1}` },
@@ -212,6 +213,7 @@ try {
   await say(mia, 'a hopeless goat');
   check('three mends, then it says so and offers another go', await mia.seen('button:has-text("Try again")', 40_000));
   check('with what went wrong', (await mia.text('main')).includes('reading'), await mia.text('main'));
+  check('and that it was mended three times', (await mia.text('main')).includes('mended it three times'));
   await mia.shot('failed-phone');
 
   /* the maker goes away: somebody else's arcade tries it out */
@@ -329,6 +331,18 @@ try {
   await zoe.p.keyboard.press('Enter');
   await wait(600);
   check('until they do', (await score(made, 'Zoe')) === got && (await names()) === before + 1, `${await score(made, 'Zoe')} ${got}`);
+
+  /* a model too small for any game: nothing was mended, and nobody says so */
+  model.kill();
+  await wait(300);
+  model = mind({ ROOM: '2000' });
+  await wait(300);
+  await say(mia, 'a big goat');
+  check('a model with no room for a game is said to be that', await mia.seen('text=No room for this one', 60_000), await mia.text('main'));
+  check('and no mend is claimed', !(await mia.text('main')).includes('mended'));
+  model.kill();
+  await wait(300);
+  model = mind();
 
   /* odd addresses */
   for (const h of ['#/game/%', '#/constructor', '#/play/nope', '#/build/nope']) {

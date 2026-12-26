@@ -28,7 +28,7 @@ It asks for no internet and has no login. Anyone who can open the page can make 
 4. **It's checked and tried.** The server reads the code without running it, finds slips such as a word that means nothing or a game that can't end, and puts a guard in every loop. Then a browser with the arcade open plays it hidden, minutes of play in a few seconds, with random input. The maker's own device is asked first; if it's gone, any other will do.
 5. **What fails goes back to the model,** with the line and the reason, up to three times. After that the page says what went wrong. An order the model server drops four times in a row is given up, since its words may be what brings the server down, and so is one that isn't done after twelve hours of asking.
 
-What the model is told is `src/kit/kit.md`, one or two of the shipped games, and the rules in `src/server/prompt.ts`. It needs room for about 16,000 tokens, and is better at 32,000.
+What the model is told is `src/kit/kit.md`, one or two of the shipped games, and the rules in `src/server/prompt.ts`. The model has to hold about 8,000 tokens at once for each request. With 16,000 it's shown one finished game as well, and with 20,000 two, which makes better ones.
 
 ## Why a game can't do harm
 

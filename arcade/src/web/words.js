@@ -55,7 +55,8 @@ const WRONG = {
   frozen: 'Nothing on the screen moved.',
   instant: 'It was over before anyone could play.',
   slow: 'It ran far too slowly.',
-  model: 'Something went wrong while he was writing.',
+  model: 'The computer that writes the games gave no whole answer.',
+  room: 'The model here holds too little at once for this.',
 };
 export const wrong = (problem) => WRONG[problem?.kind] ?? WRONG.crash;
 export const lastProblem = (job) => job.trouble?.at(-1)?.problems?.[0] ?? null;

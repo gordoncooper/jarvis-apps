@@ -28,8 +28,8 @@ export const house: House[] = readdirSync(DIR)
     return { id: f.slice(0, -3), code, teaches: code.match(/^\/\/ (.*)/)?.[1] ?? "", settings: seen.settings };
   });
 
-/** A rough count that errs high: code runs to about three characters a token. */
-export const tokens = (text: string) => Math.ceil(text.length / 3.1);
+/** A rough count that errs high: a real model took a token for every 2.67 characters of all this. */
+export const tokens = (text: string | number) => Math.ceil((typeof text === "number" ? text : text.length) / 2.6);
 export const weigh = (m: Message[]) => m.reduce((n, x) => n + tokens(x.content) + 8, 0);
 
 const str = (description: string, max = 200) => ({ type: "string", description, maxLength: max }),

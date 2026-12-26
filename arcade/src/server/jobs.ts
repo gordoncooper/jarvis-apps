@@ -3,8 +3,21 @@
 // model, up to three times. A restart picks every unfinished job up again.
 import { inspect, type Problem } from "./inspect.ts";
 import { kit } from "./kit.ts";
-import { Away, Late, type Answer, type Heard, type Model } from "./model.ts";
-import { applyEdits, askChangedPlan, askGame, askMend, askPlan, insist, PLAN, readPlan, starts, weigh, type Plan } from "./prompt.ts";
+import { Away, Late, TooLong, type Answer, type Heard, type Model } from "./model.ts";
+import {
+  applyEdits,
+  askChangedPlan,
+  askGame,
+  askMend,
+  askPlan,
+  insist,
+  PLAN,
+  readPlan,
+  starts,
+  tokens,
+  weigh,
+  type Plan,
+} from "./prompt.ts";
 import type { Job, Reel, Store, Stroke } from "./store.ts";
 
 export const MENDS = 3;
@@ -31,7 +44,8 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
       j.state = j.code ? "mending" : "queued";
       store.saveJob(j);
     }
-  /** What only matters while it happens: the text so far, who is trying it, when the model last spoke, when a dropped one may go again. */
+  /** What only matters while it happens: the text so far, who is trying it, when the model last spoke, when a dropped one may go
+   *  again, how much the model holds, where only a refusal said so, and whether it's written without example games. */
   type Now = {
     text: string;
     heard: number;
@@ -40,12 +54,18 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     leased: number;
     lost: number;
     rest: number;
+    room: number;
+    bare: boolean;
     stop: AbortController | null;
   };
   const now = new Map<string, Now>(),
     at = (id: string) => {
       let n = now.get(id);
-      if (!n) now.set(id, (n = { text: "", heard: 0, reading: null, lease: null, leased: 0, lost: 0, rest: 0, stop: null }));
+      if (!n)
+        now.set(
+          id,
+          (n = { text: "", heard: 0, reading: null, lease: null, leased: 0, lost: 0, rest: 0, room: Infinity, bare: false, stop: null }),
+        );
       return n;
     };
   let closed = false,
@@ -133,6 +153,7 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     }
     if (first) tell("job", show(j));
   };
+  const roomFor = (j: Job) => Math.min(model.room, at(j.id).room);
   const say = async (
     j: Job,
     messages: Parameters<Model["ask"]>[0]["messages"],
@@ -142,19 +163,21 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     const n = at(j.id);
     Object.assign(n, { text: "", heard: 0, reading: null });
     tell("job", show(j));
-    const left = model.room - weigh(messages) - 64,
+    const left = roomFor(j) - weigh(messages) - 64,
+      max = Math.max(1200, Math.min(o.max ?? 14_000, left)),
       from = Date.now();
     try {
-      return await model.ask({
+      const a = await model.ask({
         messages,
         heat,
-        max: Math.max(1200, Math.min(o.max ?? 14_000, left)),
+        max,
         schema: o.schema,
         think: o.think,
         hear: hearing(j),
         signal: n.stop!.signal,
         within: Math.max(1, waits.whole - j.spent),
       });
+      return { ...a, short: a.cut && tokens(a.used) < max / 2 };
     } finally {
       j.spent += Date.now() - from;
     }
@@ -212,7 +235,14 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
       j.unplanned = !j.plan;
     }
     go(j, "writing");
-    const a = await say(j, askGame(j.request, j.plan as Plan | null, model.room, parent, last[0]?.message), 0.6);
+    const write = (room: number) => askGame(j.request, j.plan as Plan | null, room, parent, last[0]?.message),
+      n = at(j.id);
+    let a = await say(j, write(n.bare ? 0 : roomFor(j)), 0.6);
+    if (a.short && !n.bare) {
+      // It stopped with less than half of what it was given: the model may hold less than it says. The example games make way.
+      n.bare = true;
+      a = await say(j, write(0), 0.6);
+    }
     judge(j, a.text, a.cut);
   };
 
@@ -223,8 +253,8 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
     again = setTimeout(turn, ms);
     again.unref?.();
   };
-  const giveUp = (j: Job, message: string) => {
-    j.trouble = [...j.trouble, { round: j.mends, problems: [{ kind: "model", message }] }];
+  const giveUp = (j: Job, message: string, kind = "model") => {
+    j.trouble = [...j.trouble, { round: j.mends, problems: [{ kind, message }] }];
     go(j, "failed");
   };
   const turn = async () => {
@@ -251,7 +281,11 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
           if (closed) return;
           if (!live(j)) continue; // stopped by its maker
           const why = String((e as Error).message ?? e).slice(0, 300);
-          if (e instanceof Late) giveUp(j, why);
+          if (e instanceof TooLong) {
+            // Ask again at once, with what fits. Refused once more, there was nothing left to leave out.
+            if (e.room >= n.room) giveUp(j, why, "room");
+            n.room = e.room;
+          } else if (e instanceof Late) giveUp(j, why);
           else if (e instanceof Away && e.dropped && ++j.falls > FALLS) giveUp(j, `the model server let go of it ${j.falls} times: ${why}`);
           else if (e instanceof Away) {
             j.state = was === "mending" ? "mending" : "queued";
