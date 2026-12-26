@@ -347,10 +347,12 @@ export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-i
     if (res.status === 304) return false;
     if (!res.ok) throw new Error(`cluster fetch failed (HTTP ${res.status})`);
     clusterEtag = res.headers.get('ETag') || clusterEtag;
-    const c = await res.json();
+    const c = await res.json(), fetchedAt = c.fetchedAt || new Date().toISOString();
+    /* its age as it arrived, by the server's own clock where it says it, so a browser whose clock is off is not misled */
+    const age = (Date.parse(res.headers.get('Date')) || Date.now()) - Date.parse(fetchedAt);
     store.setCluster(
       c.items,
-      { kind: 'live', name: c.name || 'This cluster', fetchedAt: c.fetchedAt || new Date().toISOString(), ttlSeconds: c.ttlSeconds || 300 },
+      { kind: 'live', name: c.name || 'This cluster', fetchedAt, readAt: Date.now() - Math.max(0, age || 0), ttlSeconds: c.ttlSeconds || 300 },
       { preserve },
     );
     return true;
@@ -463,12 +465,15 @@ export function itemsOf(text) {
  * It deliberately omits Secrets (and only reads the two CoreDNS ConfigMaps, not ConfigMaps cluster-wide).
  */
 export const DUMP_COMMAND = [
-  'kubectl get nodes,namespaces,pods,services,endpointslices,networkpolicies,ingresses,events,\\',
-  '  validatingwebhookconfigurations,mutatingwebhookconfigurations,validatingadmissionpolicies,\\',
-  '  validatingadmissionpolicybindings,apiservices,\\',
-  '  gateways,httproutes,grpcroutes,tlsroutes,tcproutes,udproutes,\\',
-  '  gitrepositories,ocirepositories,helmrepositories,kustomizations,helmreleases,providers,alerts,\\',
-  '  certificates,issuers,clusterissuers,ingressroutes,ingressroutetcps,ingressrouteudps,\\',
-  '  apps.hosting.jarvis.io,resourceslices,resourceclaims -A -o json > cluster.json',
+  'for k in nodes namespaces pods services events persistentvolumes persistentvolumeclaims \\',
+  '  deployments statefulsets daemonsets cronjobs endpointslices networkpolicies ingresses apiservices \\',
+  '  validatingwebhookconfigurations mutatingwebhookconfigurations \\',
+  '  validatingadmissionpolicies validatingadmissionpolicybindings resourceslices resourceclaims \\',
+  '  {gateways,httproutes,grpcroutes,tlsroutes,tcproutes,udproutes}.gateway.networking.k8s.io \\',
+  '  {gitrepositories,ocirepositories,helmrepositories}.source.toolkit.fluxcd.io \\',
+  '  kustomizations.kustomize.toolkit.fluxcd.io helmreleases.helm.toolkit.fluxcd.io \\',
+  '  {providers,alerts}.notification.toolkit.fluxcd.io {certificates,issuers,clusterissuers}.cert-manager.io \\',
+  '  {ingressroutes,ingressroutetcps,ingressrouteudps}.traefik.io apps.hosting.jarvis.io',
+  'do kubectl get $k -A -o json 2>/dev/null; done > cluster.json',
   'kubectl -n kube-system get cm coredns coredns-custom -o json >> cluster.json 2>/dev/null || true',
 ].join('\n');
