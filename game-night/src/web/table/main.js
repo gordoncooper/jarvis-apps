@@ -123,7 +123,7 @@ function choosing() {
 function helping() {
   var h = v.helping, p = lit(v.cast) || v.ask.who, friend = h.helper && byName(h.helper); reader.stop(); H.bills(null);
   H.actor('lead', p); H.light(true); H.actor('friend', friend && friend.id !== p.id ? friend : null);
-  playbill({ who: p.name, way: p.roleName, ask: h.deed, dice: h.dice, with: [h.prop && 'with ' + h.prop, h.helper && (h.prop ? 'and ' : 'with ') + h.helper + '’s help'].filter(Boolean).join(' ') });
+  playbill({ who: p.name, way: p.roleName, ask: h.deed, dice: h.dice, with: [h.prop && 'with ' + h.prop, h.helper && (h.prop ? 'and ' : 'with ') + h.helper + '’s help', h.next && (Math.abs(h.next) === 1 ? '(one die ' : '(two dice ') + (h.next < 0 ? 'fewer' : 'more') + ', after that)'].filter(Boolean).join(' ') });
 }
 var leaving = false;
 function rolling(age) { reader.stop(); leaving = false; H.bills(null); Dice.show(v.rolling, v.rolling.landed ? 1e5 : age, {      /* once they've landed, age counts from then */

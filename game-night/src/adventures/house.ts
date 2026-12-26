@@ -49,6 +49,9 @@ const adventure: Adventure = {
     'You’ve read the contract twice. You may play anything you like. You may sing. You may bring the goat. There is one rule, and he has underlined it. You must not perform the last act.',
     { if: 'past.goose', say: 'It doesn’t mention the goose.' },
     'You asked him who was coming. He said it was sold out. It had been filling up for years, he said, and now they were asking for a show.',
+    { if: 'past.signed_tib | past.own_names | past.as_nobles | past.ring', say: 'You’ve ended a war since you last did a play. You did mention it. He asked if you could sing.' },
+    { if: 'past.nothing', say: 'He looked at your boots for some time. They’re very good boots. He didn’t ask.' },
+    { if: 'past.uncle', say: 'He said he’d been sorry to hear about your Uncle Rupert.' },
     'You said yes, but who’s coming? He showed you the footlights. There are seven. When the house loses patience, he said, one goes out. When all seven are out, so are you. Then he gave you the key, and went to put the kettle on.',
     'So here you are backstage, in the dust, with {goat}. Nobody has swept since the night it closed. And on the other side of the curtain, quite close, eight hundred people have just stopped talking.',
   ],
@@ -212,6 +215,8 @@ const adventure: Adventure = {
       ask: 'That’s a very good coat. Where did you get it, and where is it now?',
     },
   },
+
+  nobody: 'Behind the door with the star on it, somebody puts down a hairbrush. “Is it time?” she says. There are rather more than eight hundred of you now, and every one of you looks at {goat}.',
 
   mischief: [
     { say: '{goat} walks straight through a colonel and comes out of the other side chewing. The colonel checks his pockets.' },
@@ -439,7 +444,7 @@ const adventure: Adventure = {
               sure: { say: '“By dawn,” you say. “You have our word.” You hear eight hundred pencils come out. In the wings Mr Pardoe folds up the contract. He goes on folding it for some time after there’s nothing left to fold.', do: ['flag promised'] },
             },
             {
-              say: 'Play them “{play}”, and hope', hint: 'It takes it out of everybody',
+              say: 'Play them “{play}”, and hope', hint: 'Everybody loses a heart',
               sure: { say: 'You give them the whole of “{play}”. It takes two hours, and it’s never gone better. At the end they’re on their feet, and you’re on your knees. “Very nice,” says the gallery. “And what happens in the last act?”', do: ['flag played', 'all heart -1'] },
             },
           ],
@@ -493,12 +498,12 @@ const adventure: Adventure = {
           gist: 'The ghosts are bored and quarrelling, and hats are being thrown. Everybody in the company has to do a turn on stage at the same moment to win them back.',
           // The same on every phone, on purpose. It comes out in the lighthouse beat.
           whisperEach: [
-            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “I shouldn’t tell the others.”',
-            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “I shouldn’t tell the others.”',
-            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “I shouldn’t tell the others.”',
-            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “I shouldn’t tell the others.”',
-            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “I shouldn’t tell the others.”',
-            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “I shouldn’t tell the others.”',
+            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “Do try not to let it show.”',
+            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “Do try not to let it show.”',
+            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “Do try not to let it show.”',
+            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “Do try not to let it show.”',
+            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “Do try not to let it show.”',
+            'Mr Pardoe takes you aside. “You’re the only one of them who can act,” he says. “Do try not to let it show.”',
           ],
           ask: 'The house is throwing hats. Everybody on, now. What’s your turn?',
           jobs: [
@@ -548,11 +553,9 @@ const adventure: Adventure = {
             'Mr Pardoe is sweeping up a cup. It’s the first sweeping anybody has done here in forty years, and he’s doing it very fast.',
             'You ask him who’s behind the door with the star on it.',
             '“There’s nobody in there,” says Mr Pardoe, “and she’s not to be disturbed.”',
-            {
-              if: 'past.founder',
-              say: 'Out in the wagon, Ma Drum is whispering to know how the house is. You can hear her through two brick walls.',
-              else: 'He changes the subject. Is it true about Ma Drum, who founded your company? That she went out in the interval for a lemon? It is, you say. Seven years ago. “Ah,” says Mr Pardoe. “Early days.”',
-            },
+            { if: 'past.founder | past.ours', say: 'Out in the wagon, Ma Drum is whispering to know how the house is. You can hear her through two brick walls.' },
+            { if: 'past.met & !past.ours', say: 'He changes the subject. Is it true that you found Ma Drum, and came away without her? It is, you say. “Ah,” says Mr Pardoe. “Then you’ll know how it’s done.”' },
+            { if: '!(past.founder | past.ours | past.met)', say: 'He changes the subject. Is it true about Ma Drum, who founded your company? That she went out in the interval for a lemon? It is, you say. Seven years ago. “Ah,” says Mr Pardoe. “Early days.”' },
             'Then he puts an envelope on the shelf. It’s another nine hundred crowns, and it’s for not asking again.',
           ],
           gist: 'In his tidy corner backstage, Mr Pardoe offers the company a second nine hundred crowns if they stop asking about the door with the star on it.',
@@ -721,7 +724,7 @@ const adventure: Adventure = {
           gist: 'The gallery’s stamping is bringing down a huge painted oak moon from above the stage. Mr Pardoe has put himself between the moon and the door with the star on it, and won’t move. Everybody must act at once.',
           whispers: [
             { to: 'warm', say: 'Everybody else is watching the moon. You’re watching his face. It isn’t himself he’s frightened for.' },
-            { to: 'bold', say: 'You said at supper that you knew all about ropes. Two people have just remembered that, and they’re both looking at you.' },
+            { to: 'bold', say: 'You once told the others that you knew all about ropes. Two people have just remembered that, and they’re both looking at you.' },
           ],
           ask: 'The moon is coming down, and Mr Pardoe won’t move. What do you do?',
           jobs: [
@@ -802,17 +805,17 @@ const adventure: Adventure = {
           ],
           gist: 'The company knows the truth now. The house wants its last act, and playing it means calling Miss Fontaine, who will then be gone. Mr Pardoe is asking them not to.',
           whispers: [
-            { to: 'stagehand', say: 'This would be a good moment to go back and read your secret again.' },
+            { to: 'stagehand', if: 'cast.stagehand', say: 'This would be a good moment to go back and read your secret again.' },
             { to: 'anyone', say: 'Mr Pardoe has buttoned his waistcoat up wrong. You’d bet he hasn’t done that in forty years.' },
           ],
-          ask: 'The house wants its last act. Mr Pardoe is asking you not to. What do you do?',
+          ask: 'You’re going to give them their last act. What do you tell Mr Pardoe?',
           choices: [
             {
               say: 'Tell him to his face that we’re playing it', hint: 'There goes the money',
               sure: { say: 'You tell him to his face. He gets out the contract, and he tears it in half along the fold, because he does everything neatly. “That’s nine hundred crowns,” he says. “I’d have given you a good deal more not to.”', do: ['flag told_him', 'all encore +1'] },
             },
             {
-              say: 'Say “Of course not”, and go and find a hammer', hint: 'He’ll find out',
+              say: 'Say “Of course not”, and build it behind his back', hint: 'He’ll find out',
               sure: { say: 'He thanks you. He shakes hands with every one of you, and then he shakes hands with {goat}. He goes off to put the kettle on. You wait until he’s round the corner, and then you go to look for a hammer.', do: ['flag behind', 'next harder'] },
             },
             {
@@ -966,7 +969,7 @@ const adventure: Adventure = {
             },
             {
               say: 'Play it exactly as it’s written', if: 'pages', hint: 'You only have pages one and nine',
-              sure: { say: 'You play page one. Then you play page nine. The house sits very still, wondering what became of the seven in between. “Modern,” says Mr Wray, at last. You put the pages down for one moment, and that’s the end of the pages. {goat} looks quite full.', do: ['lose pages', 'next harder'] },
+              sure: { say: 'You play page one. Then you play page nine. The house sits very still, wondering what became of the seven in between. “Modern,” says Mr Wray, at last. You look round at {goat}, who knows the rest of it, and isn’t telling.', do: ['next harder'] },
             },
           ],
           own: {
@@ -1100,7 +1103,7 @@ const adventure: Adventure = {
           },
           wrong: {
             say: [
-              'The lamp goes round the wrong way and hits the gull. The gull falls on the rain. A footlight goes out. For a minute or two it’s the realest storm any of you has ever been in, and nobody in the house can see a thing.',
+              'The storm gets away from you, and goes round the rock the wrong way. A footlight goes out. For a minute or two it’s the realest storm any of you has ever been in, and nobody in the house can see a thing.',
               {
                 if: 'lined',
                 say: 'Then all of it stops at once. And out of the heap one of you says, all in one breath, “{line}.” It isn’t how you’d planned it. In Row M an eel merchant is looking for a handkerchief.',
@@ -1220,12 +1223,14 @@ const adventure: Adventure = {
       say: [
         'You leave by the coal hole, with no fee and a good deal of coal.',
         { if: 'refused', say: 'Mr Pardoe still has the key.' },
+        { if: '!known', say: 'It’s years before anybody tells you. She died in her chair, forty years ago, dressed and ready, and he’s never let them call her.' },
         'Behind you the Paragon looks just as it did when you came. There are boards on the windows, and a tree growing out of the box office. Through a gap in the boards you can see one small light going past, slowly, so as not to spill the tea.',
         ...PAN,
         'It was a job, and it didn’t come off. You’ve had others. You agree not to talk about it.',
         'But once a year, on that night, wherever the wagon has stopped, there’s a knock at the door. Two knocks, very polite. You open it, and there’s nobody there. There’s only a voice, saying, “Is it time?”',
       ],
       after: 'The footlights at the Paragon went out before the last act was over, and once a year something still knocks on the wagon door.',
+      tells: ['known'],
       keep: ['full', 'pan_off'],
     },
     {
@@ -1289,7 +1294,7 @@ const adventure: Adventure = {
         'Behind the door with the star on it somebody says, “Any minute now,” quite happily, and starts the tune again from the beginning.',
         { if: 'told_him', say: 'The contract has been stuck back together, very neatly.' },
         'Mr Pardoe pays you every crown, and counts it twice. Then he carries a hot cup of tea along the path, and up three steps.',
-        { if: '!past.founder', say: 'So it’s still the interval at the Paragon. What with Ma Drum and the lemon, that makes two.' },
+        { if: '!(past.founder | past.ours | past.met)', say: 'So it’s still the interval at the Paragon. What with Ma Drum and the lemon, that makes two.' },
         ...PAN,
         'Next day, on the road, each of you finds a ticket in your pocket. It has your name on it. On the back there are three words: GOOD FOR RE-ENTRY.',
       ],

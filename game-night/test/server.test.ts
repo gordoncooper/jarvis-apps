@@ -63,17 +63,65 @@ class Line {
   send(o: object) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(o)) }
   drop() { this.ws!.onmessage = null; this.ws!.close(); this.ws = undefined }
 }
+/** A TV that reads as fast as it's told to. */
+function screen(hello: () => object): Line {
+  let heard = ''
+  return new Line(hello, l => {
+    const t = l.v.telling, key = t && `${t.id}.${t.heard}.${t.lines.length}`
+    if (t && !l.v.paused && t.lines.length > t.heard && key !== heard) { heard = key; setTimeout(() => l.send({ t: 'heard', id: t.id, n: t.heard + 1 }), 8) }
+  })
+}
 const until = async (what: string, yes: () => boolean, ms = 20_000) => { for (const end = Date.now() + ms; !yes();) { if (Date.now() > end) throw new Error(`never: ${what}; the TV says ${JSON.stringify(tv?.v).slice(0, 400)}`); await Bun.sleep(5) } }
 let tv: Line
 
+test('?source=sample plays by itself', async () => {
+  const table = screen(() => ({ t: 'table', sample: true, adventure: 'duchess' })).open()
+  await until('the sample getting on with it', () => table.v?.turn > 12, 30_000)
+  expect(table.v.cast).toHaveLength(4)
+  table.drop()
+  // And with one of its phones in your hand, it asks you things.
+  let asked = 0
+  const phone = new Line(() => ({ t: 'phone', device: 'x'.repeat(16), sample: true }), l => { if (l.v.prompt?.options || l.v.prompt?.questions || l.v.helping?.mine) asked++ }).open()
+  await until('something to do', () => asked > 0, 30_000)
+  phone.drop()
+}, 60_000)
+
+test('one table’s rubbish is no trouble to another, and there’s an end to tables', async () => {
+  const lines: Line[] = []
+  const open = (l: Line) => { lines.push(l.open()); return l }
+  const bad = open(screen(() => ({ t: 'table' })))
+  await until('the first table', () => !!bad.v)
+  const lout = open(new Line(() => ({ t: 'phone', code: bad.v.code, device: 'device-of-a-lout-1' }), () => {}))
+  await until('the door', () => lout.kind === 'door')
+  lout.send({ t: 'join', name: 'x', role: 'lead' })
+  await until('in', () => lout.kind === 'view')
+  for (const adventure of ['constructor', '__proto__', 'toString']) lout.send({ t: 'begin', adventure, tone: 'family' })
+  lout.ws!.send('{'); lout.ws!.send('null'); lout.ws!.send('[]'); lout.ws!.send('"x"')
+  const good = open(screen(() => ({ t: 'table' })))
+  await until('the second table', () => !!good.v)
+  const sam = open(new Line(() => ({ t: 'phone', code: good.v.code, device: 'device-of-Sam-22222' }), () => {}))
+  await until('Sam at the door', () => sam.kind === 'door')
+  sam.send({ t: 'join', name: 'Sam', role: 'lead' })
+  await until('Sam in', () => sam.kind === 'view')
+  sam.send({ t: 'begin', adventure: 'dragon', tone: 'family' })
+  await until('the story moving at the second table', () => good.v.at === 'choosing')
+  const many = Array.from({ length: 70 }, () => open(new Line(() => ({ t: 'table' }), () => {})))
+  await Bun.sleep(700)
+  const seated = many.filter(l => l.v).length
+  expect(seated).toBeGreaterThan(30)
+  expect(seated).toBeLessThan(60)
+  for (const l of lines) if (l.ws) l.drop()
+  await Bun.sleep(6500)
+  const after = open(screen(() => ({ t: 'table' })))
+  await until('room again', () => !!after.v)
+  after.drop()
+}, 60_000)
+
 test('four players, a whole evening, and everything that goes wrong in a living room', async () => {
   let code: string | undefined
-  let heard = ''
-  tv = new Line(() => ({ t: 'table', code }), l => {
-    code = l.v.code
-    const t = l.v.telling, key = t && `${t.id}.${t.heard}.${t.lines.length}`
-    if (t && !l.v.paused && t.lines.length > t.heard && key !== heard) { heard = key; setTimeout(() => l.send({ t: 'heard', id: t.id, n: t.heard + 1 }), 8) }
-  }).open()
+  tv = screen(() => ({ t: 'table', code })).open()
+  await until('a view', () => !!tv.v)
+  code = tv.v.code
   await until('a code', () => !!code)
 
   const errands = { ideas: 0, helpers: 0, late: 0 }
@@ -138,7 +186,6 @@ test('four players, a whole evening, and everything that goes wrong in a living 
   server = serve()
   await up(`${base}/healthz`)
   await fetch(`http://localhost:${STAND}/mode`, { method: 'POST', body: 'good' })
-  heard = ''
   for (const l of [tv, sam, ana, bea]) l.open()
   await until('everybody back', () => tv.v.cast.filter((p: any) => p.here).length === 3)
   expect({ act: tv.v.act.n, clock: tv.v.clock.at, cast: tv.v.cast.map((p: any) => p.name) }).toEqual(before)

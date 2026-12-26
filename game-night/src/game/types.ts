@@ -135,6 +135,9 @@ export interface Adventure {
   guards: { until: string; words: string[] }[]
   secrets: Record<Role, { say: string; ask: string }>
   mischief: Outcome[]
+  /** Late at night everybody may be gone before the end. What becomes of the story then. */
+  nobody: Say
   acts: Act[]
-  endings: { id: string; title: string; if?: string; say: Say; after: string; keep?: string[] }[]
+  /** `tells`: the flags that are up once an ending has been told, because it says so itself. */
+  endings: { id: string; title: string; if?: string; say: Say; after: string; tells?: string[]; keep?: string[] }[]
 }

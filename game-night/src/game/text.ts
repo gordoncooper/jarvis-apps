@@ -9,13 +9,14 @@ export const joined = (list: string[]): string =>
 /** {name}, or {name.any} for one of several. An unknown name is a bug the adventure check finds.
  *  Several lines inside one pair of quotes each get their own: “Teeth!”, “Louder!” and “Now!”. */
 export function fill(text: string, vars: Vars): string {
+  // An answer that ends in a mark of its own doesn't get a full stop as well.
   return text.replace(/(“)?\{([a-z]\w*)(\.any)?\}(”)?/gi, (_, open = '', key: string, any?: string, shut = '') => {
     const v = vars[key]
     if (v === undefined) return open + shut
     if (!Array.isArray(v)) return open + v + shut
     if (any) return open + (v[0] ?? '') + shut
     return open && shut ? joined(v.map(x => `“${x}”`)) : open + joined(v) + shut
-  })
+  }).replace(/([!?…])\.(?=\s|$|”)/g, '$1')
 }
 
 /** What somebody typed, made fit for a screen: one line, no control characters, no markup, and never

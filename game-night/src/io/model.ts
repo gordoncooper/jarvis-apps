@@ -3,7 +3,9 @@
 import { log } from './log'
 import type { Ask } from '../story/prompts'
 
-export const TIMES = { first: 25_000, whole: 60_000, away: 15_000 }
+export const TIMES = { first: 25_000, whole: 60_000, away: 15_000, slow: 120_000 }
+/** An answer is a few hundred words. A server that never stops isn't answering. */
+const LONGEST = 16_000
 type Style = 'schema' | 'json' | 'plain'
 
 export class Model {
@@ -11,6 +13,7 @@ export class Model {
   private asked = 0
   private down = 0
   private style: Style = 'schema'
+  private late = 0
   private extras = true
   last?: { ok: boolean; what: string; ms: number }
   constructor(private readonly base: string | undefined) {}
@@ -34,35 +37,41 @@ export class Model {
     if (!this.there) throw new Error('no storyteller')
     const started = Date.now()
     const own = new AbortController()
-    const stop = () => own.abort(new Error('cancelled'))
+    const stop = () => own.abort(cancel.reason instanceof Error && cancel.reason.message === 'too slow' ? cancel.reason : new Error('cancelled'))
     cancel.addEventListener('abort', stop, { once: true })
     if (cancel.aborted) stop()
     const timer = setTimeout(() => own.abort(new Error('no answer')), TIMES.first)
     const whole = setTimeout(() => own.abort(new Error('too slow')), TIMES.whole)
     try {
       const model = await this.which(own.signal)
-      let r: Response
+      let r: Response, { style, extras } = this
       for (;;) {
         r = await fetch(`${this.base}/v1/chat/completions`, {
-          method: 'POST', signal: own.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(this.body(model, q)),
+          method: 'POST', signal: own.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body(model, q, style, extras)),
         })
         if (r.status !== 400 && r.status !== 422) break
         await r.body?.cancel()
-        // Not every server knows every field: ask more simply, and remember that.
-        if (this.extras) this.extras = false
-        else if (this.style === 'schema') this.style = 'json'
-        else if (this.style === 'json') this.style = 'plain'
+        // Not every server knows every field: ask more simply, and remember what worked.
+        if (style === 'schema' && extras) extras = false
+        else if (style === 'schema') { style = 'json'; extras = true }
+        else if (style === 'json' && extras) extras = false
+        else if (style === 'json') { style = 'plain'; extras = true }
+        else if (extras) extras = false
         else break
       }
+      if (r.ok) Object.assign(this, { style, extras })
       if (r.status === 404) this.name = undefined
       if (!r.ok || !r.body) throw new Error(`answered ${r.status}`)
-      for await (const text of events(r.body)) { clearTimeout(timer); onText(text) }
+      let long = 0
+      for await (const text of events(r.body)) { clearTimeout(timer); if ((long += text.length) > LONGEST) throw new Error('went on and on'); onText(text) }
+      this.late = 0
       this.last = { ok: true, what: 'told', ms: Date.now() - started }
     } catch (e) {
       const why = own.signal.aborted ? String((own.signal.reason as Error)?.message ?? 'cancelled') : (e as Error).message
       if (why !== 'cancelled') {
         this.last = { ok: false, what: why, ms: Date.now() - started }
-        this.down = Date.now() + (/answered 5|Unable|refused|resolve|models/i.test(why) ? TIMES.away : 0)
+        // Twice too slow in a row, and it's let be for a while: an idea shouldn't cost everybody half a minute each time.
+        if (/^(too slow|no answer)$/.test(why)) { if (++this.late >= 2) this.down = Date.now() + TIMES.slow } else if (/answered 5|Unable|refused|resolve|models/i.test(why)) this.down = Date.now() + TIMES.away
         log('storyteller', why)
       }
       throw new Error(why)
@@ -73,17 +82,15 @@ export class Model {
       own.abort(new Error('finished'))
     }
   }
-
-  private body(model: string, q: Ask) {
-    return {
-      model, stream: true, temperature: 0.8, max_tokens: q.tokens,
-      messages: [{ role: 'system', content: q.system }, { role: 'user', content: this.style === 'plain' ? `${q.user}\nAnswer with one JSON object with exactly these fields: ${Object.keys(q.schema.properties as object).join(', ')}.` : q.user }],
-      ...(this.style === 'schema' ? { response_format: { type: 'json_schema', json_schema: { name: 'telling', strict: true, schema: q.schema } } } : this.style === 'json' ? { response_format: { type: 'json_object' } } : {}),
-      // llama.cpp passes this to the chat template: a model that can think out loud shouldn't, here.
-      ...(this.extras ? { chat_template_kwargs: { enable_thinking: false } } : {}),
-    }
-  }
 }
+
+const body = (model: string, q: Ask, style: Style, extras: boolean) => ({
+  model, stream: true, temperature: 0.8, max_tokens: q.tokens,
+  messages: [{ role: 'system', content: q.system }, { role: 'user', content: style === 'schema' ? q.user : `${q.user}\nAnswer with one JSON object with exactly these fields: ${Object.keys(q.schema.properties as object).join(', ')}.` }],
+  ...(style === 'schema' ? { response_format: { type: 'json_schema', json_schema: { name: 'telling', strict: true, schema: q.schema } } } : style === 'json' ? { response_format: { type: 'json_object' } } : {}),
+  // llama.cpp passes this to the chat template: a model that can think out loud shouldn't, here.
+  ...(extras ? { chat_template_kwargs: { enable_thinking: false } } : {}),
+})
 
 /** The text in a stream of server-sent events; comments and thinking are passed over. */
 export async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
@@ -93,6 +100,7 @@ export async function* events(body: ReadableStream<Uint8Array>): AsyncGenerator<
     rest += decoder.decode(chunk, { stream: true })
     const lines = rest.split('\n')
     rest = lines.pop()!
+    if (rest.length > LONGEST * 8) throw new Error('went on and on')
     for (const line of lines) {
       if (!line.startsWith('data:')) continue
       const data = line.slice(5).trim()

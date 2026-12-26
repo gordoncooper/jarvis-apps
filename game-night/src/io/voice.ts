@@ -11,6 +11,8 @@ const KEEP = 40
 export class Voice {
   private clips = new Map<string, Promise<Uint8Array | undefined>>()
   private voice = 0
+  /** It has spoken: a hiccup after that is no reason to change voices. */
+  private known = false
   private down = 0
   private queue: Promise<unknown> = Promise.resolve()
   constructor(private readonly base: string | undefined) {}
@@ -22,7 +24,7 @@ export class Voice {
   say(text: string): string {
     const id = Bun.hash(text).toString(36)
     if (!this.clips.has(id)) {
-      const clip = this.queue.then(() => this.speak(text)).catch(e => { log('voice', (e as Error).message); this.clips.delete(id); return undefined })
+      const clip = this.queue.then(() => this.speak(text)).catch(e => { log('voice', (e as Error).message); return undefined }).then(got => { if (!got) this.clips.delete(id); return got })
       this.queue = clip
       this.clips.set(id, clip)
       for (const old of this.clips.keys()) { if (this.clips.size <= KEEP) break; this.clips.delete(old) }
@@ -40,11 +42,11 @@ export class Voice {
           body: JSON.stringify({ model: MODEL, input: spoken(text), response_format: 'wav', ...(VOICES[this.voice] ? { voice: VOICES[this.voice] } : {}) }),
         })
         const body = r.ok ? new Uint8Array(await r.arrayBuffer()) : undefined
-        if (body && body.length > 1000 && String.fromCharCode(...body.slice(0, 4)) === 'RIFF') return body
-        if (this.voice >= VOICES.length - 1) throw new Error(`answered ${r.status}`)
+        if (body && body.length > 1000 && String.fromCharCode(...body.slice(0, 4)) === 'RIFF') { this.known = true; return body }
+        if (this.known || this.voice >= VOICES.length - 1) throw new Error(`answered ${r.status}`)
       }
     } catch (e) {
-      this.voice = 0
+      if (!this.known) this.voice = 0
       this.down = Date.now() + 60_000
       throw e
     }

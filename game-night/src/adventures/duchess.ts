@@ -19,6 +19,8 @@ const adventure: Adventure = {
     'But the Duchess has a cold.',
     'Everybody knows what it means when a duchess has a cold. It means she isn’t coming. So an hour ago her steward knocked on the side of your wagon. He has hired you, {company}, to be the Duchess and all her household until the pen is put away. It pays three hundred crowns. There is one dress, and there are three instructions.',
     'Be charming. Eat everything. Sign nothing.',
+    { if: 'past.by_pardoe | past.by_kit | past.by_us | past.nobody | past.full', say: 'The last people who hired you were mostly dead. These ones can hardly be worse.' },
+    { if: 'past.goose', say: 'And you’re to leave the goose with the wagon. That isn’t an instruction. He just looked at it.' },
   ],
 
   clock: {
@@ -151,7 +153,7 @@ const adventure: Adventure = {
 
   secrets: {
     lead: {
-      say: 'Mr Pellow has had a quiet word. If all goes well he’d like to keep you on: forty crowns a month, a warm room, and a door that shuts. All it needs is for nobody to sign tonight. You said you’d think about it.',
+      say: 'Mr Pellow found you on the stairs. If all goes well he’d like to keep you on: forty crowns a month, a warm room, and a door that shuts. All it needs is for nobody to sign tonight. You haven’t said no.',
       ask: 'Mr Pellow offered you forty crowns a month and a warm room. What did you tell him?',
     },
     stagehand: {
@@ -175,6 +177,8 @@ const adventure: Adventure = {
       ask: 'What exactly was the Duchess wearing, from behind?',
     },
   },
+
+  nobody: 'Upstairs, nobody has signed anything. Outside, nobody has fired anything. Both armies would like to know when you’re on again.',
 
   mischief: [
     { say: '{goat} eats the place cards. For a while nobody knows who they are. Several people seem relieved.' },
@@ -232,9 +236,9 @@ const adventure: Adventure = {
             '“The rest of you will need posts,” says Mr Pellow. “A duchess doesn’t come down to dinner with people. She comes down with a household. All of you, please. Even that one.” Nobody asks which one he means.',
             '“And the lamp?” says somebody. “In the window?”',
             '“Shall we do the posts first?” says Mr Pellow.',
-            { if: 'past.founder', say: 'Ma Drum is staying with the wagon. She has been a duchess, she says. It’s mostly stairs.' },
+            { if: 'past.founder | past.ours', say: 'Ma Drum is staying with the wagon. She has been a duchess, she says. It’s mostly stairs.' },
           ],
-          ask: 'What’s your post? You are Her Grace’s Keeper of…',
+          ask: 'Invent a post for the household. Her Grace’s Keeper of…',
           as: 'posts',
           hint: 'the Other Wig',
           fallback: ['the Other Wig', 'the Upstairs Cheese', 'the Ducal Slippers', 'the Key to Nothing', 'the Visiting Geese', 'the Emergency Hat'],
@@ -442,7 +446,7 @@ const adventure: Adventure = {
           gist: 'The dinner table. The company has to propose a toast to the guests from Yon. Mr Pellow has quietly offered extra money if the Archduke is insulted.',
           whispers: [
             { to: 'stagehand', say: 'The Archduke has hard skin right across both palms. You only get that from one thing, and it isn’t dancing.' },
-            { to: 'anyone', say: 'There’s soup on your chin. Everybody has seen it but you.' },
+            { to: 'anyone', say: 'There’s soup on your chin. The General has been trying to tell you, with her eyebrows.' },
           ],
           choices: [
             {
@@ -842,7 +846,7 @@ const adventure: Adventure = {
             { say: 'Play both anthems at the same time', way: 'warm' },
           ],
           each: ['heart -1'],
-          yes: { say: 'It’s the best entrance any of you has ever made, and you’re not even in it. The General salutes. The Baron takes off his hat. The cushion goes down without a wobble, and for one whole minute everybody looks at the pear, and nobody looks at {goat}.', do: ['all encore +1'] },
+          yes: { say: 'It’s the best entrance any of you has ever made, and you’re not even in it. The General salutes. The Baron takes off his hat. The cushion goes down without a wobble, and for one whole minute everybody looks at the pear. Even whoever was meant to be looking at {goat}.', do: ['all encore +1'] },
           but: { say: 'The cushion comes down a little fast. The pear rolls the whole length of the table, past every one of the forks, and stops. Everybody breathes out. Everybody shuts their eyes, just for a second.' },
           wrong: { say: 'The anthems start early, the cushion goes over, and the pear comes in by itself, along the floor. Nine people dive for it. It takes a whole course to work out whose legs are whose, and longer than that for anybody to ask where the pear is.', do: ['clock +1'] },
         },
@@ -896,7 +900,7 @@ const adventure: Adventure = {
           ask: 'The midwife wants to know who you really are. What do you tell her?',
           gist: 'The dinner table, just after the pear was eaten. The three guests have admitted that they aren’t nobles, and now they want to know who the company really are.',
           whispers: [
-            { to: 'stagehand', say: 'The ferryman has taken his shoes off under the table. So has everybody else. It’s only you.' },
+            { to: 'stagehand', say: 'The ferryman has taken his shoes off under the table. So has everybody else. You’re the only one left in shoes.' },
             { to: 'musician', say: 'Behind the scullery door the plates have stopped. Somebody out there is listening very hard.' },
           ],
           choices: [
@@ -1043,6 +1047,7 @@ const adventure: Adventure = {
           scene: 'window',
           text: [
             'You go up to see about the lamp, and there’s a face at the landing window. It’s on the outside. It’s a soldier, on a ladder. Sergeant Dunnock, of the guns, has been looking at this window since four o’clock, and he’s got a crick in his neck.',
+            { if: 'exposed', say: '“We had the boots,” he says. “I was told to look out for a lamp.”' },
             '“I’d call that dark,” he says, “with a chance of a lamp later. Is it a yes or is it a no? Only we fire at midnight if it’s a no, and I’d want to wake people up.”',
           ],
           ask: 'Sergeant Dunnock needs a yes or a no by midnight. What do you do with him?',
@@ -1203,7 +1208,7 @@ const adventure: Adventure = {
             { if: '!(4 of (handkerchief, covered, cross, fed, would, trusted, truth, given, kind))', say: 'She looks along the row of you, and puts her hands behind her back. “I’d have to know you better,” she says.' },
             '“Or we put our own names,” says the midwife. “It won’t be the law. And they’ll know where to find us.”',
             '“Or theirs,” says the ferryman. “That’s the law. We’d just have to come back and be them, every year, until we drop.”',
-            '“Or nobody’s,” says the mourner. “We take what we’re owed, and we were never here.” He’s very sorry to bring it up.',
+            { if: 'paid_off | exposed', say: '“Or nobody’s,” says the mourner. “We go home, and we were never here.” He’s very sorry to bring it up.', else: '“Or nobody’s,” says the mourner. “We take what we’re owed, and we were never here.” He’s very sorry to bring it up.' },
           ],
           ask: 'Ten minutes to midnight, and one pen. Whose names go on the peace?',
           gist: 'The dinner table, ten minutes before midnight. The treaty is ready, there is one pen, and the company has to decide who signs the peace, if anybody does.',
@@ -1290,6 +1295,7 @@ const adventure: Adventure = {
         'It’s still there. It can’t be moved. Anybody may go down and look at it, except {goat}.',
       ],
       after: 'You were locked in a cellar with a midwife, a ferryman, a mourner and a real duchess, and by breakfast you’d ended a war, in gravy.',
+      tells: ['unmasked', 'ring'],
       keep: ['ring', 'uncle'],
     },
     {
@@ -1313,7 +1319,7 @@ const adventure: Adventure = {
         'Everybody knows what it means when a duchess has a cold. It means she’s down in the scullery with her sleeves rolled up, and somebody is asking her how she is.',
       ],
       after: 'You stood in for a duchess who had a cold, found her in the scullery, and passed her the pen that ended a war.',
-      keep: ['signed_tib', 'handkerchief', 'uncle'],
+      keep: ['signed_tib', 'uncle'],
     },
     {
       id: 'names',

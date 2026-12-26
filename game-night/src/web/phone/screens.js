@@ -83,11 +83,14 @@ const title = (words, cls) => h('h1', { key: `t-${words}`, class: cls || '', tab
 const line = (words, cls) => words && h('p', { class: `line ${cls || ''}` }, words)
 const low = (...kids) => h('div', { class: 'low', key: 'low' }, kids)
 
+/* what the last thing that happened does to this roll: counted already, and nobody should have to guess */
+const after = n => n && h('p', { class: 'line why', key: 'next' }, `${Math.abs(n) === 1 ? 'One die' : 'Two dice'} ${n < 0 ? 'fewer' : 'more'}, after what just happened.`)
+
 const SCREEN = {
   moment(v, U) {
     const p = v.prompt, m = v.me
     if (U.typing) return idea(v, U)
-    return [title('It’s your moment.', 'now'), line(p.question, 'ask'),
+    return [title('It’s your moment.', 'now'), line(p.question, 'ask'), after(p.next),
       h('div', { class: `choices ${T.flight ? 'picked' : ''}`, key: 'choices' }, p.options.map((o, n) => choice(o, n, { on: pressed(`choose${o.i}`), good: o.way === m.way, tap: () => T.act({ do: 'choose', i: o.i, turn: v.turn }, `choose${o.i}`) })),
         p.own && button('choice own', 'own', () => T.type(true), { key: 'own' }, icon('scissors', 40), h('span', { class: 'say' }, U.draft ? 'Go on with my idea…' : 'Something else…')))]
   },
@@ -101,7 +104,7 @@ const SCREEN = {
     const brought = props.find(x => x.id === g.prop)
     return [title('Get ready to roll.', 'now'),
       h('blockquote', { paper: 'mine' }, h('p', {}, g.deed)),
-      h('p', { class: 'line who-helps', key: 'helper' }, g.helper ? [h('b', {}, g.helper), ' is helping. One more die.'] : v.friends.some(f => f.here && (f.gone || (!f.out && f.encores > 0))) ? 'A friend can lend a hand. Look round the room.' : 'Nobody can lend a hand just now.'),
+      h('p', { class: 'line who-helps', key: 'helper' }, g.helper ? [h('b', {}, g.helper), ' is helping. One more die.'] : v.friends.some(f => f.here && (f.gone || (!f.out && f.encores > 0))) ? 'A friend can lend a hand. Look round the room.' : 'Nobody can lend a hand just now.'), after(g.next),
       low(
         props.length > 0 && h('section', { class: 'props', key: 'props', 'aria-label': 'Props' },
           h('p', { class: `line ${brought ? 'loud' : ''}`, key: 'how' }, brought ? 'Now say out loud how it helps.' : 'Bring a prop, and roll one more.'),
@@ -147,7 +150,7 @@ const SCREEN = {
   jobs(v, U) {
     const p = v.prompt, m = v.me, props = m.props.filter(x => !x.used), brought = U.prop && U.prop.turn === v.turn ? U.prop.id : undefined
     const send = (job, id) => T.act({ do: 'job', job, prop: id, turn: v.turn }, `job${job}`)
-    return [title(p.chosen === undefined ? 'Everybody, all at once.' : 'You’re on it.', p.chosen === undefined ? 'now' : ''), line(p.question, 'ask'),
+    return [title(p.chosen === undefined ? 'Everybody, all at once.' : 'You’re on it.', p.chosen === undefined ? 'now' : ''), line(p.question, 'ask'), after(p.next),
       h('div', { class: `choices ${p.chosen !== undefined || T.flight ? 'picked' : ''}`, key: 'choices' },
         p.options.map((o, n) => choice({ ...o, dice: o.dice + Number(!!brought) }, n, { good: o.way === m.way, on: T.flight ? pressed(`job${o.i}`) : p.chosen === o.i, tap: () => send(o.i, brought) }))),
       props.length > 0 && h('section', { class: 'props', key: 'props', 'aria-label': 'Props' },
@@ -194,7 +197,7 @@ const SCREEN = {
   calm(v, U) {
     const one = litOne(v), m = v.me, p = v.prompt
     let head = 'Eyes up.', sub = 'The story’s on the TV.'
-    if (m.gone) { head = 'You’re a ghost.'; sub = 'You haunt the rest of the show. You can vote, throw things, and lend a hand for nothing.' }
+    if (m.gone) { head = 'You’re a ghost.'; sub = 'You haunt the rest of the show. You can vote, pitch in, throw things, and lend a hand for nothing.' }
     else if (m.out) { head = 'You’re out cold.'; sub = 'You’re back next act, or as soon as a friend spends an encore to bring you round. You can still vote, and throw things.' }
     if (v.at === 'choosing' && p && p.kind === 'spot' && one) { head = `It’s ${one.name}’s moment.`; if (!m.out && !m.gone) sub = p.question }
     else if (v.at === 'choosing' && p) { if (!m.out && !m.gone) { head = 'You can sit this one out.'; sub = '' } sub = [sub, p.waiting.length ? `Waiting for ${names(p.waiting)}.` : ''].filter(Boolean).join(' ') }

@@ -23,6 +23,10 @@ export interface Player {
   gone: boolean
   here: boolean
   left: boolean
+  /** The phone that had this part before it was picked up on another. */
+  was?: string
+  /** Since when their phone has been dark. */
+  away?: number
   moments: number
   lit: number
   whispered: number
@@ -78,6 +82,7 @@ export interface Evening {
   minutes: number
   at: number
   paused: boolean
+  began?: number
   /** Opened again another day, and nobody has tapped Carry on yet. */
   again?: boolean
   ending?: string
@@ -87,6 +92,12 @@ export interface Evening {
   turn: number
   /** Questions asked and answered in this beat: the light stays for one, then it's time to act. */
   talks: number
+  /** Who has passed the light on, in this beat. */
+  passed?: string[]
+  /** A whisper came with nothing to choose: it stays until the next choice has been made. */
+  hold?: boolean
+  /** Who hears what was meant for a part nobody plays: the same person all evening. */
+  standins?: Record<string, string>
   /** Who has just come in or gone out, to be mentioned at the next chance. */
   arrivals: string[]
   /** What the storyteller made of how they went about it. */

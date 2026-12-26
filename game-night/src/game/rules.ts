@@ -43,18 +43,20 @@ export const ROLES = Object.keys(ROLE_CARDS) as Role[]
 
 export const TONES: Record<Tone, { name: string; line: string; gone: boolean }> = {
   family: { name: 'Family', line: 'For everybody on the sofa. If you run out of hearts you’re out cold until the next act.', gone: false },
-  shivers: { name: 'Shivers', line: 'A bit darker, and the lights are lower. Run out of hearts and you haunt the rest of the show.', gone: true },
+  shivers: { name: 'Shivers', line: 'For later in the evening, with the lights down. Run out of hearts and you haunt the rest of the show.', gone: true },
   midnight: { name: 'Midnight', line: 'The children are in bed. What goes wrong hurts more, and if you run out of hearts you haunt the rest of the show.', gone: true },
 }
 
 /** The rules, as every phone shows them. */
-export const RULE_CARD = [
+export const ruleCard = (tone: Tone): string[] => [...RULES, TONES[tone].gone
+  ? 'You have three hearts, and you get one back between acts. Lose them all and you haunt the show: you still vote and pitch in, and you lend a hand for nothing.'
+  : 'You have three hearts, and you get one back between acts. Lose them all and you’re out cold until the next act, or until a friend spends an encore to bring you round.']
+const RULES = [
   'When the light is on you, your phone shows what you can do. Pick one, or make something up.',
   'If it could go wrong, you roll two dice. One more if it’s what you’re good at. One more if you use a prop: say out loud how it helps. One more if a friend helps. Hard things: one fewer.',
   'Count the stars. None: it goes wrong. One: it works, but it costs you. Two: it works.',
   'A goat means mischief. The goat gets involved, and you get an encore.',
   'Spend an encore to give a friend a die, or to roll your blanks again.',
-  'You have three hearts, and you get one back between acts. A friend can spend an encore to bring you round.',
 ]
 
 export interface Hand { good: boolean; prop: boolean; help: boolean; hard: boolean; next: number }

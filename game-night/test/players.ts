@@ -50,7 +50,7 @@ export function play(g: Engine, clock: { t: number }, seed: number, habits: Habi
         if (r() < habits.ideas) tap({ do: 'idea', text: 'I juggle three hedgehogs', turn })
         if (g.stage === st && !st.judging) tap({ do: 'choose', i: st.options[Math.floor(r() * st.options.length)]!.i, turn })
       } else if (st.at === 'choosing' && st.kind === 'vote' && !(p.id in st.votes)) tap({ do: 'vote', i: st.options[Math.floor(r() * st.options.length)]!.i, turn })
-      else if (st.at === 'choosing' && st.kind === 'all' && !st.picks[p.id] && !p.out && !p.gone) {
+      else if (st.at === 'choosing' && st.kind === 'all' && !st.picks[p.id] && !p.out) {
         const b = g.beat()!
         tap({ do: 'job', job: b.kind === 'all' ? Math.floor(r() * b.jobs.length) : 0, prop: r() < habits.prop ? p.props.find(x => !x.used)?.id : undefined, turn })
       } else if (st.at === 'choosing' && st.kind === 'ask' && !st.answers[p.id]) tap({ do: 'answer', answers: Object.fromEntries((st.to[p.id] ?? []).map(k => [k, `${p.name}’s ${k}`])), turn })

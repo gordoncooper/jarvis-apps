@@ -41,6 +41,15 @@ describe('a sentence nobody will hear', () => {
     ['Sam rolls a six and wins.', /game/],
     ['Sam finds a golden key under the mat.', /hands something out/],
     ['Ana dies at once.', /kills/],
+    ['The dragon is dead, and so is the Mayor, who had come to watch.', /kills/],
+    ['Osk kills Pim with a hammer.', /kills/],
+    ['Pim hangs himself in the barn.', /kills/],
+    ['You kill the Mayor.', /kills/],
+    ['Ana is out cold.', /hurts/],
+    ['“Keep this,” says Osk, and he smiles.', /hands/],
+    ['Osk passes you the hammer.', /hands/],
+    ['You lose your rope down the well.', /takes/],
+    ['The goat eats your rope.', /takes/],
     ['The founder was here all along.', /gives away/],
     ['As an AI language model, I can’t.', /game/],
     ['她走进房间。', /language/],
@@ -50,8 +59,22 @@ describe('a sentence nobody will hear', () => {
   ])('%p', (s, why) => { expect(refuse(s, g)).toMatch(why) })
 })
 test.each([
-  'You take a breath, and go.', 'Sam holds the lantern up. Nothing happens, quite slowly.', 'Mr Sprake writes that down.', '“Teeth,” says Nan Tallow.', 'Your hat comes off, and doesn’t come back.',
+  'You take a breath, and go.', 'Sam holds the lantern up. Nothing happens, quite slowly.', 'Mr Sprake writes that down.', '“Teeth,” says Nan Tallow.', 'Your hat comes off, and doesn’t come back.', 'You roll the cheese down the table.', 'You swing the rope round twice, and the Mayor sits down.',
 ])('but this one is fine: %p', s => { expect(refuse(s, inTheMiddle())).toBeUndefined() })
+
+test('it may say what the company is called, whatever that is', () => {
+  const g = inTheMiddle()
+  g.c.vars.company = 'The Threadbare Players'
+  expect(refuse('The Threadbare Players take a bow.', g)).toBeUndefined()
+  g.c.vars.goat = 'Death'
+  expect(refuse('Death looks at you, and chews.', g)).toBeUndefined()
+})
+test('late at night a stranger may come to a bad end, but nobody anybody knows', () => {
+  const g = inTheMiddle()
+  g.e.tone = 'midnight'
+  expect(refuse('The last man who tried it drowned.', g)).toBeUndefined()
+  expect(refuse('Nan Bunting drowned in the well.', g)).toBe('kills somebody')
+})
 
 test('an extra choice only uses what its player has', () => {
   const g = inTheMiddle()
@@ -59,7 +82,7 @@ test('an extra choice only uses what its player has', () => {
   expect(goodChoice('Salute with the wooden sword', g, lead)).toBe('Salute with the wooden sword')
   expect(goodChoice('Salute with the wooden sword', g, other)).toBeUndefined()
   expect(goodChoice('I could ask the goat what it thinks.', g, other)).toBe('Ask the goat what it thinks')
-  for (const bad of ['', 'Go', 7, undefined, 'x'.repeat(90), 'Roll the dice again', 'Ask Gandromedon the Wise']) expect(goodChoice(bad, g, lead)).toBeUndefined()
+  for (const bad of ['', 'Go', 7, undefined, 'x'.repeat(90), 'Roll the dice again', 'Ask Gandromedon the Wise', 'Kill the Mayor']) expect(goodChoice(bad, g, lead)).toBeUndefined()
 })
 
 describe('reading an answer as it comes', () => {

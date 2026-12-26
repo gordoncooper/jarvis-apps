@@ -4,6 +4,8 @@
 //   nonsense  a different kind of rubbish every time
 //   slow      good, but a word every now and then
 //   hang      takes the question and never answers
+//   stall     says one good sentence, and then nothing, with the line still open
+//   endless   never stops
 //   off       503, as llama-server says while a model loads
 import { deflateSync } from 'node:zlib'
 
@@ -33,7 +35,6 @@ const RUBBISH = [
 ]
 
 let mode = process.env.MODE ?? 'good'
-const SPEED = Number(process.env.SPEED ?? 1)
 export const seen: { system: string; user: string; schema: unknown }[] = []
 let busy = 0, most = 0
 
@@ -68,7 +69,7 @@ function png(w: number, h: number, seed: number): Uint8Array {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
 }
 
-export function standin(port = 0) {
+export function standin(port = 0, speed = Number(process.env.SPEED ?? 1)) {
   return Bun.serve({
     port, idleTimeout: 120,
     async fetch(req) {
@@ -92,8 +93,10 @@ export function standin(port = 0) {
           const send = (s: string) => { if (!gone) try { c.enqueue(new TextEncoder().encode(s)) } catch { gone = true } }
           send(': waiting\n\n')
           if (mode === 'hang') { while (!gone) { await Bun.sleep(500); send(': still here\n\n') } }
-          await Bun.sleep((mode === 'slow' ? 4000 : 500) / SPEED)
-          for (const part of text.match(/[\s\S]{1,7}/g) ?? []) { if (gone) break; send(`data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`); await Bun.sleep((mode === 'slow' ? 250 : mode === 'nonsense' ? 1 : 30) / SPEED) }
+          await Bun.sleep((mode === 'slow' ? 4000 : 500) / speed)
+          if (mode === 'stall') { send(`data: ${JSON.stringify({ choices: [{ delta: { content: '{"narration": "You go at it sideways. And then' } }] })}\n\n`); while (!gone) { await Bun.sleep(200); send(': still here\n\n') } }
+          if (mode === 'endless') { send(`data: ${JSON.stringify({ choices: [{ delta: { content: '{"narration": "You go at it sideways. ' } }] })}\n\n`); while (!gone) { await Bun.sleep(1); send(`data: ${JSON.stringify({ choices: [{ delta: { content: 'and on and on '.repeat(40) } }] })}\n\n`) } }
+          for (const part of text.match(/[\s\S]{1,7}/g) ?? []) { if (gone) break; send(`data: ${JSON.stringify({ choices: [{ delta: { content: part } }] })}\n\n`); await Bun.sleep((mode === 'slow' ? 250 : mode === 'nonsense' ? 1 : 30) / speed) }
           send('data: [DONE]\n\n')
           if (!gone) { gone = true; busy--; c.close() }
         },

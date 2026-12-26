@@ -1,12 +1,14 @@
 // One table and its phones, without a network: who may do what, two taps at once, and a company
 // that's put away and got out again weeks later on another TV.
-import { afterEach, describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { adventures } from '../src/adventures'
 import { Model } from '../src/io/model'
-import { Room, type Screen, type World } from '../src/io/room'
+import { sample } from '../src/io/sample'
+import { Room, WAITS, type Screen, type World } from '../src/io/room'
 import { Store } from '../src/io/store'
 import { Studio } from '../src/io/studio'
 import { Voice } from '../src/io/voice'
@@ -44,7 +46,7 @@ const act = (r: Room, s: Fake, a: Record<string, unknown>) => r.hear(s, { t: 'ac
 /** Reads on until somebody has to do something. */
 const readOn = (r: Room, tv: Fake) => { for (let i = 0; i < 40 && tv.v.at === 'telling'; i++) r.hear(tv, { t: 'heard', id: tv.v.telling.id, n: tv.v.telling.lines.length }) }
 /** As if it had been put away days ago. */
-const days = (t: Theatre, id: string, n: number) => { const c = t.store.load(id)!; c.at -= n * DAY; if (c.evening) { c.evening.at -= n * DAY; c.evening.since -= n * DAY } t.store.save(c) }
+const days = (t: Theatre, id: string, n: number) => { const c = t.store.load(id)!; c.at -= n * DAY; for (const p of c.players) if (p.away) p.away -= n * DAY; if (c.evening) { c.evening.at -= n * DAY; c.evening.since -= n * DAY } t.store.save(c) }
 
 function begun(t = theatre(), people = 3) {
   const { r, tv } = t.table('BCDF')
@@ -100,10 +102,34 @@ describe('coming in', () => {
     const x = begun(), other = x.t.phone(x.r, 'device-borrowed-0')
     x.r.hear(other, { t: 'claim', pid: 'p2' })
     expect(other.told).toContain('still in the room')
+    // It has only just gone dark: that's a lock, and hers to come back from.
     x.r.drop(x.phones[1]!)
+    expect(other.v.seats).toEqual([])
+    x.r.hear(other, { t: 'claim', pid: 'p2' })
+    expect(other.told).toContain('a moment ago')
+    x.r.g.player('p2')!.away! -= WAITS.seat + 1
     x.r.hear(other, { t: 'claim', pid: 'p2' })
     expect(other.v.me.name).toBe('Ana')
-    expect(x.t.phone(x.r, 'device-of-Ana-0000').kind).toBe('door')
+    // And if her own phone turns up after all, she can have her part back.
+    const ana = x.t.phone(x.r, 'device-of-Ana-0000')
+    expect([ana.kind, ana.v.seats.map((s: any) => s.name)]).toEqual(['door', ['Ana']])
+    x.r.hear(ana, { t: 'claim', pid: 'p2' })
+    expect(ana.v.me.name).toBe('Ana')
+    expect(other.kind).toBe('door')
+  })
+  test('nobody has two people’s part, and nobody comes back to find theirs gone', () => {
+    const t = theatre(), x = begun(t, 2), ana = x.phones[1]!
+    firstMoment(x)
+    act(x.r, ana, { do: 'leave' })
+    x.r.drop(ana)
+    const kit = t.phone(x.r, 'device-of-Kit-0000')
+    join_(x.r, kit, 'Kit', 'conjuror')
+    expect(kit.v.me.role).toBe('conjuror')
+    const again = t.phone(x.r, 'device-of-Ana-0000')
+    expect(again.v.me).toMatchObject({ name: 'Ana' })
+    expect(again.v.me.role).not.toBe('conjuror')
+    expect(again.v.secret).not.toBe(kit.v.secret)
+    expect(new Set(x.r.g.cast.map(p => p.role)).size).toBe(3)
   })
 })
 
@@ -130,6 +156,15 @@ describe('two at once', () => {
     x.r.hear(other, { t: 'act', a: { do: 'choose', i: 0, turn: lit.v.turn } })
     expect(other.told).toBe(`It’s ${lit.v.me.name}’s moment.`)
     expect(x.tv.v.at).toBe('choosing')
+  })
+  test('nor does rubbish in the foyer', () => {
+    const t = theatre(), { r, tv } = t.table('BCDF'), a = t.phone(r, 'device-a-00000000')
+    join_(r, a, 'Sam', 'lead')
+    for (const [adventure, tone] of [['constructor', 'family'], ['dragon', 'constructor'], ['__proto__', 'family'], ['toString', 'toString'], [undefined, undefined]]) r.hear(a, { t: 'begin', adventure, tone })
+    r.tick()
+    expect(tv.v.at).toBe('foyer')
+    r.hear(a, { t: 'begin', adventure: 'dragon', tone: 'family' })
+    expect(tv.v.at).toBe('telling')
   })
   test('rubbish from a phone changes nothing', () => {
     const x = begun(), lit = firstMoment(x), before = JSON.stringify(x.r.g.stage)
@@ -246,8 +281,42 @@ describe('the saved games', () => {
     writeFileSync(join(t.dir, 'game-night.db'), 'this was a database until the power went')
     const again = new Store(t.dir)
     expect(again.load(id)!.players.map(p => p.name)).toEqual(['Sam', 'Ana', 'Theo'])
-    expect(readdirSync(t.dir)).toContain('game-night.db.broken')
+    expect(readdirSync(t.dir).some(f => /^game-night\.db\.\d+\.broken$/.test(f))).toBe(true)
     again.close()
+  })
+  test('a file that went missing or came back empty is replaced from the copy too', () => {
+    const t = theatre(), x = begun(t); firstMoment(x)
+    x.r.save(true)
+    t.store.copy()
+    t.store.close()
+    for (const spoil of [() => rmSync(join(t.dir, 'game-night.db')), () => writeFileSync(join(t.dir, 'game-night.db'), '')]) {
+      spoil()
+      const s = new Store(t.dir)
+      expect(s.companies()).toHaveLength(1)
+      s.close()
+    }
+  })
+  test('a file somebody else has locked is left alone', () => {
+    const t = theatre(), x = begun(t); firstMoment(x)
+    x.r.save(true)
+    t.store.close()
+    const other = new Database(join(t.dir, 'game-night.db'))
+    other.run('BEGIN EXCLUSIVE')
+    expect(() => new Store(t.dir)).toThrow(/locked/)
+    other.run('ROLLBACK')
+    other.close()
+    expect(readdirSync(t.dir).filter(f => f.endsWith('.broken'))).toEqual([])
+    expect(new Store(t.dir).companies()).toHaveLength(1)
+  }, 15_000)
+  test('a disk that’s full stops the saving, not the evening', () => {
+    const t = theatre(), x = begun(t), save = t.store.save
+    t.store.save = () => { throw new Error('database or disk is full') }
+    const lit = firstMoment(x)
+    act(x.r, lit, { do: 'choose', i: lit.v.prompt.options.find((o: any) => o.dice).i })
+    expect(x.tv.v.at).toBe('helping')
+    t.store.save = save
+    x.r.save(true)
+    expect(t.store.companies()).toHaveLength(1)
   })
   test('with no copy to go back to, it starts empty instead of not at all', () => {
     const dir = folder()
@@ -264,4 +333,15 @@ describe('the saved games', () => {
     t.store.save(c)
     expect(t.table('BCDF').tv.v.at).toBe('foyer')
   })
+})
+
+test.each(Object.keys(adventures))('?source=sample plays %s by itself, all the way to the bows', id => {
+  const world: World = { shelf: adventures, model: new Model(undefined), voice: new Voice(undefined), studio: new Studio(undefined, '/nowhere'), holder: () => undefined }
+  const r = sample(world, id, false), tv = new Fake(), from = Date.now()
+  let now = from
+  r.addTable(tv)
+  for (let i = 0; i < 40_000 && tv.v.at !== 'bows'; i++) { setSystemTime(new Date(now += 200)); r.tick(); tv.got.splice(0, tv.got.length - 1) }
+  setSystemTime()
+  expect(tv.v.at).toBe('bows')
+  expect((now - from) / 60_000).toBeGreaterThan(15)
 })

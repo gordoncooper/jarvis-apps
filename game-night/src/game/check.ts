@@ -16,6 +16,18 @@ export function outcomes(b: Beat): Outcome[] {
   return []
 }
 
+/** The most words a text can come to: one side of an if, and one memory of an earlier evening. */
+function longest(say: Say): number {
+  const count = (t = '') => t.split(/\s+/).filter(Boolean).length
+  if (typeof say === 'string') return count(say)
+  let n = 0, past = 0
+  for (const p of say) {
+    const w = typeof p === 'string' ? count(p) : Math.max(count(p.say), count(p.else))
+    if (typeof p !== 'string' && p.if.includes('past.')) past = Math.max(past, w); else n += w
+  }
+  return n + past
+}
+
 export function checkAdventure(a: Adventure): string[] {
   const bad: string[] = []
   const beats = a.acts.flatMap(x => x.beats)
@@ -34,7 +46,7 @@ export function checkAdventure(a: Adventure): string[] {
   }
 
   saying('opening', a.opening)
-  saying('clock.full', a.clock.full.say); doing('clock.full', a.clock.full.do)
+  saying('nobody', a.nobody); saying('clock.full', a.clock.full.say); doing('clock.full', a.clock.full.do)
   if (a.clock.steps.length !== a.clock.size + 1) bad.push(`clock: ${a.clock.size + 1} steps wanted, ${a.clock.steps.length} given`)
   if (a.clock.full.to !== 'end' && !beats.some(b => b.id === a.clock.full.to)) bad.push(`clock.full goes to ${a.clock.full.to}, which isn't a beat`)
   if (!a.scenes[a.openingScene]) bad.push(`openingScene ${a.openingScene} isn't a scene`)
@@ -88,8 +100,10 @@ export function checkAdventure(a: Adventure): string[] {
   }
   for (const [at, c] of conds) {
     try { holds(c, { has: () => false, clock: 0, players: 4 }) } catch { bad.push(`${at}: can't read the condition "${c}"`); continue }
-    for (const f of flagsIn(c)) { read.add(f); if (!flags.has(f) && !f.startsWith('past.')) bad.push(`${at}: nothing ever sets the flag ${f}`) }
+    for (const f of flagsIn(c)) { read.add(f); if (!flags.has(f) && !/^(past|cast)\./.test(f)) bad.push(`${at}: nothing ever sets the flag ${f}`) }
   }
+  for (const e of a.endings) for (const k of e.tells ?? []) if (!flags.has(k)) bad.push(`ending ${e.id}: tells ${k}, which nothing sets`)
+  for (const e of a.endings) for (const k of e.keep ?? []) { read.add(k); if (!flags.has(k)) bad.push(`ending ${e.id}: keeps ${k}, which nothing sets`) }
   for (const f of flags) if (f !== 'full' && !read.has(f) && !a.facts[f]) bad.push(`flag ${f} is set, but nothing reads it and it has no fact`)
   for (const f of Object.keys(a.facts)) if (!flags.has(f)) bad.push(`fact ${f}: nothing sets that flag`)
   for (const g of a.guards) if (!flags.has(g.until)) bad.push(`guard until ${g.until}: nothing sets that flag`)
@@ -102,7 +116,7 @@ export function checkAdventure(a: Adventure): string[] {
   }
   for (const r of ROLES) if (!a.secrets[r]) bad.push(`no secret for the ${r}`)
   for (const b of beats) {
-    const words = allSays(b.text).join(' ').split(/\s+/).length
+    const words = longest(b.text)
     if (words > 130) bad.push(`${b.id}: ${words} words before anybody may do anything; 130 at most`)
     for (const o of outcomes(b)) for (const s of allSays(o.say)) if (s.split(/\s+/).length > 70) bad.push(`${b.id}: an outcome paragraph of ${s.split(/\s+/).length} words; 70 at most`)
     for (const g of a.guards) {

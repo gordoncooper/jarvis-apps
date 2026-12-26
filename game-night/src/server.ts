@@ -23,6 +23,10 @@ const web = join(import.meta.dir, 'web')
 
 const store = new Store(data)
 const rooms = new Map<string, Room>()
+/** Tables that play themselves (?source=sample). They belong to nobody and nothing of them is kept. */
+const samples = new Set<Room>()
+/** Tables at once: far more than a house has TVs, and few enough to fit in the pod. */
+const TABLES = 48, SAMPLES = 8
 const all = () => [...rooms.values()]
 const world: World = {
   shelf: adventures, store,
@@ -44,6 +48,8 @@ function room(code: string | undefined, make = false): Room | undefined {
   const company = known && store.bound(known)
   const saved = company && !world.holder(company) ? store.load(company) : undefined
   if (!saved && !make) return
+  if (rooms.size >= TABLES) for (const r of all()) if (r.alone) { r.save(true); rooms.delete(r.code) }
+  if (rooms.size >= TABLES) return
   const r = new Room(saved ? known! : newCode(), world, saved)
   rooms.set(r.code, r)
   return r
@@ -119,8 +125,8 @@ const server = Bun.serve<Seat>({
       if (m.t === 'ping') return void ws.send('{"t":"pong"}')
       if (d.room) { d.room.hear(ws, m); return }
       const code = typeof m.code === 'string' ? m.code.toUpperCase() : undefined
-      if (m.sample) { d.room = sample(world, String(m.adventure ?? ''), m.t === 'phone'); if (m.t === 'phone') d.room.addPhone(ws, 'sample'); else d.room.addTable(ws); return }
-      if (m.t === 'table') { d.room = room(code, true)!; d.room.addTable(ws) }
+      if (m.sample) { if (samples.size >= SAMPLES) return; d.room = sample(world, String(m.adventure ?? ''), m.t === 'phone'); samples.add(d.room); if (m.t === 'phone') d.room.addPhone(ws, 'sample'); else d.room.addTable(ws); return }
+      if (m.t === 'table') { d.room = room(code, true); d.room?.addTable(ws); return }
       if (m.t === 'phone') {
         const device = typeof m.device === 'string' && /^[\w-]{16,64}$/.test(m.device) ? m.device : undefined
         const r = room(code)
@@ -129,14 +135,16 @@ const server = Bun.serve<Seat>({
         r.addPhone(ws, device)
       }
     },
-    close(ws: Socket) { ws.data.room?.drop(ws) },
+    close(ws: Socket) { const r = ws.data.room; if (!r) return; r.drop(ws); if (r.alone) samples.delete(r) },
   },
 })
 
 const ticking = setInterval(() => {
-  for (const r of all()) {
-    r.tick()
-    if (r.alone && Date.now() - r.quiet > 600_000) { r.save(true); rooms.delete(r.code) }
+  for (const r of [...rooms.values(), ...samples]) {
+    // One table's trouble stays at that table.
+    try { r.tick() } catch (e) { log('room', r.code, (e as Error).stack) }
+    // A TV that was switched off before anybody sat down leaves nothing behind.
+    if (r.alone && Date.now() - r.quiet > (r.g.c.players.length ? 600_000 : 5_000)) { r.save(true); rooms.delete(r.code) }
   }
 }, 200)
 const copying = setInterval(() => store.copy(), 3_600_000)
@@ -144,9 +152,7 @@ const copying = setInterval(() => store.copy(), 3_600_000)
 function stop() {
   clearInterval(ticking)
   clearInterval(copying)
-  for (const r of all()) r.save(true)
-  void server.stop(true)
-  store.close()
+  try { for (const r of all()) r.save(true); void server.stop(true); store.close() } catch (e) { log('server', (e as Error).stack) }
   process.exit(0)
 }
 // One table's trouble must not end everybody's evening.

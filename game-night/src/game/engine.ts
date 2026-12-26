@@ -56,7 +56,8 @@ export class Engine {
   known(): Known {
     const past = new Set(this.c.done.flatMap(d => d.keep.map(k => `past.${k}`)))
     const flags = new Set(this.c.evening?.flags ?? [])
-    return { has: f => flags.has(f) || past.has(f), clock: this.c.evening?.clock ?? 0, players: this.cast.length }
+    const parts = new Set(this.cast.map(p => `cast.${p.role}`))
+    return { has: f => flags.has(f) || past.has(f) || parts.has(f), clock: this.c.evening?.clock ?? 0, players: this.cast.length }
   }
   vars(): Vars {
     return { ...this.c.vars, ...this.e.vars, who: this.player(this.e.light)?.name ?? 'somebody' }
@@ -110,19 +111,23 @@ export class Engine {
     const p = this.player(pid)
     if (!p || p.here === here) return
     p.here = here
+    p.away = here ? undefined : this.now()
     if (here) p.left = false
     if (!here && this.c.evening) this.e.since = Math.max(this.e.since, this.now() - PACE.slow)
-    this.count()
   }
+  /** Their phone has been dark for longer than a lock and an unlock. */
+  private dark(p: Player) { return !p.here && this.now() - (p.away ?? 0) > PACE.away }
   leave(pid: string) {
     const p = this.player(pid)
-    if (!p) return
+    if (!p || p.left) return
     p.left = true
     p.here = false
+    p.away = this.now()
     const s = this.stage
     if (!s || !this.c.evening) return
-    if (!this.cast.length) return
     this.mention(`${p.name} has stepped out for some air. The part will keep.`)
+    if (!this.cast.length) return
+    this.rouse()
     if (((s.at === 'choosing' && s.kind === 'spot') || s.at === 'helping') && s.pid === pid) this.passLight()
     if (s.at === 'confessing' && s.pid === pid) this.nextConfession()
     this.count()
@@ -130,22 +135,34 @@ export class Engine {
   back(pid: string) {
     const p = this.player(pid)
     if (!p) return
-    if (p.left && this.c.evening) this.mention(`${p.name} is back, and has missed nothing that can’t be made up.`)
+    if (p.left && this.c.evening) {
+      if (!this.cast.length) this.e.since = this.now()
+      // Somebody else has their part by now. There's nearly always another.
+      if (this.cast.some(q => q.role === p.role)) {
+        const free = ROLES.find(r => !this.cast.some(q => q.role === r))
+        if (!free) return
+        p.role = free
+        p.knack = true
+        p.props = [{ id: 'prop', ...ROLE_CARDS[free].prop, used: false }, ...p.props.filter(x => x.id !== 'prop')]
+        this.mention(`${p.name} is here after all, and somebody else has the part. So ${p.name} is ${ROLE_CARDS[free].name} now, and always was.`)
+      } else this.mention(`${p.name} is back, and has missed nothing that can’t be made up.`)
+    }
     p.left = false
     p.here = true
+    p.away = undefined
   }
 
   // ---------------------------------------------------------------- the evening
 
   begin(adventure: string, tone: Tone, seed: number) {
-    if (!this.shelf[adventure] || !this.cast.length) throw new Error('not yet')
+    if (!Object.hasOwn(this.shelf, adventure) || !Object.hasOwn(TONES, tone) || !this.cast.length) throw new Error('not yet')
     // Whoever isn't here tonight can still walk in later.
     for (const p of this.c.players) { this.dress(p); if (!p.here && this.cast.some(q => q.here)) p.left = true }
     this.jobs = []
     this.c.evening = {
       adventure, tone, seed, thrown: 0, stage: { at: 'foyer' }, since: this.now(), act: -1, beat: 0, done: false,
       flags: [], vars: {}, clock: 0, next: 0, mischief: [], told: [], minutes: 0, at: this.now(), paused: false,
-      confessed: {}, tellings: 0, turn: 1, talks: 0, arrivals: [], attempts: [],
+      began: this.now(), confessed: {}, tellings: 0, turn: 1, talks: 0, arrivals: [], attempts: [],
     }
     this.first()
   }
@@ -164,6 +181,12 @@ export class Engine {
     if (e.ending) return
     e.paused = e.again = true
     if (e.act < 0) return this.first()
+    // A roll that nobody saw the end of never happened: whatever it cost comes back.
+    if (e.stage.at === 'rolling') {
+      const { rolls, helper, rope, kind } = e.stage
+      for (const r of rolls) { const p = this.player(r.pid)!; for (const x of p.props) if (x.name === r.prop) x.used = false; if (kind === 'spot') p.moments-- }
+      this.refund(helper, rope)
+    } else if (e.stage.at === 'helping') this.refund(e.stage.helper, e.stage.rope)
     // An idea that was rolled for and never told: what it did stands, as written.
     if (e.pending) { this.apply(e.pending.own.do, this.player(e.pending.pid)); e.pending = undefined }
     const recent = e.told.filter(f => this.a.facts[f]).slice(-3).flatMap(f => this.said(this.a.facts[f]))
@@ -201,7 +224,7 @@ export class Engine {
   /** The TV has finished line n (counted from 1). */
   heard(telling: number, n: number) {
     const s = this.telling()
-    if (!s || s.id !== telling || n <= s.heard || this.e.paused) return
+    if (!s || s.id !== telling || n <= s.heard || this.e.paused || !this.cast.length) return
     s.heard = Math.min(n, s.lines.length)
     this.e.since = this.now()
     if (s.heard >= s.lines.length && !s.wait) this.proceed()
@@ -245,7 +268,7 @@ export class Engine {
     const act = this.a.acts[this.e.act]!
     this.e.told = []
     const n = ['One', 'Two', 'Three'][this.e.act]
-    this.tell([`Act ${n}. ${act.title}.`], { go: 'next' }, { title: { over: `Act ${n}`, title: act.title, under: act.goal } })
+    this.tell([`Act ${n}. ${act.title}${/[!?…]$/.test(act.title) ? '' : '.'}`], { go: 'next' }, { title: { over: `Act ${n}`, title: act.title, under: act.goal } })
   }
 
   /** The next beat that belongs to this table, at this hour. */
@@ -268,12 +291,7 @@ export class Engine {
 
   private goNext() {
     const e = this.e
-    if (this.cast.length && !this.standing.length) {
-      if (TONES[e.tone].gone) return this.end('everybody')
-      for (const p of this.cast) { p.out = false; p.hearts = 1 }
-      e.clock = Math.min(this.a.clock.size, e.clock + 1)
-      this.mention('For a while there’s nobody left standing. Then somebody makes tea. It’s surprising what it does.')
-    }
+    if (this.rouse()) return
     if (this.isFull()) return this.runOut()
     const next = this.ahead(e.beat + 1)
     if (next < this.a.acts[e.act]!.beats.length) { e.beat = next; return this.enter() }
@@ -285,7 +303,6 @@ export class Engine {
       p.hearts = p.out ? 2 : Math.min(HEARTS, p.hearts + 1)
       p.out = false
       p.knack = true
-      p.encores = Math.min(ENCORES, p.encores + 1)
     }
     for (const p of this.c.players) for (const x of p.props) x.used = false
     e.act++
@@ -306,20 +323,44 @@ export class Engine {
   // ---------------------------------------------------------------- a beat
 
   private enter() {
+    if (this.rouse()) return
     const b = this.beat()!
     this.e.done = false
     this.e.talks = 0
+    this.e.passed = []
     this.e.attempts = []
     if (b.kind === 'spot') this.lightOn(this.choose(b)!)
     this.tell(this.said(b.text), { go: 'open' })
   }
   private lightOn(p: Player) { this.e.light = p.id }
 
+  /** Somebody has to be able to act. On a family evening, whoever is out cold comes round when there's
+   *  nobody else in the room. On the others the show ends with its last player. True if it just has. */
+  private rouse(): boolean {
+    const e = this.e
+    const here = this.cast.filter(p => p.here), room = here.length ? here : this.cast
+    if (e.ending || !room.length || room.some(p => !p.out && !p.gone)) return false
+    if (TONES[e.tone].gone) {
+      // Somebody living who has only stepped out tonight may be back. Until then the ghosts can manage.
+      if (this.c.players.some(p => !p.out && !p.gone && (!p.left || (p.away ?? 0) > (e.began ?? 0)))) return false
+      this.end('everybody')
+      return true
+    }
+    for (const p of room) { p.out = false; p.hearts = 1 }
+    e.clock = Math.min(this.a.clock.size, e.clock + 1)
+    this.mention('For a while there’s nobody left standing. Then somebody makes tea. It’s surprising what it does.')
+    return false
+  }
+
+  /** Who the light can find: whoever is up and in the room, or a ghost if nobody is, or whoever is up. */
+  pool(not: string[] = []): Player[] {
+    const all = this.cast.filter(p => !p.out && !not.includes(p.id)), up = all.filter(p => !p.gone)
+    return [up.filter(p => p.here), all.filter(p => p.here), up, all].find(l => l.length) ?? []
+  }
+
   /** Whose moment it is: whoever fits, as long as nobody gets more than one ahead. */
-  private choose(b: SpotBeat, not?: string): Player | undefined {
-    const pool = this.standing.filter(p => p.id !== not)
-    const near = pool.filter(p => p.here)
-    const all = near.length ? near : pool.length ? pool : this.standing
+  private choose(b: SpotBeat, not: string[] = []): Player | undefined {
+    const all = this.pool(not)
     const named = b.light && all.find(p => p.id === this.e.vars[`${b.light}#`])
     if (named) return named
     const fits = (p: Player) => p.role === b.light || ROLE_CARDS[p.role].way === b.light
@@ -359,10 +400,12 @@ export class Engine {
   }
 
   private whispers(b: Beat) {
-    for (const p of this.c.players) p.note = undefined
+    const e = this.e
+    if (!e.hold) for (const p of this.c.players) p.note = undefined
     const known = this.known()
-    const give = (p: Player | undefined, say: string) => { if (p) { p.note = this.said(say)[0]; p.whispered++ } }
-    const fewest = (pool: Player[]) => pool.filter(p => !p.note).sort((x, y) => x.whispered - y.whispered)[0]
+    const told = new Set<Player>()
+    const give = (p: Player | undefined, say: string) => { if (p) { const text = this.said(say)[0]!; p.note = p.note ? `${p.note} ${text}` : text; p.whispered++; told.add(p) } }
+    const fewest = (pool: Player[]) => pool.filter(p => !told.has(p)).sort((x, y) => x.whispered - y.whispered)[0]
     if (b.whisperEach) this.cast.forEach((p, i) => give(p, b.whisperEach![i % b.whisperEach!.length]!))
     const list = [...(b.whispers ?? [])].filter(w => holds(w.if, known))
     // Whoever it's meant for first, so that "anyone" gets what's left.
@@ -370,9 +413,14 @@ export class Engine {
     for (const w of list.sort((x, y) => rank(x.to) - rank(y.to))) {
       const meant = w.to === 'light' ? this.cast.filter(p => b.kind === 'spot' && p.id === this.e.light)
         : this.cast.filter(p => p.role === w.to || ROLE_CARDS[p.role].way === w.to)
-      const p = fewest(meant) ?? (w.to === 'light' && b.kind === 'spot' ? undefined : fewest(this.cast))
-      give(p, w.say)
+      if (!meant.length && ROLES.includes(w.to as Role)) {
+        // Nobody plays it, so one of you did whatever this part remembers doing, and it's always the same one.
+        const who = this.cast.find(p => p.id === e.standins?.[w.to]) ?? fewest(this.cast) ?? this.cast[0]
+        if (who) e.standins = { ...e.standins, [w.to]: who.id }
+        give(who, w.say)
+      } else give(fewest(meant) ?? (w.to === 'light' && b.kind === 'spot' ? undefined : fewest(this.cast)), w.say)
     }
+    e.hold = b.kind === 'tell' && (!!told.size || e.hold)
   }
 
   // ---------------------------------------------------------------- what people tap
@@ -424,7 +472,7 @@ export class Engine {
       case 'job': {
         const b = this.beat()
         if (s.at !== 'choosing' || s.kind !== 'all' || b?.kind !== 'all' || !b.jobs[a.job]) return 'Too late for that.'
-        if (p.out || p.gone) return 'You can’t, not in your state.'
+        if (p.out) return 'You can’t, not in your state.'
         s.picks[pid] = { job: a.job, prop: p.props.find(x => x.id === a.prop && !x.used)?.id }
         return void this.count()
       }
@@ -517,12 +565,13 @@ export class Engine {
     // Whoever didn't come tonight isn't waited for, and can still walk in.
     e.again = undefined
     if (this.cast.some(p => p.here)) for (const p of this.cast) if (!p.here) p.left = true
+    this.rouse()
   }
 
   /** Others may move the light on when its owner has gone quiet. */
   canPass(): boolean {
     const s = this.stage
-    if (!s || !((s.at === 'choosing' && s.kind === 'spot' && !s.judging) || s.at === 'helping') || this.standing.length < 2) return false
+    if (!s || !((s.at === 'choosing' && s.kind === 'spot' && !s.judging) || s.at === 'helping') || !this.pool([s.pid]).some(p => p.here)) return false
     const wait = this.now() - this.e.since
     return wait > PACE.slow || (!this.player(s.pid)?.here && wait > PACE.away / 2)
   }
@@ -530,10 +579,22 @@ export class Engine {
     const b = this.beat()
     const s = this.stage
     if (b?.kind !== 'spot' || !s || !('pid' in s)) return
-    const p = this.choose({ ...b, light: 'least' }, s.pid)
-    if (!p) return
+    // Everybody gets asked before anybody is asked twice.
+    const e = this.e
+    e.passed = [...(e.passed ?? []), s.pid]
+    if (!this.pool(e.passed).some(p => p.here)) e.passed = [s.pid]
+    const p = this.choose({ ...b, light: 'least' }, e.passed)
+    if (!p || p.id === s.pid) return
+    if (s.at === 'helping') this.refund(s.helper, s.rope)
+    if (b.light && e.vars[`${b.light}#`]) { e.vars[b.light] = p.name; e.vars[`${b.light}#`] = p.id }
     this.lightOn(p)
     this.prompt()
+  }
+  /** What a friend put into a roll that never came. */
+  private refund(helper?: string, rope?: string) {
+    const h = this.player(helper), r = this.player(rope)
+    if (h) { h.stats.helped--; if (!h.gone) h.encores = Math.min(ENCORES, h.encores + 1) }
+    if (r) { r.stats.helped--; r.knack = true }
   }
 
   private useKnack(p: Player, friend?: string): string | void {
@@ -555,20 +616,26 @@ export class Engine {
   waitingFor(): Player[] {
     const s = this.stage
     if (s?.at !== 'choosing' || s.kind === 'spot') return []
-    const need = s.kind === 'all' ? this.standing : this.cast
-    return need.filter(p => s.kind === 'vote' ? !(p.id in s.votes) : s.kind === 'all' ? !s.picks[p.id] : (s.to[p.id] ?? []).some(k => !s.answers[p.id]?.[k]))
+    return this.asked().filter(p => s.kind === 'vote' ? !(p.id in s.votes) : s.kind === 'all' ? !s.picks[p.id] : (s.to[p.id] ?? []).some(k => !s.answers[p.id]?.[k]))
   }
+  /** Everybody votes and answers. A job needs somebody who's awake; being dead is no excuse. */
+  private asked(): Player[] {
+    const s = this.stage
+    return s?.at === 'choosing' && s.kind === 'all' ? this.cast.filter(p => !p.out) : this.cast
+  }
+  /** It's settled once everybody has answered, or whoever hasn't has been gone for a while. */
   private count() {
     const s = this.stage
     if (s?.at !== 'choosing' || s.kind === 'spot') return
     const waiting = this.waitingFor()
-    if (waiting.every(p => !p.here) && (waiting.length < (s.kind === 'all' ? this.standing : this.cast).length)) this.close()
+    if (waiting.length < this.asked().length && waiting.every(p => this.dark(p))) this.close()
   }
+  /** Others may go on without whoever is still thinking: after a while if it's a few, later if it's most. */
   canHurry(): boolean {
     const s = this.stage
     if (s?.at !== 'choosing' || s.kind === 'spot') return false
-    const waiting = this.waitingFor().length, need = (s.kind === 'all' ? this.standing : this.cast).length
-    return waiting < need && waiting * 2 <= need + 1 && this.now() - this.e.since > PACE.stragglers
+    const waiting = this.waitingFor().length, need = this.asked().length, wait = this.now() - this.e.since
+    return waiting > 0 && waiting < need && wait > PACE.stragglers * (waiting * 2 <= need + 1 ? 1 : 2)
   }
   private close() {
     const s = this.stage
@@ -581,12 +648,14 @@ export class Engine {
   private closeVote(s: Extract<Stage, { kind: 'vote' }>) {
     const b = this.beat()
     if (b?.kind !== 'vote') return
+    // Whoever has gone home has no vote, and can't be voted for.
     const tally = new Map<number, number>()
-    for (const i of Object.values(s.votes)) tally.set(i, (tally.get(i) ?? 0) + 1)
+    for (const [id, i] of Object.entries(s.votes)) if (!this.player(id)?.left && !this.player(s.people?.[i])?.left) tally.set(i, (tally.get(i) ?? 0) + 1)
+    if (!tally.size) for (const o of s.options) if (!this.player(s.people?.[o.i])?.left) tally.set(o.i, 0)
     const best = Math.max(...tally.values())
     const top = [...tally].filter(([, n]) => n === best).map(([i]) => i)
     const won = top.length === 1 ? top[0]! : this.rolling(r => top[Math.floor(r() * top.length)]!)
-    const cards = s.options.filter(o => tally.has(o.i)).map(o => ({ by: '', votes: tally.get(o.i)!, text: o.say }))
+    const cards = s.options.filter(o => tally.get(o.i)).map(o => ({ by: '', votes: tally.get(o.i)!, text: o.say }))
     const tie = top.length > 1 ? [`It’s a tie. ${this.c.vars.goat || 'The goat'} has the casting vote, and uses it.`] : []
     if (b.people) {
       const id = s.people![won]!
@@ -648,16 +717,22 @@ export class Engine {
     this.set({ at: 'rolling', kind: 'spot', deed: s.deed, helper: s.helper, rope: s.rope, prop: prop?.name, landed: false, round: 0, rolls: [{ pid: p.id, dice, again: 0, settled: false, prop: prop?.name, job }] })
   }
 
+  /** What somebody would throw for one of the jobs, before any prop. */
+  jobDice(p: Player, way: Way, prop = false): number {
+    const b = this.beat()
+    const hard = b?.kind === 'all' && !!b.hard && holds(b.hard, this.known())
+    return diceFor({ good: ROLE_CARDS[p.role].way === way, prop, help: false, hard, next: this.e.next })
+  }
+
   private rollAll(s: Extract<Stage, { kind: 'all' }>) {
     const b = this.beat()
     if (b?.kind !== 'all') return
-    const hard = !!b.hard && holds(b.hard, this.known())
     const rolls = Object.entries(s.picks).map(([pid, pick]) => {
       const p = this.player(pid)!
       const prop = p.props.find(x => x.id === pick.prop && !x.used)
       if (prop) { prop.used = true; p.stats.props++ }
       p.stats.rolls++
-      const n = diceFor({ good: ROLE_CARDS[p.role].way === b.jobs[pick.job]!.way, prop: !!prop, help: false, hard, next: this.e.next })
+      const n = this.jobDice(p, b.jobs[pick.job]!.way, !!prop)
       return { pid, dice: this.rolling(r => throwDice(n, r)), again: 0, settled: false, prop: prop?.name, job: this.said(b.jobs[pick.job]!.say)[0] }
     })
     this.e.next = 0
@@ -759,7 +834,15 @@ export class Engine {
   private falls(marks: Mark[]): string[] {
     const gone = TONES[this.e.tone].gone
     return marks.flatMap(m => m.what === 'out' ? [`${m.who} is out cold. Somebody finds a cushion.${this.e.act < 2 ? ` There’ll be more of ${m.who} in the next act.` : ' A friend with an encore could bring them round.'}`]
-      : m.what === 'gone' && gone ? [`And that’s the end of ${m.who}. It doesn’t seem to stop ${m.who}. From now on there’s a draught on this stage, and it has opinions.`] : [])
+      : m.what === 'gone' && gone ? [this.passing(m.who!)] : [])
+  }
+
+  /** Said once for each of them, and never the same way twice. */
+  private passing(who: string): string {
+    const n = this.c.players.filter(p => p.gone).length
+    return n < 2 ? `And that’s the end of ${who}. It doesn’t seem to stop ${who}. From now on there’s a draught on this stage, and it has opinions.`
+      : n === 2 ? `And that’s ${who} gone as well. The draught has somebody to talk to.`
+        : `And there goes ${who}. For an empty stage, it’s getting quite crowded.`
   }
 
   private apply(effects: Do | undefined, p: Player | undefined, rope?: Player, marks: Mark[] = []) {
@@ -848,7 +931,7 @@ export class Engine {
     if (w) {
       const p = this.player(w.pid)
       const marks: Mark[] = []
-      const wrote = s.lines.length > 0
+      const wrote = s.lines.some(l => l.from === 'model')
       this.apply(told.effect && w.allowed.includes(told.effect) ? [told.effect] : w.own.do, p, this.player(w.rope), marks)
       const more = [...(wrote ? [] : this.said(w.own.say)), ...this.goatly(w.goats.map(g => this.player(g)!), marks), ...this.falls(marks)]
       s.lines.push(...more.flatMap(x => lines(x)).map((text): Line => ({ text })))
@@ -891,8 +974,9 @@ export class Engine {
     this.jobs.push({ id: `legends.${e.turn}`, kind: 'legends' })
     e.legends = legends(this.cast, this.c.vars)
     const text = why
-      ? ['And that was all of you.', 'There’s nobody left on the stage but {goat}. {goat} looks at the audience. The audience looks at {goat}. It’s generally agreed to be the best part of the evening.', 'You all watch from the back. You’ve got very good seats. You can see right through each other.'].flatMap(t => this.said(t))
+      ? ['And that was all of you.', 'There’s nobody left on the stage but {goat}. {goat} looks at the audience. The audience looks at {goat}. It’s generally agreed to be the best part of the evening.', this.a.nobody, 'You all watch from the back. You’ve got very good seats. You can see right through each other.'].flatMap(t => this.said(t))
       : this.said(ending.say)
+    if (!why) for (const f of ending.tells ?? []) if (!e.flags.includes(f)) e.flags.push(f)
     this.tell([...before, ...text], { go: 'confess' }, { title: { over: 'The end', title: why ? 'Nobody Left' : ending.title } })
   }
   legendsFrom(job: string, by: Record<string, string>) {
@@ -905,7 +989,11 @@ export class Engine {
     if (!next) return this.bow()
     this.set({ at: 'confessing', pid: next.id, asked: false })
   }
-  private bow() { this.set({ at: 'bows' }) }
+  private bow() {
+    // Somebody may have come back for the applause.
+    if (this.cast.some(p => !this.e.legends?.[p.id])) this.e.legends = { ...legends(this.cast, this.c.vars), ...this.e.legends }
+    this.set({ at: 'bows' })
+  }
   goodnight() {
     const e = this.e
     const ending = this.a.endings.find(x => x.id === e.ending)
@@ -926,7 +1014,7 @@ export class Engine {
     const now = this.now()
     e.minutes += e.paused ? 0 : Math.min(60_000, Math.max(0, now - e.at)) / 60_000
     e.at = now
-    if (e.paused) return
+    if (e.paused || !this.cast.length) return
     const s = e.stage, passed = now - e.since
     if (s.at === 'telling') {
       const line = s.lines[s.heard]
@@ -939,9 +1027,10 @@ export class Engine {
     } else if (s.at === 'helping') {
       if (passed > PACE.helping) this.roll()
     } else if (s.at === 'choosing' && s.kind === 'spot') {
-      if (!s.judging && !this.player(s.pid)?.here && passed > PACE.away + PACE.slow && this.standing.some(p => p.here)) this.passLight()
+      if (!s.judging && !this.player(s.pid)?.here && passed > PACE.away + PACE.slow) { if (!this.rouse() && this.pool([s.pid]).some(p => p.here)) this.passLight() }
     } else if (s.at === 'choosing') {
-      if (this.canHurry() && passed > PACE.stragglers * 3) this.close()
+      if (!this.asked().some(p => p.here) && this.cast.some(p => p.here)) this.rouse()
+      this.count()
     } else if (s.at === 'confessing') {
       if (!this.player(s.pid)?.here && passed > PACE.away) { e.confessed[s.pid] = 'kept'; this.nextConfession() }
     }

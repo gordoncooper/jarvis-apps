@@ -32,6 +32,9 @@ const adventure: Adventure = {
     'The dragon lives in the quarry. In seven years it has eaten two toll gates, a signpost and every letter from the Margrave.',
     'Last week the village scraped together forty-one silver pieces and a cheese, and sent for the greatest dragon slayers in Hither. They got the name off a playbill. “{company}, in {play},” it said. “With a dragon, slain twice nightly.”',
     'Nobody has mentioned the small print. The small print said: with songs.',
+    { if: 'past.by_pardoe | past.by_kit | past.by_us | past.nobody | past.full', say: 'You’ve played to eight hundred ghosts, once. There are forty people in this street, and they look harder to please.' },
+    { if: 'past.signed_tib | past.own_names | past.as_nobles | past.ring', say: 'It’s the first letter you’ve had since you ended the war. It didn’t mention the war.' },
+    { if: 'past.nothing', say: 'You could hear the guns as far as the last milestone. They really are very good boots.' },
     'So here you are. You have a wagon, a wooden sword and {goat}. The whole village has come out to meet you, with flowers, and a stretcher.',
     'Eight miles off, on foot, comes Mr Sprake, who collects the tax. The village would like him kept well back from the dragon. They won’t say why.',
     'And up in the quarry, something very large clears its throat.',
@@ -202,10 +205,12 @@ const adventure: Adventure = {
     },
   },
 
+  nobody: 'The dragon puts its head over the edge of the quarry, to see why it has gone so quiet. It looks at {goat} for some time. Then, very carefully, it starts to clap.',
+
   mischief: [
     { say: '{goat} has been to see Mr Sprake, and has come back with one of his gloves. He’ll have to go back and look for it. He knows exactly how many he had.', do: ['clock -1'] },
     { say: '{goat} walks through the middle of it all, wearing a wreath. The ribbon says WITH DEEPEST SYMPATHY, and it’s got your names on. They must have ordered it early.' },
-    { say: '{goat} coughs up the corner of a letter. You half know the writing. It says “no hurry”.' },
+    { say: [{ if: '!founder', say: '{goat} coughs up the corner of a letter. You half know the writing. It says “no hurry”.', else: '{goat} coughs up the corner of a letter. It says “no hurry”. Ma Drum smooths it flat, and doesn’t say anything.' }] },
     { say: '{goat} butts you from behind, once, in the direction you were going anyway. It saves you making up your mind.', do: ['next easier'] },
     { say: '{goat} has eaten through a rope. Nobody knows which rope. You’ll find out.', do: ['next harder'] },
     { say: '{goat} lies down, puts all four legs in the air, and dies. It’s very moving. It has been watching you work for years.' },
@@ -397,6 +402,7 @@ const adventure: Adventure = {
             'Supper, at The Bucket. The whole village has come to sit near you and be nice.',
             'Before anybody gets a plate, Nan Bunting fills a bucket with stew, right up to the top, and puts it by the back door. “Never you mind,” she says, though nobody has asked.',
             { if: 'paid', say: 'For everybody else, it’s turnip. Nobody says why it’s turnip.' },
+            { if: 'past.pan_off', say: 'There’s a pan on, in the kitchen. One of you goes and checks it. You can’t help it now.' },
             'Then, one at a time, people start taking you aside. They look over both shoulders first. They’ve each got something to get off their chest.',
             'You’ll find it on your phones. What you do about it is up to you.',
           ],
@@ -682,7 +688,7 @@ const adventure: Adventure = {
           as: 'guess',
           hint: 'the Mayor’s twin sister',
           fallback: ['the Mayor’s twin sister', 'a smaller dragon', 'the last hero they sent for'],
-          after: 'So that’s {guess}. The dragon has heard every word of this, and has to lean on a rock.',
+          after: 'So that’s settled, more or less: “{guess}”. The dragon has heard every word of this, and has to lean on a rock.',
           whispers: [{ to: 'anyone', say: 'They’re odd socks. One of them used to be yours.' }],
         },
         {
@@ -703,7 +709,7 @@ const adventure: Adventure = {
             { to: 'wardrobe', say: 'She’s wearing two cardigans and a flour sack. She hasn’t got a coat.' },
             { to: 'stagehand', say: 'Inside the jaw, in big white letters, it says PROPERTY OF {company}. There isn’t a moth hole anywhere on it.', if: 'players >= 3' },
           ],
-          do: ['flag founder'],
+          do: ['flag founder', 'flag met'],
         },
         {
           id: 'how', kind: 'spot', scene: 'mouth', light: 'warm',
@@ -750,7 +756,7 @@ const adventure: Adventure = {
             '“You’ll have been thinking they misread the playbill,” says Ma Drum. “Nobody misread it, dears. They read the reviews.”',
             '“A village with a dragon pays no tax, so long as it sends for heroes once a year. That’s the law. But the day one of them wins, it owes the lot.” She pours the tea. “It can’t afford anybody good.”',
             '“So the Mayor read out every review in Hither, and they took a vote. Every hand went up for you. Not one of them would say why.” She has a think. “It was ‘{review}’ that did it. The Mayor has that one in a frame.”',
-            { if: 'goose_won', say: '“And then you lost to the goose. The Mayor came up to tell me herself. She ran.”' },
+            { if: 'goose_won', say: '“And then you lost to the goose. I could hear the cheering from up here.”' },
           ],
           gist: 'Inside the dragon, over tea, Ma Drum explains why Little Sorrow really sent for this company.',
           whisperEach: [
@@ -785,7 +791,7 @@ const adventure: Adventure = {
             },
             {
               say: 'The roof beam of the inn', hint: 'It’s holding up the inn',
-              sure: { say: '“That’s my roof,” says Nan. She looks at the beam, and she looks up at the quarry. Everybody waits for the price. There isn’t one. By noon the beam is out, and the ceiling of The Bucket is resting on a ladder and the baker.', do: ['flag beam'] },
+              sure: { say: '“That’s my roof,” says Nan. She looks at the beam, and she looks up at the quarry. Everybody waits for the price. There isn’t one. By noon the beam is out, and the ceiling of The Bucket is resting on a ladder and a great many barrels.', do: ['flag beam'] },
             },
             {
               say: 'The mast of our stage', hint: 'It holds up the only play you know',
@@ -820,6 +826,7 @@ const adventure: Adventure = {
           gist: 'The last afternoon, at the inn. The whole village is going up to the quarry to watch. Ma Drum has the company write its last words in advance, for a fight it means to lose.',
           ask: 'Your last words, please. They’ll be in the show.',
           as: 'words',
+          do: ['flag words'],
           hint: 'I think I left the stove on',
           fallback: ['I think I left the stove on', 'Was that my cue?', 'Tell them I was taller'],
           hidden: true,
@@ -1034,9 +1041,9 @@ const adventure: Adventure = {
             { say: 'Keep Mr Sprake in his seat', way: 'sharp' },
             { say: 'Fight on, long after I should have stopped', way: 'bold' },
           ],
-          yes: { say: ['Down you go, one after another, and the last words go up like fireworks: “{words}”.', 'Nobody coughs. The dragon stands over the lot of you, and holds it, and holds it. Then the quarry makes a noise that’s talked about for years. Mr Sprake is standing on his seat.'], do: ['flag good_show'] },
-          but: { say: ['Down you go, one after another, and the last words go up like fireworks: “{words}”.', 'The dragon holds it for as long as it can, and then one knee goes. It makes the knee look like sorrow. There’s a silence, and after the silence there’s the loudest noise that quarry has ever heard.'], do: ['flag good_show', 'flag knee'] },
-          wrong: { say: ['You all die at the same moment, and all the last words come out together: “{words}”. Nobody catches any of it.', 'A leg comes off the dragon. The clapping, when it starts, is the kind sort. Mr Sprake moves up one, to look at a seam.'], do: ['clock +1'] },
+          yes: { say: ['Down you go, one after another, and the last words go up like fireworks: “{words}”.', 'Nobody coughs. The dragon stands over the lot of you, and holds it, and holds it. Then the quarry makes a noise that’s talked about for years. Mr Sprake is standing on his seat.'], do: ['flag good_show', 'flag said'] },
+          but: { say: ['Down you go, one after another, and the last words go up like fireworks: “{words}”.', 'The dragon holds it for as long as it can, and then one knee goes. It makes the knee look like sorrow. There’s a silence, and after the silence there’s the loudest noise that quarry has ever heard.'], do: ['flag good_show', 'flag knee', 'flag said'] },
+          wrong: { say: ['You all die at the same moment, and all the last words come out together: “{words}”. Nobody catches any of it.', 'A leg comes off the dragon. The clapping, when it starts, is the kind sort. Mr Sprake moves up one, to look at a seam.'], do: ['clock +1', 'flag said'] },
         },
         {
           id: 'verdict', kind: 'vote', key: true, scene: 'stage',
@@ -1081,6 +1088,7 @@ const adventure: Adventure = {
             { if: 'full', say: 'The jaw swings open. Ma Drum looks out. “Evening,” she says.', else: 'It wasn’t a good enough show to get away with. Mr Sprake comes all the way down to look. He puts out one hand, and pats the dragon on the cheek, and it goes in like a cushion.' },
             'Mr Sprake looks at his hand. There’s green paint on it. Nobody in the quarry is breathing.',
             '“I write down what I see,” he says. “I’ve always been careful about that. But I can’t leave out a thing I’ve touched.”',
+            { if: 'words & !said', say: 'It’s quiet enough to hear a pencil. One of you can’t bear it, and says their last words anyway: “{words.any}”.' },
             'He finds the page. “Seven years of tax. Two hundred and eighty-seven silver pieces. I shall need a name to put next to it.”',
           ],
           gist: 'Mr Sprake has touched the dragon and it’s only paint and canvas. He has to write down seven years of unpaid tax, two hundred and eighty-seven silver pieces, against somebody’s name.',
@@ -1143,7 +1151,7 @@ const adventure: Adventure = {
         { if: 'letter', say: 'The last one said there was no hurry. This one doesn’t.' },
       ],
       after: 'You lost to a dragon in Little Sorrow, and Ma Drum stayed behind inside it, and wrote to you on a roof slate.',
-      keep: ['goose'],
+      keep: ['goose', 'met'],
     },
     {
       id: 'slain', title: 'The Dragon, Slain', if: 'slew',
@@ -1202,7 +1210,8 @@ const adventure: Adventure = {
         { if: 'theirs', say: 'You’ve got as far as the second milestone when you hear it. Up in the quarry, something very large clears its throat.' },
       ],
       after: 'A tax collector touched the dragon of Little Sorrow, and somebody had to pay for seven years of it.',
-      keep: ['founder', 'goose'],
+      tells: ['founder'],
+      keep: ['goose', 'met', 'ours'],
     },
   ],
 }

@@ -2,7 +2,7 @@
 // field, from an allow-list: a secret, a whisper or a choice has no way onto the TV, and nobody's
 // has a way onto somebody else's phone.
 import type { Engine } from './engine'
-import { ROLE_CARDS, RULE_CARD, TONES } from './rules'
+import { ROLE_CARDS, ruleCard, TONES } from './rules'
 import type { Card, Mark, Player, Prop } from './state'
 import type { Adventure, Face, Role, Way } from './types'
 
@@ -26,7 +26,8 @@ export interface TableView {
   clock?: { name: string; at: number; size: number; label: string }
   telling?: { id: number; lines: { text: string; model: boolean }[]; heard: number; title?: { over: string; title: string; under?: string }; cards?: Card[]; marks?: Mark[]; waiting?: { name: string; text: string } }
   ask?: { kind: 'spot' | 'vote' | 'all' | 'ask'; question?: string; who?: { id: string; name: string; role: Role; way: Way }; thinking?: string; waiting: string[]; whispered: string[] }
-  helping?: { deed: string; dice: number; prop?: string; helper?: string }
+  /** next: dice more or fewer, after what just happened. */
+  helping?: { deed: string; dice: number; next: number; prop?: string; helper?: string }
   rolling?: { kind: 'spot' | 'all'; round: number; landed: boolean; rolls: ThrownDice[]; deed?: string; deciding?: string }
   confessing?: { name: string; question?: string }
   bows?: { ending: string; people: { name: string; role: Role; roleName: string; title: string; line: string; confessed?: 'told' | 'kept' }[] }
@@ -85,7 +86,7 @@ export function tableView(g: Engine): TableView {
     }
   } else if (s.at === 'helping') {
     v.ask = { kind: 'spot', question: b && 'ask' in b ? g.said(b.ask)[0] : undefined, who: whoOf(g.player(s.pid)), waiting: [], whispered: [] }
-    v.helping = { deed: s.deed.say, dice: g.handOf(s), prop: g.player(s.pid)?.props.find(x => x.id === s.prop)?.name, helper: g.player(s.helper ?? s.rope)?.name }
+    v.helping = { deed: s.deed.say, dice: g.handOf(s), next: e.next, prop: g.player(s.pid)?.props.find(x => x.id === s.prop)?.name, helper: g.player(s.helper ?? s.rope)?.name }
   } else if (s.at === 'rolling') {
     v.rolling = {
       kind: s.kind, round: s.round, landed: s.landed, deed: s.deed?.say,
@@ -129,6 +130,8 @@ export interface PhoneView {
     question?: string
     options?: { i: number; say: string; way?: Way; hint?: string; hard?: boolean; dice?: number; extra?: boolean }[]
     own?: boolean
+    /** Dice more or fewer, after what just happened. They're counted already. */
+    next?: number
     thinking?: boolean
     questions?: { as: string; ask: string; hint: string }[]
     chosen?: number
@@ -137,7 +140,7 @@ export interface PhoneView {
   }
   /** The light is on somebody else. */
   lit?: string
-  helping?: { mine: boolean; name: string; deed: string; dice: number; prop?: string; helper?: string; knack: boolean; can: { help: boolean; rope: boolean } }
+  helping?: { mine: boolean; name: string; deed: string; dice: number; next: number; prop?: string; helper?: string; knack: boolean; can: { help: boolean; rope: boolean } }
   rolling?: { mine?: { dice: Face[]; again: boolean; star: boolean; tier?: string }; landed: boolean }
   can: { pass: boolean; hurry: boolean }
   confessing?: { mine: boolean; name: string; asked: boolean; question?: string }
@@ -168,7 +171,7 @@ export function phoneView(g: Engine, pid: string): PhoneView | undefined {
       },
     },
     friends: g.cast.filter(q => q !== p).map(q => seat(g, q)),
-    rules: RULE_CARD,
+    rules: ruleCard(e?.tone ?? 'family'),
     tone: e && TONES[e.tone].name,
     adventure: a?.title,
     goal: e && e.act >= 0 ? a!.acts[e.act]!.goal : undefined,
@@ -177,7 +180,7 @@ export function phoneView(g: Engine, pid: string): PhoneView | undefined {
     can: { pass: false, hurry: false },
   }
   if (!e || !s) return v
-  v.can = { pass: g.canPass() || ((s.at === 'choosing' && s.kind === 'spot' && !s.judging && s.pid === pid) && g.standing.length > 1), hurry: g.canHurry() }
+  v.can = { pass: g.canPass() || ((s.at === 'choosing' && s.kind === 'spot' && !s.judging && s.pid === pid) && g.pool([pid]).some(q => q.here)), hurry: g.canHurry() }
   if (s.at === 'telling') {
     v.last = s.lines.slice(0, s.heard + 1).map(l => l.text).slice(-3).join(' ')
     v.telling = { id: s.id, skipped: s.skips.includes(pid) }
@@ -188,12 +191,12 @@ export function phoneView(g: Engine, pid: string): PhoneView | undefined {
     if (s.kind === 'spot') {
       if (!mine) v.lit = g.player(s.pid)?.name
       v.prompt = mine
-        ? { kind: 'spot', question, options: s.options.map(o => ({ ...o })), own: b?.kind === 'spot' && !!b.own, thinking: !!s.judging, waiting }
+        ? { kind: 'spot', question, options: s.options.map(o => ({ ...o })), own: b?.kind === 'spot' && !!b.own, next: e.next, thinking: !!s.judging, waiting }
         : { kind: 'spot', question, waiting }
     } else if (s.kind === 'vote') {
       v.prompt = { kind: 'vote', question, options: s.options.map(o => ({ i: o.i, say: o.say, hint: o.hint })), chosen: s.votes[pid], waiting }
     } else if (s.kind === 'all') {
-      v.prompt = { kind: 'all', question, options: up && b?.kind === 'all' ? b.jobs.map((j, i) => ({ i, say: g.said(j.say)[0]!, way: j.way, dice: 2 + Number(j.way === card.way) })) : undefined, chosen: s.picks[pid]?.job, waiting }
+      v.prompt = { kind: 'all', question, next: e.next, options: !p.out && b?.kind === 'all' ? b.jobs.map((j, i) => ({ i, say: g.said(j.say)[0]!, way: j.way, dice: g.jobDice(p, j.way) })) : undefined, chosen: s.picks[pid]?.job, waiting }
     } else {
       const asks = (s.to[pid] ?? []).map(k => ({ as: k, ...s.questions[k]! }))
       v.prompt = { kind: 'ask', question: asks[0]?.ask, questions: asks, answered: asks.every(q => s.answers[pid]?.[q.as]), waiting }
@@ -202,8 +205,8 @@ export function phoneView(g: Engine, pid: string): PhoneView | undefined {
     const mine = s.pid === pid
     if (!mine) v.lit = g.player(s.pid)?.name
     v.helping = {
-      mine, name: g.player(s.pid)!.name, deed: s.deed.say, dice: g.handOf(s), prop: s.prop, helper: g.player(s.helper ?? s.rope)?.name, knack: s.knack,
-      can: { help: !mine && !s.helper && !s.rope && !p.out && (p.gone || p.encores > 0), rope: !mine && knackNow },
+      mine, name: g.player(s.pid)!.name, deed: s.deed.say, dice: g.handOf(s), next: e.next, prop: s.prop, helper: g.player(s.helper ?? s.rope)?.name, knack: s.knack,
+      can: { help: !mine && !s.helper && !s.rope && !p.out && (p.gone || p.encores > 0), rope: !mine && p.role === 'stagehand' && knackNow },
     }
   } else if (s.at === 'rolling') {
     const r = s.rolls.find(x => x.pid === pid)
