@@ -74,6 +74,9 @@ spec:
             - name: data
               mountPath: /usr/src/paperless/data
               subPath: data
+            # Where SQLite sorts a large index it makes again.
+            - name: tmp
+              mountPath: /tmp
         # Beside Paperless, started before it and stopped after it: the queue, and what the web server and the workers share.
         - name: valkey
           restartPolicy: Always
@@ -213,6 +216,10 @@ spec:
         - name: db-copy
           image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
           command: [python3, /app/db.py, copy]
+          # Not Ready while it can't make a copy, so a database that breaks in use shows in the pod and not only in this log.
+          readinessProbe:
+            exec:
+              command: [test, "!", -e, /tmp/no-copy]
           securityContext: *locked
           resources: *small
           volumeMounts: *db
@@ -239,6 +246,8 @@ kind: Service
 metadata:
   name: paperless
 spec:
+  # db-copy not being Ready would otherwise take the page away, while Paperless still answers.
+  publishNotReadyAddresses: true
   selector:
     app: paperless
   ports:
