@@ -46,7 +46,8 @@ async function tried(env: Record<string, string>, data: string) {
   const port = free(), mcpPort = free();
   mkdirSync(data, { recursive: true });
   const child = Bun.spawn([process.execPath, "--no-install", join(import.meta.dir, "../src/server.ts")], {
-    env: { PATH: process.env.PATH, HOME: "/tmp", RECALL_DATA: data, RECALL_PORT: String(port), RECALL_MCP_PORT: String(mcpPort), ...env }, stdout: "ignore", stderr: process.env.QUIET ? "ignore" : "inherit",
+    // RECALL_PORT and the like are what a cluster puts in a pod beside a Service called recall.
+    env: { PATH: process.env.PATH, HOME: "/tmp", RECALL_SERVICE_HOST: "10.0.0.1", RECALL_SERVICE_PORT: "80", RECALL_PORT: "tcp://10.0.0.1:80", RECALL_DATA: data, RECALL_LISTEN: String(port), RECALL_LISTEN_MCP: String(mcpPort), ...env }, stdout: "ignore", stderr: process.env.QUIET ? "ignore" : "inherit",
   });
   const url = `http://127.0.0.1:${port}`;
   const ask = async <T = any>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> => {

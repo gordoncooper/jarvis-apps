@@ -28,6 +28,8 @@ spec:
         app: recall
     spec:
       priorityClassName: hosted-app
+      # Else the Service's address comes in as RECALL_PORT and the like. Recall needs none of it.
+      enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000

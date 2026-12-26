@@ -7,8 +7,9 @@ const need = (value: string | undefined) => (!value || /\.invalid(:|$)/.test(val
 
 export const VERSION = "0.1.0";
 export const DATA = process.env.RECALL_DATA || "/data";
-export const PORT = Number(process.env.RECALL_PORT || 8080);
-export const MCP_PORT = Number(process.env.RECALL_MCP_PORT || 8081);
+/** Not RECALL_PORT: Kubernetes puts the address of the Service called recall in that one. */
+export const PORT = Number(process.env.RECALL_LISTEN || 8080);
+export const MCP_PORT = Number(process.env.RECALL_LISTEN_MCP || 8081);
 /** Where the needs are, or "" where the env provides none. */
 export const EMBEDDINGS = need(process.env.RECALL_EMBEDDINGS);
 export const MODEL = need(process.env.RECALL_MODEL);
