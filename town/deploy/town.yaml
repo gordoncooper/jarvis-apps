@@ -1,0 +1,148 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: town
+spec:
+  replicas: 1
+  # One clock and one database: the old town sleeps before the new one wakes.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: town
+  template:
+    metadata:
+      labels:
+        app: town
+    spec:
+      priorityClassName: hosted-app
+      # Long enough to save and close the records.
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Unpacks src/, then bundles the page from it: nothing built is committed.
+        - name: build
+          # oven/bun 1.5.0-slim
+          image: docker.io/oven/bun@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command:
+            - sh
+            - -ec
+            - |
+              cat /bundle/* | tar -x -C /app
+              exec bun /app/build.ts /app/www
+          env:
+            - name: BUN_RUNTIME_TRANSPILER_CACHE_PATH
+              value: "0"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: bundle
+              mountPath: /bundle
+              readOnly: true
+            - name: app
+              mountPath: /app
+            - name: tmp
+              mountPath: /tmp
+      containers:
+        - name: town
+          image: docker.io/oven/bun@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          command: [bun, --smol, /app/server.ts]
+          env:
+            - name: MODEL_URL
+              value: "http://${need_model:=model.invalid}"
+            - name: DATA
+              value: /data/town
+            - name: WWW
+              value: /app/www
+            - name: BUN_RUNTIME_TRANSPILER_CACHE_PATH
+              value: "0"
+          ports:
+            - name: http
+              containerPort: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # A first start lives through two town days before it answers: seconds, even on a slow core.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: app
+          emptyDir:
+            sizeLimit: 32Mi
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: town
+spec:
+  selector:
+    app: town
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

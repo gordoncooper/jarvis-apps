@@ -1,0 +1,16 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: town
+spec:
+  network:
+    # https://town.apps.<dns suffix>: the town, and its paper.
+    web:
+      - service: town
+        port: 80
+    # An OpenAI-compatible model server (provide model llama-cpp:api). The town goes on without one.
+    needs: [model]
+  # The town's records: its state, every paper, and a safe copy each hour.
+  volumes:
+    - name: data
+      backup: true
