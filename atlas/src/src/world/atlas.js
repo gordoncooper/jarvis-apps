@@ -589,8 +589,8 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (!id || !net || !built) { clearTrace(); return null; }
     const tr = net.tracePath(id);
     if (!tr) return null;
-    // Include inferred/real switches connecting any traced node when router ingress is in the trace
-    if (hasLab) {
+    // a path that comes in from the LAN comes in by the switches
+    if (hasLab && tr.ids.has('lab:router')) {
       for (const nodeId of [...tr.ids]) {
         if (!nodeId.startsWith('node:')) continue;
         const path = wanPath(nodeId);
