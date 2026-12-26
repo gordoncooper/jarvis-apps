@@ -1,0 +1,5 @@
+{
+  "name": "Jarvis", "short_name": "Jarvis", "start_url": "./", "display": "fullscreen", "display_override": ["fullscreen", "standalone"],
+  "background_color": "#141d1a", "theme_color": "#141d1a",
+  "icons": [{ "src": "icon.svg", "type": "image/svg+xml", "sizes": "any" }, { "src": "icon.png", "type": "image/png", "sizes": "512x512" }]
+}
