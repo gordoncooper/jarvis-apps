@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { analyze } from '../src/data/analyze.js';
 import { incidents } from '../src/data/incidents.js';
+import { WHOLE } from './whole.mjs';
 import { createNet, START_LAYERS } from '../src/world/net.js';
 
 const AT = '2026-01-10T12:00:00Z', ago = (min) => new Date(Date.parse(AT) - min * 6e4).toISOString().replace('.000', '');
@@ -107,7 +108,7 @@ test('what a pod pulls: its init containers\' images too, each once', () => {
 
 test('a webhook configuration with many webhooks names each Service once', () => {
   const to = (name) => ({ name: name + Math.random(), clientConfig: { service: { namespace: 'shop', name } } });
-  const A = read([{ kind: 'ValidatingWebhookConfiguration', metadata: { name: 'h' }, webhooks: [to('a'), to('a'), to('b'), to('a')] }]);
+  const A = read([...WHOLE, { kind: 'ValidatingWebhookConfiguration', metadata: { name: 'h' }, webhooks: [to('a'), to('a'), to('b'), to('a')] }]);
   assert.deepEqual(A.hooks[0].targets.map((t) => t.svc), ['a', 'b']);
   assert.equal(A.issues.length, 2);
 });

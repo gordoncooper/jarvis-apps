@@ -6,7 +6,7 @@ export { elevations, layers } from '../shared.js';
 
 const icon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const SIGN = icon('<path d="M12 4.5 3.5 19h17zM12 10.5v4M12 16.8v.1"/>'), CHECK = icon('<path d="m5.5 12.5 4 4 9-9"/>'), GO = icon('<path d="m9.5 6 6 6-6 6"/>');
-export const status = (x) => `${x.n === '' ? CHECK : SIGN}<span>${esc(`${x.n} ${x.t}`.trim())}</span><small>${esc(x.more)}</small>${GO}`;
+export const status = (x) => `${x.n === '' && !x.old ? CHECK : SIGN}<span>${esc(`${x.n} ${x.t}`.trim())}</span><small>${esc(x.more)}</small>${GO}`;
 export const kpis = (b) => b.items.map((k) => `<button type="button" class="${k.s}" data-kpi="${k.go}" title="${esc(k.title)}"><span>${esc(k.t)}</span><b>${esc(k.v)}</b><small>${esc(k.u)}${k.w ? ` <i>${esc(k.w)}</i>` : ''}</small></button>`).join('');
 
 const PLACED = new Set(['where', 'about', 'replay']);

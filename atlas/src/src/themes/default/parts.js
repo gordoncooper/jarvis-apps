@@ -84,4 +84,4 @@ export const ports = (b) => `<table class="pt"><thead><tr><th>Port</th><th>To</t
 export const gpus = (b) => b.items.map((g) => (g.by
   ? row({ id: g.by.id, t: g.t, sub: `${g.sub} · claimed by ${g.by.t}`, m: 'IN USE', sev: 'ok' })
   : `<div class="li">${esc(g.t)}${g.sub ? ` <small>${esc(g.sub)}</small>` : ''} · <em>Free</em></div>`)).join('');
-export const trace = (b) => `<ol class="trace-chain">${b.items.map((h) => `<li><button type="button" class="hop ${esc(h.kind)}" data-go="${esc(h.id)}" aria-current="${h.on}"><b>${esc(h.t)}</b><small>${esc(h.sub)}</small></button></li>`).join('')}</ol>`;
+export const trace = (b) => `<ol class="trace-chain">${b.items.map((h) => `<li class="${h.with ? 'with' : ''}"><button type="button" class="hop ${esc(h.kind)}" data-go="${esc(h.id)}" aria-current="${h.on}"><b>${esc(h.t)}</b><small>${esc(h.sub)}</small></button></li>`).join('')}</ol>`;

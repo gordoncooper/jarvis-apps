@@ -2,6 +2,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { itemsOf, DUMP_COMMAND, createStatsAdapter } from '../src/data/source.js';
 import { analyze, isPrivate } from '../src/data/analyze.js';
 import { sampleCluster } from '../src/data/sample-cluster.js';
@@ -16,6 +19,14 @@ test('itemsOf reads a List, an array, and documents back to back', () => {
   assert.equal(itemsOf(JSON.stringify([pod, node])).length, 2);
   assert.equal(itemsOf(JSON.stringify(pod) + '\n' + JSON.stringify({ kind: 'List', items: [node] })).length, 2);
   assert.throws(() => itemsOf('not json'), /no Kubernetes objects/);
+});
+
+test('the dump command works on a cluster that lacks some of the kinds', () => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'dump-')), plain = 'nodes pods deployments persistentvolumes persistentvolumeclaims cronjobs';
+  /* as kubectl does: a kind the cluster doesn't have fails the whole call */
+  fs.writeFileSync(join(dir, 'kubectl'), `#!/bin/bash\ncase " ${plain} " in *" $2 "*) echo "{\\"kind\\":\\"List\\",\\"items\\":[{\\"kind\\":\\"$2\\",\\"metadata\\":{\\"name\\":\\"x\\"}}]}";; *) echo "error: the server doesn't have a resource type" >&2; exit 1;; esac\n`, { mode: 0o755 });
+  execFileSync('bash', ['-c', DUMP_COMMAND], { cwd: dir, env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+  assert.deepEqual(itemsOf(fs.readFileSync(join(dir, 'cluster.json'), 'utf8')).map((o) => o.kind).sort(), plain.split(' ').sort());
 });
 
 test('the dump command never reads Secrets', () => {
@@ -371,4 +382,10 @@ test('a replay shows the traffic that was read, in and out', () => {
   store.setMetrics(adapter.pushMany([at(1000, 0, 0), at(1015, 0, 1_875_000), at(1030, 0, 1_875_000)], ctx));
   store.setPlay(store.metrics.t - 15);
   const x = store.at(store.lab.byNode.n1.key); assert.deepEqual([x.rx.toFixed(3), x.tx.toFixed(3)], ['0.000', '0.001']);
+});
+
+test('asked again before the kubelet looked again: the last reading stands, and the next covers the whole gap', () => {
+  const at = (t, sec, cpu, rx) => ({ t, intervalSeconds: 15, nodes: { n: { ready: true, cores: 1, memBytes: 1e9, memWorkingSetBytes: 5e8, cpuTime: new Date(sec * 1e3).toISOString(), cpuNanoSeconds: cpu * 1e9, interfaces: [{ name: 'eth0', rxBytes: rx * 125, txBytes: 0 }] } }, pods: { 'a/p': { cpuTime: new Date(sec * 1e3).toISOString(), cpuNanoSeconds: cpu * 1e9, memWorkingSetBytes: 1048576, rxBytes: rx * 125, txBytes: 0 } } });
+  const a = createStatsAdapter(), seen = [at(100, 100, 0, 0), at(115, 110, 1, 100), at(130, 110, 1, 150), at(145, 130, 5, 500)].map((x) => { const m = a.push(x); return [m.pods['a/p'].cpu_m, m.pods['a/p'].rx_kbps, m.dev.n.cpu, Math.round(m.dev.n.rx * 1e6)]; });
+  assert.deepEqual(seen.slice(1), [[100, 10, 10, 10], [100, 10, 10, 10], [200, 20, 20, 20]]);
 });
