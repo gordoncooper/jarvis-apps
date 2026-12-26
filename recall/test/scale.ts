@@ -1,15 +1,19 @@
-// What 100,000 pieces cost: bun scale.ts <folder of .tar.gz> [pieces]
+// What 100,000 pieces cost: bun scale.ts <folder for the archives> [pieces]
+// The archives are fetched into it the first time (archives.ts). Any other .tar.gz there counts too.
 // Each archive is added as a repository, as GitHub would give it. Someone searches the whole time, as they type; then the
 // meaning is filled in by a stand-in with 1,024 numbers a piece, and they search on. Prints times and memory.
 // RECALL_URL points it at a server that already runs, told to use the addresses this prints first (WAIT=1).
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { archives } from "./archives.ts";
 import { embeddings } from "./stand-ins.ts";
 import { start } from "./stage.ts";
 
 const [folder, want = "100000"] = process.argv.slice(2);
-const archives = readdirSync(folder).filter((f) => f.endsWith(".tar.gz")).sort((a, b) => statSync(join(folder, a)).size - statSync(join(folder, b)).size);
+if (!folder) throw new Error("scale.ts <folder for the archives> [pieces]");
+await archives(folder);
+const found = readdirSync(folder).filter((f) => f.endsWith(".tar.gz")).sort((a, b) => statSync(join(folder, a)).size - statSync(join(folder, b)).size);
 const github = Bun.serve({ port: Number(process.env.GITHUB_PORT || 0), hostname: "127.0.0.1", idleTimeout: 200, fetch: (req) => new Response(Bun.file(join(folder, new URL(req.url).pathname.split("/")[2] + ".tar.gz"))) });
 const meaning = embeddings({ dims: 1024 });
 meaning.up = false;
@@ -36,7 +40,7 @@ const said = (name: string, r: { words: number[]; all: number[] }) => console.lo
 const memory = () => (recall.child ? Math.round(Number(/VmRSS:\s+(\d+)/.exec(readFileSync(`/proc/${recall.child.pid}/status`, "utf8"))![1]) / 1024) : 0);
 
 let from = performance.now(), state: any;
-for (const f of archives) {
+for (const f of found) {
   await recall.ask("/api/add", { address: `https://github.com/example/${f.slice(0, -7)}` });
   const busy = { words: [] as number[], all: [] as number[] };
   for (;;) {
