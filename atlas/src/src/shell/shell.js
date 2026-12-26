@@ -728,7 +728,7 @@ store.on('data', async (d = {}) => {
   try { await W.build({ preserve: !!d.preserve }); } finally { stageEl.dataset.loading = ''; }
 });
 store.on('world', ({ what, preserve }) => {
-  if (what === 'built') { showOffline(); syncMetricMode(); renderAlti(); renderLeft(); renderRight(); tl.draw(); updateTop(); layoutInsets(!preserve); if (!preserve) { W.reset(true); resetHistory(); } setHash(); }
+  if (what === 'built') { showOffline(); syncMetricMode(); renderAlti(); if (preserve) placeControls(morph); else renderLeft(); renderRight(preserve); tl.draw(); updateTop(); layoutInsets(!preserve); if (!preserve) { W.reset(true); resetHistory(); } setHash(); }
   if (what === 'alt') { renderAlti(); renderLeft(); renderRight(); setHash(); navUI(); commit(); }
   if (what === 'lens') { if (W.st.alt === 2) renderLeft(); renderRight(); setHash(); navUI(); commit(); }
   if (what === 'trace') { if (W.trace && whatIf) { whatIf = false; showOffline(); } renderRight(); navUI(); }
