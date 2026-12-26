@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; width: 900px; height: 600px; overflow: hidden; position: relative; background: linear-gradient(60deg, #8a6f55, #a0836a); font-family: 'Liberation Sans', Arial, sans-serif; }
+  .paper { position: absolute; left: 34px; top: 26px; width: 832px; height: 640px; background: linear-gradient(100deg, #f4f3ee, #fffefb 30%, #f1efe8); transform: rotate(-1.1deg); box-shadow: 3px 8px 18px #0007; }
+  .fold { position: absolute; left: 0; right: 0; top: 74px; height: 10px; background: linear-gradient(#0000, #0000001a 45%, #fff 55%, #0000); }
+  text { font-size: 17px; fill: #2c3338; }
+</style>
+<body><div class="paper"><svg id="s" width="832" height="560"></svg><div class="fold"></div></div>
+<script>
+  const use = { Jan: 7.4, Feb: 12.3, Mar: 8.1, Apr: 8.9, May: 11.2, Jun: 13.7, Jul: 17.3, Aug: 15.6, Sep: 11.1, Oct: 8.6, Nov: 7.2, Dec: 9.0 };
+  const y = (v) => 490 - v * 18.5;
+  let o = '<text x="28" y="40" style="font-size:24px;font-weight:bold">Your water use in 2027</text><text x="28" y="104">Cubic metres</text>';
+  for (let v = 0; v <= 20; v += 5) o += `<line x1="66" x2="800" y1="${y(v)}" y2="${y(v)}" stroke="${v ? '#b9bfc2' : '#2c3338'}" stroke-width="${v ? 1.5 : 2}"/><text x="56" y="${y(v) + 6}" text-anchor="end">${v}</text>`;
+  Object.entries(use).forEach(([m, v], i) => {
+    const x = 78 + i * 60;
+    o += `<rect x="${x}" y="${y(v)}" width="40" height="${v * 18.5}" fill="#3a7ca5"/><text x="${x + 20}" y="514" text-anchor="middle">${m}</text>`;
+  });
+  document.getElementById('s').innerHTML = o;
+</script>
+</body>
