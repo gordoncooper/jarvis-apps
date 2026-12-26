@@ -1,6 +1,6 @@
 # Making more of it
 
-What the arcade should look like, what a shipped game has to be, and what makes the files that are made.
+What the arcade should look like, what a shipped game has to be, and what makes the files that are made. Paths and commands are from `arcade/src/`.
 
 ## The look: a cabinet workshop
 
@@ -30,8 +30,8 @@ It has two jobs: people play it twice, and the model learns from its code.
 | File | Made by |
 | --- | --- |
 | `src/games/<id>.jpg` and `.json`, the recordings on the cabinets | `node tools/try.mjs src/games/<id>.js --pilot tools/pilots/<id>.js --reel src/games/<id>` |
-| `src/web/icon.png`, `picture.webp` | `node tools/pictures.mjs` |
+| `src/web/icon.png`, `../picture.webp` | `node tools/pictures.mjs` |
 | `src/vendor/`, `src/web/fonts/` | `tools/vendor.sh` |
-| `deploy/bundle/`, `deploy/kustomization.yaml` | `python3 ci/pack arcade`, from the repository's root |
+| `../deploy/bundle/`, `../deploy/kustomization.yaml` | `python3 ci/pack arcade`, from the repository's root |
 
 The sprites in `src/kit/sprites.js` are drawn by hand, as paths in a box of 100 by 100, back to front, in the palette's colours.

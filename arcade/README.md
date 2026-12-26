@@ -28,11 +28,11 @@ It asks for no internet and has no login. Anyone who can open the page can make 
 4. **It's checked and tried.** The server reads the code without running it, finds slips such as a word that means nothing or a game that can't end, and puts a guard in every loop. Then a browser with the arcade open plays it hidden, minutes of play in a few seconds, with random input. The maker's own device is asked first; if it's gone, any other will do.
 5. **What fails goes back to the model,** with the line and the reason, up to three times. After that the page says what went wrong. An order the model server drops four times in a row is given up, since its words may be what brings the server down, and so is one that isn't done after twelve hours of asking.
 
-What the model is told is `src/kit/kit.md`, one or two of the shipped games, and the rules in `src/server/prompt.ts`. The model has to hold about 8,000 tokens at once for each request. With 16,000 it's shown one finished game as well, and with 20,000 two, which makes better ones.
+What the model is told is `src/src/kit/kit.md`, one or two of the shipped games, and the rules in `src/src/server/prompt.ts`. The model has to hold about 8,000 tokens at once for each request. With 16,000 it's shown one finished game as well, and with 20,000 two, which makes better ones.
 
 ## Why a game can't do harm
 
-No game's code runs on the cluster: the server only reads it. In the browser there are two walls, and `test/walls.ts` tries each by itself.
+No game's code runs on the cluster: the server only reads it. In the browser there are two walls, and `src/test/walls.ts` tries each by itself.
 
 - **The frame.** A game's page is served with an origin of its own and a policy that allows no request, image, form, frame, worker or window, and one script, named by its hash. The arcade's page may frame nothing but games, so a game that sends itself elsewhere is stopped before a byte leaves.
 - **The lock.** No policy covers everything: WebRTC sends packets whatever it says, in Chrome at least. So before the game's first line runs, the kit removes the browser from under it. What's left is the JavaScript language and the kit.
@@ -55,25 +55,25 @@ One SQLite file on the volume `data`, with a safe copy beside it each hour, keep
 
 ## Developing
 
-`src/` ships as it is, and Bun runs `server.ts` as it is.
+`src/src/` ships as it is, and Bun runs `server.ts` as it is.
 
-- `src/kit/`: what a game stands on. `kit.md` is what the model reads, `lock.js` the inner wall.
-- `src/games/`: the six, each with its recording. They're also the examples the model is shown, so keep them plain.
-- `src/server/`: the check, the prompts, the builds, the records.
-- `src/web/`: the page. `frame.js` is its side of the wall.
-- `tools/`: what made the recordings, the pictures and the files that aren't ours.
+- `src/src/kit/`: what a game stands on. `kit.md` is what the model reads, `lock.js` the inner wall.
+- `src/src/games/`: the six, each with its recording. They're also the examples the model is shown, so keep them plain.
+- `src/src/server/`: the check, the prompts, the builds, the records.
+- `src/src/web/`: the page. `frame.js` is its side of the wall.
+- `src/tools/`: what made the recordings, the pictures and the files that aren't ours.
 
 ```bash
-bun test ./arcade/test/                                    # the kit, the check, the builds, the records, the server
-node arcade/test/browser.mjs /tmp/shots                    # making, playing, changing and scoring, as two people; needs Playwright
-arcade/tools/walls.sh chrome firefox webkit                # 93 ways out of a game's frame, in each browser
-node arcade/tools/try.mjs arcade/src/games/night-post.js   # one game: the check, then the robot; --shots <dir> for pictures
-node arcade/tools/rig.mjs 9000                             # plays a game step by step, with time standing still in between
-bun arcade/tools/ask.ts game "a goat on the moon"          # what the model is asked, word for word
-bun arcade/test/standin.ts 9090 &                          # a stand-in for the model
-MODEL_URL=http://localhost:9090 DATA_DIR=/tmp/arcade bun arcade/src/server.ts
+bun test ./arcade/src/test/                                        # the kit, the check, the builds, the records, the server
+node arcade/src/test/browser.mjs /tmp/shots                        # making, playing, changing and scoring, as two people; needs Playwright
+arcade/src/tools/walls.sh chrome firefox webkit                    # 93 ways out of a game's frame, in each browser
+node arcade/src/tools/try.mjs arcade/src/src/games/night-post.js   # one game: the check, then the robot; --shots <dir> for pictures
+node arcade/src/tools/rig.mjs 9000                                 # plays a game step by step, with time standing still in between
+bun arcade/src/tools/ask.ts game "a goat on the moon"              # what the model is asked, word for word
+bun arcade/src/test/standin.ts 9090 &                              # a stand-in for the model
+MODEL_URL=http://localhost:9090 DATA_DIR=/tmp/arcade bun arcade/src/src/server.ts
 ```
 
-Then `python3 ci/pack arcade`, and commit what it writes. `tools/README.md` has the look, the bar for a shipped game, and what makes the files that are made.
+Then `python3 ci/pack arcade`, and commit what it writes. `src/tools/README.md` has the look, the bar for a shipped game, and what makes the files that are made.
 
 Acorn, which reads the games, is MIT. Chicle, Jost and Shrikhand are under the SIL Open Font License. Their texts are beside them.

@@ -1,6 +1,6 @@
 // Makes the two pictures that are drawn from something else here:
 //   src/web/icon.png   src/icon.svg at 180 pixels, for an iPhone's home screen
-//   picture.webp       the shelf with its sample games, for the README
+//   ../picture.webp    the shelf with its sample games, for the README
 //   node tools/pictures.mjs        needs Playwright, and Bun on the path (or BUN=<bun>)
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,7 +48,7 @@ try {
       return c.toDataURL('image/webp', 0.86).split(',')[1];
     }, shot),
   );
-  writeFileSync(path.join(app, 'picture.webp'), Buffer.from(webp, 'base64'));
+  writeFileSync(path.join(app, '../picture.webp'), Buffer.from(webp, 'base64'));
 } finally {
   await browser.close();
   server.kill();
