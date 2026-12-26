@@ -83,6 +83,9 @@ test('a screen that goes without a goodbye is gone, however much is sent to it',
   const dir = mkdtempSync(join(tmpdir(), 'game-night-silent-')), port = free(), at = `http://localhost:${port}`
   // A phone that says nothing for two seconds has gone, and a TV that says nothing for one.
   const other = run('fast.ts', { PORT: String(port), DATA_DIR: dir, MODEL: '', VOICE: '', STUDIO: '', SILENT: '2000', SPEED: '4' })
+  try { await silence(at) } finally { other.kill(); await other.exited; rmSync(dir, { recursive: true, force: true }) }
+}, 60_000)
+async function silence(at: string) {
   await up(`${at}/healthz`)
   const table = tv = screen(() => ({ t: 'table' })).open(at)
   await until('a table', () => !!table.v)
@@ -115,9 +118,7 @@ test('a screen that goes without a goodbye is gone, however much is sent to it',
   await until('the same table on the wall again', () => !!again.v)
   if (again.v.telling?.id === id) expect(again.v.telling.heard).toBeLessThanOrEqual(heard + 1)
   for (const l of [phones[0]!, again]) l.drop()
-  other.kill(); await other.exited
-  rmSync(dir, { recursive: true, force: true })
-}, 60_000)
+}
 
 test('an old browser may open a socket too', async () => {
   // Before Chrome 71, 'self' didn't mean this page's own WebSocket, and the game never started.
