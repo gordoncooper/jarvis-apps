@@ -1,0 +1,24 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: switchboard
+spec:
+  network:
+    # https://switchboard.apps.<dns suffix>: who is on the line, and who waits.
+    web:
+      - service: switchboard
+        port: 80
+    # The same model under two names. The env puts an app in a lane by the one it provides:
+    # provide model switchboard:chat, or provide model switchboard:background.
+    ports:
+      - name: chat
+        service: switchboard
+        port: 8081
+        protocol: TCP
+      - name: background
+        service: switchboard
+        port: 8082
+        protocol: TCP
+    # The model server behind the queue (provide model llama-cpp:api).
+    needs: [model]
+  volumes: []
