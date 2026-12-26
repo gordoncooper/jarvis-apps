@@ -1,7 +1,7 @@
 /**
  * The main flow in a headless Chromium, on the sample, and what a real cluster and GitHub can do to the page, under the
  * headers deploy/library.yaml sends:
- *   node library/test/browser.mjs [<folder for screenshots>]
+ *   node library/src/test/browser.mjs [<folder for screenshots>]
  * It needs Playwright, so CI doesn't run it.
  */
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import * as sample from '../src/sample.js';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const shots = process.argv[2];
 const types = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.mjs': 'application/javascript', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
-const policy = /Content-Security-Policy "([^"]+)"/.exec(await readFile(new URL('../deploy/library.yaml', import.meta.url), 'utf8'))[1];
+const policy = /Content-Security-Policy "([^"]+)"/.exec(await readFile(new URL('../../deploy/library.yaml', import.meta.url), 'utf8'))[1];
 // What stands behind /api/cluster: nothing, unless a visit says otherwise.
 let answer = null;
 const server = createServer(async (request, response) => {
