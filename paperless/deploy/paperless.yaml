@@ -1,0 +1,256 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: work
+  annotations:
+    backup: none
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: paperless
+spec:
+  replicas: 1
+  # One writer for the database and the documents: the old pod stops before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: paperless
+  template:
+    metadata:
+      labels:
+        app: paperless
+    spec:
+      priorityClassName: hosted-app
+      # A Service named paperless would set PAPERLESS_PORT to its address, and Paperless takes that for the port it listens on.
+      enableServiceLinks: false
+      # A stop waits for the document being read, since one cut off there is lost from the queue. Within the five minutes
+      # core gives a node to empty.
+      terminationGracePeriodSeconds: 280
+      securityContext:
+        # The image's own user.
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: db-check
+          image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
+          command: [python3, /app/db.py, check]
+          securityContext: &locked
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources: &small
+            requests:
+              cpu: 10m
+              memory: 128Mi
+            limits:
+              cpu: 150m
+              memory: 128Mi
+          volumeMounts: &db
+            - name: app
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /usr/src/paperless/data
+              subPath: data
+            # Where SQLite sorts a large index it makes again.
+            - name: tmp
+              mountPath: /tmp
+        # Beside Paperless, started before it and stopped after it: the queue, and what the web server and the workers share.
+        - name: valkey
+          restartPolicy: Always
+          image: ghcr.io/valkey-io/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
+          args:
+            - valkey-server
+            # It has no password, so only this pod may reach it.
+            - --bind
+            - 127.0.0.1
+            # Saved each minute and when it stops, so an upload waiting to be read outlives a restart. A save replaces the
+            # last one whole; Valkey's append-only file can be left broken by a power cut, and then it won't start.
+            - --save
+            - "60 1"
+          startupProbe:
+            exec:
+              command: [valkey-cli, ping]
+            periodSeconds: 1
+            failureThreshold: 60
+          securityContext: *locked
+          resources: *small
+          volumeMounts:
+            - name: work
+              mountPath: /data
+              subPath: valkey
+      containers:
+        - name: paperless
+          image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
+          envFrom:
+            # The secret key and the first login, sealed by the env (README.md), and any other setting it wants to add.
+            - secretRef:
+                name: paperless-credentials
+          env:
+            # The image starts through s6, which needs telling that the root filesystem is read-only, and that
+            # Kubernetes makes /run writable for everyone.
+            - name: S6_READ_ONLY_ROOT
+              value: "1"
+            - name: S6_YES_I_WANT_A_WORLD_WRITABLE_RUN_BECAUSE_KUBERNETES
+              value: "1"
+            # The default, "::", can't start on a node whose kernel has IPv6 off.
+            - name: PAPERLESS_BIND_ADDR
+              value: 0.0.0.0
+            # The web entry: https at the Gateway, plain HTTP to here.
+            - name: PAPERLESS_URL
+              value: https://${app_host}
+            - name: PAPERLESS_PROXY_SSL_HEADER
+              value: '["HTTP_X_FORWARDED_PROTO", "https"]'
+            - name: PAPERLESS_COOKIE_SECURE
+              value: "true"
+            # Two at a time, a core each: with one, a slow answer from a model would hold up every upload behind it.
+            - name: PAPERLESS_TASK_WORKERS
+              value: "2"
+            - name: PAPERLESS_THREADS_PER_WORKER
+              value: "1"
+            # Documents come in through the page and the API. With no scan folder to watch, its watcher stays off.
+            - name: PAPERLESS_CONSUMER_DISABLE
+              value: "true"
+            # AI is on where the env provides a model, and searches by meaning where it provides embeddings. The image reads a
+            # setting from the file its _FILE names, if there is one: model-missing says "false", and the empty
+            # embeddings-missing unsets its setting.
+            - name: PAPERLESS_AI_ENABLED
+              value: "true"
+            - name: PAPERLESS_AI_ENABLED_FILE
+              value: /app/model-${need_model:=missing}
+            - name: PAPERLESS_AI_LLM_EMBEDDING_BACKEND
+              value: openai-like
+            - name: PAPERLESS_AI_LLM_EMBEDDING_BACKEND_FILE
+              value: /app/embeddings-${need_embeddings:=missing}
+            - name: PAPERLESS_AI_LLM_BACKEND
+              value: openai-like
+            - name: PAPERLESS_AI_LLM_ENDPOINT
+              value: http://${need_model:=model.invalid}/v1
+            # A model server answers others first, so a suggestion may wait its turn: ten minutes, not two.
+            - name: PAPERLESS_AI_LLM_REQUEST_TIMEOUT
+              value: "600"
+            - name: PAPERLESS_AI_LLM_EMBEDDING_ENDPOINT
+              value: http://${need_embeddings:=embeddings.invalid}/v1
+            # What a shared server calls its embedding model, whichever that is.
+            - name: PAPERLESS_AI_LLM_EMBEDDING_MODEL
+              value: embeddings
+          ports:
+            - name: http
+              containerPort: 8000
+          securityContext: *locked
+          # A first start sets up the database in about a minute; an upgrade may rebuild the search index over every document.
+          startupProbe:
+            httpGet: &login
+              path: /accounts/login/
+              port: http
+              # Paperless answers to PAPERLESS_URL's name and to localhost, not to the pod's address.
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 360
+          readinessProbe:
+            httpGet: *login
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: *login
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 200m
+              memory: 3Gi
+            limits:
+              cpu: "2"
+              memory: 3Gi
+          volumeMounts:
+            - name: data
+              mountPath: /usr/src/paperless/data
+              subPath: data
+            - name: data
+              mountPath: /usr/src/paperless/media
+              subPath: media
+            # Where an upload waits to be read. On a volume, so it outlives a restart with the queue.
+            - name: work
+              mountPath: /tmp/paperless
+              subPath: uploads
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /run
+            - name: app
+              mountPath: /app
+              readOnly: true
+            # Unused, but Paperless won't start unless it can write to them.
+            - name: tmp
+              mountPath: /usr/src/paperless/consume
+              subPath: consume
+            - name: tmp
+              mountPath: /usr/src/paperless/export
+              subPath: export
+        - name: db-copy
+          image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3@sha256:51992fd0d2b070a52c55b389025ee13d80991f05828f3c07b360e15d6a58b517
+          command: [python3, /app/db.py, copy]
+          # Not Ready while it can't make a copy, so a database that breaks in use shows in the pod and not only in this log.
+          readinessProbe:
+            exec:
+              command: [test, "!", -e, /tmp/no-copy]
+          securityContext: *locked
+          resources: *small
+          volumeMounts: *db
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
+        - name: work
+          persistentVolumeClaim:
+            claimName: work
+        - name: app
+          configMap:
+            name: paperless
+        - name: tmp
+          emptyDir: {}
+        # In memory: the image writes every setting here at start, the Secret's included.
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: paperless
+spec:
+  # db-copy not being Ready would otherwise take the page away, while Paperless still answers.
+  publishNotReadyAddresses: true
+  selector:
+    app: paperless
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
