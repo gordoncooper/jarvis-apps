@@ -30,11 +30,15 @@ apps:
       - provide model llama-cpp:api
 ```
 
+Where Switchboard runs, grant `provide model switchboard:background` instead: nobody waits for the town, so it can wait for them.
+
 It works without the grant: everyone then speaks in lines written for them, and the editor writes the paper from templates. It asks for no internet and needs no login, so anyone on the LAN can look, talk and drop things in.
 
 ## The town is code; the model only thinks
 
-Clock, weather, hunger, work, money, walking and gossip are a simulation. The model is asked at moments that matter: what two people say, what someone does about a hurt, a diary, the paper. It's given facts and a short list of things that can come of it, as a JSON schema, and its answer is checked against what the town knows. An answer that's late or broken, or a story with a name or number its facts don't have, is dropped, and the town uses its own. What people say to each other is theirs: only what the simulation carried out is recorded, and only that is printed.
+Clock, weather, hunger, work, money, walking and gossip are a simulation. The model is asked at moments that matter: what two people say, what someone does about a hurt, a diary, the paper. It's given facts and a short list of things that can come of it, as a JSON schema, and its answer is checked against what the town knows. An answer that's late or broken is dropped, and the town uses its own. What people say to each other is theirs: only what the simulation carried out is recorded, and only that is printed.
+
+A story the model writes rests on facts it names. It's dropped if it has a person, place, weekday or number those facts don't, a quotation, or a grave word (died, stolen, burned, married) they don't use. The editor's last line may name none of these. That catches invention, not meaning: a story could still put its facts together wrongly, which is what **How we know** is for.
 
 | | |
 | --- | --- |
@@ -47,13 +51,13 @@ Clock, weather, hunger, work, money, walking and gossip are a simulation. The mo
 
 ## What it keeps
 
-One SQLite file on the volume `data`, with a safe copy beside it each hour, keeping three. If a restored file turns out damaged, the town starts from the newest sound copy. Papers, a line of history a day and the facts that mattered are kept for good; talk goes after 10 days, trifles after 40, diaries after 60. A simulated year of 360 days comes to about 5 MB.
+One SQLite file on the volume `data`, with a safe copy beside it each hour in `copies/`, keeping three. If the file is missing, empty or damaged at a start, the town goes on from the newest whole copy, and says so in its log. A new town starts only where there's neither: to begin again, empty the volume, copies too. Papers, a line of history a day and the facts that mattered are kept for good; talk goes after 10 days, trifles after 40, diaries after 60. A simulated year of 360 days comes to about 5 MB.
 
 ## Developing
 
 `src/` ships as it is. The pod's init container unpacks it and has the same Bun bundle the page, so no built file is committed. three.js is npm's own file, unchanged, in `src/web/vendor/`.
 
-- `src/town/`: the simulation, with no server or browser in it. `town.ts` is a minute; `days.ts` what each person does next; `talks.ts` who stops for whom and what comes of it; `turns.ts` weather, mishaps, secrets, festivals; `think.ts` what the model is asked and how it's checked; `press.ts` the paper and diaries; `cast.ts`, `voices/`, `incidents.ts`, `reveals.ts` and `pressroom.ts` the writing.
+- `src/town/`: the simulation, with no server or browser in it. `town.ts` is a minute; `days.ts` what each person does next; `talks.ts` who stops for whom and what comes of it; `turns.ts` weather, mishaps, secrets, festivals; `think.ts` what the model is asked and how it's checked; `claims.ts` what a sentence claims; `press.ts` the paper and diaries; `cast.ts`, `voices/`, `incidents.ts`, `reveals.ts` and `pressroom.ts` the writing.
 - `src/server/` and `server.ts`: records, the model, and the page's live line.
 - `src/web/`: the page. `scene/contract.ts` is what the 3D town must do; `scene/print/` does it.
 

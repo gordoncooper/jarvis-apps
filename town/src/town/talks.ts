@@ -4,7 +4,7 @@
 import { DAY, minuteOf, weekday } from "./clock.ts";
 import { isErrand, line } from "./days.ts";
 import { MINE, fill } from "./facts.ts";
-import { own } from "./press.ts";
+import { PRIVATE, asMine, own } from "./press.ts";
 import { PLACE, buildingAt, shore, type PlaceId } from "./map.ts";
 import type { Fact, Line, Plan, Talk } from "./state.ts";
 import { wantChoice, wantTalk } from "./think.ts";
@@ -121,7 +121,7 @@ export const GIFTS: Record<string, string[]> = {
   zdenka: ["a book worth reading", "a pot of tea"], ratna: ["a shell", "a lantern glass"], ousmane: ["a good button", "a scarf"], joaquim: ["a clean copy of the notice", "a jar of plums"],
 };
 
-/** Whether telling b this would be telling them about themselves. */
+/** Whether telling b this would be telling them about themselves, or about what was done to them. */
 const personal = (fact: Fact, b: string): boolean => fact.who.includes(b) || (fact.hurts?.includes(b) ?? false);
 
 export const worth = (town: Town, fact: Fact): number => fact.weight * Math.max(0.12, 1 - (town.t - fact.t) / (DAY * 9));
@@ -156,8 +156,8 @@ function matters(town: Town, a: string, b: string): Matter[] {
   else if (p.temper.fire > 55 && town.live(a).mood < -15 && tie.warm < 55) out.push({ kind: "quarrel", a, b, about: rng.pick(QUIBBLES), score: rng.chance(p.temper.fire / 900) ? 55 : 0 });
   for (const key in town.s.knows[a]!) {
     const fact = town.s.facts[key];
-    if (!fact || town.s.knows[b]![key] || fact.kind === "decided" || !fact.secret || fact.past) continue;
-    if (personal(fact, b)) {
+    if (!fact || town.s.knows[b]![key] || fact.kind === "decided" || !fact.secret || fact.past || fact.who.includes(b)) continue;
+    if (fact.hurts?.includes(b)) {
       if (tie.warm > 25 && fact.who[0] !== a) out.push({ kind: "truth", a, b, fact: fact.id, score: rng.chance(p.temper.nerve / 1500 + p.temper.warmth / 2500) ? 70 : 0 });
     } else if (tie.warm > 45) out.push({ kind: "secret", a, b, fact: fact.id, score: rng.chance(p.temper.talk / 700) ? 58 : 0 });
   }
@@ -209,7 +209,10 @@ function begin(town: Town, x: string, y: string, plan: Plan | undefined): void {
     town.drop(a, plan);
     matter = { kind: FROM_ERRAND[plan.do] ?? "small", a, b: a === x ? y : x, score: 90, ...(plan.fact !== undefined ? { fact: plan.fact } : {}), ...(plan.thing ? { thing: plan.thing } : {}), ...(plan.coins ? { coins: plan.coins } : {}) };
     if (matter.kind === "favour" && !matter.thing) matter.thing = town.rng.pick(FAVOURS[a]!);
-    if (matter.kind === "truth" && (matter.fact === undefined || !town.fact(matter.fact) || town.s.knows[matter.b]![matter.fact])) matter.kind = "small";
+    if (matter.kind === "truth") {
+      const fact = town.fact(matter.fact);
+      matter.kind = !fact || town.s.knows[matter.b]![fact.id] ? "small" : fact.hurts?.includes(matter.b) ? "truth" : "secret";
+    }
     if (matter.kind === "confess" && (town.partner(a) || town.partner(matter.b))) matter.kind = "small";
   } else {
     const all = [...matters(town, x, y), ...matters(town, y, x)].filter((mt) => mt.score > 0);
@@ -238,15 +241,8 @@ function stand(town: Town, x: string, y: string): void {
   const ly = town.live(y);
   // Whoever is still stays; the other steps up.
   const [stay, come] = lx.go && !ly.go ? [y, x] : [x, y];
-  for (const id of [stay, come]) {
-    const l = town.live(id);
-    if (!l.go) continue;
-    const at = town.spot(id);
-    const place = nearestPlace(at.x, at.z);
-    l.last.bound = town.t;
-    l.at = { x: at.x, z: at.z, face: l.at.face, place, spot: 98, inside: false };
-    l.go = null;
-  }
+  halt(town, stay);
+  halt(town, come);
   const s = town.live(stay).at;
   const c = town.live(come).at;
   let dx = c.x - s.x;
@@ -273,6 +269,16 @@ function stand(town: Town, x: string, y: string): void {
   const face = Math.atan2(now.x - s.x, now.z - s.z);
   town.live(stay).at = { ...s, face };
   town.live(come).at = { ...now, face: face + Math.PI };
+}
+
+/** Stops someone where they are on their way: stopped is not arrived, and a meal they were off to is still to be had. */
+export function halt(town: Town, id: string): void {
+  const l = town.live(id);
+  if (!l.go) return;
+  const { x, z } = town.spot(id);
+  if (l.go.then.kind === "eat" && l.doing.kind === "walk") { l.food = Math.min(l.food, 50); delete l.last.meal; }
+  l.at = { x, z, face: l.at.face, place: nearestPlace(x, z), spot: 98, inside: false };
+  l.go = null;
 }
 
 export function nearestPlace(x: number, z: number): PlaceId {
@@ -308,7 +314,8 @@ export function finishTalk(town: Town, talk: Talk, matter: Matter, said: { lines
   town.out.talks.push(talk);
   if ([talk.a, talk.b].sort().join() === "koldo,nekane" && town.s.used.spoke === undefined) {
     town.s.used.spoke = town.day;
-    const fact = town.happen("madeup", ["nekane", "koldo"], { place: talk.place, about: "the light", weight: 84, said: "Nekane spoke to Koldo, for the first time since the enquiry.", lines: talk.lines });
+    const [first, other] = talk.lines[0]?.who === "koldo" ? ["koldo", "nekane"] : ["nekane", "koldo"];
+    const fact = town.happen("spoke", [first!, other!], { place: talk.place, about: "the light", weight: 84, said: `${town.short(first!)} spoke to ${town.short(other!)}, for the first time since the enquiry.`, lines: talk.lines });
     for (const id of ["nekane", "koldo"]) { town.s.since[id] = fact.said; town.cheer(id, 25); }
   }
 }
@@ -345,6 +352,7 @@ export function hear(town: Town, b: string, fact: Fact, from: string): void {
 
 /** Someone holds something against someone. */
 export function mind(town: Town, id: string, doer: string, fact: Fact, sting: number): void {
+  if (id === doer) return;
   const p = CAST[id]!;
   town.feel(id, doer, -sting * (1.15 - p.temper.warmth / 200));
   town.cheer(id, -sting * 0.5);
@@ -365,9 +373,11 @@ export function act(town: Town, talk: Talk, matter: Matter, deed: Deed): void {
       const fact = town.fact(deed.fact);
       const to = other(deed.from);
       if (!fact || !town.s.knows[deed.from]![fact.id]) return;
-      if (personal(fact, to) && !town.s.knows[to]![fact.id] && fact.who[0] !== deed.from && fact.secret) {
-        town.happen("turned", [deed.from, to], { about: fact.about, weight: 34, hidden: true, lines: lines() });
+      if (fact.secret && fact.hurts?.includes(to) && !fact.who.includes(to) && !town.s.knows[to]![fact.id] && fact.who[0] !== deed.from) {
+        town.happen("turned", [deed.from, to], { about: fact.about, weight: 34, hidden: true, lines: lines(), ...(PRIVATE.has(fact.kind) ? { secret: true } : {}) });
         town.feel(to, deed.from, CAST[to]!.temper.warmth > 45 ? 6 : -8);
+        // The one it was kept from has it now, and nobody need break it to them again.
+        delete fact.secret;
       }
       return hear(town, to, fact, deed.from);
     }
@@ -492,7 +502,7 @@ export function gist(town: Town, who: string, fact: Fact): string {
   const part = fact.who.indexOf(who);
   if (part === 0 || part === 1) {
     const mine = MINE[fact.kind]?.[part];
-    if (mine) return fill(mine, { a: town.short(fact.who[0]!), b: town.short(fact.who[1] ?? ""), place: fact.place ? PLACE[fact.place].name : "", about: fact.about, thing: fact.thing ?? "", coins: fact.coins ?? 0 });
+    if (mine) return fill(mine, { a: town.short(fact.who[0]!), b: town.short(fact.who[1] ?? ""), place: fact.place ? PLACE[fact.place].name : "", about: fact.about, thing: fact.kind === "got" ? asMine(who, fact.thing ?? "") : fact.thing ?? "", coins: fact.coins ?? 0 });
     return `I've had a day of it, over ${own(town, who, fact.about)}.`;
   }
   if (fact.brief) return fact.brief;

@@ -1,11 +1,11 @@
 // What someone watching can drop into the town. Each really happens there, and what follows is up
 // to the people who come upon it.
 
-import { DAY } from "./clock.ts";
-import type { PlaceId } from "./map.ts";
-import { fallIll, put, setAir, STANDS } from "./turns.ts";
-import { nearestPlace } from "./talks.ts";
+import { DAY, seasonOf } from "./clock.ts";
+import { callOut, fallIll, put, setAir, STANDS } from "./turns.ts";
+import { halt } from "./talks.ts";
 import { tidy } from "./think.ts";
+import type { PlaceId } from "./map.ts";
 import { CAST, IDS } from "./folk.ts";
 import type { Town } from "./town.ts";
 
@@ -20,7 +20,7 @@ export const DROPS: readonly { kind: DropKind; name: string; blurb: string }[] =
   { kind: "marrow", name: "Leave an enormous marrow", blurb: "By the hall. Nobody will own to it." },
   { kind: "whale", name: "Call a whale", blurb: "It lies off the quay for an hour or two." },
   { kind: "balloon", name: "Bring down a balloon", blurb: "On the green, with nobody in it." },
-  { kind: "lights", name: "Light the sky", blurb: "Green lights in the north. Best after dark." },
+  { kind: "lights", name: "Light the sky", blurb: "Green lights in the north, once it's dark." },
   { kind: "gale", name: "Raise a gale", blurb: "Hold on to your hat." },
   { kind: "fog", name: "Bring in the fog", blurb: "They need the light, on nights like this." },
   { kind: "fire", name: "A chimney fire", blurb: "At the bakery. It gets put out, by those who run towards it." },
@@ -29,10 +29,13 @@ export const DROPS: readonly { kind: DropKind; name: string; blurb: string }[] =
 
 const CRATES = ["forty tins of peaches", "a case of oranges", "three dozen left boots", "a gramophone and no records", "eleven clocks, all stopped", "a crate of lemons", "a box of red paint", "a dressmaker's dummy", "two hundred candles", "a stuffed pike"];
 
+/** Where a purse may lie: open ground where people stop. */
+const PURSES: { x: number; z: number; place: PlaceId }[] = [{ x: 1.7, z: 6.6, place: "square" }, { x: 4.2, z: 22, place: "quay" }, { x: -32.6, z: -7.6, place: "green" }];
+
 /** Town minutes between one drop and the next, so that each has room to matter. */
 export const DROP_GAP = 90;
 
-export type Dropped = { ok: true; said: string } | { ok: false; why: string };
+export type Dropped = { ok: true; said: string; at?: { x: number; z: number } } | { ok: false; why: string };
 
 export function drop(town: Town, kind: string, note?: string): Dropped {
   const { s, t, rng } = town;
@@ -40,25 +43,25 @@ export function drop(town: Town, kind: string, note?: string): Dropped {
   if (wait > 0) return { ok: false, why: `Let the last thing settle: ${wait} town minutes more.` };
   const known = DROPS.find((d) => d.kind === kind);
   if (!known) return { ok: false, why: "The town doesn't know how to do that." };
-  const scene = (k: keyof typeof STANDS, lasts: number, more: { place?: PlaceId; thing?: string; text?: string; said?: string; weight?: number; about: string; who?: string[]; from?: number }) => {
-    const from = more.from ?? t;
-    const place = more.place ?? STANDS[k].place;
+  const scene = (k: keyof typeof STANDS, lasts: number, more: { thing?: string; text?: string; said?: string; weight?: number; about: string; who?: string[] }) => {
+    const { place } = STANDS[k];
     const fact = town.happen(k as never, more.who ?? [], { place, about: more.about, weight: more.weight ?? 45, by: more.who ?? [], ...(more.thing ? { thing: more.thing } : {}), ...(more.said ? { said: more.said } : {}) });
-    put(town, k, from, from + lasts, { visitor: true, fact: fact.id, ...(more.thing ? { thing: more.thing } : {}), ...(more.text ? { text: more.text } : {}) });
-    // Word gets round, and people come and look.
-    for (const id of IDS) {
-      if (!town.awake(id) || town.live(id).ill > t || !rng.chance(0.42)) continue;
-      const at = t + rng.int(6, 70);
-      if (at < from + lasts - 15) town.plan(id, { do: "look", place, at, until: at + 60, thing: k === "lights" ? "the lights" : k === "note" ? "the note on the board" : `the ${k}` });
-    }
-    return fact.said;
+    const going = put(town, k, t, t + lasts, { visitor: true, fact: fact.id, ...(more.thing ? { thing: more.thing } : {}), ...(more.text ? { text: more.text } : {}) });
+    callOut(town, going, k === "note" ? "the note on the board" : `the ${k}`);
   };
   let said = "";
   switch (kind as DropKind) {
     case "whale": scene("whale", 150, { about: "the whale", weight: 60 }); said = "There's a whale in the bay, off the quay."; break;
     case "balloon": scene("balloon", DAY, { about: "the balloon", weight: 58 }); said = "A balloon has come down behind the green. There's nobody in it."; break;
     case "marrow": scene("marrow", DAY * 2, { about: "the marrow", weight: 40 }); said = "It's by the hall steps, and it is enormous."; break;
-    case "lights": scene("lights", 240, { about: "the lights in the sky", weight: 52 }); said = town.minute > 1230 || town.minute < 300 ? "Look north." : "They're there. It will have to get dark first."; break;
+    case "lights": {
+      // Nobody sees them by day, so by day they haven't come yet. Summer's evenings are the longest.
+      const dark = seasonOf(town.day) === 1 ? 1305 : 1260;
+      const now = town.minute >= dark || town.minute < 180;
+      put(town, "lights", now ? t : t - town.minute + dark, (now ? t : t - town.minute + dark) + 240, { visitor: true });
+      said = now ? "Look north." : "They'll come with the dark.";
+      break;
+    }
     case "fiddler": {
       said = "A fiddler has come up from the mail boat, and is tuning.";
       scene("fiddler", 200, { about: "the fiddler", weight: 42 });
@@ -86,7 +89,7 @@ export function drop(town: Town, kind: string, note?: string): Dropped {
     }
     case "gale": setAir(town, "gale", 7 * 60); s.used.gale = -99; said = "The glass is falling. A gale is on its way."; break;
     case "fog": setAir(town, "fog", 9 * 60); said = "Fog is coming in over the bar."; break;
-    case "purse": s.used.purse = t; said = "There's a purse lying on the ground, and nobody has seen it yet."; break;
+    case "purse": put(town, "purse", t, t + DAY * 3, { visitor: true, ...rng.pick(PURSES) }); said = "There's a purse lying on the ground, and nobody has seen it yet."; break;
     case "cold": {
       const id = rng.pick(IDS.filter((x) => town.live(x).ill < t && town.awake(x) && !town.live(x).plans.some((p) => p.do === "scene")));
       if (!id) return { ok: false, why: "Everyone's asleep, or ill already." };
@@ -95,7 +98,8 @@ export function drop(town: Town, kind: string, note?: string): Dropped {
       break;
     }
     case "note": {
-      const text = tidy(note, 140);
+      // Its words stay inside the marks the town puts round them.
+      const text = tidy(note, 140)?.replace(/["“”„‟«»‹›❝❞〝〞〟＂″‶ʺ˝]|['’‘‚‛′`´]{2,}/g, "’");
       if (!text) return { ok: false, why: "The note needs a few plain words." };
       said = "It's on the board. Nobody saw who put it there.";
       scene("note", DAY * 2, { about: "the note on the board", weight: 46, text, said: `An unsigned note was pinned to the board in the square. It said: “${text}”` });
@@ -103,7 +107,8 @@ export function drop(town: Town, kind: string, note?: string): Dropped {
     }
   }
   s.visitor = { at: t, day: town.day, count: s.visitor.count + 1 };
-  return { ok: true, said };
+  const g = s.going.find((x) => x.kind === kind && x.visitor && x.from === t);
+  return { ok: true, said, ...(g ? { at: { x: g.x, z: g.z } } : {}) };
 }
 
 /** The visitor stops someone for a word. Undefined when they can't be talked to, with a reason. */
@@ -112,12 +117,7 @@ export function approach(town: Town, id: string): string | undefined {
   if (!CAST[id]) return "Nobody by that name.";
   if (l.doing.kind === "talk") return `${town.short(id)} is in the middle of a conversation.`;
   if (l.doing.kind === "sleep") return `${town.short(id)} is asleep.`;
-  if (l.go) {
-    // Stopped on the way is not arrived.
-    const at = town.spot(id);
-    l.at = { ...l.go.to, x: at.x, z: at.z, place: nearestPlace(at.x, at.z), spot: 98, inside: false };
-    l.go = null;
-  }
+  halt(town, id);
   l.doing = { kind: "visitor", label: "talking to a visitor", pose: l.doing.pose === "sit" ? "sit" : "stand", since: town.t, until: town.t + 14 };
   return undefined;
 }

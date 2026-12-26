@@ -37,6 +37,22 @@ export const STORY: Record<string, { heads: string[]; bodies: string[] }> = {
       "{a} is speaking to {b} again, and {b} is answering. The trouble was {about}, and it was mended at {place}.",
     ],
   },
+  spoke: {
+    heads: [
+      "{a} speaks to {b}",
+      "They spoke",
+      "A silence ends",
+      "{a} and {b}: words, at last",
+      "Not a word, until now",
+    ],
+    bodies: [
+      "{a} spoke to {b} at {place}. For anybody new here: they hadn't exchanged a word since the enquiry into the light. This newspaper has nothing to add and isn't sure it should have said this much.",
+      "At {place}, {a} spoke to {b}, and {b} answered. It's the first word between them since the enquiry. Please don't stare.",
+      "There has been one subject nobody in Little Neap raised in front of {a} or {b}. They have now spoken, at {place}, for the first time since the enquiry. What they said is theirs.",
+      "{said} It was at {place}. There were days this editor didn't expect to set that in type.",
+      "{said} The town has been walking round that silence for years, and may find it has the room to walk straight.",
+    ],
+  },
   helped: {
     heads: [
       "{a} lends {b} a hand",

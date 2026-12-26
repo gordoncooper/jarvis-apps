@@ -9,7 +9,6 @@ import { DAY, SEASON_DAYS, clockOf, dateOf, dayOf, minuteOf, within } from "../t
 import { CAST, IDS } from "../town/folk.ts";
 import { PLACE, WORK_AT, type PlaceId } from "../town/map.ts";
 import type { Card, Link, Live, Pace, Seen } from "../town/view.ts";
-import { STANDS } from "../town/turns.ts";
 import { DROPS } from "../town/visitor.ts";
 import { Bodies, lineAt } from "./bodies.ts";
 import { h, memo, swap } from "./dom.ts";
@@ -133,6 +132,10 @@ const drawFollow = (): void => { followButton.hidden = state.following; };
 const stamp = (t: number): string => `${dayOf(t) === dayOf(state.t) ? "Today" : dayOf(t) === dayOf(state.t) - 1 ? "Yesterday" : dateOf(dayOf(t)).split(",")[0]}, ${clockOf(t)}`;
 const nameButton = (id: string): HTMLElement => h("button", { class: "name", onclick: () => choose(id) }, CAST[id]!.short);
 
+/** On a desk the pane scrolls under the rest; on a phone the whole card does, and only the tabs stay put. */
+const scroller = (): HTMLElement | null => (getComputedStyle(card).overflowY === "auto" ? card : card.querySelector<HTMLElement>(".pane"));
+const toEnd = (): void => { const el = scroller(); if (el) el.scrollTop = el.scrollHeight; };
+
 async function drawCard(fresh = false): Promise<void> {
   const id = state.who;
   if (!id) return;
@@ -152,7 +155,11 @@ async function drawCard(fresh = false): Promise<void> {
   document.body.classList.add("reading");
   const typed = card.querySelector<HTMLInputElement>("input")?.value ?? "";
   const typing = document.activeElement?.closest(".card input") !== null && document.activeElement !== null;
-  const scroll = card.querySelector(".pane")?.scrollTop ?? 0;
+  const old = scroller();
+  const scroll = old?.scrollTop ?? 0;
+  const atEnd = !old || old.scrollHeight - old.clientHeight - scroll < 30;
+  const same = !first && card.dataset.tab === tab;
+  card.dataset.tab = tab;
   // Redrawn while someone's on it with the keyboard, it gives them their place back.
   const stops = () => [...card.querySelectorAll<HTMLElement>("button, input")].filter((el) => !el.hidden);
   const held = stops().indexOf(document.activeElement as HTMLElement);
@@ -167,12 +174,13 @@ async function drawCard(fresh = false): Promise<void> {
     h("div", { class: "pane", role: "tabpanel" }, pane(got)));
   drawFollow();
   if (held >= 0 && !typing) (stops().find((el) => el.textContent === name && name) ?? stops()[held])?.focus({ preventScroll: true });
-  const paneEl = card.querySelector(".pane")!;
+  const box = scroller()!;
+  const top = box === card ? Math.min(scroll, card.querySelector<HTMLElement>(".tabs")!.offsetTop) : 0;
+  box.scrollTop = first ? 0 : tab === "talk" && (!same || atEnd) ? box.scrollHeight : same ? scroll : top;
   if (tab === "talk") {
-    paneEl.scrollTop = paneEl.scrollHeight;
     const input = card.querySelector("input");
     if (input) { input.value = typed; if (typing) input.focus({ preventScroll: true }); }
-  } else if (!first) paneEl.scrollTop = scroll;
+  }
 }
 
 function pane(c: Card): (Node | null)[] {
@@ -197,12 +205,12 @@ function pane(c: Card): (Node | null)[] {
         send.disabled = true;
         list.append(h("p", { class: "you" }, text));
         last.textContent = `${p.short} is thinking.`;
-        list.scrollIntoView({ block: "end" });
+        toEnd();
         void link.say(c.id, text).then((got) => {
           last.textContent = got.why ?? "";
           if (got.say) list.append(h("p", { class: "they" }, got.say));
           bubble(c.id, got.say);
-        }, () => { last.textContent = "The words didn't get there. Try again."; }).finally(() => { send.disabled = false; const el = card.querySelector(".pane"); if (el) el.scrollTop = el.scrollHeight; });
+        }, () => { last.textContent = "The words didn't get there. Try again."; }).finally(() => { send.disabled = false; toEnd(); });
       } }, input, send);
       const list = h("div", { class: "chat" }, c.chat.length ? c.chat.map((x) => h("p", { class: x.you ? "you" : "they" }, x.say)) : h("p", { class: "quiet" }, `You're a visitor here. ${p.short} will stop for a word, and may take it to heart.`));
       return [list, last, form];
@@ -232,6 +240,7 @@ function drawPlace(): void {
   if (!place) return;
   const here = IDS.filter((id) => state.people[id]?.place === place && !state.people[id]!.go);
   card.hidden = false;
+  delete card.dataset.tab;
   document.body.classList.add("reading");
   swap(card, h("div", { class: "head" }, h("div", null, h("h2", null, PLACE[place].name.replace(/^the /, "The ")), h("p", { class: "job" }, here.length ? `${here.length} here now` : "Nobody here just now")), h("button", { class: "shut", onclick: shut, "aria-label": "Close" }, "×")),
     h("div", { class: "pane" }, here.map((id) => h("div", { class: "tie" }, h("button", { class: "face", onclick: () => choose(id), "aria-label": CAST[id]!.name }, face(id)), h("p", null, nameButton(id), ` is ${state.people[id]!.label}.`)))));
@@ -242,7 +251,7 @@ function drawPlace(): void {
 function openTray(): void {
   greeting.hidden = true;
   const say = h("p", { class: "quiet", "aria-live": "polite" }, "It will really happen, and they'll make of it what they will.");
-  const put = (kind: string, note?: string) => link.drop(kind, note).then((got) => { say.textContent = got.said ?? got.why ?? ""; say.classList.toggle("done", Boolean(got.said)); if (got.said) { setTimeout(() => { tray.hidden = true; }, 2600); const close = SPOT[kind]; if (close !== undefined) { const at = STANDS[kind as keyof typeof STANDS]; letGo(); card.hidden = true; document.body.classList.remove("reading"); scene.lookAt(at.x, close ? at.z - (kind === "whale" ? 5 : 0) : -4, close); } } }, () => { say.textContent = "It didn't get there. Try again."; });
+  const put = (kind: string, note?: string) => link.drop(kind, note).then((got) => { say.textContent = got.said ?? got.why ?? ""; say.classList.toggle("done", Boolean(got.said)); if (got.said) { setTimeout(() => { tray.hidden = true; }, 2600); const close = SPOT[kind]; if (close !== undefined && got.at) { letGo(); card.hidden = true; document.body.classList.remove("reading"); scene.lookAt(got.at.x, close ? got.at.z - (kind === "whale" ? 5 : 0) : -4, close); } } }, () => { say.textContent = "It didn't get there. Try again."; });
   const note = h("input", { type: "text", maxlength: "140", placeholder: "What does the note say?", "aria-label": "What the note says", autocomplete: "off" });
   swap(tray, h("div", { class: "head" }, h("h2", null, "Drop something in"), h("button", { class: "shut", onclick: shut, "aria-label": "Close" }, "×")), say,
     h("form", { class: "say", onsubmit: (e: Event) => { e.preventDefault(); void put("note", note.value); } }, note, h("button", { class: "tool strong", type: "submit" }, "Pin it up")),
@@ -252,7 +261,7 @@ function openTray(): void {
   if (matchMedia("(pointer: fine)").matches) note.focus({ preventScroll: true });
 }
 /** How close to look at each: some need room round them. */
-const SPOT: Record<string, number> = { whale: 0.42, balloon: 0.4, fire: 0.4, goose: 0.62, marrow: 0.66, fiddler: 0.7, crate: 0.6, note: 0.7, lights: 0 };
+const SPOT: Record<string, number> = { whale: 0.42, balloon: 0.4, fire: 0.4, goose: 0.62, marrow: 0.66, fiddler: 0.7, crate: 0.6, note: 0.7, purse: 0.8, lights: 0 };
 
 let mindLine = "";
 function openAbout(): void {
@@ -261,7 +270,7 @@ function openAbout(): void {
     h("p", null, "Sixteen people, one harbour. Work, weather, money, hunger and grudges run by themselves, so the town goes on whether or not you look. When something matters, a language model is asked what they'd say or do, and it can only choose things the town knows how to carry out. What the paper prints happened."),
     h("p", null, mindLine), h("h3", null, "Pace"), h("div", { class: "row" }, pace),
     h("p", { class: "quiet" }, "With somebody watching, a day takes about four hours, two, or forty minutes. With nobody watching, four times as long. Nights go by faster."),
-    h("h3", null, "Finding your way"), h("p", { class: "quiet" }, "Drag to turn, pinch or scroll to come closer. Tap a person to follow them, a roof to lift it. Escape goes back."));
+    h("h3", null, "Finding your way"), h("p", { class: "quiet" }, "Drag to move, pinch or scroll to come closer, twist two fingers or drag with the right button to walk round. Tap a person to follow them, a roof to lift it. Escape goes back."));
   tray.hidden = false;
 }
 

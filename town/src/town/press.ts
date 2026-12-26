@@ -2,15 +2,17 @@
 // what to tell someone who has been away. The paper prints only what reached its editor or was
 // done in front of the town, and every story carries the facts it stands on.
 
-import { DAY, clockOf, dateOf, dayOf } from "./clock.ts";
+import { PAST, PEOPLE } from "./cast.ts";
+import { claimsNothing, claimsOf, within } from "./claims.ts";
+import { DAY, WEEK, clockOf, dateOf, dayOf, minuteOf, weekday } from "./clock.ts";
 import { HEARD_WORDS, MINE, fill } from "./facts.ts";
 import { INCIDENTS } from "./incidents.ts";
 import { line } from "./days.ts";
 import { PLACE, type PlaceId } from "./map.ts";
 import { DIGEST, NOTICES, QUIET, SIGNOFF, STORY, WEATHER } from "./pressroom.ts";
 import type { Fact, Kind, Thought } from "./state.ts";
-import { BUDGET, namesIn, strangers, systemFor, tidy, words, type Ask } from "./think.ts";
-import { WORKS, feastOn, placeIn } from "./turns.ts";
+import { BUDGET, KNOWN, namesIn, strangers, systemFor, tidy, words, type Ask } from "./think.ts";
+import { WORKS, feastOn } from "./turns.ts";
 import { CAST, IDS, cap } from "./folk.ts";
 import { VOICES } from "./voices/index.ts";
 import type { Town } from "./town.ts";
@@ -33,7 +35,8 @@ function turn(town: Town, key: string, n: number): number {
 
 // ---------------------------------------------------------------- the paper
 
-const PRIVATE: ReadonlySet<Kind> = new Set<Kind>(["decided", "visitor", "refused", "kept", "lent", "repaid", "dunned", "letoff", "swam"]);
+/** What she leaves out, whoever tells her. */
+export const PRIVATE: ReadonlySet<Kind> = new Set<Kind>(["decided", "visitor", "refused", "kept", "lent", "repaid", "dunned", "letoff", "swam"]);
 
 /** What the editor has for tomorrow, best first. */
 export function copy(town: Town): Fact[] {
@@ -103,8 +106,8 @@ export function paperThought(town: Town, th: Thought): Ask {
     `WHO'S WHO: ${[...new Set(facts.flatMap((f) => f.who))].map((id) => `${town.short(id)} the ${CAST[id]!.job}`).join("; ")}.`, "",
     `Write ${Math.min(4, Math.max(1, facts.length))} stories, the best first. Join facts that belong together. Each is {"facts": [numbers it rests on], "head": "…", "body": "…"}:`,
     "a headline under 60 characters, sentence case; a body of two to four sentences under 420 characters.",
-    "Use only what those facts say. No quotations, no numbers or names that aren't in them, no guessing at reasons or feelings.",
-    'Then "signoff": the editor\'s last line at the foot of the page, about nothing in particular, under 90 characters.'].join("\n");
+    "Use only what those facts say. No quotations; no name, number, place or weekday that isn't in them; no guessing at reasons or feelings. What a note says is only what somebody wrote.",
+    'Then "signoff": the editor\'s last line at the foot of the page, about nothing in particular, naming nobody, no place, no day and no number, under 90 characters.'].join("\n");
   return {
     system: systemFor(), user, tokens: 900,
     schema: {
@@ -117,17 +120,45 @@ export function paperThought(town: Town, th: Thought): Ask {
   };
 }
 
+/** Plain words that open a sentence and that the town's own writing happens not to use. */
+const OPENERS = `although altogether around aside awfully barely beneath besides clearly considering curious definitely despite during elsewhere eventually fairly finally forgot fourteen fifteen furthermore happily hence
+  hers high honestly hopefully however indeed lately likely lots luckily mainly maybe meanwhile moreover mostly naturally nevertheless nonetheless normally obviously ordinarily overall perhaps presumably provided regardless
+  sadly similarly spring strangely summer supposedly surely surprisingly thereafter therefore thirty thirteen though thus truthfully typical understandably unfortunately unlike unusually upon usually whereas wherever whichever winter within worst young`;
 /** Every word the town's own writing uses, for telling a name at the head of a sentence from a word. */
 let vocabulary: Set<string> | undefined;
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/[a-zà-öø-ÿ]+/g) ?? [];
+/** What a word may have been before its ending: "mending" and "mended" from "mend", "quietly" from "quiet". */
+const roots = (word: string): string[] => {
+  const cut = /^(.{3,}?)(?:ing|ed|ly|es|er|est|s)$/.exec(word)?.[1];
+  return cut ? [cut, `${cut}e`, cut.replace(/(.)\1$/, "$1"), cut.replace(/i$/, "y")] : [];
+};
+/** Whether a sentence opens with a capitalised word that's neither plain English nor a name known here: a name inside one is `strangers`' business. */
 export function strangeStart(text: string, ground = ""): boolean {
   vocabulary ??= new Set([...Object.values(STORY).flatMap((s) => [...s.heads, ...s.bodies]), ...QUIET.map((q) => `${q.head} ${q.body}`), ...NOTICES.map((n) => n.text), ...SIGNOFF, ...Object.values(WEATHER).flat(),
-    ...INCIDENTS.map((i) => i.said), ...Object.values(VOICES).flatMap((v) => Object.values(v).flat() as string[])].flatMap(wordsOf));
+    OPENERS, ...INCIDENTS.map((i) => i.said), ...PAST.map((p) => p.said), ...PEOPLE.flatMap((p) => [p.portrait, p.voice, ...p.sample]), ...Object.values(VOICES).flatMap((v) => Object.values(v).flat() as string[])].flatMap(wordsOf));
   const near = new Set(wordsOf(ground));
-  return [...text.matchAll(/(?:^|[.!?:]\s+)([A-Z][a-zà-öø-ÿ]{2,})/g)].some(([, word]) => !vocabulary!.has(word!.toLowerCase()) && !near.has(word!.toLowerCase()));
+  const plain = (word: string) => vocabulary!.has(word) || near.has(word);
+  return [...text.matchAll(/(?:^|[.!?:]\s+)([A-Z][a-zà-öø-ÿ]{2,})/g)].some(([, word]) => !KNOWN.has(word!) && ![word!.toLowerCase(), ...roots(word!.toLowerCase())].some(plain));
 }
 
-/** A story holds up when every name and number in it is in the facts it cites. */
+/** All that a story resting on these facts may name. What an unsigned note says is somebody's word, not a fact. */
+function groundOf(facts: readonly Fact[]): { text: string; claims: ReturnType<typeof claimsOf> } {
+  const text = facts.map((f) => `${f.kind === "note" ? f.said.replace(/“.*”/, "") : f.said} ${f.about} ${f.kind === "note" ? "" : f.thing ?? ""} ${f.place ? PLACE[f.place].name : ""}`).join(". ");
+  const claims = claimsOf(text, true);
+  for (const f of facts) {
+    if (f.place) claims.places.add(f.place);
+    claims.days.add(WEEK[weekday(dayOf(f.t))]!);
+    // The hour it happened, by the clock or as people say it; and how many people were in it.
+    const m = minuteOf(f.t);
+    const hour = Math.floor(m / 60);
+    claims.numbers.add(clockOf(f.t)).add(String(hour)).add(String(hour % 12 || 12)).add(String(f.who.length));
+    if (m % 60 >= 30) claims.numbers.add(String((hour + 1) % 12 || 12));
+  }
+  claims.numbers.add(String(new Set(facts.flatMap((f) => f.who)).size)).add(String(facts.length));
+  return { text, claims };
+}
+
+/** A story holds up when every name, place, weekday and number in it is in the facts it cites, and nothing grave is said that they don't say. */
 export function checkStory(town: Town, raw: unknown, allowed: ReadonlySet<number>): { head: string; body: string; facts: Fact[] } | undefined {
   const got = raw as { facts?: unknown; head?: unknown; body?: unknown } | null;
   if (!got || !Array.isArray(got.facts)) return undefined;
@@ -135,11 +166,10 @@ export function checkStory(town: Town, raw: unknown, allowed: ReadonlySet<number
   const head = tidy(got.head, 80)?.replace(/[.]$/, "");
   const body = tidy(got.body, 520);
   if (!facts.length || !head || !body || body.length < 30) return undefined;
-  const ground = facts.map((f) => `${f.said} ${f.about} ${f.thing ?? ""} ${clockOf(f.t)} ${f.place ? PLACE[f.place].name : ""}`).join(" ");
-  const there = new Set([...facts.flatMap((f) => f.who), ...namesIn(ground), "dervla"]);
+  const ground = groundOf(facts);
+  const there = new Set([...facts.flatMap((f) => f.who), ...namesIn(ground.text), "dervla"]);
   const text = `${head}. ${body}`;
-  if (namesIn(text).some((id) => !there.has(id)) || strangers(text).length || strangeStart(text, ground)) return undefined;
-  for (const n of text.match(/\d+/g) ?? []) if (!ground.includes(n)) return undefined;
+  if (namesIn(text).some((id) => !there.has(id)) || strangers(text).length || strangeStart(text, ground.text) || !within(claimsOf(text), ground.claims)) return undefined;
   if (/[“”"]/.test(body)) return undefined;
   return { head, body, facts };
 }
@@ -155,9 +185,9 @@ export function usePaper(town: Town, th: Thought, raw: unknown): void {
     const story = checkStory(town, one, allowed);
     if (story && !story.facts.some((f) => used.has(f.id))) { stories.push(story); for (const f of story.facts) used.add(f.id); }
   }
-  // The last line is about nothing in particular, so it names nobody.
+  // The last line is about nothing in particular, so it names nobody, nowhere, no day and no number.
   const last = tidy(got?.signoff, 120);
-  print(town, facts, { stories, signoff: last && !strangers(last).length && !strangeStart(last) && !namesIn(last).length ? last : undefined }, cut);
+  print(town, facts, { stories, signoff: last && !strangers(last).length && !strangeStart(last) && !namesIn(last).length && claimsNothing(last) ? last : undefined }, cut);
 }
 
 /** One fact as the editor would set it with nobody to help. */
@@ -167,8 +197,7 @@ export function storyOf(town: Town, f: Fact): { head: string; body: string } {
     a: town.short(f.who[0] ?? ""), b: town.short(f.who[1] ?? ""), place: f.place ? PLACE[f.place].name : "Little Neap",
     about: f.about, thing: f.thing ?? f.about, coins: f.coins ?? 0, said: f.said,
   };
-  // An odd thing that befell someone needn't be pinned to whichever room they were in.
-  const nowhere = f.kind === "incident" && placeIn(f.said) !== f.place;
+  const nowhere = f.kind === "incident" && !f.place;
   const fit = (list: readonly string[], key: string) => {
     const n = list.length;
     const i = turn(town, key, n);
@@ -245,11 +274,25 @@ export function diaries(town: Town): void {
   }
 }
 
+/** What follows a name that something is done to; anything else is taken for what that person did. */
+const AFTER_ME = new Set("to for from with in on at of by and or but over about after before up down out off into through a an the his her their its my your our that when as than so because if until back home again too instead some any two what how why where it him them away across round along straight alone half once twice yesterday today tonight then there here first last".split(" "));
+const FIRST: Record<string, string> = { is: "am", has: "have", "doesn't": "don't", "isn't": "am not" };
+
 /** Their own name out of their own mouth sounds odd. */
 export const own = (town: Town, id: string, text: string): string => {
   const me = town.short(id);
-  return text.replaceAll(`${me}'s`, "my").replace(new RegExp(`\\b${me} (?=(?:didn't|told|asked|swore|lost|had|said|wrote)\\b)`, "g"), "I ").replace(new RegExp(`\\b(what|that|which|who|when|because|and|but) ${me}\\b`, "g"), "$1 I").replace(new RegExp(`(^|[.!?] )${me}\\b`, "g"), "$1I").replace(new RegExp(`\\b${me}\\b`, "g"), "me");
+  return text.replaceAll(`${me}'s`, "my").replace(new RegExp(`\\b${me}\\b(?: ([\\w']+))?`, "g"), (hit, next: string | undefined, at: number) => {
+    const before = text.replaceAll(`${me}'s`, "my").slice(0, at);
+    const rest = hit.slice(me.length + 1);
+    if (next && /.{2}ing$/.test(next)) return `me ${rest}`;
+    if (/(?:^|[.!?] )$/.test(before) || /\b(?:what|that|which|who|when|because|way) $/.test(before) || (next && !AFTER_ME.has(next.toLowerCase()))) return `I${next ? ` ${FIRST[next] ?? rest}` : ""}`;
+    return `me${next ? ` ${rest}` : ""}`;
+  });
 };
+
+/** A thing they were after, told of themselves: "find the letter he lost" is "find the letter I lost". */
+export const asMine = (id: string, text: string): string => (CAST[id]!.they === "she"
+  ? text.replace(/\bshe\b/g, "I").replace(/\bher\b/g, "my") : text.replace(/\bhe\b/g, "I").replace(/\bhis\b/g, "my").replace(/\bhim\b/g, "me"));
 
 const burden = (town: Town, id: string): Fact | undefined => Object.keys(town.s.knows[id]!).map((key) => town.s.facts[key]).find((f): f is Fact => !!f?.secret && f.who[0] === id && f.weight > 40);
 
@@ -273,10 +316,11 @@ export function diaryThought(town: Town, th: Thought): Ask {
 export function useDiary(town: Town, th: Thought, raw: unknown): void {
   const got = raw as { entry?: unknown; mind?: unknown } | null | undefined;
   const entry = tidy(got?.entry, 520);
-  const good = entry && entry.length > 30 && !strangers(entry).length && !strangeStart(entry) ? entry : undefined;
+  const near = (th.about.facts as number[]).map((id) => town.fact(id)?.said ?? "").join(" ");
+  const good = entry && entry.length > 30 && !strangers(entry).length && !strangeStart(entry, near) ? entry : undefined;
   write(town, th.who[0]!, th.about.day as number, good);
   const mindful = tidy(got?.mind, 120);
-  if (good && mindful && !strangers(mindful).length && !strangeStart(mindful)) { town.live(th.who[0]!).mind = mindful; town.live(th.who[0]!).last.mind = town.t; }
+  if (good && mindful && !strangers(mindful).length && !strangeStart(mindful, near)) { town.live(th.who[0]!).mind = mindful; town.live(th.who[0]!).last.mind = town.t; }
 }
 
 function write(town: Town, id: string, day: number, text: string | undefined): void {
@@ -298,7 +342,7 @@ function diaryByHeart(town: Town, id: string): string {
     if (done.has(same)) continue;
     done.add(same);
     const part = f.who.indexOf(id);
-    const slots = { a: town.short(f.who[0] ?? ""), b: town.short(f.who[1] ?? ""), place: f.place ? PLACE[f.place].name : "", about: f.about, thing: f.thing ?? "", coins: f.coins ?? 0 };
+    const slots = { a: town.short(f.who[0] ?? ""), b: town.short(f.who[1] ?? ""), place: f.place ? PLACE[f.place].name : "", about: f.about, thing: f.kind === "got" ? asMine(id, f.thing ?? "") : f.thing ?? "", coins: f.coins ?? 0 };
     if (f.kind === "decided") { out.push(`Have made up my mind to ${f.about}.`); n++; continue; }
     if (part >= 0 && part < 2) {
       const mine = MINE[f.kind]?.[part];
@@ -343,12 +387,14 @@ export function digest(town: Town, then: DayRow, facts: readonly Fact[], issues:
   for (const c of then.couples) { const pair = c.split(":")[0]!; if (!now.couples.some((x) => x.startsWith(`${pair}:`))) { const [a, b] = pair.split("+") as [string, string]; say("parted", { a: town.short(a), b: town.short(b) }, [a, b]); } }
   for (const f of facts.filter((x) => x.kind === "out").slice(0, 3)) say("out", { said: cap(f.said.replace(/^It came out that /, "")) }, f.who, dayOf(f.t));
   for (const w of now.works) { const [kind, done] = w.split(":"); if (done === "100" && !then.works.includes(w)) { say("built", { thing: WORKS[kind as keyof typeof WORKS].name }, []); } }
+  // Two are friends when each likes the other, and at odds when neither does.
   const swings: { a: string; b: string; by: number }[] = [];
   IDS.forEach((a, i) => IDS.forEach((b, j) => {
     if (i >= j) return;
     const was = Math.min(then.warm[i * 16 + j]!, then.warm[j * 16 + i]!);
     const is = Math.min(now.warm[i * 16 + j]!, now.warm[j * 16 + i]!);
-    if ((was < 12 && is > 34) || (was > 0 && is < -22)) swings.push({ a, b, by: is - was });
+    const best = Math.max(now.warm[i * 16 + j]!, now.warm[j * 16 + i]!);
+    if ((was < 12 && is > 34) || (was > 0 && is < -22 && best < -10)) swings.push({ a, b, by: is - was });
   }));
   swings.sort((x, y) => Math.abs(y.by) - Math.abs(x.by));
   for (const { a, b, by } of swings.slice(0, 3)) say(by > 0 ? "friends" : "foes", { a: town.short(a), b: town.short(b) }, [a, b]);

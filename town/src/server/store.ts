@@ -2,7 +2,7 @@
 // and the facts that weighed something. Talk, diaries and trifles are let go in time.
 
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, copyFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DAY } from "../town/clock.ts";
 import type { DayRow, Entry, Issue } from "../town/press.ts";
@@ -15,13 +15,27 @@ const LASTING = 36;
 const KEEP_DAYS = { facts: 40, talks: 10, diaries: 60 } as const;
 const COPIES = 3;
 
-const sound = (path: string): boolean => {
+const size = (path: string): number => { try { return statSync(path).size; } catch { return 0; } };
+const sumOf = (text: string): string => Bun.hash.crc32(text).toString(16);
+const parsed = <T>(json: string): T | null => { try { return JSON.parse(json) as T; } catch { return null; } };
+
+/** What a file holds: a town, whole; nothing yet; or something no longer to be trusted. */
+function look(path: string): "town" | "empty" | "damaged" {
+  if (!size(path)) return "empty";
   try {
     // Not read-only: a file cut off in the middle of a save mends itself from its journal, if it may write.
     const db = new Database(path, { readwrite: true });
-    try { return (db.query("PRAGMA quick_check(1)").get() as { quick_check: string }).quick_check === "ok"; } finally { db.close(); }
-  } catch { return false; }
-};
+    try {
+      // The check knows SQLite's own pages, not what's written on them: the state has a sum of its own.
+      if ((db.query("PRAGMA quick_check(1)").get() as { quick_check: string }).quick_check !== "ok") return "damaged";
+      if (!db.query("SELECT 1 FROM sqlite_schema WHERE name = 'town'").get()) return "empty";
+      const row = db.query("SELECT state FROM town WHERE id = 1").get() as { state: string } | null;
+      if (!row) return "empty";
+      const sum = db.query("SELECT value FROM notes WHERE name = 'sum'").get() as { value: string } | null;
+      return parsed<State>(row.state)?.v === 1 && (!sum || sum.value === sumOf(row.state)) ? "town" : "damaged";
+    } finally { db.close(); }
+  } catch { return "damaged"; }
+}
 
 export class Records implements Store {
   private readonly db: Database;
@@ -32,14 +46,16 @@ export class Records implements Store {
     this.copies = join(dir, "copies");
     mkdirSync(this.copies, { recursive: true });
     const path = join(dir, "town.db");
-    // A backup taken mid-write can come back torn: then the newest sound hourly copy takes its place.
-    if (existsSync(path) && !sound(path)) {
-      rmSync(`${path}.torn`, { force: true });
-      renameSync(path, `${path}.torn`);
-      rmSync(`${path}-journal`, { force: true });
-      const copy = this.list().reverse().find((name) => sound(join(this.copies, name)));
-      if (copy) copyFileSync(join(this.copies, copy), path);
-      log(copy ? `town.db was damaged; carrying on from the copy ${copy}` : "town.db was damaged and there is no sound copy; starting a new town");
+    // Lost, emptied or damaged, it gives way to the newest whole copy. A new town starts only where there's none.
+    const was = look(path);
+    if (was !== "town") {
+      const copy = this.list().reverse().find((name) => look(join(this.copies, name)) === "town");
+      if (copy || was === "damaged") {
+        if (size(path)) renameSync(path, `${path}.torn`);
+        rmSync(`${path}-journal`, { force: true });
+        if (copy) copyFileSync(join(this.copies, copy), path);
+        log(`town.db was ${was === "damaged" ? "damaged" : "missing or empty"}; ${copy ? `carrying on from the copy ${copy}` : "there is no whole copy, so this is a new town"}`);
+      }
     }
     this.db = new Database(path, { create: true });
     // A rollback journal, not WAL: the volume may be a network share.
@@ -81,7 +97,9 @@ export class Records implements Store {
       for (const d of out.diaries) diary.run(d.who, d.day, JSON.stringify(d));
       const day = db.query("INSERT OR REPLACE INTO days VALUES (?, ?)");
       for (const d of out.days) day.run(d.day, JSON.stringify(d));
-      db.query("INSERT OR REPLACE INTO town VALUES (1, ?)").run(JSON.stringify(state));
+      const text = JSON.stringify(state);
+      db.query("INSERT OR REPLACE INTO town VALUES (1, ?)").run(text);
+      this.note("sum", sumOf(text));
       if (out.days.length) {
         db.query("DELETE FROM facts WHERE weight < ? AND t < ?").run(LASTING, state.t - KEEP_DAYS.facts * DAY);
         db.query("DELETE FROM talks WHERE t < ?").run(state.t - KEEP_DAYS.talks * DAY);
@@ -92,26 +110,26 @@ export class Records implements Store {
 
   paper(no: number): Issue | null {
     const row = this.db.query("SELECT json FROM papers WHERE no = ?").get(no) as { json: string } | null;
-    return row ? JSON.parse(row.json) as Issue : null;
+    return row && parsed<Issue>(row.json);
   }
 
   papers(before: number, count: number): { no: number; date: string; head: string }[] {
-    const rows = this.db.query("SELECT no, json_extract(json, '$.date') AS date, json_extract(json, '$.stories[0].head') AS head FROM papers WHERE no < ? ORDER BY no DESC LIMIT ?").all(before, count);
+    const rows = this.db.query("SELECT no, json_extract(json, '$.date') AS date, json_extract(json, '$.stories[0].head') AS head FROM papers WHERE no < ? AND json_valid(json) ORDER BY no DESC LIMIT ?").all(before, count);
     return rows as { no: number; date: string; head: string }[];
   }
 
   diary(who: string, count: number): Entry[] {
-    return (this.db.query("SELECT json FROM diaries WHERE who = ? ORDER BY day DESC LIMIT ?").all(who, count) as { json: string }[]).map((r) => JSON.parse(r.json) as Entry);
+    return (this.db.query("SELECT json FROM diaries WHERE who = ? ORDER BY day DESC LIMIT ?").all(who, count) as { json: string }[]).map((r) => parsed<Entry>(r.json)).filter((x) => x !== null);
   }
 
   row(day: number): DayRow | null {
     const row = this.db.query("SELECT json FROM days WHERE day <= ? ORDER BY day DESC LIMIT 1").get(day) as { json: string } | null;
-    return row ? JSON.parse(row.json) as DayRow : null;
+    return row && parsed<DayRow>(row.json);
   }
 
   weighty(since: number, count: number): Fact[] {
     const rows = this.db.query("SELECT json FROM facts WHERE t >= ? AND kind NOT IN ('past', 'decided', 'visitor') ORDER BY weight DESC, t DESC LIMIT ?").all(since, count) as { json: string }[];
-    return rows.map((r) => JSON.parse(r.json) as Fact).filter((f) => !f.secret);
+    return rows.map((r) => parsed<Fact>(r.json)).filter((f) => f !== null && !f.secret) as Fact[];
   }
 
   size(): number {
@@ -128,6 +146,8 @@ export class Records implements Store {
     const half = join(this.copies, "half.tmp");
     rmSync(half, { force: true });
     this.db.query("VACUUM INTO ?").run(half);
+    // A bad copy may not push out a good one.
+    if (look(half) !== "town") throw new Error("the copy did not come out whole");
     renameSync(half, join(this.copies, name));
     for (const old of this.list().slice(0, -COPIES)) rmSync(join(this.copies, old), { force: true });
     return name;

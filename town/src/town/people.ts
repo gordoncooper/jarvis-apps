@@ -52,6 +52,8 @@ export interface Task {
   at?: PlaceId;
   outside: boolean;
   pose: Pose;
+  /** Done walking about the place. */
+  roam?: boolean;
 }
 
 export interface Person {

@@ -43,6 +43,6 @@ export class ServerLink implements Link {
   async papers(before: number): Promise<{ no: number; date: string; head: string }[]> { return await get(`/api/papers?before=${before}`) ?? []; }
   since(day: number): Promise<Digest | null> { return get(`/api/since/${day}`); }
   say(who: string, text: string): Promise<{ say?: string; why?: string }> { return post("/api/say", { who, text }); }
-  drop(kind: string, note?: string): Promise<{ said?: string; why?: string }> { return post("/api/drop", { kind, note }); }
+  drop(kind: string, note?: string): ReturnType<Link["drop"]> { return post("/api/drop", { kind, note }); }
   async pace(pace: Pace): Promise<void> { await post("/api/pace", { pace }); }
 }

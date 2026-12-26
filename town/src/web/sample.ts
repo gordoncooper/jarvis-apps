@@ -62,6 +62,6 @@ export class SampleLink implements Link {
   async papers(before: number): Promise<{ no: number; date: string; head: string }[]> { return this.runner["store"].papers(before, 40); }
   async since(day: number): Promise<Digest | null> { return this.runner.since(day); }
   say(who: string, text: string): Promise<{ say?: string; why?: string }> { return this.runner.say(who, text); }
-  async drop(kind: string, note?: string): Promise<{ said?: string; why?: string }> { return this.runner.drop(kind, note); }
+  async drop(kind: string, note?: string): ReturnType<Link["drop"]> { return this.runner.drop(kind, note); }
   async pace(pace: Pace): Promise<void> { this.runner.pace = pace; }
 }

@@ -51,7 +51,7 @@ export interface Link {
   papers(before: number): Promise<{ no: number; date: string; head: string }[]>;
   since(day: number): Promise<Digest | null>;
   say(id: string, text: string): Promise<{ say?: string; why?: string }>;
-  drop(kind: string, note?: string): Promise<{ said?: string; why?: string }>;
+  drop(kind: string, note?: string): Promise<{ said?: string; why?: string; at?: { x: number; z: number } }>;
   pace(pace: Pace): Promise<void>;
 }
 
@@ -62,7 +62,7 @@ export function seenOf(town: Town, id: string): Seen {
   return {
     x: near(l.at.x), z: near(l.at.z), face: near(l.at.face), place: l.at.place, inside: l.at.inside,
     go: l.go ? { pts: l.go.pts.map(([x, z]) => [near(x), near(z)]), t0: l.go.t0, t1: l.go.t1, face: near(l.go.to.face), place: l.go.to.place, inside: l.go.to.inside } : null,
-    label: l.doing.label, kind: l.doing.kind, pose: l.doing.pose, mood: Math.round(l.mood),
+    label: town.label(id), kind: l.doing.kind, pose: l.doing.pose, mood: Math.round(l.mood),
   };
 }
 
@@ -90,7 +90,7 @@ export function cardOf(town: Town, id: string, diary: Entry[]): Card {
   const means = plan ? { meet: `${he} is meeting ${them} for ${plan.thing}.`, help: plan.mine ? `${them} has promised a hand with ${plan.thing}.` : `${he} has promised ${them} a hand with ${plan.thing}.`, apologise: `${he} means to say sorry to ${them}.`, confront: `${he} means to have it out with ${them}.`, give: `${he} has something for ${them}.`, tell: `${he} has something to tell ${them}.`, "sit with": `${he} is going to look in on ${them}, who's ill.` }[plan.do as string] : undefined;
   const fresh = l.mind && town.t - (l.last.mind ?? 0) < DAY * 2;
   return {
-    id, hook: town.hook(id), mood: words.mood(l.mood), doing: l.doing.label, homeId: town.home(id), purse: Math.round(l.purse),
+    id, hook: town.hook(id), mood: words.mood(l.mood), doing: town.label(id), homeId: town.home(id), purse: Math.round(l.purse),
     mind: fresh ? l.mind : means ?? "", ties, known, diary, chat: (town.s.chats[id] ?? []).map(({ you, say }) => ({ you, say })),
   };
 }

@@ -230,6 +230,8 @@ export const SPOTS: Readonly<Record<PlaceId, readonly Spot[]>> = Object.fromEntr
       : p.id === "square" ? [out(-4.4, -2.2, E, "sit"), out(-4.4, -1, E, "sit"), out(4.4, -2.2, W, "sit"), out(4.4, -1, W, "sit")]
       : p.id === "lookout" ? [out(-0.7, 0.4, S, "sit"), out(0.7, 0.4, S, "sit")]
       : p.id === "beach" ? [out(1, -1.5, S, "sit"), out(2.4, -1.2, S, "sit")]
+      // The edge of the quay, where a line reaches the water.
+      : p.id === "quay" ? [-14, -8, -0.5, 7, 14, 18].map((dx) => out(dx, 1.9, S, "fish"))
       : [];
     return [p.id, [...ring(p.id === "square" ? 12 : 8, p.id === "square" ? 4.6 : p.id === "quay" ? 2.2 : Math.min(4, p.w * 0.6)), ...sits]];
   }
@@ -251,6 +253,17 @@ export const INSIDE_FIRST = 0;
 export const BED = 6;
 export const BED_TWO = 7;
 export const DOORSTEP = 8;
+
+const loop = (id: PlaceId, pts: Pt[]): Pt[] => pts.map(([dx, dz]) => [PLACE[id].x + dx, PLACE[id].z + dz]);
+/** The way round, where people stroll: a loop of points on open ground, clear of trees and benches. */
+export const STROLLS: Partial<Record<PlaceId, readonly Pt[]>> = {
+  green: loop("green", [[0, 4.3], [3, 3.3], [4.9, 0.3], [2.9, -3.2], [0, -4.6], [-3.2, -3.4], [-4.3, 0], [-3.1, 3.2]]),
+  square: loop("square", [[0, 3.4], [2.4, 2.4], [3.3, 0], [2.4, -2.4], [0, -3.3], [-2.4, -2.4], [-3.3, 0], [-2.4, 2.4]]),
+  // Between the rows.
+  orchard: [[6.3, -34.5], [15.65, -34.5], [15.65, -37.5], [9.45, -37.5], [9.45, -34.6], [6.3, -34.6]],
+  // Along the tideline and back, a little drier.
+  beach: [...[-37.5, -40, -42.5, -45, -48.5].map((x) => [x, shore(x) - 1.1] as const), ...[-48, -45, -42.5, -40].map((x) => [x, shore(x) - 1.9] as const)],
+};
 
 /** A spot's position and facing in the world. */
 export function spotAt(place: Place, spot: Spot): { x: number; z: number; face: number } {

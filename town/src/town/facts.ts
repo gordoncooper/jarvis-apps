@@ -55,6 +55,7 @@ export const TOLD: Partial<Record<Kind, string[]>> = {
 export const MINE: Partial<Record<Kind, [byA: string, byB: string]>> = {
   quarrel: ["I had words with {b}. It was {about}.", "I had words with {a}. It was {about}."],
   madeup: ["I've made it up with {b}.", "I've made it up with {a}."],
+  spoke: ["I spoke to {b}. After all this time.", "{a} spoke to me. After all this time."],
   helped: ["I gave {b} a hand with {thing}.", "{a} came and helped me with {thing}."],
   letdown: ["I should have helped {b} with {thing}, and I didn't.", "{a} said they'd help me with {thing}, and never came."],
   stoodup: ["I waited for {b} at {place}. Nobody came.", "I never went to meet {a}. I should have."],

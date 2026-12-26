@@ -179,6 +179,7 @@ h3 { font: 400 20px/1.1 var(--label); letter-spacing: .03em; margin: 16px 0 6px;
 body.greeted :is(.slips, .folded) { display: none; }
 
 /* Beside the card, the town keeps its middle in view */
+@media (max-width: 1150px) { body.reading .slips { display: none; } }
 @media (min-width: 900px) { body.reading .stage { right: 200px; } body.reading .tools { right: calc(var(--gap) + env(safe-area-inset-right)); } }
 
 @media (max-width: 899px) {
@@ -194,6 +195,13 @@ body.greeted :is(.slips, .folded) { display: none; }
   .folded b { font-size: 15px; }
   .who { width: 56px; }
   .card { left: 0; right: 0; bottom: 0; top: auto; width: auto; height: 56dvh; border-width: 1.5px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  /* The whole card scrolls, with the tabs and the way out kept in sight; and a conversation gets all the room there is. */
+  .card { display: block; overflow-y: auto; overscroll-behavior: contain; padding-top: 0; }
+  .card .pane { overflow: visible; }
+  .card .tabs { position: sticky; top: 0; z-index: 1; background: var(--paper); }
+  .card .head { padding: 14px 58px 0 16px; }
+  .card .shut { position: fixed; z-index: 2; right: 8px; top: calc(44dvh + 10px); margin: 0; background: var(--paper); }
+  .card[data-tab="talk"] :is(.portrait, .doing, .mind) { display: none; }
   .head img { width: 56px; height: 56px; }
   body.reading .mast { left: 0; top: 0; right: 0; padding: 4px var(--gap) 2px; background: var(--paper); border-bottom: var(--rule); }
   body.reading .mast :is(h1, .status) { display: none; }
@@ -229,8 +237,9 @@ body.greeted :is(.slips, .folded) { display: none; }
   .tools { top: 10px; bottom: auto; left: auto; right: var(--gap); }
   body.reading .tools, body.reading .folded { display: none; }
   .card, .tray, .greeting { left: auto; right: 0; top: 0; bottom: 0; width: min(420px, 56vw); height: auto; max-height: none; transform: none; border-width: 0 0 0 1.5px; padding-bottom: 10px; }
-  .card { overflow-y: auto; display: block; }
+  .card { display: block; overflow-y: auto; overscroll-behavior: contain; }
   .card .pane { overflow: visible; }
+  .card .shut { top: 8px; }
   .greeting h2 { font-size: 24px; }
   .greeting ul { columns: 1; }
   .starts { grid-template-columns: 1fr; }

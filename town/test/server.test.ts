@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -100,7 +101,7 @@ function run(seconds: number, how: "answers" | "fails" | "hangs" = "answers"): {
 
 test("one thought at a time, and the clock bends to how long each takes", async () => {
   const quick = run(2);
-  const slow = run(55);
+  const slow = run(70);
   const [a, b] = [quick.runner.town.t, slow.runner.town.t];
   await quick.go(60);
   await slow.go(60);
@@ -165,6 +166,58 @@ test("a torn database gives way to the newest sound copy, and only three copies 
   expect(lines[0]).toContain("town-00000000000004.db");
   expect(existsSync(join(d, "town.db.torn"))).toBe(true);
   again.close();
+});
+
+test("a record that's gone, emptied, or damaged where SQLite can't tell gives way to a whole copy too", () => {
+  const inState = (bytes: Buffer) => { const at = bytes.indexOf('"people"'); expect(at).toBeGreaterThan(0); return at; };
+  const spoil: [string, (path: string) => void][] = [
+    ["missing", (path) => rmSync(path)],
+    ["missing", (path) => writeFileSync(path, "")],
+    ["damaged", (path) => { const bytes = readFileSync(path); bytes.fill(0, inState(bytes) + 400, inState(bytes) + 402); writeFileSync(path, bytes); }],
+    // Still good JSON, and still not what was written.
+    ["damaged", (path) => { const bytes = readFileSync(path); bytes.write('"peoplf"', inState(bytes)); writeFileSync(path, bytes); }],
+  ];
+  for (const [how, spoilt] of spoil) {
+    const d = dir();
+    const store = new Records(d);
+    const life = live(Town.begin(4), 1.2, null);
+    store.save(life.out, life.town.s);
+    for (let i = 1; i <= 3; i++) store.copy(i);
+    store.close();
+    spoilt(join(d, "town.db"));
+    writeFileSync(join(d, "copies", "town-00000000000003.db"), "");
+    const lines: string[] = [];
+    const again = new Records(d, (l) => lines.push(l));
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toContain(how);
+    expect(lines[0]).toContain("town-00000000000002.db");
+    expect(again.load()).toEqual(life.town.s);
+    expect(again.paper(1)).not.toBeNull();
+    again.close();
+  }
+});
+
+test("a new town starts only where there's nothing whole to go on from, and one bad paper doesn't hide the rest", () => {
+  const d = dir();
+  const lines: string[] = [];
+  const store = new Records(d, (l) => lines.push(l));
+  expect(store.load()).toBeNull();
+  expect(() => store.copy(1)).toThrow();
+  const life = live(Town.begin(4), 4.2, null);
+  store.save(life.out, life.town.s);
+  store.close();
+  const raw = new Database(join(d, "town.db"));
+  raw.run("UPDATE papers SET json = substr(json, 40) WHERE no = 2");
+  raw.close();
+  const again = new Records(d, (l) => lines.push(l));
+  expect(again.papers(99, 40).map((p) => p.no)).toEqual([4, 3, 1]);
+  expect(again.paper(2)).toBeNull();
+  again.close();
+  expect(lines).toEqual([]);
+  writeFileSync(join(d, "town.db"), "gone");
+  expect(new Records(d, (l) => lines.push(l)).load()).toBeNull();
+  expect(lines.length).toBe(1);
+  expect(lines[0]).toContain("no whole copy");
 });
 
 test("a town cut off in the middle of a save is still there", async () => {

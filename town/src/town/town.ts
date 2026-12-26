@@ -131,8 +131,14 @@ export class Town {
     return l.go.to;
   }
 
-  /** Everyone standing at a place, not on their way. */
-  at(place: PlaceId): string[] { return IDS.filter((id) => { const l = this.live(id); return !l.go && l.at.place === place; }); }
+  /** The place someone is at, strolling about it included; none while they're on their way. */
+  whereabouts(id: string): PlaceId | null { const l = this.live(id); return !l.go ? l.at.place : l.doing.kind !== "walk" ? l.go.to.place : null; }
+  beside(a: string, b: string): boolean { const at = this.whereabouts(a); return at !== null && at === this.whereabouts(b); }
+  /** What someone is doing, as things are this minute. Completes "Gunvor is …". */
+  label(id: string): string { const d = this.live(id).doing; return d.with && d.alone && !this.beside(id, d.with) ? d.alone : d.label; }
+
+  /** Everyone at a place, not on their way to or from it. */
+  at(place: PlaceId): string[] { return IDS.filter((id) => this.whereabouts(id) === place); }
 
   // ------------------------------------------------------------ changing things
 
@@ -214,6 +220,8 @@ export class Town {
     for (const id of IDS) {
       const l = this.live(id);
       l.food = round(Math.max(0, l.food - (l.doing.kind === "sleep" ? 0.035 : 0.085)));
+      // Nobody stays long where whoever they came for isn't.
+      if (l.doing.with && (l.doing.kind === "rest" || l.doing.kind === "drink") && l.doing.until > t + 10 && !this.beside(id, l.doing.with)) l.doing.until = t + 10;
       if (l.go) { if (t >= l.go.t1) settle(this, id); }
       else if (t >= l.doing.until) decide(this, id);
     }
@@ -233,5 +241,5 @@ export class Town {
   send(id: string, to: Stand, then: Doing): void { walkTo(this, id, to, then); }
 
   /** For logs and tests. */
-  where(id: string): string { const l = this.live(id); return `${clockOf(this.s.t)} ${this.short(id)} is ${l.doing.label}${l.go ? ` (to ${l.go.to.place})` : ` (${l.at.place})`}`; }
+  where(id: string): string { const l = this.live(id); return `${clockOf(this.s.t)} ${this.short(id)} is ${this.label(id)}${l.go ? ` (to ${l.go.to.place})` : ` (${l.at.place})`}`; }
 }

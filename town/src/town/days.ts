@@ -3,43 +3,42 @@
 
 import { VOICES } from "./voices/index.ts";
 import { DAY, weekday } from "./clock.ts";
-import { BED, BED_TWO, NODES, PLACE, SPOTS, route, shore, spotAt, type PlaceId, type Pose, type Pt } from "./map.ts";
+import { BED, BED_TWO, NODES, PLACE, SPOTS, STROLLS, route, shore, spotAt, type PlaceId, type Pose, type Pt } from "./map.ts";
 import type { Doing, DoingKind, Errand, Plan, Stand } from "./state.ts";
 import { WORKS } from "./turns.ts";
-import { CAST, IDS, lengthOf, minutesFor } from "./folk.ts";
+import { CAST, IDS, lengthOf, minutesFor, round } from "./folk.ts";
 import type { Town } from "./town.ts";
 
 const ERRANDS: ReadonlySet<string> = new Set<Errand>(["apologise", "confront", "confess", "dun", "repay", "give", "tell", "ask", "propose"]);
 export const isErrand = (plan: Plan): boolean => ERRANDS.has(plan.do);
 
-const doing = (town: Town, kind: DoingKind, label: string, pose: Pose, minutes: number): Doing =>
-  ({ kind, label, pose, since: town.t, until: town.t + Math.max(2, Math.round(minutes)) });
+type More = Pick<Doing, "with" | "alone" | "roam">;
+const doing = (town: Town, kind: DoingKind, label: string, pose: Pose, minutes: number, more: More = {}): Doing =>
+  ({ kind, label, pose, since: town.t, until: town.t + Math.max(2, Math.round(minutes)), ...more });
+
+/** Whether a spot is the sort for it: a seat for sitting, the quay's edge for fishing, room to stand for the rest. */
+const suits = (spot: Pose, pose: Pose | undefined): boolean => (pose === "sit" || pose === "read" || pose === "drink" ? spot === "sit" : pose === "fish" ? spot === "fish" : spot !== "sit" && spot !== "fish");
 
 /** A free spot of the sort asked for, or the least crowded one. */
 export function findSpot(town: Town, id: string, place: PlaceId, inside: boolean, pose?: Pose): Stand {
   const p = PLACE[place];
   const spots = SPOTS[place];
-  const taken = new Map<number, number>();
-  for (const other of IDS) {
-    if (other === id) continue;
-    const l = town.live(other);
-    const at = l.go ? l.go.to : l.at;
-    if (at.place === place) taken.set(at.spot, (taken.get(at.spot) ?? 0) + 1);
-  }
+  // Where the others stand or will: some have stopped between spots.
+  const others = IDS.filter((x) => x !== id).map((x) => { const l = town.live(x); return l.go ? l.go.to : l.at; }).filter((at) => at.place === place);
+  const taken = spots.map((spot) => { const { x, z } = spotAt(p, spot); return others.filter((at) => gap([at.x, at.z], [x, z]) < 0.8).length; });
   let best = -1;
   let bestScore = 1e9;
   spots.forEach((spot, i) => {
     if (!p.open && spot.inside !== inside) return;
     if (i === BED || i === BED_TWO) { if (!p.open) return; }
-    const wantsSeat = pose === "sit" || pose === "read" || pose === "drink";
-    const score = (taken.get(i) ?? 0) * 10 + (wantsSeat === (spot.pose === "sit") ? 0 : 3) + town.rng.next() * 2;
+    const score = taken[i]! * 10 + (suits(spot.pose, pose) ? 0 : spot.pose === "fish" || pose === "fish" ? 30 : 3) + town.rng.next() * 2;
     if (score < bestScore) { bestScore = score; best = i; }
   });
   const spot = spots[best]!;
   const at = spotAt(p, spot);
-  const crowd = taken.get(best) ?? 0;
+  const crowd = taken[best]!;
   const nudge = crowd ? 0.7 * crowd : 0;
-  return { x: at.x + nudge, z: at.z + nudge * 0.6, face: at.face, place, spot: best, inside: spot.inside };
+  return { x: at.x + nudge, z: at.z + (spot.pose === "fish" ? 0 : nudge * 0.6), face: at.face, place, spot: best, inside: spot.inside };
 }
 
 function bedOf(town: Town, id: string): Stand {
@@ -103,42 +102,99 @@ export function settle(town: Town, id: string): void {
   const { to, then } = l.go;
   l.at = to;
   l.go = null;
-  const length = then.until - then.since;
-  l.doing = { ...then, since: town.t, until: town.t + length };
+  // Round once more, or there at last.
+  if (l.doing.kind === "walk") l.doing = { ...then, since: town.t, until: town.t + then.until - then.since };
+  if (l.ill > town.t && l.doing.kind !== "ill") l.doing.until = town.t;
+  if (l.doing.roam) stroll(town, id);
+}
+
+/** Half a walking pace: they're not going anywhere. */
+const AMBLE = 4.5;
+
+/** Once more round. Two out together set off at the same minute from the same corner, and stay in step. */
+export function stroll(town: Town, id: string): void {
+  const l = town.live(id);
+  const { place } = l.at;
+  const way = STROLLS[place];
+  const left = l.doing.until - town.t;
+  if (!way || left < 3) return;
+  const mate = l.doing.with;
+  let from = 0;
+  if (!mate) way.forEach((p, i) => { if (gap(p, [l.at.x, l.at.z]) < gap(way[from]!, [l.at.x, l.at.z])) from = i; });
+  const loop = [...way.slice(from), ...way.slice(0, from), way[from]!];
+  const pts: [number, number][] = [];
+  const room = left * AMBLE;
+  let far = 0;
+  for (const [i, [x, z]] of loop.entries()) {
+    if (i) far += Math.sqrt(gap(loop[i - 1]!, [x, z]));
+    if (far > room) break;
+    // The second of two walks a step nearer the middle.
+    const inner = mate && id > mate ? 0.18 : 0;
+    pts.push([round(x + (PLACE[place].x - x) * inner), round(z + (place === "beach" ? -4 * inner : (PLACE[place].z - z) * inner))]);
+  }
+  if (pts.length < 2) return;
+  const minutes = Math.max(1, Math.round(Math.min(far, room) / AMBLE));
+  pts.unshift([l.at.x, l.at.z]);
+  const [x, z] = pts.at(-1)!;
+  l.go = { pts, t0: town.t, t1: town.t + minutes, to: { x, z, face: l.at.face, place, spot: 97, inside: false }, then: { ...l.doing } };
 }
 
 /** Goes and does it, at once if they're already there. */
 function go(town: Town, id: string, place: PlaceId, inside: boolean, then: Doing, spot?: Stand): void {
   const l = town.live(id);
-  if (!spot && !l.go && l.at.place === place && l.at.inside === inside && l.at.spot !== BED && l.at.spot !== BED_TWO && then.kind !== "work") {
+  const here = !spot && !l.go && l.at.place === place && l.at.inside === inside && l.at.spot !== BED && l.at.spot !== BED_TWO;
+  if (here && then.roam) {
+    l.doing = then;
+    return stroll(town, id);
+  }
+  const mark = SPOTS[place][l.at.spot];
+  if (here && then.kind !== "work" && suits(mark?.pose ?? "stand", then.pose)) {
+    // Turned back from whoever they were talking to.
+    if (mark) l.at = { ...l.at, face: spotAt(PLACE[place], mark).face };
     l.doing = then;
     return;
   }
   walkTo(town, id, spot ?? findSpot(town, id, place, inside, then.pose), then);
 }
 
-const FREE: Record<PlaceId, [string, Pose][]> = {
-  square: [["sitting in the square", "sit"], ["reading The Morning Tide in the square", "read"], ["looking at the board in the square", "stand"]],
-  quay: [["watching the boats", "stand"], ["leaning on the quay wall", "lean"], ["fishing off the quay", "fish"]],
-  green: [["sitting on the green", "sit"], ["walking round the green", "stand"]],
-  beach: [["walking along the tideline", "stand"], ["sitting on the beach", "sit"]],
-  orchard: [["walking under the apple trees", "stand"]],
-  field: [["leaning on the field wall", "lean"]],
-  lookout: [["looking at the sea from the lookout", "sit"], ["up at the lookout for the air", "stand"]],
-  hall: [["asking about something at the hall", "stand"]],
-  bakery: [["having a bun at the bakery", "sit"]],
-  store: [["looking along the shelves in the shop", "stand"]],
-  press: [["putting a notice in the paper", "stand"]],
-  clinic: [["waiting to see the doctor about nothing much", "sit"]],
-  library: [["reading in the reading room", "read"]],
-  smithy: [["keeping warm at the forge", "stand"]],
-  tavern: [["having a drink at the Slack Rope", "drink"], ["playing cards at the Slack Rope", "sit"], ["sitting by the fire at the Slack Rope", "sit"]],
-  netloft: [["sheltering in the net loft", "lean"]],
-  boatyard: [["looking at the boat on the slip", "stand"]],
-  weavers: [["being measured at the weaver's", "stand"]],
-  mill: [["watching the sails go round", "stand"]],
-  farm: [["buying eggs at the farm", "stand"]],
-  light: [["up at the lighthouse for the view", "stand"]],
+/** Two people who've met, getting on with what they met for: seated, at the water's edge or walking, and until the same minute. */
+export function company(town: Town, id: string, other: string, thing: string, place: PlaceId, minutes: number): void {
+  const pose: Pose = thing === "an hour's fishing" ? "fish" : thing === "a walk" ? "stand" : "sit";
+  const roam = thing === "a walk" && STROLLS[place] !== undefined;
+  const label = thing === "a walk" ? `out for a walk with ${town.short(other)}` : `having ${thing} with ${town.short(other)}`;
+  const then = doing(town, place === "tavern" ? "drink" : "rest", label, pose, minutes, { with: other, alone: `still at ${PLACE[place].name}, ${town.short(other)} having gone`, ...(roam ? { roam } : {}) });
+  const l = town.live(id);
+  if (l.go) { const { x, z } = town.spot(id); l.at = { ...l.go.to, x, z, spot: 98 }; l.go = null; }
+  if (roam) { l.doing = then; return stroll(town, id); }
+  const to = findSpot(town, id, place, l.at.inside, pose);
+  l.go = { pts: [[l.at.x, l.at.z], [to.x, to.z]], t0: town.t, t1: town.t + 1, to, then };
+  l.doing = { ...then };
+}
+
+interface Idle { label: string; pose: Pose; roam?: true; /** Nothing doing without whoever keeps the place. */ alone?: string }
+const idly = (label: string, pose: Pose, more: Partial<Idle> = {}): Idle => ({ label, pose, ...more });
+const FREE: Record<PlaceId, Idle[]> = {
+  square: [idly("sitting in the square", "sit"), idly("reading The Morning Tide in the square", "read"), idly("looking at the board in the square", "stand")],
+  quay: [idly("watching the boats", "stand"), idly("leaning on the quay wall", "lean"), idly("fishing off the quay", "fish")],
+  green: [idly("sitting on the green", "sit"), idly("walking round the green", "stand", { roam: true })],
+  beach: [idly("walking along the tideline", "stand", { roam: true }), idly("sitting on the beach", "sit")],
+  orchard: [idly("walking under the apple trees", "stand", { roam: true })],
+  field: [idly("leaning on the field wall", "lean")],
+  lookout: [idly("looking at the sea from the lookout", "sit"), idly("up at the lookout for the air", "stand")],
+  hall: [idly("asking about something at the hall", "stand", { alone: "waiting at the hall to ask about something" })],
+  bakery: [idly("having a bun at the bakery", "sit")],
+  store: [idly("looking along the shelves in the shop", "stand")],
+  press: [idly("putting a notice in the paper", "stand", { alone: "waiting at the paper's office with a notice" })],
+  clinic: [idly("waiting to see the doctor about nothing much", "sit")],
+  library: [idly("reading in the reading room", "read")],
+  smithy: [idly("keeping warm at the forge", "stand")],
+  tavern: [idly("having a drink at the Slack Rope", "drink"), idly("playing cards at the Slack Rope", "sit"), idly("sitting by the fire at the Slack Rope", "sit")],
+  netloft: [idly("sheltering in the net loft", "lean")],
+  boatyard: [idly("looking at the boat on the slip", "stand")],
+  weavers: [idly("being measured at the weaver's", "stand", { alone: "waiting at the weaver's to be measured" })],
+  mill: [idly("watching the sails go round", "stand")],
+  farm: [idly("buying eggs at the farm", "stand", { alone: "waiting at the farm for some eggs" })],
+  light: [idly("up at the lighthouse for the view", "stand")],
   cot1: [], cot2: [], cot3: [], cot4: [], cot5: [], cot6: [],
 };
 const HOME: [string, Pose][] = [
@@ -147,9 +203,11 @@ const HOME: [string, Pose][] = [
 
 const cosy = (place: PlaceId): boolean => !PLACE[place].open;
 
+const keeperOf = (place: PlaceId): string | undefined => (place === "quay" ? undefined : IDS.find((id) => CAST[id]!.work === place));
+
 function openNow(town: Town, place: PlaceId): boolean {
   if (place === "tavern") return weekday(town.day) !== 0 && (town.minute >= 660 || town.minute < 15);
-  const keeper = IDS.find((id) => CAST[id]!.work === place && place !== "quay");
+  const keeper = keeperOf(place);
   return PLACE[place].open || !keeper || town.atWorkHour(keeper);
 }
 
@@ -207,6 +265,8 @@ function keep(town: Town, id: string, plan: Plan): void {
   const them = plan.who ? town.short(plan.who) : "";
   const wet = town.s.sky.rain > 0.35;
   const inside = cosy(place) && (plan.do === "meet" || plan.do === "hand in" || plan.do === "council" || plan.do === "sit with" || wet);
+  const more: More = plan.do === "help" ? { with: plan.who!, alone: plan.mine ? `waiting for ${them}, and a hand with ${plan.thing}` : `waiting for ${them}, to help with ${plan.thing}` }
+    : plan.do === "sit with" ? { with: plan.who!, alone: `finding ${them} up and about` } : {};
   const label = plan.do === "help" && plan.mine ? `getting a hand with ${plan.thing}`
     : plan.do === "help" ? `giving ${them} a hand with ${plan.thing}`
     : plan.do === "meet" ? `waiting for ${them} at ${PLACE[place].name}`
@@ -220,7 +280,7 @@ function keep(town: Town, id: string, plan: Plan): void {
   const kind: DoingKind = plan.do === "help" ? "work" : plan.do === "meet" || plan.do === "scene" ? "errand" : "watch";
   // Looking lasts as long as it's interesting; the rest until it's over.
   if (plan.do === "look") town.drop(id, plan);
-  go(town, id, place, inside, doing(town, kind, label, pose, Math.min(plan.do === "look" ? town.rng.int(18, 45) : left, 45)));
+  go(town, id, place, inside, doing(town, kind, label, pose, Math.min(plan.do === "look" ? town.rng.int(18, 45) : left, 45), more));
 }
 
 function eat(town: Town, id: string, working: boolean, wet: boolean): void {
@@ -259,7 +319,7 @@ function work(town: Town, id: string, wet: boolean): void {
   }
   l.last.task = pick.i;
   const place = pick.task.at ?? p.work;
-  go(town, id, place, !pick.task.outside && cosy(place), doing(town, "work", pick.task.doing, pick.task.pose, rng.int(32, 85)));
+  go(town, id, place, !pick.task.outside && cosy(place), doing(town, "work", pick.task.doing, pick.task.pose, rng.int(32, 85), pick.task.roam ? { roam: true } : {}));
 }
 
 function free(town: Town, id: string, wet: boolean): void {
@@ -272,9 +332,10 @@ function free(town: Town, id: string, wet: boolean): void {
   const idle = (place: PlaceId, w: number) => {
     if (!FREE[place].length || !openNow(town, place)) return;
     options.push({ w: w * wetness(place), run: () => {
-      const [label, pose] = rng.pick(FREE[place]);
+      const { label, pose, roam, alone } = rng.pick(FREE[place]);
+      const keeper = alone ? keeperOf(place) : undefined;
       if (place === "tavern") { town.pay(id, -1.5); town.pay("selim", 1.5); }
-      go(town, id, place, cosy(place) && place !== "boatyard" && place !== "mill" && place !== "light", doing(town, place === "tavern" ? "drink" : "rest", label, pose, rng.int(25, 70)));
+      go(town, id, place, cosy(place) && place !== "boatyard" && place !== "mill" && place !== "light", doing(town, place === "tavern" ? "drink" : "rest", label, pose, rng.int(25, 70), { ...(roam ? { roam } : {}), ...(keeper && keeper !== id ? { with: keeper, alone: alone! } : {}) }));
     } });
   };
   for (const place of p.haunts) idle(place, 2);
@@ -282,11 +343,11 @@ function free(town: Town, id: string, wet: boolean): void {
   idle("library", p.temper.order / 160);
   if (m > 1050 || m < 60) idle("tavern", (id === "selim" ? 0 : 1.5 + p.temper.talk / 40) * (l.purse > 5 ? 1 : 0.2));
   // Bread and groceries.
-  if (m < 800 && t - (l.last.bread ?? -DAY) > 900 && id !== "bastjan") {
-    options.push({ w: 7, run: () => { l.last.bread = t; town.pay(id, -1); town.pay("bastjan", 1); go(town, id, "bakery", rng.chance(0.4), doing(town, "errand", "buying bread", "stand", rng.int(6, 14))); } });
+  if (m < 800 && t - (l.last.bread ?? -DAY) > 900 && id !== "bastjan" && openNow(town, "bakery")) {
+    options.push({ w: 7, run: () => { l.last.bread = t; town.pay(id, -1); town.pay("bastjan", 1); go(town, id, "bakery", rng.chance(0.4), doing(town, "errand", "buying bread", "stand", rng.int(6, 14), { with: "bastjan", alone: "waiting at the bakery for somebody to serve" })); } });
   }
   if (t - (l.last.shop ?? -DAY * 2) > 2.6 * DAY && id !== "ewart" && openNow(town, "store")) {
-    options.push({ w: 4, run: () => { l.last.shop = t; town.pay(id, -4); town.pay("ewart", 4); go(town, id, "store", rng.chance(0.5), doing(town, "errand", "getting the shopping in", "stand", rng.int(10, 22))); } });
+    options.push({ w: 4, run: () => { l.last.shop = t; town.pay(id, -4); town.pay("ewart", 4); go(town, id, "store", rng.chance(0.5), doing(town, "errand", "getting the shopping in", "stand", rng.int(10, 22), { with: "ewart", alone: "waiting in the shop for somebody to serve" })); } });
   }
   // People they like, wherever those are.
   for (const other of IDS) {
@@ -295,7 +356,7 @@ function free(town: Town, id: string, wet: boolean): void {
     const them = town.live(other);
     const dear = tie.warm / 60 + tie.spark / 45 + (town.loves(id) === other ? 1.5 : 0);
     if (dear < 0.8 || them.go || t - tie.at < 240) continue;
-    options.push({ w: dear * 0.55 * wetness(them.at.place), run: () => go(town, id, them.at.place, them.at.inside, doing(town, "rest", `calling on ${town.short(other)}`, "stand", rng.int(20, 45))) });
+    options.push({ w: dear * 0.55 * wetness(them.at.place), run: () => go(town, id, them.at.place, them.at.inside, doing(town, "rest", `calling on ${town.short(other)}`, "stand", rng.int(20, 45), { with: other, alone: `hoping ${town.short(other)} will be back` })) });
   }
   if (!wet && m > 500 && m < 1150 && t - (l.last.swam ?? -DAY * 9) > DAY * 4) {
     const w = (id === "yetunde" ? 1.4 : 0.05) * (town.s.sky.rain > 0.1 ? 0.3 : 1);

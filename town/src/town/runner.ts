@@ -7,7 +7,7 @@ import { digest, type DayRow, type Digest, type Entry, type Issue } from "./pres
 import type { Fact, State } from "./state.ts";
 import { askFor, visitorAsk, visitorReply, type Ask } from "./think.ts";
 import type { Out, Town } from "./town.ts";
-import { cardOf, newsOf, seenOf, talksOf, type Card, type Live, type Mind, type Pace, type Seen } from "./view.ts";
+import { cardOf, newsOf, seenOf, talksOf, type Card, type Link, type Live, type Mind, type Pace, type Seen } from "./view.ts";
 import { approach, drop, noted } from "./visitor.ts";
 
 export interface Store {
@@ -243,10 +243,10 @@ export class Runner {
     return digest(town, row, facts, store.papers(town.s.issue + 1, Math.min(12, town.day - day)));
   }
 
-  drop(kind: string, note?: string): { said?: string; why?: string } {
+  drop(kind: string, note?: string): Awaited<ReturnType<Link["drop"]>> {
     const got = drop(this.town, kind, note);
     this.tell(true);
-    return got.ok ? { said: got.said } : { why: got.why };
+    return got.ok ? { said: got.said, ...(got.at ? { at: got.at } : {}) } : { why: got.why };
   }
 
   /** A word with someone. They stop for it, and it comes before anything the town was thinking about. */

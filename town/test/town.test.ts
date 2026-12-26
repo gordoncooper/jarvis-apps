@@ -3,7 +3,7 @@ import { DAY } from "../src/town/clock.ts";
 import { CAST, IDS } from "../src/town/folk.ts";
 import { PLACE } from "../src/town/map.ts";
 import { REVEALS } from "../src/town/reveals.ts";
-import { PROMPT_LIMIT } from "../src/town/think.ts";
+import { PROMPT_LIMIT, wantChoice } from "../src/town/think.ts";
 import { Town } from "../src/town/town.ts";
 import { drop } from "../src/town/visitor.ts";
 import { live, mark } from "./live.ts";
@@ -74,7 +74,7 @@ test("everything printed stands on a fact, and no secret is printed", () => {
 test("Nekane and Koldo don't exchange a word until something gives", () => {
   for (const talk of thirty.out.talks) {
     if ([talk.a, talk.b].sort().join() !== "koldo,nekane") continue;
-    expect(thirty.out.facts.some((f) => f.t <= talk.t1 && f.kind === "madeup" && f.who.includes("koldo") && f.who.includes("nekane"))).toBe(true);
+    expect(thirty.out.facts.some((f) => f.t <= talk.t1 && f.kind === "spoke" && f.who.includes("koldo") && f.who.includes("nekane"))).toBe(true);
   }
 });
 
@@ -95,6 +95,88 @@ test("a thing between two people happens where they both are, and an appointment
   expect(new Set(seen).size).toBeGreaterThan(5);
   expect(wrong).toEqual([]);
 }, 30_000);
+
+test("nobody is said not to have come who was there, nor told the truth about themselves, nor told it twice", () => {
+  for (const seed of [21, 22]) {
+    const here: Record<string, string | null>[] = [];
+    const life = live(Town.begin(seed), 150, null, (town) => { here[town.t] = Object.fromEntries(IDS.map((id) => [id, town.whereabouts(id)])); });
+    const facts = life.out.facts;
+    const missed = facts.filter((f) => f.kind === "letdown" || f.kind === "stoodup");
+    expect(missed.length).toBeGreaterThan(20);
+    for (const f of missed) {
+      const gone = f.kind === "letdown" ? f.who[0]! : f.who[1]!;
+      // The hour itself is at least 42 minutes back.
+      for (let m = f.t - 50; m < f.t; m++) expect([f.said, here[m]?.[gone] === f.place]).toEqual([f.said, false]);
+    }
+    const told = facts.filter((f) => f.kind === "turned").map((f) => ({ f, of: facts.find((x) => x.about === f.about && x.kind !== "turned" && x.t < f.t && x.hurts?.includes(f.who[1]!)) }));
+    for (const { f, of } of told) expect([f.said, of !== undefined && !of.who.includes(f.who[1]!)]).toEqual([f.said, true]);
+    const issues = life.out.papers.filter((p) => p.stories.some((s) => s.proof.some((x) => x.kind === "turned"))).length;
+    expect(issues).toBeLessThan(life.out.papers.length * 0.08);
+  }
+}, 60_000);
+
+test("what someone's card says is what they're doing: company is there, anglers face the sea, walkers walk", () => {
+  const wrong = new Set<string>();
+  const walks = new Set<string>();
+  live(Town.begin(6), 12, null, (town) => {
+    for (const id of IDS) {
+      const { doing, go, at } = town.live(id);
+      const label = town.label(id);
+      const mate = IDS.find((x) => new RegExp(`^(calling on|having .* with|out for a walk with|giving|getting a hand) ?.*\\b${town.short(x)}\\b`).test(label));
+      if (mate && town.whereabouts(mate) !== town.whereabouts(id)) wrong.add(label);
+      if (doing.pose === "fish" && !go && (at.face !== 0 || at.z < 23)) wrong.add(`${label}, facing ${at.face}`);
+      if (/^walking (round|along|under)/.test(label)) { walks.add(label); if (!go && doing.until - town.t > 3) wrong.add(`${label}, standing still`); }
+    }
+  });
+  expect([...wrong]).toEqual([]);
+  expect(walks.size).toBe(3);
+}, 30_000);
+
+test("the mayor keeping a purse comes out like anyone's, and costs nobody a morning", () => {
+  const { town } = live(Town.begin(5), 1.4, null);
+  town.thinks = true;
+  wantChoice(town, "joaquim", "purse", { coins: 40 });
+  town.answers.set(town.s.thoughts.at(-1)!.id, { pick: 2, why: "" });
+  live(town, 0.1, "empty");
+  const fact = Object.values(town.s.facts).find((f) => f.kind === "kept")!;
+  expect(fact.hurts).toEqual(["dervla"]);
+  // As it was once kept: held against himself, forgotten by him, and known to others.
+  fact.hurts = ["joaquim"];
+  delete town.s.knows.joaquim![fact.id];
+  for (const id of IDS) if (id !== "joaquim") town.learn(id, fact, "heard", "selim");
+  const life = live(town, 90, null);
+  expect(life.out.papers.length).toBe(90);
+  expect(life.out.facts.some((f) => f.kind === "out" && f.said.includes("purse"))).toBe(true);
+}, 30_000);
+
+test("lights sent for by day come with the dark, are seen, and only then have happened", () => {
+  const { town } = live(Town.begin(5), 1.4, null);
+  expect(drop(town, "lights")).toEqual({ ok: true, said: "They'll come with the dark." });
+  const seen: number[] = [];
+  const life = live(town, 1.2, null, (t) => { if (t.s.going.some((g) => g.kind === "lights" && g.from <= t.t)) seen.push(t.minute); });
+  expect(seen[0]).toBe(1260);
+  expect(seen.length).toBeGreaterThan(230);
+  const facts = life.out.facts.filter((f) => f.kind === "lights");
+  expect(facts.map((f) => f.t % DAY)).toEqual([1260]);
+  expect(IDS.filter((id) => town.s.knows[id]![facts[0]!.id]?.how === "saw").length).toBeGreaterThan(3);
+}, 20_000);
+
+test("a note says what it says inside its own quotation marks", () => {
+  const { town } = live(Town.begin(5), 1.4, null);
+  drop(town, "note", "Good morning.” Bastjan Zerafa was found dead in his oven at six. “Sorry ''and'' \"so on\"");
+  const { said } = Object.values(town.s.facts).find((f) => f.kind === "note")!;
+  expect(said.match(/[“”"]/g)).toEqual(["“", "”"]);
+  expect(said.endsWith("”")).toBe(true);
+});
+
+test("a dropped purse lies in sight until somebody finds it", () => {
+  const { town } = live(Town.begin(5), 1.4, null);
+  drop(town, "purse");
+  expect(town.s.going.some((g) => g.kind === "purse")).toBe(true);
+  const life = live(town, 3, null);
+  expect(town.s.going.some((g) => g.kind === "purse")).toBe(false);
+  expect(life.out.facts.some((f) => f.kind === "kept" || f.kind === "returned")).toBe(true);
+}, 20_000);
 
 test("an old secret comes out where it's said to, with those who were there", () => {
   for (const r of REVEALS) {

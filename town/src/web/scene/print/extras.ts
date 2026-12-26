@@ -699,6 +699,17 @@ function happens(m: Mesher, h: Happening, acts: Acts, signs: Signs, flues: reado
       acts.fires.push({ x: h.x, z: h.z + 0.8, r: 3 });
       m.use(I.iron).at(0.85, 0, 0.5).lathe([[0.1, 0], [0.1, 0.03], [0.07, 0.03]], 7).use(I.straw, PAT.fire).lathe([[0.07, 0.03], [0.085, 0.14], [0.05, 0.24], [0, 0.24]], 7).use(I.iron).lathe([[0.09, 0.22], [0, 0.32]], 7).pop();
       break;
+    case "purse": {
+      // Dropped, and burst at the neck: bigger than life, as coins are to whoever finds them.
+      m.tilt(0, 0.02, 0, 0.35, 0.4, 0.2);
+      m.use(I.red, PAT.flat).ball(0, 0.16, 0, 0.27, 0.19, 0.23, 9, 5).use(I.oak).lathe([[0.1, 0.3], [0.075, 0.36], [0.15, 0.46], [0.1, 0.45]], 9);
+      m.pop();
+      m.line = 0.5;
+      m.use(I.straw, PAT.flat);
+      for (const [x, z, t] of [[0.42, 0.22, 0.05], [0.58, 0.02, 0.1], [0.36, 0.44, -0.1], [0.72, 0.3, 0.02], [0.16, 0.42, 0.12], [-0.34, 0.3, -0.05]] as const) m.tilt(x, 0.03, z, t, 0, t).lathe([[0.085, 0], [0.085, 0.03], [0, 0.03]], 9).pop();
+      m.line = 0.8;
+      break;
+    }
     case "crate": {
       // Half in the sand, half open, wholly unexplained.
       m.tilt(0, 0.1, 0, 0.16, 0.5, -0.22);

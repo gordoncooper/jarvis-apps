@@ -81,17 +81,23 @@ function limbs(m: Mesher, high: number, spread: number, n: number, rnd: () => nu
   return tips;
 }
 
+/** Where each tree's leaves are, a rounded lump `r` across and `h` high either side of `y`: what the eye has to see past. */
+export const crowns: { x: number; y: number; z: number; r: number; h: number }[] = [];
+const CROWN: Record<Kind, readonly [y: number, r: number, h: number]> = { oak: [2.8, 2.15, 1.25], ash: [3.4, 1.75, 1.25], fruit: [1.85, 0.95, 0.75], poplar: [3.3, 0.8, 2.3], pine: [2.3, 0.85, 1.7], thorn: [1.35, 1.15, 0.6] };
 type Kind = "oak" | "ash" | "fruit" | "poplar" | "pine" | "thorn";
 
-function tree(m: Mesher, x: number, z: number, kind: Kind, s: number, rnd: () => number): void {
+/** `up` is how much longer than its kind the trunk is. */
+function tree(m: Mesher, x: number, z: number, kind: Kind, s: number, rnd: () => number, up = 0): void {
   m.thing();
   m.line = 0.8;
   m.crease = false;
   m.at(x, height(x, z), z, rnd() * 6, s);
+  const [cy, cr, ch] = CROWN[kind];
+  crowns.push({ x, y: height(x, z) + (cy + up) * s, z, r: cr * s, h: ch * s });
   const chance = Math.floor(rnd() * 255);
   const leaf = (ink: Ink) => { m.tag = [0, 0, PART.leaf, chance]; m.use(ink, PAT.leaves); };
   if (kind === "oak" || kind === "ash") {
-    const high = kind === "oak" ? 1.7 : 2.3;
+    const high = (kind === "oak" ? 1.7 : 2.3) + up;
     const wide = kind === "oak" ? 1.5 : 1.2;
     limbs(m, high, wide, 4, rnd, 0.17);
     leaf(kind === "oak" ? [0.72, 0, 0.78, 0] : [0.56, 0, 0.78, 0]);
@@ -473,6 +479,7 @@ function marks(m: Mesher): void {
 /** Plants it all, handing back between beds so that no one frame has to pay for a whole landscape. `nets` go in a mesh apart. */
 export function* plant(m: Mesher, nets: Mesher): Generator<void> {
   const rnd = seeded(7);
+  crowns.length = 0;
   m.crease = true;
   m.detail = nets.detail = 0.8;
   quay(m);
@@ -497,8 +504,8 @@ export function* plant(m: Mesher, nets: Mesher): Generator<void> {
   yield;
   for (const s of spots) if (s.pose === "sit") bench(m, s.x, s.z, s.face, s.place.id === "beach");
 
-  // The great tree on the green, high enough to walk under.
-  tree(m, PLACE.green.x + 0.2, PLACE.green.z - 1.2, "oak", 1.75, rnd);
+  // The great tree on the green, high enough to walk under, on the uphill side too.
+  tree(m, PLACE.green.x + 0.2, PLACE.green.z - 1.2, "oak", 1.75, rnd, 1);
 
   // The orchard: rows, less the trees that people would have to stand in.
   for (let i = -2; i <= 2; i++) for (let j = -1; j <= 2; j++) {

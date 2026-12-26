@@ -5,7 +5,7 @@ import type { Seed } from "./rng.ts";
 import type { HappeningKind, WorkKind } from "../web/scene/contract.ts";
 
 export type Kind =
-  | "past" | "quarrel" | "madeup" | "helped" | "letdown" | "stoodup" | "met" | "gave" | "lent" | "repaid" | "dunned" | "letoff"
+  | "past" | "quarrel" | "madeup" | "spoke" | "helped" | "letdown" | "stoodup" | "met" | "gave" | "lent" | "repaid" | "dunned" | "letoff"
   | "incident" | "out" | "ill" | "visited" | "well" | "courting" | "refused" | "engaged" | "wed" | "parted" | "won" | "festival"
   | "council" | "begun" | "built" | "damage" | "whale" | "balloon" | "fire" | "goose" | "marrow" | "fiddler" | "crate" | "lights"
   | "gale" | "returned" | "kept" | "note" | "snow" | "turned" | "swam" | "decided" | "got" | "visitor";
@@ -67,6 +67,9 @@ export interface Plan {
   mine?: boolean;
   /** When they got there, once they have. */
   came?: number;
+  /** Minutes the other has been there since a little before the hour, and minutes of those with this one there too. */
+  seen?: number;
+  both?: number;
   /** Their own words for why, when they had any. */
   why?: string;
 }
@@ -80,6 +83,11 @@ export interface Doing {
   pose: Pose;
   since: number;
   until: number;
+  /** Who it's done with, and what they're doing when that one isn't there: nobody has company who's gone. */
+  with?: string;
+  alone?: string;
+  /** Done on the move, round and round the place. */
+  roam?: boolean;
 }
 
 export interface Stand { x: number; z: number; face: number; place: PlaceId; spot: number; inside: boolean }

@@ -144,6 +144,8 @@ try {
   page = await open(sample("22:20", 9), { ratio: 2 });
   await settle(page);
   await picture(page, "night");
+  await page.context().close();
+  page = await open(sample("21:20", 9), { ratio: 2 });
   await page.evaluate(() => window.town.openPlace("tavern"));
   await page.waitForTimeout(500);
   await settle(page, 45);
@@ -154,6 +156,24 @@ try {
   await settle(page);
   await picture(page, "phone");
   await page.context().close();
+  // Phones with a browser's own bars round the page: the shortest there are.
+  for (const [width, height] of [[390, 664], [360, 660]]) {
+    page = await open(sample("11:20", 9).replace("ratio=2", "ratio=1"), { width, height, phone: true });
+    await page.evaluate(() => window.town.choose(Object.entries(window.town.state.people).find(([, p]) => ["work", "rest", "eat"].includes(p.kind))[0]));
+    await page.getByRole("tab", { name: "Talk" }).click();
+    for (const [i, text] of ["Good morning. How's the work?", "What do you make of Femke?"].entries()) {
+      await page.locator(".card input").fill(text);
+      await page.getByRole("button", { name: "Say it" }).click();
+      await page.locator(".chat .they").nth(i).waitFor({ timeout: 20_000 });
+    }
+    await page.waitForTimeout(300);
+    const read = await page.evaluate(() => {
+      const [card, tabs] = [document.querySelector(".card"), document.querySelector(".tabs")].map((el) => el.getBoundingClientRect());
+      return [...document.querySelectorAll(".chat > p, .say")].slice(-3).every((el) => { const r = el.getBoundingClientRect(); return r.top >= tabs.bottom - 1 && r.bottom <= card.bottom + 1; });
+    });
+    check(`on a phone of ${width} by ${height}, what you said and what they answered can both be read`, read);
+    await page.context().close();
+  }
   page = await open(sample("21:10", 45), { ratio: 2 });
   await page.evaluate(() => { const s = window.town.state.sky; Object.assign(s, { snow: 0.8, cloud: 0.8, rain: 0, wind: 0.2, fog: 0 }); });
   await settle(page, 60);

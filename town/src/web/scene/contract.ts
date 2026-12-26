@@ -52,7 +52,8 @@ export type HappeningKind =
   /** A bonfire on the beach. */ | "bonfire"
   /** Paper lanterns strung across the square. */ | "lanterns"
   /** The start of the harbour race: buoys and bunting off the quay. */ | "race"
-  /** A note pinned to the board in the square. */ | "note";
+  /** A note pinned to the board in the square. */ | "note"
+  /** A purse dropped on the ground, coins showing. */ | "purse";
 
 /** Something standing in the town for a while: a visitor's event, a festival, a project being built. */
 export interface Happening { id: string; kind: HappeningKind; x: number; z: number; }

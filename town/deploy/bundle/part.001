@@ -1,4 +1,481 @@
-8];
+4, 5, 4, 0.5], [5, 0, 4, 0.5]] as const) strung(m, pole(a), pole(b), sag, n, lamp);
+      ringed(6, (a) => acts.fires.push({ x: h.x + Math.sin(a) * 4.6, z: h.z + Math.cos(a) * 4.3, r: 3.1 }));
+      acts.fires.push({ x: h.x, z: h.z, r: 3.6 });
+      break;
+    }
+    case "race": {
+      // Two buoys to start between, five boats that won't keep still, and flags from one end to the other.
+      const buoy = (x: number, ink: Ink, n: number) => {
+        m.thing();
+        m.tag = [0, 0, PART.afloat, n];
+        m.at(x, 0, 0).use(ink).lathe([[0, -0.6], [0.7, -0.4], [0.85, 0.05], [0.7, 0.42], [0.32, 0.9], [0.16, 1.9], [0, 1.95]], 12).use(I.paper).lathe([[0.86, 0.02], [0.79, 0.28]], 12).use(I.oak).rod([0, 1.9, 0], [0, 3.5, 0], 0.04, 0.03, 5);
+        m.use(I.straw, PAT.check).sheet([0.04, 2.75, 0], [0.95, 2.8, 0], [0.95, 3.4, 0], [0.04, 3.45, 0]).pop();
+      };
+      buoy(-7.2, I.red, 20);
+      buoy(7.2, I.blue, 90);
+      fixed(m);
+      m.thing();
+      bunting(m, [-7.2, 3.35, 0], [7.2, 3.35, 0], 0.95, 26, [I.red, I.paper, I.blue, I.straw, I.green]);
+      const boats: readonly (readonly [number, number, Ink, Ink])[] = [[-4.9, 2.7, I.red, I.paper], [-2.2, 3.5, I.sky, I.straw], [0.5, 2.6, I.green, I.paper], [3.1, 3.6, I.ochre, I.rose], [5.6, 2.8, I.navy, I.sky]];
+      boats.forEach(([x, z, ink, cloth], i) => {
+        m.thing();
+        m.tag = [0, 0, PART.afloat, 30 + i * 44];
+        m.at(x, -0.16, z, 2.75 + 0.16 * Math.sin(i * 2.3));
+        hull({ m }, 2.7, 0.98, 0.52, ink, I.paper, false);
+        m.tag = [0, 0, PART.afloat, 30 + i * 44];
+        m.use(I.oak).rod([0, 0.2, 0.35], [0, 3.35, 0.35], 0.045, 0.03, 5).rod([0, 0.72, 0.33], [0.42, 0.7, -1.2], 0.032, 0.032, 4);
+        m.use(cloth, PAT.plain).sheet([0.03, 0.82, 0.3], [0.4, 0.8, -1.12], [0.26, 1.7, -0.75], [0.03, 3.25, 0.3]);
+        m.use(I.key, PAT.flat);
+        // Sail numbers, as pips: nobody trusted Ewart to paint sevens.
+        for (let k = 0; k <= i; k++) { const [u, y] = [0.22 + (k % 3) * 0.16, 1.18 + Math.floor(k / 3) * 0.22]; for (const s of [-1, 1]) m.ball(0.06 + u * 0.23 + s * 0.02, y, 0.18 - u * 0.95, 0.035, 0.05, 0.05, 6, 4); }
+        m.pop();
+      });
+      // The committee's rowing boat, with the gun they use, which is a gong.
+      m.thing();
+      m.tag = [0, 0, PART.afloat, 150];
+      m.at(-9.6, -0.2, 1.6, 0.9);
+      hull({ m }, 3.2, 1.2, 0.62, I.paper, I.red, false);
+      m.tag = [0, 0, PART.afloat, 150];
+      m.use(I.oak).rod([-0.35, 0.4, 0.3], [-0.35, 1.7, 0.3], 0.04, 0.04, 5).rod([0.35, 0.4, 0.3], [0.35, 1.7, 0.3], 0.04, 0.04, 5).rod([-0.45, 1.68, 0.3], [0.45, 1.68, 0.3], 0.04, 0.04, 5);
+      m.push(new Matrix4().makeTranslation(0, 1.18, 0.3), new Matrix4().makeRotationX(Q)).use(I.ochre).lathe([[0, -0.03], [0.33, -0.03], [0.33, 0.03], [0.12, 0.045], [0, 0.05]], 14).pop();
+      m.pop();
+      fixed(m);
+      // And bunting ashore, so that nobody could say they hadn't noticed.
+      m.thing();
+      const base = Math.max(0, height(h.x, h.z));
+      const post = (x: number): V3 => { const z = shore(h.x + x) - 0.55 - h.z; return [x, height(h.x + x, h.z + z) - base + 2.9, z]; };
+      const xs = [-11, -5.5, 0, 5.5, 11].filter((x) => h.x + x > -31 && h.x + x < 33);
+      for (const x of xs) { const p = post(x); m.use(I.paper).rod([p[0], p[1] - 3.2, p[2]], [p[0], p[1] + 0.1, p[2]], 0.05, 0.04, 5).use(I.red, PAT.flat).ball(p[0], p[1] + 0.12, p[2], 0.08, 0.08, 0.08, 6, 4); }
+      for (let i = 0; i < xs.length - 1; i++) bunting(m, post(xs[i]!), post(xs[i + 1]!), 0.5, 11, [I.blue, I.straw, I.red, I.paper]);
+      break;
+    }
+    case "note": {
+      m.use(I.oak);
+      for (const s of [-0.82, 0.82]) m.box(s, -0.3, 0, 0.11, 2.45, 0.11);
+      m.use(I.pale, PAT.boards).box(0, 0.75, 0, 1.55, 1.12, 0.08).use(I.wood);
+      m.box(0, 1.85, 0.02, 1.7, 0.09, 0.14).box(0, 0.69, 0.02, 1.7, 0.08, 0.14);
+      m.at(0, 0, 0).use(I.tile, PAT.tiles).gable(1.75, 0.42, 2.08, 0.26, 0.07, 0.16).pop();
+      m.line = 0.5;
+      const pin = (x: number, y: number, w: number, t: number, ink: Ink, lines: number) => {
+        m.use(ink, PAT.flat).box(x, y, 0.045, w, t, 0.012).use(I.key, PAT.flat);
+        const line = m.line;
+        m.line = 0;
+        for (let i = 0; i < lines; i++) m.box(x - (i % 3) * 0.015, y + t - 0.1 - i * 0.065, 0.053, w * (0.72 - (i % 3) * 0.08), 0.016, 0.004);
+        m.line = line;
+      };
+      pin(-0.52, 1.18, 0.34, 0.5, I.lime, 5); pin(-0.55, 0.82, 0.3, 0.28, I.sky, 2); pin(0.56, 0.84, 0.32, 0.42, I.cream, 4); pin(0.58, 1.38, 0.28, 0.32, I.rose, 2);
+      // The new one, bigger than it need be, and not signed.
+      m.skin = (_x, y) => { m.tag = [0, 0, PART.cloth, Math.max(0, (1.62 - y) * 45)]; };
+      m.line = 0.9;
+      m.use(I.paper, PAT.flat).box(0.02, 0.92, 0.07, 0.56, 0.74, 0.012);
+      m.line = 0;
+      m.use(I.key, PAT.flat);
+      for (let i = 0; i < 5; i++) m.box(0.02 - (i % 2) * 0.03, 1.46 - i * 0.105, 0.078, 0.4 - (i === 4 ? 0.2 : (i % 2) * 0.06), 0.028, 0.006);
+      m.skin = null;
+      fixed(m);
+      m.line = 0.6;
+      m.use(I.red, PAT.flat).ball(0.02, 1.6, 0.1, 0.045, 0.045, 0.035, 8, 4);
+      m.line = 0.8;
+      break;
+    }
+  }
+}
+
+export function cutExtras(m: Mesher, list: readonly Happening[], done: readonly Work[], signs: Signs, flues: readonly { x: number; y: number; z: number }[]): Acts {
+  const acts: Acts = { fires: [], whale: null, goose: null, balloon: null, fiddler: null, lights: false, burning: [], swing: null };
+  const put = (x: number, y: number, z: number, fn: () => void) => {
+    m.thing();
+    fixed(m);
+    m.line = 0.8;
+    m.crease = true;
+    m.push(new Matrix4().makeTranslation(x, y, z));
+    fn();
+    m.pop();
+    if (m.depth) throw new Error("a transform was left behind");
+  };
+  for (const w of done) put(w.x, height(w.x, w.z), w.z, () => works(m, w, acts));
+  for (const h of list) {
+    // What moves is modelled about its own middle and set down by `act`; what floats sits on the sea.
+    if (h.kind === "whale" || h.kind === "goose") put(0, 0, 0, () => happens(m, h, acts, signs, flues));
+    else put(h.x, h.kind === "race" ? 0 : Math.max(h.kind === "crate" ? -0.25 : 0, height(h.x, h.z)), h.z, () => happens(m, h, acts, signs, flues));
+  }
+  return acts;
+}
+
+// ---------------------------------------------------------------- movement
+
+const t1 = new Matrix4();
+const v = new Vector3();
+/** One pass of the whale, in seconds, and how long she's gone for. */
+const PASS = 17;
+const AWAY = 9;
+
+/** Sets the movers for whatever's on. Returns nothing and makes nothing. */
+export function act(acts: Acts, mover: readonly Matrix4[], whaleAt: { set(x: number, y: number, z: number, w: number): unknown }, t: number, sky: Sky): void {
+  if (acts.whale) {
+    const h = acts.whale;
+    const u = (t + 6) % (PASS + AWAY);
+    const going = Math.min(1, u / PASS);
+    // From just under the surface to just under it again. She heads south-east, so that the quay sees her side going and her tail at the last.
+    const turn = -0.52 + going * (LONG + 1.45);
+    const m = mover[MOVER.whale]!.makeRotationY(0.95).setPosition(h.x, HUB, h.z).multiply(t1.makeRotationX(turn));
+    // The tail's joint is at the end of the spine; it lifts as it comes over the top.
+    const a = -LONG;
+    const over = turn + a;
+    const lift = Math.max(0, Math.min(1, (over + 0.42) / 0.5)) * Math.max(0, Math.min(1, (0.8 - over) / 0.25));
+    mover[MOVER.fluke]!.copy(m).multiply(t1.makeTranslation(0, Math.cos(a) * (WHEEL + 0.02), Math.sin(a) * (WHEEL + 0.02))).multiply(t1.makeRotationX(a + 1.3 * lift));
+    const hole = turn - 0.17 * LONG;
+    const blow = Math.max(0, Math.min(1, (hole + 0.3) / 0.08)) * Math.max(0, Math.min(1, (0.26 - hole) / 0.3));
+    v.set(0, Math.cos(-0.17 * LONG) * (WHEEL + 1.5), Math.sin(-0.17 * LONG) * (WHEEL + 1.5)).applyMatrix4(m);
+    mover[MOVER.spout]!.makeScale(0.55 + 0.5 * blow, Math.max(0.001, blow) * (1 + 0.05 * Math.sin(t * 17)), 0.55 + 0.5 * blow).setPosition(v.x, blow > 0.01 ? v.y : -40, v.z);
+    const there = Math.min(1, Math.max(0, (turn + 0.6) * 3)) * Math.min(1, Math.max(0, (LONG + 0.85 - turn) * 2.2));
+    whaleAt.set(h.x, h.z, turn, there);
+  } else whaleAt.set(0, 0, 0, 0);
+  if (acts.goose) {
+    const h = acts.goose;
+    // A walk with no plan to it, and stops for thought.
+    const k = t * 0.32 + 0.55 * Math.sin(t * 0.32);
+    const x = h.x + 1.9 * Math.sin(k) + 0.6 * Math.sin(k * 2.3);
+    const z = h.z + 1.4 * Math.cos(k * 1.3);
+    const pace = 1 + Math.cos(t * 0.32);
+    const face = Math.atan2(1.9 * Math.cos(k) + 1.38 * Math.cos(k * 2.3), -1.82 * Math.sin(k * 1.3));
+    mover[MOVER.goose]!.makeRotationY(face).setPosition(x, height(x, z), z).multiply(t1.makeRotationZ(0.09 * Math.sin(t * 9) * pace)).multiply(t1.makeRotationX(0.3 * Math.max(0, 0.35 - pace)));
+  }
+  if (acts.balloon) {
+    const h = acts.balloon;
+    const y = height(h.x, h.z);
+    const m = mover[MOVER.balloon]!.makeTranslation(h.x, y + 1, h.z).multiply(t1.makeRotationZ((0.03 + 0.05 * sky.wind) * Math.sin(t * 0.6) - 0.05 * sky.wind)).multiply(t1.makeRotationX(0.03 * Math.sin(t * 0.43)));
+    m.multiply(t1.makeTranslation(-h.x, -y - 1, -h.z));
+  }
+  if (acts.swing) {
+    const p = acts.swing;
+    mover[MOVER.swing]!.makeTranslation(p.x, p.y, p.z).multiply(t1.makeRotationX((0.05 + 0.2 * sky.wind) * Math.sin(t * 1.55))).multiply(t1.makeTranslation(-p.x, -p.y, -p.z));
+  }
+}
+                                                                                                                                                                                                                                                                                                                                                                                                     web/scene/print/figure.ts                                                                           0000644 0000000 0000000 00000101631 03101514201 012630  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       // A person's body, cut from their Look. Big head, big hands, a coat you'd know across the square. All
+// the people are one mesh: each vertex says which two bones move it and whose they are.
+
+import { Matrix4 } from "three";
+import type { Look } from "../../../town/people.ts";
+import { I, separate, shade, type Ink } from "./inks.ts";
+import { type Mesher, PAT, type V3 } from "./mesher.ts";
+
+export const BONE = {
+  hips: 0, chest: 1, head: 2, armL: 3, foreL: 4, armR: 5, foreR: 6, legL: 7, shinL: 8, legR: 9, shinR: 10, eyes: 11, mouth: 12,
+  prop: 13, umbrella: 14, lantern: 15, broom: 16, hammer: 17, spade: 18, book: 19, mug: 20, rod: 21, crate: 22, box: 23,
+  smile: 24, browL: 25, browR: 26, blanket: 27, bow: 28,
+} as const;
+export const BONES = 29;
+
+/** Joints, standing still, in metres for someone of height 1. Left is +x: they face +z. */
+export const JOINT = { hip: 0.78, knee: 0.42, shoulder: 1.2, neck: 1.27, head: 1.5, armX: 0.178, legX: 0.095, elbow: 0.27, wrist: 0.24, eyes: 1.505, mouth: 1.4 } as const;
+/** Where the hand is from the elbow, arm hanging. */
+export const HAND: V3 = [0, -JOINT.wrist - 0.05, 0];
+
+const HR: V3 = [0.178, 0.212, 0.184];
+/** Ids from here up are people; the press gives them a bolder line and a margin of bare paper. */
+export const FIGURE = 160;
+
+/** A visitor may bring a fiddle; nobody in the cast has one. */
+export type Guise = Look & { fiddle?: boolean };
+
+/** Cuts one person into the mesher. `m.detail` says how finely: under 1 the small things are left off too. */
+export function figure(m: Mesher, look: Guise, who: number): void {
+  const near = m.detail >= 1;
+  const g = look.girth;
+  const J = JOINT;
+  const ax = J.armX * (0.72 + 0.28 * g) + 0.02;
+  const lx = J.legX * (0.8 + 0.2 * g);
+  const skin = separate(look.skin);
+  const hair = separate(look.hairColor);
+  const top = separate(look.top);
+  const bottom = separate(look.bottom);
+  const over = separate(look.overColor ?? "#e8dcc0");
+  const hatInk = separate(look.hatColor ?? look.overColor ?? "#5a4632");
+  const shoe: Ink = [0.35, 0.4, 0.4, 0.7];
+
+  m.thing();
+  m.coarse = FIGURE + ((who * 37) % 95);
+  m.crease = false;
+  m.line = 1;
+  m.pat = PAT.plain;
+
+  const on = (a: number, b = a, w = 0) => { m.skin = null; m.tag = [a, b, w * 255, who]; };
+  const flat = (ink: Ink) => m.use(ink, PAT.flat);
+
+  const coat = look.over === "coat" || look.over === "oilskin";
+  const sleeve = coat || look.over === "cardigan" ? over : top;
+  const legs = look.over === "overalls" ? over : bottom;
+  const wide = 0.158 * g;
+  const deep = 0.8;
+  const belly = Math.max(0, g - 1) * 0.16;
+
+  // ------------------------------------------------------------ legs
+  for (const s of [1, -1]) {
+    const [thigh, shin] = s > 0 ? [BONE.legL, BONE.shinL] : [BONE.legR, BONE.shinR];
+    const x = s * lx;
+    m.move(x, 0, 0);
+    const bend = (_x: number, y: number) => {
+      const t = Math.max(0, Math.min(1, (J.knee + 0.05 - y) / 0.1));
+      m.tag = [thigh, shin, t * 255, who];
+    };
+    m.use(look.skirt ? shade(skin, 0.05) : legs);
+    m.skin = bend;
+    const r = look.skirt ? 0.055 : 0.078 * (0.7 + 0.3 * g);
+    // Slimmer under a coat, so that a stride never comes through it.
+    const hip = coat || look.over === "cardigan" || look.over === "apron" ? 0.82 : 1;
+    m.lathe([[r * 0.8, 0.09], [r * 0.92, 0.2], [r * 0.95, 0.37], [r, 0.42], [r * 1.06 * hip, 0.47], [r * 1.2 * hip, 0.62], [r * 1.25 * hip, 0.8], [0, 0.84]], 8);
+    m.skin = null;
+    on(shin);
+    m.use(shoe).ball(0, 0.055, 0.045, 0.074, 0.066, 0.135, 8, 5);
+    if (near && (look.over === "oilskin" || look.over === "overalls")) m.lathe([[0.075, 0.05], [0.085, 0.26], [0.09, 0.28], [0.07, 0.28]], 8);
+    m.pop();
+  }
+
+  // ------------------------------------------------------------ skirts and coat-tails: hung from the
+  // hips, their hems carried by whichever thigh is under them, so that they sit and stride.
+  const drape = (profile: readonly (readonly [number, number])[], ink: Ink, sz = deep, from = 0, to = Math.PI * 2, seg = 12) => {
+    m.use(ink);
+    m.skin = (x, y) => {
+      const t = Math.max(0, Math.min(1, (J.hip + 0.03 - y) / 0.22));
+      const side = x > 0 ? BONE.legL : BONE.legR;
+      const near = Math.min(1, Math.abs(x) / 0.1);
+      m.tag = [BONE.hips, side, t * (0.45 + 0.5 * near) * 255, who];
+    };
+    m.lathe(profile, seg, 1, sz, from, to);
+    m.skin = null;
+  };
+  if (look.skirt) drape([[0.0, 0.26], [0.3 * g ** 0.5, 0.25], [0.285 * g ** 0.5, 0.34], [0.23 * g ** 0.6, 0.58], [wide * 1.04, 0.84], [wide, 0.9]], bottom);
+
+  // ------------------------------------------------------------ the trunk
+  const trunk = (_x: number, y: number) => { m.tag = [BONE.hips, BONE.chest, Math.max(0, Math.min(1, (y - 0.82) / 0.2)) * 255, who]; };
+  const body: [number, number][] = [[wide * 0.9, 0.7], [wide * 1.02, 0.78], [wide * 1.02 + belly, 0.92], [wide * 1.04 + belly * 0.7, 1.04], [wide * 1.1, 1.14], [wide * 0.98, 1.215], [wide * 0.6, 1.265], [0.062, 1.29], [0.06, 1.36]];
+  m.skin = trunk;
+  if (look.over === "waistcoat" || look.over === "cardigan") {
+    m.use(over).lathe(body.map(([r, y]) => [r * 1.03, y] as const), 12, 1, deep);
+    // The shirt shows in a wedge at the throat.
+    m.use(top).lathe([[wide * 1.02, 1.0], [wide * 1.14, 1.14], [wide * 1.03, 1.215], [wide * 0.63, 1.268], [0.07, 1.3]], 5, 1, deep * 1.04, -0.42, 0.42);
+    flat(I.key);
+    m.line = 0.3;
+    if (near) for (let i = 0; i < 3; i++) m.ball(0, 0.96 - i * 0.075, (wide * 1.04 + belly * 0.9) * deep + 0.012, 0.014, 0.014, 0.012, 5, 3);
+    m.line = 1;
+  } else if (look.over === "overalls") {
+    m.use(top).lathe(body, 12, 1, deep);
+    m.use(over).lathe([[wide * 0.95, 0.7], [wide * 1.07, 0.78], [wide * 1.07 + belly, 0.92], [wide * 1.06 + belly, 0.96]], 12, 1, deep);
+    m.lathe([[wide * 1.07 + belly, 0.94], [wide * 1.09 + belly * 0.7, 1.04], [wide * 1.16, 1.13]], 6, 1, deep * 1.03, -0.72, 0.72);
+    for (const s of [-1, 1]) m.rod([s * wide * 0.62, 1.1, wide * 0.78], [s * wide * 0.66, 1.235, 0], 0.024, 0.024, 4).rod([s * wide * 0.66, 1.235, 0], [s * wide * 0.3, 1.0, -wide * 0.9], 0.024, 0.024, 4);
+    flat(I.ochre);
+    m.line = 0.3;
+    if (near) for (const s of [-1, 1]) m.ball(s * wide * 0.6, 1.1, wide * 0.9, 0.02, 0.02, 0.014, 5, 3);
+    m.line = 1;
+  } else m.use(top).lathe(body, 12, 1, deep);
+  m.skin = null;
+
+  if (coat) {
+    const oil = look.over === "oilskin";
+    m.skin = trunk;
+    m.use(over).lathe([[wide * 1.1, 0.8], [wide * 1.12 + belly, 0.92], [wide * 1.16 + belly * 0.7, 1.05], [wide * 1.22, 1.15], [wide * 1.1, 1.225], [wide * 0.72, 1.28]], 12, 1, deep);
+    m.skin = null;
+    drape(oil ? [[0.255 * g ** 0.6, 0.38], [0.225 * g ** 0.7, 0.6], [wide * 1.14, 0.83], [wide * 1.1, 0.86]] : [[0.235 * g ** 0.7, 0.46], [0.218 * g ** 0.8, 0.64], [wide * 1.2, 0.8], [wide * 1.1, 0.88]], over);
+    on(BONE.chest);
+    m.use(oil ? over : shade(over, 0.18)).lathe([[wide * 0.86, 1.215], [wide * 0.82, 1.27], [0.115, 1.345], [0.085, 1.33]], 10, 1, 0.9);
+    // Buttons, or the shine down an oilskin's front.
+    flat(oil ? shade(over, 0.5) : I.key);
+    m.line = 0.35;
+    if (near) for (let i = 0; i < 4; i++) { const y = 1.12 - i * 0.12; m.ball(oil ? 0.05 : 0.045, y, (wide * 1.17 + belly * (y < 1.05 ? 0.9 : 0.4)) * deep + 0.012, 0.018, 0.018, 0.014, 5, 3); }
+    m.line = 1;
+  }
+  if (look.over === "cardigan") drape([[wide * 1.14 + belly * 0.6, 0.62], [wide * 1.1 + belly * 0.7, 0.72], [wide * 1.06 + belly, 0.86]], over, deep, 0.24, Math.PI * 2 - 0.24, 12);
+  if (look.over === "apron") {
+    m.skin = trunk;
+    m.use(over).lathe([[wide * 1.1 + belly, 0.86], [wide * 1.12 + belly, 0.94], [wide * 1.12 + belly * 0.6, 1.05], [wide * 1.12, 1.14]], 6, 1, deep * 1.02, -0.85, 0.85);
+    m.use(over).lathe([[wide * 1.07 + belly, 0.875], [wide * 1.08 + belly, 0.92]], 12, 1, deep);
+    for (const s of [-1, 1]) m.rod([s * wide * 0.62, 1.13, wide * 0.72], [s * wide * 0.4, 1.27, 0], 0.018, 0.018, 4);
+    m.skin = null;
+    const full = look.skirt ? 0.3 * g ** 0.5 : 0.2 * g ** 0.6;
+    drape([[full * 1.06, 0.36], [full * 0.95, 0.52], [wide * 1.14 + belly * 0.8, 0.8], [wide * 1.11 + belly, 0.88]], over, deep * 1.04, -0.95, 0.95, 7);
+    // Tied behind.
+    on(BONE.hips);
+    if (near) m.ball(-0.05, 0.89, -wide * 0.95, 0.05, 0.035, 0.02, 6, 3).ball(0.05, 0.89, -wide * 0.95, 0.05, 0.035, 0.02, 6, 3);
+  }
+  if (look.over === "cape") {
+    m.skin = (_x, y) => { m.tag = [BONE.chest, BONE.hips, Math.max(0, Math.min(1, (1.0 - y) / 0.4)) * 255, who]; };
+    m.use(over).lathe([[0.31 * g ** 0.5, 0.56], [0.305 * g ** 0.5, 0.6], [0.275 * g ** 0.5, 0.88], [0.24 * g ** 0.5, 1.08], [0.19 * g ** 0.4, 1.21], [0.1, 1.29]], 13, 1.02, 0.86, 0.32, Math.PI * 2 - 0.32);
+    m.use(shade(over, 0.2)).lathe([[0.13, 1.24], [0.135, 1.33], [0.1, 1.35]], 10);
+    flat(I.ochre);
+    m.ball(0, 1.265, 0.12, 0.025, 0.025, 0.018, 6, 3);
+    m.skin = null;
+  }
+  if (look.over === "shawl") {
+    m.skin = trunk;
+    m.use(over).lathe([[0.292 * g ** 0.5, 0.98], [0.288 * g ** 0.5, 1.04], [0.25 * g ** 0.5, 1.15], [0.165 * g ** 0.5, 1.245], [0.09, 1.3]], 12, 1.04, 0.84);
+    m.solid([[-0.17, 1.02, -0.17], [0.17, 1.02, -0.17], [0, 0.74, -0.19], [-0.17, 1.02, -0.21], [0.17, 1.02, -0.21], [0, 0.74, -0.215]], [[0, 1, 2], [3, 4, 5], [0, 2, 5, 3], [1, 2, 5, 4]]);
+    m.use(shade(over, 0.15)).ball(0, 1.13, 0.19 * g ** 0.5, 0.05, 0.045, 0.03, 6, 4);
+    m.solid([[-0.05, 1.12, 0.17], [0.02, 1.12, 0.17], [-0.06, 0.92, 0.2], [-0.05, 1.12, 0.2], [0.02, 1.12, 0.2], [-0.06, 0.92, 0.21]], [[3, 4, 5], [0, 1, 2], [0, 2, 5, 3], [1, 2, 5, 4]]);
+    m.skin = null;
+  }
+
+  // ------------------------------------------------------------ arms
+  for (const s of [1, -1]) {
+    const [arm, fore] = s > 0 ? [BONE.armL, BONE.foreL] : [BONE.armR, BONE.foreR];
+    const y0 = J.shoulder - 0.015;
+    const elbow = y0 - J.elbow;
+    m.move(s * ax, 0, 0);
+    m.skin = (_x, y) => { m.tag = [arm, fore, Math.max(0, Math.min(1, (elbow + 0.045 - y) / 0.09)) * 255, who]; };
+    const r = (coat ? 0.066 : 0.056) * (0.78 + 0.22 * g);
+    m.use(sleeve).lathe([[r * 0.7, elbow - J.wrist], [r * 0.94, elbow - J.wrist + 0.03], [r * 0.95, elbow - 0.04], [r, elbow + 0.04], [r * 1.16, y0 - 0.06], [r * 1.05, y0 + 0.012], [0, y0 + 0.05]], 8);
+    m.skin = null;
+    on(fore);
+    m.use(skin).ball(0, elbow + HAND[1], 0.008, 0.062, 0.07, 0.062, 8, 5);
+    if (near) m.ball(-s * 0.045, elbow + HAND[1] + 0.02, 0.04, 0.022, 0.036, 0.024, 5, 3);
+    if (sleeve === top && !look.skirt && look.over === "apron") m.use(shade(top, 0.12)).lathe([[r * 1.12, elbow - 0.02], [r * 1.16, elbow + 0.04]], 8);
+    m.pop();
+  }
+
+  head(m, look, who, skin, hair, hatInk);
+
+  // A quilt for the night, in their own two colours: the bed end of the pose hangs it over them.
+  on(BONE.blanket);
+  m.use(look.over ? over : top, PAT.check);
+  m.at(0, 0, 0.43).lathe(near ? [[0.72, 0.0], [0.74, 0.05], [0.66, 0.2], [0.46, 0.27], [0, 0.29]] : [[0.74, 0], [0.62, 0.22], [0, 0.29]], 14, 0.66, 1.05).pop();
+  if (near) m.use(I.paper, PAT.flat).at(0, 0.15, -0.31, Math.PI / 2).rod([0, 0, -0.37], [0, 0, 0.37], 0.065, 0.065, 7).pop();
+
+  tools(m, look, who, over, hatInk);
+  m.skin = null;
+  m.crease = true;
+}
+
+function head(m: Mesher, look: Look, who: number, skin: Ink, hair: Ink, hatInk: Ink): void {
+  const c = JOINT.head;
+  const [rx, ry, rz] = HR;
+  const on = (b: number) => { m.tag = [b, b, 0, who]; };
+  on(BONE.head);
+  m.line = 1;
+  m.move(0, c, 0);
+  // A jaw, not a ball: wider at the cheek, narrow at the chin.
+  m.use(skin).lathe([[0, -ry], [rx * 0.42, -ry * 0.94], [rx * 0.74, -ry * 0.68], [rx * 0.96, -ry * 0.25], [rx, ry * 0.12], [rx * 0.93, ry * 0.5], [rx * 0.66, ry * 0.82], [0, ry]], 12, 1, rz / rx);
+  const ruddy: Ink = [skin[0], Math.min(1, skin[1] + 0.16), skin[2], skin[3]];
+  if (m.detail >= 1) for (const s of [-1, 1]) m.use(skin).ball(s * rx * 0.99, -0.012, -0.01, 0.03, 0.045, 0.034, 6, 4);
+  m.line = 0.75;
+  m.use(ruddy).ball(0, -0.028, rz * 0.98, 0.033, 0.035, 0.04, 7, 4);
+  m.line = 0;
+  if (m.detail >= 1) for (const s of [-1, 1]) m.use(ruddy, PAT.flat).ball(s * 0.095, -0.062, rz * 0.8, 0.034, 0.026, 0.02, 6, 3);
+  m.pop();
+
+  // Eyes and mouth have bones of their own, to blink and to talk with.
+  on(BONE.eyes);
+  m.line = 0.2;
+  m.use(I.key, PAT.flat);
+  for (const s of [-1, 1]) if (m.detail < 1) m.box(s * 0.066, JOINT.eyes - 0.03, rz * 0.925, 0.044, 0.06, 0.024); else m.ball(s * 0.066, JOINT.eyes, rz * 0.925, 0.021, 0.03, 0.014, 7, 4);
+  if (m.detail >= 1) {
+    // The open mouth, shut unless they're talking; and the line of it, which the pose bends up or down.
+    on(BONE.mouth);
+    m.use([0.3, 0.85, 0.5, 0.55], PAT.flat).ball(0, JOINT.mouth, rz * 0.87, 0.036, 0.024, 0.014, 9, 5);
+    on(BONE.smile);
+    m.use([0.3, 0.75, 0.5, 0.5], PAT.flat);
+    const lip = (t: number): V3 => [Math.sin(t) * 0.062, JOINT.mouth + 0.024 - Math.cos(t) * 0.03, rz * (0.915 - 0.09 * t * t)];
+    // Seen from both sides, because bending it down turns it inside out.
+    for (let i = 0; i < 6; i++) {
+      const [a, b] = [lip(-1.05 + i * 0.35), lip(-1.05 + (i + 1) * 0.35)];
+      const thick = 0.011;
+      m.sheet([a[0], a[1] - thick, a[2]], [b[0], b[1] - thick, b[2]], [b[0], b[1] + thick * 0.6, b[2]], [a[0], a[1] + thick * 0.6, a[2]]);
+    }
+  }
+  m.use(look.hair === "bald" ? shade(hair, 0.1) : hair, PAT.flat);
+  for (const s of [1, -1]) {
+    if (m.detail < 1) break;
+    on(s > 0 ? BONE.browL : BONE.browR);
+    const up = c + 0.056;
+    m.rod([s * 0.03, up, rz * 0.975], [s * 0.07, up + 0.008, rz * 0.93], 0.0125, 0.0135, 4, false).rod([s * 0.07, up + 0.008, rz * 0.93], [s * 0.108, up, rz * 0.815], 0.0135, 0.008, 4);
+  }
+  on(BONE.head);
+  m.move(0, c, 0);
+
+  // ------------------------------------------------------------ hair
+  m.line = 0.9;
+  const covered = look.hat !== undefined;
+  const cap = (low: number, puff: number, front: number) => {
+    if (covered) {
+      // Under a hat only the fringe and the back of the neck show.
+      m.use(hair).lathe([[rx * 1.0, -ry * 0.1], [rx * 1.05, ry * 0.12], [rx * 1.03, ry * 0.46]], 10, 1, rz / rx, Math.PI * 0.36, Math.PI * 1.64);
+      m.lathe([[rx * 1.03, ry * 0.3], [rx * 1.0, ry * 0.5]], 10, 1, rz / rx);
+      return;
+    }
+    // Hair as a second skull, its front edge pulled up off the brow.
+    m.use(hair).push(new Matrix4().makeRotationX(-front));
+    m.lathe([[rx * (1 + puff * 0.7), low], [rx * (1.03 + puff), ry * 0.12], [rx * (0.97 + puff), ry * 0.55], [rx * (0.68 + puff * 0.8), ry * (0.88 + puff * 0.9)], [0, ry * (1.05 + puff)]], 11, 1, rz / rx);
+    m.pop();
+  };
+  /** More of the same hair: no line where one piece meets the next. */
+  const same = (): Mesher => { const f = m.fine; m.use(hair).fine = f; return m; };
+  const style = look.hair;
+  if (style === "bald") {
+    m.use(hair).lathe([[rx * 1.0, -ry * 0.32], [rx * 1.07, -ry * 0.05], [rx * 1.02, ry * 0.2]], 9, 1, rz / rx, Math.PI * 0.42, Math.PI * 1.58);
+  } else if (style === "crop") cap(ry * 0.16, 0.05, 0.42);
+  else if (style === "sidepart") {
+    cap(ry * 0.1, 0.07, 0.4);
+    if (!covered) m.use(hair).ball(0.06, ry * 0.82, rz * 0.5, 0.12, 0.05, 0.1, 8, 4);
+  } else if (style === "tuft") {
+    m.use(hair);
+    m.lathe([[rx * 1.0, -ry * 0.25], [rx * 1.12, 0], [rx * 1.03, ry * 0.3]], 9, 1, rz / rx, Math.PI * 0.4, Math.PI * 1.6);
+    if (!covered) for (const [x, z, a] of [[0, 0, 0.1], [0.05, -0.03, 0.5], [-0.05, 0.02, -0.4]] as const) m.rod([x, ry * 0.92, z], [x + a * 0.1, ry * 1.42, z - 0.05], 0.04, 0.006, 5);
+  } else if (style === "bob") {
+    cap(ry * 0.12, 0.1, 0.36);
+    same().lathe([[rx * 1.12, -ry * 0.92], [rx * 1.24, -ry * 0.72], [rx * 1.17, -ry * 0.1], [rx * 1.08, ry * 0.3]], 10, 1, rz / rx, Math.PI * 0.32, Math.PI * 1.68);
+  } else if (style === "bun") {
+    cap(ry * 0.1, 0.07, 0.42);
+    same().ball(0, covered ? -ry * 0.28 : ry * 0.5, -rz * 1.28, 0.088, 0.085, 0.08, 8, 5);
+    m.lathe([[rx * 0.94, -ry * 0.4], [rx * 1.06, -ry * 0.05], [rx * 1.05, ry * 0.3]], 9, 1, rz / rx, Math.PI * 0.5, Math.PI * 1.5);
+  } else if (style === "topknot") {
+    cap(ry * 0.12, 0.05, 0.4);
+    if (!covered) same().lathe([[0.05, ry * 0.98], [0.035, ry * 1.1]], 7).ball(0, ry * 1.33, -0.01, 0.075, 0.07, 0.075, 8, 5);
+    else m.use(hair).ball(0, -ry * 0.1, -rz * 1.2, 0.07, 0.07, 0.07, 7, 4);
+  } else if (style === "curls") {
+    cap(ry * 0.1, 0.06, 0.36);
+    m.use(hair);
+    const n = m.detail < 1 ? 7 : 11;
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI * 0.28 + (i / (n - 1)) * Math.PI * 1.44;
+      m.ball(Math.sin(a) * rx * 1.12, -ry * 0.12 + 0.05 * (i % 2), Math.cos(a) * rz * 1.12, 0.066, 0.07, 0.066, 6, 4);
+    }
+    if (!covered && m.detail < 1) m.ball(0, ry * 0.86, 0, rx * 0.98, 0.1, rz * 0.98, 9, 4);
+    else if (!covered) for (let i = 0; i < 9; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const r = i === 8 ? 0 : 0.62;
+      m.ball(Math.sin(a) * rx * r, ry * (i === 8 ? 1.14 : 0.86), Math.cos(a) * rz * r, 0.074, 0.07, 0.074, 6, 4);
+    }
+  } else if (style === "long") {
+    cap(ry * 0.12, 0.08, 0.36);
+    same().lathe([[rx * 0.86, -ry * 1.75], [rx * 1.18, -ry * 1.5], [rx * 1.15, -ry * 0.6], [rx * 1.09, ry * 0.3]], 9, 1, 0.92, Math.PI * 0.4, Math.PI * 1.6);
+  } else if (style === "braid") {
+    cap(ry * 0.1, 0.07, 0.4);
+    same().lathe([[rx * 0.94, -ry * 0.4], [rx * 1.06, -ry * 0.05], [rx * 1.05, ry * 0.3]], 9, 1, rz / rx, Math.PI * 0.5, Math.PI * 1.5);
+    for (let i = 0; i < 5; i++) m.ball(0.05 + i * 0.022, -ry * 0.55 - i * 0.085, -rz * 1.05 + Math.max(0, i - 1) * 0.018, 0.056 - i * 0.004, 0.058, 0.05, 6, 4);
+    m.use(I.red, PAT.flat).ball(0.15, -ry * 0.55 - 0.41, -rz * 0.75, 0.04, 0.022, 0.035, 6, 3);
+  }
+
+  // ------------------------------------------------------------ beards
+  if (look.beard) {
+    m.use(hair);
+    m.line = 0.9;
+    if (look.beard === "full") {
+      m.lathe([[0, -ry * 1.5], [rx * 0.5, -ry * 1.4], [rx * 0.96, -ry * 0.92], [rx * 1.07, -ry * 0.42], [rx * 1.02, -ry * 0.12]], 9, 1, 1.12, -Math.PI * 0.55, Math.PI * 0.55);
+      m.ball(0, -0.082, rz * 0.97, 0.082, 0.026, 0.034, 8, 4);
+    } else if (look.beard === "moustache") {
+      for (const s of [-1, 1]) m.rod([0, -0.072, rz * 1.02], [s * 0.115, -0.098, rz * 0.84], 0.034, 0.012, 6);
+    } else if (look.beard === "goatee") {
+      m.lathe([[0, -ry * 1.36], [rx * 0.26, -ry * 1.16], [rx * 0.42, -ry * 0.88], [rx * 0.34, -ry * 0.68]], 7, 1, 1, -Math.PI, Math.PI);
+      m.ball(0, -ry * 0.94, rz * 0.62, 0.06, 0.07, 0.05, 7, 4).ball(0, -0.078, rz * 0.96, 0.055, 0.015, 0.024, 7, 3);
+    } else for (const s of [-1, 1]) m.ball(s * rx * 0.93, -0.07, rz * 0.32, 0.038, 0.1, 0.06, 7, 4);
+  }
+
+  if (look.glasses) {
+    m.use(I.key, PAT.flat);
+    m.line = 0;
+    const rim = m.detail < 1 ? 5 : 12;
+    for (const s of [-1, 1]) for (let i = 0; i < rim; i++) {
+      const [a, b] = [(i / rim) * Math.PI * 2, ((i + 1) / rim) * Math.PI * 2];
+      const p = (t: number): V3 => [s * 0.069 + Math.cos(t) * 0.05, 0.005 + Math.sin(t) * 0.048, rz * 1.0 - Math.abs(s * 0.069 + Math.cos(t) * 0.05) * 0.18];
       m.rod(p(a), p(b), 0.0072, 0.0072, 4, false);
     }
     if (m.detail >= 1) m.rod([-0.02, 0.01, rz * 1.0], [0.02, 0.01, rz * 1.0], 0.009, 0.009, 4);
@@ -2727,7 +3204,7 @@ export class Mesher {
   /** A vertex's line id and pattern, as built. */
   look(i: number): readonly [number, number] { return [this.ids.a[i * 4 + 1]!, this.ids.a[i * 4 + 3]!]; }
 }
-           web/scene/print/nature.ts                                                                           0000644 0000000 0000000 00000105603 04741672764 012706  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       // Everything between the buildings: trees and hedges, the quay and its boats, gardens, washing, benches,
+           web/scene/print/nature.ts                                                                           0000644 0000000 0000000 00000107050 01633625760 012673  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       // Everything between the buildings: trees and hedges, the quay and its boats, gardens, washing, benches,
 // sheep. All placed once, by hand or by a seeded throw that keeps clear of lanes, doors and people.
 
 import { Matrix4 } from "three";
@@ -2810,17 +3287,23 @@ function limbs(m: Mesher, high: number, spread: number, n: number, rnd: () => nu
   return tips;
 }
 
+/** Where each tree's leaves are, a rounded lump `r` across and `h` high either side of `y`: what the eye has to see past. */
+export const crowns: { x: number; y: number; z: number; r: number; h: number }[] = [];
+const CROWN: Record<Kind, readonly [y: number, r: number, h: number]> = { oak: [2.8, 2.15, 1.25], ash: [3.4, 1.75, 1.25], fruit: [1.85, 0.95, 0.75], poplar: [3.3, 0.8, 2.3], pine: [2.3, 0.85, 1.7], thorn: [1.35, 1.15, 0.6] };
 type Kind = "oak" | "ash" | "fruit" | "poplar" | "pine" | "thorn";
 
-function tree(m: Mesher, x: number, z: number, kind: Kind, s: number, rnd: () => number): void {
+/** `up` is how much longer than its kind the trunk is. */
+function tree(m: Mesher, x: number, z: number, kind: Kind, s: number, rnd: () => number, up = 0): void {
   m.thing();
   m.line = 0.8;
   m.crease = false;
   m.at(x, height(x, z), z, rnd() * 6, s);
+  const [cy, cr, ch] = CROWN[kind];
+  crowns.push({ x, y: height(x, z) + (cy + up) * s, z, r: cr * s, h: ch * s });
   const chance = Math.floor(rnd() * 255);
   const leaf = (ink: Ink) => { m.tag = [0, 0, PART.leaf, chance]; m.use(ink, PAT.leaves); };
   if (kind === "oak" || kind === "ash") {
-    const high = kind === "oak" ? 1.7 : 2.3;
+    const high = (kind === "oak" ? 1.7 : 2.3) + up;
     const wide = kind === "oak" ? 1.5 : 1.2;
     limbs(m, high, wide, 4, rnd, 0.17);
     leaf(kind === "oak" ? [0.72, 0, 0.78, 0] : [0.56, 0, 0.78, 0]);
@@ -3202,6 +3685,7 @@ function marks(m: Mesher): void {
 /** Plants it all, handing back between beds so that no one frame has to pay for a whole landscape. `nets` go in a mesh apart. */
 export function* plant(m: Mesher, nets: Mesher): Generator<void> {
   const rnd = seeded(7);
+  crowns.length = 0;
   m.crease = true;
   m.detail = nets.detail = 0.8;
   quay(m);
@@ -3226,8 +3710,8 @@ export function* plant(m: Mesher, nets: Mesher): Generator<void> {
   yield;
   for (const s of spots) if (s.pose === "sit") bench(m, s.x, s.z, s.face, s.place.id === "beach");
 
-  // The great tree on the green, high enough to walk under.
-  tree(m, PLACE.green.x + 0.2, PLACE.green.z - 1.2, "oak", 1.75, rnd);
+  // The great tree on the green, high enough to walk under, on the uphill side too.
+  tree(m, PLACE.green.x + 0.2, PLACE.green.z - 1.2, "oak", 1.75, rnd, 1);
 
   // The orchard: rows, less the trees that people would have to stand in.
   for (let i = -2; i <= 2; i++) for (let j = -1; j <= 2; j++) {
@@ -3397,7 +3881,7 @@ export function* plant(m: Mesher, nets: Mesher): Generator<void> {
   m.detail = 1;
   if (m.depth) throw new Error("a transform was left behind");
 }
-                                                                                                                             web/scene/print/noise.ts                                                                            0000644 0000000 0000000 00000006032 01450551420 012474  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       // Chance that comes out the same every time, and one small tiling texture of it for the shaders.
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        web/scene/print/noise.ts                                                                            0000644 0000000 0000000 00000006032 01450551420 012474  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       // Chance that comes out the same every time, and one small tiling texture of it for the shaders.
 
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType } from "three";
 
@@ -5761,7 +6245,7 @@ void main() {
 `, /* glsl */ `precision highp float;
 layout(location = 0) out vec4 o;
 void main() { o = vec4(1.0); }`, { side: FrontSide, blending: NoBlending, defines: { SHADOW: 1 } });
-                                                                                                                    web/style.css                                                                                       0000644 0000000 0000000 00000042240 01206655337 010444  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* The page is printed too: flat ink on the same paper, square corners, key rules, no shadows. */
+                                                                                                                    web/style.css                                                                                       0000644 0000000 0000000 00000043537 03477524010 010451  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* The page is printed too: flat ink on the same paper, square corners, key rules, no shadows. */
 :root {
   --paper: #f8eed6; --ink: #1b2536; --red: #c93f20; --blue: #1a6b84; --tint: #ecdfc0; --yellow: #f5bc3c; --on-red: #fff7e6;
   --head: Bevan, Rockwell, Georgia, serif; --label: "League Gothic", "Arial Narrow", Impact, sans-serif; --text: Vollkorn, Georgia, serif;
@@ -5942,6 +6426,7 @@ h3 { font: 400 20px/1.1 var(--label); letter-spacing: .03em; margin: 16px 0 6px;
 body.greeted :is(.slips, .folded) { display: none; }
 
 /* Beside the card, the town keeps its middle in view */
+@media (max-width: 1150px) { body.reading .slips { display: none; } }
 @media (min-width: 900px) { body.reading .stage { right: 200px; } body.reading .tools { right: calc(var(--gap) + env(safe-area-inset-right)); } }
 
 @media (max-width: 899px) {
@@ -5957,6 +6442,13 @@ body.greeted :is(.slips, .folded) { display: none; }
   .folded b { font-size: 15px; }
   .who { width: 56px; }
   .card { left: 0; right: 0; bottom: 0; top: auto; width: auto; height: 56dvh; border-width: 1.5px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+  /* The whole card scrolls, with the tabs and the way out kept in sight; and a conversation gets all the room there is. */
+  .card { display: block; overflow-y: auto; overscroll-behavior: contain; padding-top: 0; }
+  .card .pane { overflow: visible; }
+  .card .tabs { position: sticky; top: 0; z-index: 1; background: var(--paper); }
+  .card .head { padding: 14px 58px 0 16px; }
+  .card .shut { position: fixed; z-index: 2; right: 8px; top: calc(44dvh + 10px); margin: 0; background: var(--paper); }
+  .card[data-tab="talk"] :is(.portrait, .doing, .mind) { display: none; }
   .head img { width: 56px; height: 56px; }
   body.reading .mast { left: 0; top: 0; right: 0; padding: 4px var(--gap) 2px; background: var(--paper); border-bottom: var(--rule); }
   body.reading .mast :is(h1, .status) { display: none; }
@@ -5992,15 +6484,16 @@ body.greeted :is(.slips, .folded) { display: none; }
   .tools { top: 10px; bottom: auto; left: auto; right: var(--gap); }
   body.reading .tools, body.reading .folded { display: none; }
   .card, .tray, .greeting { left: auto; right: 0; top: 0; bottom: 0; width: min(420px, 56vw); height: auto; max-height: none; transform: none; border-width: 0 0 0 1.5px; padding-bottom: 10px; }
-  .card { overflow-y: auto; display: block; }
+  .card { display: block; overflow-y: auto; overscroll-behavior: contain; }
   .card .pane { overflow: visible; }
+  .card .shut { top: 8px; }
   .greeting h2 { font-size: 24px; }
   .greeting ul { columns: 1; }
   .starts { grid-template-columns: 1fr; }
   body:is(.reading, .greeted) .stage { right: min(420px, 56vw); }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
-                                                                                                                                                                                                                                                                                                                                                                web/vendor/three/LICENSE                                                                            0000644 0000000 0000000 00000002071 02400375276 012177  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       The MIT License
+                                                                                                                                                                 web/vendor/three/LICENSE                                                                            0000644 0000000 0000000 00000002071 02400375276 012177  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       The MIT License
 
 Copyright © 2010-2026 three.js authors
 
@@ -29435,1225 +29928,4 @@ class Ray {
 
 		}
 
-		const t = - ( this.origin.dot( plane.normal ) + plane.constant ) / denominator;
-
-		// Return if the ray never intersects the plane
-
-		return t >= 0 ? t : null;
-
-	}
-
-	/**
-	 * Intersects this ray with the given plane, returning the intersection
-	 * point or `null` if there is no intersection.
-	 *
-	 * @param {Plane} plane - The plane to intersect.
-	 * @param {Vector3} target - The target vector that is used to store the method's result.
-	 * @return {?Vector3} The intersection point.
-	 */
-	intersectPlane( plane, target ) {
-
-		const t = this.distanceToPlane( plane );
-
-		if ( t === null ) {
-
-			return null;
-
-		}
-
-		return this.at( t, target );
-
-	}
-
-	/**
-	 * Returns `true` if this ray intersects with the given plane.
-	 *
-	 * @param {Plane} plane - The plane to intersect.
-	 * @return {boolean} Whether this ray intersects with the given plane or not.
-	 */
-	intersectsPlane( plane ) {
-
-		// check if the ray lies on the plane first
-
-		const distToPoint = plane.distanceToPoint( this.origin );
-
-		if ( distToPoint === 0 ) {
-
-			return true;
-
-		}
-
-		const denominator = plane.normal.dot( this.direction );
-
-		if ( denominator * distToPoint < 0 ) {
-
-			return true;
-
-		}
-
-		// ray origin is behind the plane (and is pointing behind it)
-
-		return false;
-
-	}
-
-	/**
-	 * Intersects this ray with the given bounding box, returning the intersection
-	 * point or `null` if there is no intersection.
-	 *
-	 * @param {Box3} box - The box to intersect.
-	 * @param {Vector3} target - The target vector that is used to store the method's result.
-	 * @return {?Vector3} The intersection point.
-	 */
-	intersectBox( box, target ) {
-
-		let tmin, tmax, tymin, tymax, tzmin, tzmax;
-
-		const invdirx = 1 / this.direction.x,
-			invdiry = 1 / this.direction.y,
-			invdirz = 1 / this.direction.z;
-
-		const origin = this.origin;
-
-		if ( invdirx >= 0 ) {
-
-			tmin = ( box.min.x - origin.x ) * invdirx;
-			tmax = ( box.max.x - origin.x ) * invdirx;
-
-		} else {
-
-			tmin = ( box.max.x - origin.x ) * invdirx;
-			tmax = ( box.min.x - origin.x ) * invdirx;
-
-		}
-
-		if ( invdiry >= 0 ) {
-
-			tymin = ( box.min.y - origin.y ) * invdiry;
-			tymax = ( box.max.y - origin.y ) * invdiry;
-
-		} else {
-
-			tymin = ( box.max.y - origin.y ) * invdiry;
-			tymax = ( box.min.y - origin.y ) * invdiry;
-
-		}
-
-		if ( ( tmin > tymax ) || ( tymin > tmax ) ) return null;
-
-		if ( tymin > tmin || isNaN( tmin ) ) tmin = tymin;
-
-		if ( tymax < tmax || isNaN( tmax ) ) tmax = tymax;
-
-		if ( invdirz >= 0 ) {
-
-			tzmin = ( box.min.z - origin.z ) * invdirz;
-			tzmax = ( box.max.z - origin.z ) * invdirz;
-
-		} else {
-
-			tzmin = ( box.max.z - origin.z ) * invdirz;
-			tzmax = ( box.min.z - origin.z ) * invdirz;
-
-		}
-
-		if ( ( tmin > tzmax ) || ( tzmin > tmax ) ) return null;
-
-		if ( tzmin > tmin || tmin !== tmin ) tmin = tzmin;
-
-		if ( tzmax < tmax || tmax !== tmax ) tmax = tzmax;
-
-		//return point closest to the ray (positive side)
-
-		if ( tmax < 0 ) return null;
-
-		return this.at( tmin >= 0 ? tmin : tmax, target );
-
-	}
-
-	/**
-	 * Returns `true` if this ray intersects with the given box.
-	 *
-	 * @param {Box3} box - The box to intersect.
-	 * @return {boolean} Whether this ray intersects with the given box or not.
-	 */
-	intersectsBox( box ) {
-
-		return this.intersectBox( box, _vector$7 ) !== null;
-
-	}
-
-	/**
-	 * Intersects this ray with the given triangle, returning the intersection
-	 * point or `null` if there is no intersection.
-	 *
-	 * @param {Vector3} a - The first vertex of the triangle.
-	 * @param {Vector3} b - The second vertex of the triangle.
-	 * @param {Vector3} c - The third vertex of the triangle.
-	 * @param {boolean} backfaceCulling - Whether to use backface culling or not.
-	 * @param {Vector3} target - The target vector that is used to store the method's result.
-	 * @return {?Vector3} The intersection point.
-	 */
-	intersectTriangle( a, b, c, backfaceCulling, target ) {
-
-		// Watertight ray/triangle intersection. Reference: Woop, Benthin, Wald,
-		// "Watertight Ray/Triangle Intersection", JCGT vol. 2 no. 1 (2013), Appendix A.
-		// https://jcgt.org/published/0002/01/05/
-
-		const origin = this.origin;
-		const direction = this.direction;
-
-		const dx = direction.x;
-		const dy = direction.y;
-		const dz = direction.z;
-
-		// triangle vertices relative to the ray origin
-
-		const aox = a.x - origin.x, aoy = a.y - origin.y, aoz = a.z - origin.z;
-		const box = b.x - origin.x, boy = b.y - origin.y, boz = b.z - origin.z;
-		const cox = c.x - origin.x, coy = c.y - origin.y, coz = c.z - origin.z;
-
-		// Use the dimension where the ray direction is maximal as the projection
-		// axis (kz) and read every component already permuted into (kx, ky, kz).
-		// kx and ky are swapped when the direction's kz component is negative, to
-		// preserve the winding order of triangles.
-
-		const adx = Math.abs( dx ), ady = Math.abs( dy ), adz = Math.abs( dz );
-
-		let dkx, dky, dkz;
-		let akx, aky, akz, bkx, bky, bkz, ckx, cky, ckz;
-
-		if ( adx >= ady && adx >= adz ) {
-
-			dkz = dx; akz = aox; bkz = box; ckz = cox;
-
-			if ( dx >= 0 ) {
-
-				dkx = dy; dky = dz;
-				akx = aoy; aky = aoz; bkx = boy; bky = boz; ckx = coy; cky = coz;
-
-			} else {
-
-				dkx = dz; dky = dy;
-				akx = aoz; aky = aoy; bkx = boz; bky = boy; ckx = coz; cky = coy;
-
-			}
-
-		} else if ( ady >= adz ) {
-
-			dkz = dy; akz = aoy; bkz = boy; ckz = coy;
-
-			if ( dy >= 0 ) {
-
-				dkx = dz; dky = dx;
-				akx = aoz; aky = aox; bkx = boz; bky = box; ckx = coz; cky = cox;
-
-			} else {
-
-				dkx = dx; dky = dz;
-				akx = aox; aky = aoz; bkx = box; bky = boz; ckx = cox; cky = coz;
-
-			}
-
-		} else {
-
-			dkz = dz; akz = aoz; bkz = boz; ckz = coz;
-
-			if ( dz >= 0 ) {
-
-				dkx = dx; dky = dy;
-				akx = aox; aky = aoy; bkx = box; bky = boy; ckx = cox; cky = coy;
-
-			} else {
-
-				dkx = dy; dky = dx;
-				akx = aoy; aky = aox; bkx = boy; bky = box; ckx = coy; cky = cox;
-
-			}
-
-		}
-
-		// a zero direction has no maximal axis and cannot intersect
-
-		if ( dkz === 0 ) return null;
-
-		// shear constants that align the ray with the +kz axis
-
-		const sx = dkx / dkz, sy = dky / dkz, sz = 1 / dkz;
-
-		// sheared and scaled vertices
-
-		const ax = akx - sx * akz, ay = aky - sy * akz;
-		const bx = bkx - sx * bkz, by = bky - sy * bkz;
-		const cx = ckx - sx * ckz, cy = cky - sy * ckz;
-
-		// scaled barycentric coordinates (signed edge functions); the shear makes a
-		// shared edge evaluate identically for both adjacent triangles, so the ray
-		// can never fall between them
-
-		const u = cx * by - cy * bx;
-		const v = ax * cy - ay * cx;
-		const w = bx * ay - by * ax;
-
-		if ( backfaceCulling ) {
-
-			if ( u < 0 || v < 0 || w < 0 ) return null;
-
-		} else {
-
-			if ( ( u < 0 || v < 0 || w < 0 ) && ( u > 0 || v > 0 || w > 0 ) ) return null;
-
-		}
-
-		const det = u + v + w;
-
-		// ray is co-planar with the triangle
-
-		if ( det === 0 ) return null;
-
-		// scaled hit distance; t = tScaled / det must lie in front of the origin
-
-		const tScaled = sz * ( u * akz + v * bkz + w * ckz );
-
-		if ( det > 0 ? tScaled < 0 : tScaled > 0 ) return null;
-
-		return this.at( tScaled / det, target );
-
-	}
-
-	/**
-	 * Transforms this ray with the given 4x4 transformation matrix.
-	 *
-	 * @param {Matrix4} matrix4 - The transformation matrix.
-	 * @return {Ray} A reference to this ray.
-	 */
-	applyMatrix4( matrix4 ) {
-
-		this.origin.applyMatrix4( matrix4 );
-		this.direction.transformDirection( matrix4 );
-
-		return this;
-
-	}
-
-	/**
-	 * Returns `true` if this ray is equal with the given one.
-	 *
-	 * @param {Ray} ray - The ray to test for equality.
-	 * @return {boolean} Whether this ray is equal with the given one.
-	 */
-	equals( ray ) {
-
-		return ray.origin.equals( this.origin ) && ray.direction.equals( this.direction );
-
-	}
-
-	/**
-	 * Returns a new ray with copied values from this instance.
-	 *
-	 * @return {Ray} A clone of this instance.
-	 */
-	clone() {
-
-		return new this.constructor().copy( this );
-
-	}
-
-}
-
-/**
- * A material for drawing geometries in a simple shaded (flat or wireframe) way.
- *
- * This material is not affected by lights.
- *
- * @augments Material
- * @demo scenes/material-browser.html#MeshBasicMaterial
- */
-class MeshBasicMaterial extends Material {
-
-	/**
-	 * Constructs a new mesh basic material.
-	 *
-	 * @param {Object} [parameters] - An object with one or more properties
-	 * defining the material's appearance. Any property of the material
-	 * (including any property from inherited materials) can be passed
-	 * in here. Color values can be passed any type of value accepted
-	 * by {@link Color#set}.
-	 */
-	constructor( parameters ) {
-
-		super();
-
-		/**
-		 * This flag can be used for type testing.
-		 *
-		 * @type {boolean}
-		 * @readonly
-		 * @default true
-		 */
-		this.isMeshBasicMaterial = true;
-
-		this.type = 'MeshBasicMaterial';
-
-		/**
-		 * Color of the material.
-		 *
-		 * @type {Color}
-		 * @default (1,1,1)
-		 */
-		this.color = new Color( 0xffffff ); // diffuse
-
-		/**
-		 * The color map. May optionally include an alpha channel, typically combined
-		 * with {@link Material#transparent} or {@link Material#alphaTest}. The texture map
-		 * color is modulated by the diffuse `color`.
-		 *
-		 * `map` represents color data, and the texture must be assigned a
-		 * {@link Texture#colorSpace}. Most `map` textures set
-		 * `texture.colorSpace = SRGBColorSpace`.
-		 *
-		 * @type {?Texture}
-		 * @default null
-		 */
-		this.map = null;
-
-		/**
-		 * The light map. Uses `uv` by default, set {@link Texture#channel} to use
-		 * a different set of UVs.
-		 *
-		 * `lightMap` represents pre-baked illuminance data, and the texture must be assigned
-		 * a {@link Texture#colorSpace}. Most `lightMap` textures set
-		 * `texture.colorSpace = LinearSRGBColorSpace` and use float-type formats
-		 * such as `.exr` or `.hdr`.
-		 *
-		 * @type {?Texture}
-		 * @default null
-		 */
-		this.lightMap = null;
-
-		/**
-		 * Intensity of the baked light.
-		 *
-		 * @type {number}
-		 * @default 1
-		 */
-		this.lightMapIntensity = 1.0;
-
-		/**
-		 * The red channel of this texture is used as the ambient occlusion map,
-		 * where `0` fully occludes ambient light and `1` does not occlude it.
-		 * Uses `uv` by default, set {@link Texture#channel} to use a different
-		 * set of UVs.
-		 *
-		 * `aoMap` represents non-color data. Any texture assigned must have
-		 * `texture.colorSpace = NoColorSpace` (default).
-		 *
-		 * @type {?Texture}
-		 * @default null
-		 */
-		this.aoMap = null;
-
-		/**
-		 * Intensity of the ambient occlusion effect. Range is `[0,1]`, where `0`
-		 * disables ambient occlusion and `1` applies the AO map at full strength.
-		 *
-		 * @type {number}
-		 * @default 1
-		 */
-		this.aoMapIntensity = 1.0;
-
-		/**
-		 * The red channel of this texture is used as a scalar strength that affects
-		 * how much of the environment map affects the surface.
-		 *
-		 * `specularMap` represents color data, and the texture must be assigned a
-		 * {@link Texture#colorSpace}. Most `specularMap` textures set
-		 * `texture.colorSpace = SRGBColorSpace`.
-		 *
-		 * @type {?Texture}
-		 * @default null
-		 */
-		this.specularMap = null;
-
-		/**
-		 * The alpha map is a grayscale texture that controls the opacity across the
-		 * surface (black: fully transparent; white: fully opaque).
-		 *
-		 * Only the color of the texture is used, ignoring the alpha channel if one
-		 * exists. For RGB and RGBA textures, the renderer will use the green channel
-		 * when sampling this texture due to the extra bit of precision provided for
-		 * green in DXT-compressed and uncompressed RGB 565 formats. Luminance-only and
-		 * luminance/alpha textures will also still work as expected.
-		 *
-		 * `alphaMap` represents non-color data. Any texture assigned must have
-		 * `texture.colorSpace = NoColorSpace` (default).
-		 *
-		 * @type {?Texture}
-		 * @default null
-		 */
-		this.alphaMap = null;
-
-		/**
-		 * The environment map.
-		 *
-		 * `envMap` represents luminance data, and the texture must be assigned
-		 * a {@link Texture#colorSpace}. Most `envMap` textures set
-		 * `texture.colorSpace = LinearSRGBColorSpace` and use float-type formats
-		 * such as `.exr` or `.hdr`.
-		 *
-		 * @type {?Texture}
-		 * @default null
-		 */
-		this.envMap = null;
-
-		/**
-		 * The rotation of the environment map in radians.
-		 *
-		 * @type {Euler}
-		 * @default (0,0,0)
-		 */
-		this.envMapRotation = new Euler();
-
-		/**
-		 * How to combine the result of the surface's color with the environment map, if any.
-		 *
-		 * When set to `MixOperation`, the {@link MeshBasicMaterial#reflectivity} is used to
-		 * blend between the two colors.
-		 *
-		 * @type {(MultiplyOperation|MixOperation|AddOperation)}
-		 * @default MultiplyOperation
-		 */
-		this.combine = MultiplyOperation;
-
-		/**
-		 * How much the environment map affects the surface.
-		 * The valid range is between `0` (no reflections) and `1` (full reflections).
-		 *
-		 * @type {number}
-		 * @default 1
-		 */
-		this.reflectivity = 1;
-
-		/**
-		 * The index of refraction (IOR) of air (approximately 1) divided by the
-		 * index of refraction of the material. It is used with environment mapping
-		 * modes {@link CubeRefractionMapping} and {@link EquirectangularRefractionMapping}.
-		 * The refraction ratio should not exceed `1`.
-		 *
-		 * @type {number}
-		 * @default 0.98
-		 */
-		this.refractionRatio = 0.98;
-
-		/**
-		 * Renders the geometry as a wireframe.
-		 *
-		 * @type {boolean}
-		 * @default false
-		 */
-		this.wireframe = false;
-
-		/**
-		 * Controls the thickness of the wireframe.
-		 *
-		 * Can only be used with {@link SVGRenderer}.
-		 *
-		 * @type {number}
-		 * @default 1
-		 */
-		this.wireframeLinewidth = 1;
-
-		/**
-		 * Defines appearance of wireframe ends.
-		 *
-		 * Can only be used with {@link SVGRenderer}.
-		 *
-		 * @type {('round'|'bevel'|'miter')}
-		 * @default 'round'
-		 */
-		this.wireframeLinecap = 'round';
-
-		/**
-		 * Defines appearance of wireframe joints.
-		 *
-		 * Can only be used with {@link SVGRenderer}.
-		 *
-		 * @type {('round'|'bevel'|'miter')}
-		 * @default 'round'
-		 */
-		this.wireframeLinejoin = 'round';
-
-		/**
-		 * Whether the material is affected by fog or not.
-		 *
-		 * @type {boolean}
-		 * @default true
-		 */
-		this.fog = true;
-
-		this.setValues( parameters );
-
-	}
-
-	copy( source ) {
-
-		super.copy( source );
-
-		this.color.copy( source.color );
-
-		this.map = source.map;
-
-		this.lightMap = source.lightMap;
-		this.lightMapIntensity = source.lightMapIntensity;
-
-		this.aoMap = source.aoMap;
-		this.aoMapIntensity = source.aoMapIntensity;
-
-		this.specularMap = source.specularMap;
-
-		this.alphaMap = source.alphaMap;
-
-		this.envMap = source.envMap;
-		this.envMapRotation.copy( source.envMapRotation );
-		this.combine = source.combine;
-		this.reflectivity = source.reflectivity;
-		this.refractionRatio = source.refractionRatio;
-
-		this.wireframe = source.wireframe;
-		this.wireframeLinewidth = source.wireframeLinewidth;
-		this.wireframeLinecap = source.wireframeLinecap;
-		this.wireframeLinejoin = source.wireframeLinejoin;
-
-		this.fog = source.fog;
-
-		return this;
-
-	}
-
-}
-
-const _inverseMatrix$3 = /*@__PURE__*/ new Matrix4();
-const _ray$3 = /*@__PURE__*/ new Ray();
-const _sphere$6 = /*@__PURE__*/ new Sphere();
-const _sphereHitAt = /*@__PURE__*/ new Vector3();
-
-const _vA = /*@__PURE__*/ new Vector3();
-const _vB = /*@__PURE__*/ new Vector3();
-const _vC = /*@__PURE__*/ new Vector3();
-
-const _nA = /*@__PURE__*/ new Vector3();
-const _nB = /*@__PURE__*/ new Vector3();
-const _nC = /*@__PURE__*/ new Vector3();
-
-const _uvA = /*@__PURE__*/ new Vector2();
-const _uvB = /*@__PURE__*/ new Vector2();
-const _uvC = /*@__PURE__*/ new Vector2();
-
-const _tempA = /*@__PURE__*/ new Vector4();
-const _morphA = /*@__PURE__*/ new Vector4();
-
-const _intersectionPoint = /*@__PURE__*/ new Vector3();
-const _intersectionPointWorld = /*@__PURE__*/ new Vector3();
-
-/**
- * Class representing triangular polygon mesh based objects.
- *
- * ```js
- * const geometry = new THREE.BoxGeometry( 1, 1, 1 );
- * const material = new THREE.MeshBasicMaterial( { color: 0xffff00 } );
- * const mesh = new THREE.Mesh( geometry, material );
- * scene.add( mesh );
- * ```
- *
- * @augments Object3D
- */
-class Mesh extends Object3D {
-
-	/**
-	 * Constructs a new mesh.
-	 *
-	 * @param {BufferGeometry} [geometry] - The mesh geometry.
-	 * @param {Material|Array<Material>} [material] - The mesh material.
-	 */
-	constructor( geometry = new BufferGeometry(), material = new MeshBasicMaterial() ) {
-
-		super();
-
-		/**
-		 * This flag can be used for type testing.
-		 *
-		 * @type {boolean}
-		 * @readonly
-		 * @default true
-		 */
-		this.isMesh = true;
-
-		this.type = 'Mesh';
-
-		/**
-		 * The mesh geometry.
-		 *
-		 * @type {BufferGeometry}
-		 */
-		this.geometry = geometry;
-
-		/**
-		 * The mesh material.
-		 *
-		 * @type {Material|Array<Material>}
-		 * @default MeshBasicMaterial
-		 */
-		this.material = material;
-
-		/**
-		 * A dictionary representing the morph targets in the geometry. The key is the
-		 * morph targets name, the value its attribute index. This member is `undefined`
-		 * by default and only set when morph targets are detected in the geometry.
-		 *
-		 * @type {Object<string,number>|undefined}
-		 * @default undefined
-		 */
-		this.morphTargetDictionary = undefined;
-
-		/**
-		 * An array of weights typically in the range `[0,1]` that specify how much of the morph
-		 * is applied. This member is `undefined` by default and only set when morph targets are
-		 * detected in the geometry.
-		 *
-		 * @type {Array<number>|undefined}
-		 * @default undefined
-		 */
-		this.morphTargetInfluences = undefined;
-
-		/**
-		 * The number of instances of this mesh.
-		 * Can only be used with {@link WebGPURenderer}.
-		 *
-		 * @type {number}
-		 * @default 1
-		 */
-		this.count = 1;
-
-		this.updateMorphTargets();
-
-	}
-
-	copy( source, recursive ) {
-
-		super.copy( source, recursive );
-
-		if ( source.morphTargetInfluences !== undefined ) {
-
-			this.morphTargetInfluences = source.morphTargetInfluences.slice();
-
-		} else {
-
-			this.morphTargetInfluences = undefined;
-
-		}
-
-		if ( source.morphTargetDictionary !== undefined ) {
-
-			this.morphTargetDictionary = Object.assign( {}, source.morphTargetDictionary );
-
-		} else {
-
-			this.morphTargetDictionary = undefined;
-
-		}
-
-		this.material = Array.isArray( source.material ) ? source.material.slice() : source.material;
-		this.geometry = source.geometry;
-
-		this.count = source.count;
-
-		return this;
-
-	}
-
-	/**
-	 * Sets the values of {@link Mesh#morphTargetDictionary} and {@link Mesh#morphTargetInfluences}
-	 * to make sure existing morph targets can influence this 3D object.
-	 */
-	updateMorphTargets() {
-
-		const geometry = this.geometry;
-
-		const morphAttributes = geometry.morphAttributes;
-		const keys = Object.keys( morphAttributes );
-
-		if ( keys.length > 0 ) {
-
-			const morphAttribute = morphAttributes[ keys[ 0 ] ];
-
-			if ( morphAttribute !== undefined ) {
-
-				this.morphTargetInfluences = [];
-				this.morphTargetDictionary = {};
-
-				for ( let m = 0, ml = morphAttribute.length; m < ml; m ++ ) {
-
-					const name = morphAttribute[ m ].name || String( m );
-
-					this.morphTargetInfluences.push( 0 );
-					this.morphTargetDictionary[ name ] = m;
-
-				}
-
-			}
-
-		}
-
-	}
-
-	/**
-	 * Returns the local-space position of the vertex at the given index, taking into
-	 * account the current animation state of both morph targets and skinning.
-	 *
-	 * @param {number} index - The vertex index.
-	 * @param {Vector3} target - The target object that is used to store the method's result.
-	 * @return {Vector3} The vertex position in local space.
-	 */
-	getVertexPosition( index, target ) {
-
-		return this.getVertexAttribute( 'position', index, target );
-
-	}
-
-	/**
-	 * Returns the local-space value of the given vertex attribute at the given index,
-	 * taking into account the current animation state of both morph targets and skinning.
-	 *
-	 * @param {string} name - The attribute name.
-	 * @param {number} index - The vertex index.
-	 * @param {Vector2|Vector3|Vector4} target - The target object that is used to store the method's result.
-	 * @return {Vector2|Vector3|Vector4} The vertex attribute value in local space.
-	 */
-	getVertexAttribute( name, index, target ) {
-
-		const geometry = this.geometry;
-		const attribute = geometry.attributes[ name ];
-		const morphAttribute = geometry.morphAttributes[ name ];
-		const morphTargetsRelative = geometry.morphTargetsRelative;
-
-		target.fromBufferAttribute( attribute, index );
-
-		const morphInfluences = this.morphTargetInfluences;
-
-		if ( morphAttribute && morphInfluences ) {
-
-			_morphA.setScalar( 0 );
-
-			for ( let i = 0, il = morphAttribute.length; i < il; i ++ ) {
-
-				const influence = morphInfluences[ i ];
-
-				if ( influence === 0 ) continue;
-
-				_tempA.fromBufferAttribute( morphAttribute[ i ], index );
-
-				if ( morphTargetsRelative ) {
-
-					_morphA.addScaledVector( _tempA, influence );
-
-				} else {
-
-					_morphA.addScaledVector( _tempA.sub( target ), influence );
-
-				}
-
-			}
-
-			target.add( _morphA );
-
-		}
-
-		return target;
-
-	}
-
-	/**
-	 * Returns `true` if this mesh intersects the given frustum.
-	 *
-	 * @param {Frustum|FrustumArray} frustum - The frustum to test.
-	 * @return {boolean} Whether this mesh intersects the given frustum or not.
-	 */
-	intersectsFrustum( frustum ) {
-
-		return frustum.intersectsObject( this );
-
-	}
-
-	/**
-	 * Computes intersection points between a casted ray and this mesh.
-	 *
-	 * @param {Raycaster} raycaster - The raycaster.
-	 * @param {Array<Object>} intersects - The target array that holds the intersection points.
-	 */
-	raycast( raycaster, intersects ) {
-
-		const geometry = this.geometry;
-		const material = this.material;
-		const matrixWorld = this.matrixWorld;
-
-		if ( material === undefined ) return;
-
-		// test with bounding sphere in world space
-
-		if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
-
-		_sphere$6.copy( geometry.boundingSphere );
-		_sphere$6.applyMatrix4( matrixWorld );
-
-		// check distance from ray origin to bounding sphere
-
-		_ray$3.copy( raycaster.ray ).recast( raycaster.near );
-
-		if ( _sphere$6.containsPoint( _ray$3.origin ) === false ) {
-
-			if ( _ray$3.intersectSphere( _sphere$6, _sphereHitAt ) === null ) return;
-
-			if ( _ray$3.origin.distanceToSquared( _sphereHitAt ) > ( raycaster.far - raycaster.near ) ** 2 ) return;
-
-		}
-
-		// convert ray to local space of mesh
-
-		_inverseMatrix$3.copy( matrixWorld ).invert();
-		_ray$3.copy( raycaster.ray ).applyMatrix4( _inverseMatrix$3 );
-
-		// test with bounding box in local space
-
-		if ( geometry.boundingBox !== null ) {
-
-			if ( _ray$3.intersectsBox( geometry.boundingBox ) === false ) return;
-
-		}
-
-		// test for intersections with geometry
-
-		this._computeIntersections( raycaster, intersects, _ray$3 );
-
-	}
-
-	_computeIntersections( raycaster, intersects, rayLocalSpace ) {
-
-		let intersection;
-
-		const geometry = this.geometry;
-		const material = this.material;
-
-		const index = geometry.index;
-		const position = geometry.attributes.position;
-		const uv = geometry.attributes.uv;
-		const uv1 = geometry.attributes.uv1;
-		const normal = geometry.attributes.normal;
-		const groups = geometry.groups;
-		const drawRange = geometry.drawRange;
-
-		if ( index !== null ) {
-
-			// indexed buffer geometry
-
-			if ( Array.isArray( material ) ) {
-
-				for ( let i = 0, il = groups.length; i < il; i ++ ) {
-
-					const group = groups[ i ];
-					const groupMaterial = material[ group.materialIndex ];
-
-					const start = Math.max( group.start, drawRange.start );
-					const end = Math.min( index.count, Math.min( ( group.start + group.count ), ( drawRange.start + drawRange.count ) ) );
-
-					for ( let j = start, jl = end; j < jl; j += 3 ) {
-
-						const a = index.getX( j );
-						const b = index.getX( j + 1 );
-						const c = index.getX( j + 2 );
-
-						intersection = checkGeometryIntersection( this, groupMaterial, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c );
-
-						if ( intersection ) {
-
-							intersection.faceIndex = Math.floor( j / 3 ); // triangle number in indexed buffer semantics
-							intersection.face.materialIndex = group.materialIndex;
-							intersects.push( intersection );
-
-						}
-
-					}
-
-				}
-
-			} else {
-
-				const start = Math.max( 0, drawRange.start );
-				const end = Math.min( index.count, ( drawRange.start + drawRange.count ) );
-
-				for ( let i = start, il = end; i < il; i += 3 ) {
-
-					const a = index.getX( i );
-					const b = index.getX( i + 1 );
-					const c = index.getX( i + 2 );
-
-					intersection = checkGeometryIntersection( this, material, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c );
-
-					if ( intersection ) {
-
-						intersection.faceIndex = Math.floor( i / 3 ); // triangle number in indexed buffer semantics
-						intersects.push( intersection );
-
-					}
-
-				}
-
-			}
-
-		} else if ( position !== undefined ) {
-
-			// non-indexed buffer geometry
-
-			if ( Array.isArray( material ) ) {
-
-				for ( let i = 0, il = groups.length; i < il; i ++ ) {
-
-					const group = groups[ i ];
-					const groupMaterial = material[ group.materialIndex ];
-
-					const start = Math.max( group.start, drawRange.start );
-					const end = Math.min( position.count, Math.min( ( group.start + group.count ), ( drawRange.start + drawRange.count ) ) );
-
-					for ( let j = start, jl = end; j < jl; j += 3 ) {
-
-						const a = j;
-						const b = j + 1;
-						const c = j + 2;
-
-						intersection = checkGeometryIntersection( this, groupMaterial, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c );
-
-						if ( intersection ) {
-
-							intersection.faceIndex = Math.floor( j / 3 ); // triangle number in non-indexed buffer semantics
-							intersection.face.materialIndex = group.materialIndex;
-							intersects.push( intersection );
-
-						}
-
-					}
-
-				}
-
-			} else {
-
-				const start = Math.max( 0, drawRange.start );
-				const end = Math.min( position.count, ( drawRange.start + drawRange.count ) );
-
-				for ( let i = start, il = end; i < il; i += 3 ) {
-
-					const a = i;
-					const b = i + 1;
-					const c = i + 2;
-
-					intersection = checkGeometryIntersection( this, material, raycaster, rayLocalSpace, uv, uv1, normal, a, b, c );
-
-					if ( intersection ) {
-
-						intersection.faceIndex = Math.floor( i / 3 ); // triangle number in non-indexed buffer semantics
-						intersects.push( intersection );
-
-					}
-
-				}
-
-			}
-
-		}
-
-	}
-
-}
-
-function checkIntersection$1( object, material, raycaster, ray, pA, pB, pC, point ) {
-
-	let intersect;
-
-	if ( material.side === BackSide ) {
-
-		intersect = ray.intersectTriangle( pC, pB, pA, true, point );
-
-	} else {
-
-		intersect = ray.intersectTriangle( pA, pB, pC, ( material.side === FrontSide ), point );
-
-	}
-
-	if ( intersect === null ) return null;
-
-	_intersectionPointWorld.copy( point );
-	_intersectionPointWorld.applyMatrix4( object.matrixWorld );
-
-	const distance = raycaster.ray.origin.distanceTo( _intersectionPointWorld );
-
-	if ( distance < raycaster.near || distance > raycaster.far ) return null;
-
-	return {
-		distance: distance,
-		point: _intersectionPointWorld.clone(),
-		object: object
-	};
-
-}
-
-function checkGeometryIntersection( object, material, raycaster, ray, uv, uv1, normal, a, b, c ) {
-
-	object.getVertexAttribute( 'position', a, _vA );
-	object.getVertexAttribute( 'position', b, _vB );
-	object.getVertexAttribute( 'position', c, _vC );
-
-	const intersection = checkIntersection$1( object, material, raycaster, ray, _vA, _vB, _vC, _intersectionPoint );
-
-	if ( intersection ) {
-
-		const barycoord = new Vector3();
-		Triangle.getBarycoord( _intersectionPoint, _vA, _vB, _vC, barycoord );
-
-		if ( uv ) {
-
-			object.getVertexAttribute( 'uv', a, _uvA );
-			object.getVertexAttribute( 'uv', b, _uvB );
-			object.getVertexAttribute( 'uv', c, _uvC );
-
-			intersection.uv = new Vector2()
-				.addScaledVector( _uvA, barycoord.x )
-				.addScaledVector( _uvB, barycoord.y )
-				.addScaledVector( _uvC, barycoord.z );
-
-		}
-
-		if ( uv1 ) {
-
-			object.getVertexAttribute( 'uv1', a, _uvA );
-			object.getVertexAttribute( 'uv1', b, _uvB );
-			object.getVertexAttribute( 'uv1', c, _uvC );
-
-			intersection.uv1 = new Vector2()
-				.addScaledVector( _uvA, barycoord.x )
-				.addScaledVector( _uvB, barycoord.y )
-				.addScaledVector( _uvC, barycoord.z );
-
-		}
-
-		if ( normal ) {
-
-			object.getVertexAttribute( 'normal', a, _nA );
-			object.getVertexAttribute( 'normal', b, _nB );
-			object.getVertexAttribute( 'normal', c, _nC );
-
-			intersection.normal = new Vector3()
-				.addScaledVector( _nA, barycoord.x )
-				.addScaledVector( _nB, barycoord.y )
-				.addScaledVector( _nC, barycoord.z );
-
-			if ( intersection.normal.dot( ray.direction ) > 0 ) {
-
-				intersection.normal.multiplyScalar( -1 );
-
-			}
-
-		}
-
-		const face = {
-			a: a,
-			b: b,
-			c: c,
-			normal: new Vector3(),
-			materialIndex: 0
-		};
-
-		Triangle.getNormal( _vA, _vB, _vC, face.normal );
-
-		intersection.face = face;
-		intersection.barycoord = barycoord;
-
-	}
-
-	return intersection;
-
-}
-
-const _baseVector = /*@__PURE__*/ new Vector4();
-
-const _skinIndex = /*@__PURE__*/ new Vector4();
-const _skinWeight = /*@__PURE__*/ new Vector4();
-
-const _vector4 = /*@__PURE__*/ new Vector4();
-const _direction = /*@__PURE__*/ new Vector4();
-const _vertex = /*@__PURE__*/ new Vector3();
-
-const _sphere$5 = /*@__PURE__*/ new Sphere();
-const _inverseMatrix$2 = /*@__PURE__*/ new Matrix4();
-const _ray$2 = /*@__PURE__*/ new Ray();
-
-/**
- * A mesh that has a {@link Skeleton} that can then be used to animate the
- * vertices of the geometry with skinning/skeleton animation.
- *
- * Next to a valid skeleton, the skinned mesh requires skin indices and weights
- * as buffer attributes in its geometry. These attribute define which bones affect a single
- * vertex to a certain extend.
- *
- * Typically skinned meshes are not created manually but loaders like {@link GLTFLoader}
- * or {@link FBXLoader } import respective models.
- *
- * @augments Mesh
- * @demo scenes/bones-browser.html
- */
-class SkinnedMesh extends Mesh {
-
-	/**
-	 * Constructs a new skinned mesh.
-	 *
-	 * @param {BufferGeometry} [geometry] - The mesh geometry.
-	 * @param {Material|Array<Material>} [material] - The mesh material.
-	 */
-	constructor( geometry, material ) {
-
-		super( geometry, material );
-
-		/**
-		 * This flag can be used for type testing.
-		 *
-		 * @type {boolean}
-		 * @readonly
-		 * @default true
-		 */
-		this.isSkinnedMesh = true;
-
-		this.type = 'SkinnedMesh';
-
-		/**
-		 * `AttachedBindMode` means the skinned mesh shares the same world space as the skeleton.
-		 * This is not true when using `DetachedBindMode` which is useful when sharing a skeleton
-		 * across multiple skinned meshes.
-		 *
-		 * @type {(AttachedBindMode|DetachedBindMode)}
-		 * @default AttachedBindMode
-		 */
-		this.bindMode = AttachedBindMode;
-
-		/**
-		 * The base matrix that is used for the bound bone transforms.
-		 *
-		 * @type {Matrix4}
-		 */
-		this.bindMatrix = new Matrix4();
-
-		/**
-		 * The base matrix that is used for resetting the bound bone transforms.
-		 *
-		 * @type {Matrix4}
-		 */
-		this.bindMatrixInverse = new Matrix4();
-
-		/**
-		 * The bounding box of the skinned mesh. Can be computed via {
+		const t = - ( this.origin.dot( plane.normal ) + plane.constant ) / deno

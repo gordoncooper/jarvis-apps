@@ -43,6 +43,11 @@ export interface Incident {
   a: string;
   /** Someone else in it: an id, "*" for anyone else, or absent. {b} in the text. */
   b?: string;
+  /** Where its sentence says or implies it happened: a place, at a's home, indoors, out of doors, or
+   *  "away" for a thing that no one place would hold. Absent when it could have been anywhere. */
+  at?: PlaceId | "home" | "in" | "out" | "away";
+  /** A secret kept from b to b's face, so they're both there. */
+  facing?: boolean;
   /** One plain past-tense sentence, as a neighbour would tell it, with {a} and {b}. */
   said: string;
   /** Completes "words about …": a noun phrase, no slots but {a} or {b}. */

@@ -1,12 +1,13 @@
 import { expect, test } from "bun:test";
-import { PAST, PEOPLE, TIES } from "../src/town/cast.ts";
+import { PAST, PEOPLE, TIES, WANTS } from "../src/town/cast.ts";
 import { IDS } from "../src/town/folk.ts";
 import { INCIDENTS } from "../src/town/incidents.ts";
-import { NODES, PLACE, PLACES, SPOTS, WORK_AT, lanes, route, shore, spotAt } from "../src/town/map.ts";
-import { own } from "../src/town/press.ts";
+import { NODES, PLACE, PLACES, SPOTS, STROLLS, WORK_AT, buildingAt, lanes, route, shore, spotAt } from "../src/town/map.ts";
+import { asMine, own } from "../src/town/press.ts";
 import { NOTICES, STORY } from "../src/town/pressroom.ts";
 import { REVEALS } from "../src/town/reveals.ts";
 import { Town } from "../src/town/town.ts";
+import { WORKS } from "../src/town/turns.ts";
 import { VOICES } from "../src/town/voices/index.ts";
 
 test("sixteen people who can be told apart: by name, hat, coat and shape", () => {
@@ -38,6 +39,13 @@ test("nobody speaks of themselves by name", () => {
   const town = Town.begin(1);
   expect(own(town, "dervla", "the story Dervla didn't print")).toBe("the story I didn't print");
   expect(own(town, "gunvor", "what Gunvor asked Ousmane")).toBe("what I asked Ousmane");
+  expect(own(town, "selim", "Still on my mind: the way Selim dealt.")).toBe("Still on my mind: the way I dealt.");
+  expect(own(town, "selim", "That business over the hat Selim gave back.")).toBe("That business over the hat I gave back.");
+  expect(own(town, "ratna", "That business over Ratna falling asleep on watch.")).toBe("That business over me falling asleep on watch.");
+  expect(own(town, "selim", "Femke tells me: Gunvor gave Selim a hinge. Selim is pleased.")).toBe("Femke tells me: Gunvor gave me a hinge. I am pleased.");
+  expect(asMine("wilmot", WANTS.wilmot!.what)).toBe("find the letter I lost before they hand me the barometer");
+  expect(asMine("koldo", WANTS.koldo!.what)).toContain("out of my sister");
+  expect(asMine("yetunde", WANTS.yetunde!.what)).toBe(WANTS.yetunde!.what);
   expect(own(town, "bastjan", "Nobody knows what Yetunde told Bastjan. It's Bastjan's fever.")).toBe("Nobody knows what Yetunde told me. It's my fever.");
 });
 
@@ -50,6 +58,23 @@ test("every secret can come out, in an order that exists", () => {
   expect(new Set(INCIDENTS.map((i) => i.id)).size).toBe(INCIDENTS.length);
   expect(NOTICES.every((n) => IDS.includes(n.from))).toBe(true);
   expect(Object.keys(STORY).length).toBeGreaterThan(38);
+});
+
+test("a thing whose sentence names a place says where it happened, and what the town builds takes a singular verb", () => {
+  const named = /\b(quay|lighthouse|mill|Slack Rope|reading room|hall|square|forge|farm|orchard|bakery|shop|surgery|net loft|boatyard|slip|beach|tideline|harbour|oven|office)\b/;
+  expect(INCIDENTS.filter((i) => named.test(i.said) && !i.at).map((i) => i.id)).toEqual(["ratna-poor"]);
+  for (const w of Object.values(WORKS)) expect(w.name.split(/ (?:by|on|of|at) /)[0]).not.toMatch(/[^s]s$/);
+});
+
+test("the way round a place where people stroll is on dry open ground", () => {
+  for (const [id, way] of Object.entries(STROLLS)) way.forEach(([x, z], i) => {
+    const [a, b] = way[(i + 1) % way.length]!;
+    for (let k = 0; k <= 1; k += 0.1) {
+      const [px, pz] = [x + (a - x) * k, z + (b - z) * k];
+      expect([id, buildingAt(px, pz)]).toEqual([id, null]);
+      expect(shore(px) - pz).toBeGreaterThan(0.6);
+    }
+  });
 });
 
 test("every door can be walked to from every other, and no lane runs through a wall or the sea", () => {

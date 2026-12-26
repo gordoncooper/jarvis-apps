@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { IDS } from "../src/town/folk.ts";
-import { checkStory } from "../src/town/press.ts";
+import { numbersIn } from "../src/town/claims.ts";
+import { dateOf } from "../src/town/clock.ts";
+import { checkStory, useDiary, usePaper } from "../src/town/press.ts";
 import type { Matter } from "../src/town/talks.ts";
 import { firstJson } from "../src/server/model.ts";
 import { readTalk, strangers, tidy, visitorAsk, visitorReply } from "../src/town/think.ts";
@@ -53,6 +55,52 @@ test("a story may use only the names and numbers of the facts it cites", () => {
   expect(story("Zorblax burned the mill down. Femke and Gunvor had words.")).toBeUndefined();
   expect(story("Femke said “never again” to Gunvor about the ironwork.")).toBeUndefined();
   expect(checkStory(town, { facts: [f.id + 1], head: "x", body: "Something happened to somebody somewhere." }, ok)).toBeUndefined();
+});
+
+test("a story may not add a place, a day, a number or a grave thing its facts don't have", () => {
+  const f = town.happen("council", ["joaquim"], { thing: "the town greenhouse", about: "the town greenhouse", place: "hall", weight: 48 });
+  const day = dateOf(town.day).split(",")[0]!;
+  const story = (body: string, head = "Hands up for a greenhouse") => checkStory(town, { facts: [f.id], head, body }, new Set([f.id]))?.body;
+  for (const ok of [
+    "The council voted at the hall to build the town greenhouse. Joaquim, as mayor, was there.",
+    `The council met on ${day} and voted for the town greenhouse. However, nobody has yet picked up a spade.`,
+    "Meanwhile the council has voted to build the town greenhouse. One hopes for glass. Mending it will come later.",
+  ]) expect(story(ok)).toBe(ok);
+  for (const lie of [
+    "Joaquim died in the night and is to be buried at the lighthouse on Sunday.",
+    "The council voted to build the town greenhouse. Four hundred coins were stolen from the mill.",
+    "The council voted to build the town greenhouse, by forty votes to three.",
+    "The council voted to build the town greenhouse up at the farm, or near it.",
+    `The council voted to build the town greenhouse by ${day === "Friday" ? "Tuesday" : "Friday"} at the latest.`,
+    "The council voted to build the town greenhouse, and Joaquim is engaged at last.",
+  ]) expect(story(lie)).toBeUndefined();
+  const print = (signoff: string) => {
+    usePaper(town, { id: 1, kind: "paper", who: ["dervla"], asked: 0, due: 0, about: { facts: [f.id], cut: 0 } }, { stories: [], signoff });
+    return town.out.papers.pop()!.signoff;
+  };
+  expect(print("Mind the step on your way out.")).toBe("Mind the step on your way out.");
+  for (const lie of ["The hall burned down last night with 37 people in it.", "Selim has it in hand.", "More on Thursday.", "Forty days to go.", "Somebody was drowned."]) expect(print(lie)).not.toBe(lie);
+});
+
+test("numbers are read in words as well as figures", () => {
+  expect([...numbersIn("Forty-two coins, four hundred and five sacks, 1,200 fish at 18:05, two dozen eggs, the third time, and one more")]).toEqual(["42", "405", "1200", "18:05", "24", "3"]);
+  expect([...numbersIn("Nobody counted anything.")]).toEqual([]);
+});
+
+test("an honest diary is kept, whoever's name or plain word opens a sentence", () => {
+  const write = (entry: string, mind = "Whether the barrels will hold.") => {
+    useDiary(town, { id: 1, kind: "diary", who: ["selim"], asked: 0, due: 0, about: { day: 3, facts: [] } }, { entry, mind });
+    return town.out.diaries.pop()!;
+  };
+  for (const name of IDS.map((id) => town.short(id))) {
+    const entry = `A long day, and dry for once. ${name} came and helped me with the barrels.`;
+    expect(write(entry).text).toBe(entry);
+  }
+  for (const word of ["However", "Although", "Meanwhile", "Finally", "Unfortunately", "Mending", "Whistled", "Quietly", "Afterwards", "Besides", "Tuesday"]) {
+    const entry = `A long day, and dry for once. ${word} there it is, and the barrels are in.`;
+    expect(write(entry).by).toBe("model");
+  }
+  expect(write("A long day, and dry for once. Bartholomew came and helped me with the barrels.").by).toBe("code");
 });
 
 test("text from outside comes in as one plain line or not at all", () => {

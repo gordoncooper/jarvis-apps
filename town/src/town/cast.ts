@@ -416,7 +416,7 @@ export const PEOPLE: Person[] = [
     tasks: [
       { doing: "pinning a hem on somebody in the doorway", outside: true, pose: "kneel" },
       { doing: "hanging dyed wool out to dry", outside: true, pose: "hold" },
-      { doing: "wearing a customer's new coat round the square", at: "square", outside: true, pose: "stand" },
+      { doing: "wearing a customer's new coat round the square", at: "square", outside: true, pose: "stand", roam: true },
       { doing: "rinsing fleeces in the shallows", at: "beach", outside: true, pose: "kneel" },
       { doing: "working the loom at full clatter", outside: false, pose: "work" },
     ],

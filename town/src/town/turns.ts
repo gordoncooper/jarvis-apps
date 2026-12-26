@@ -7,6 +7,7 @@ import { INCIDENTS } from "./incidents.ts";
 import { PLACE, type PlaceId } from "./map.ts";
 import { diaries, issue, dayRow } from "./press.ts";
 import { REVEALS } from "./reveals.ts";
+import { company } from "./days.ts";
 import type { Going, Plan, Sky } from "./state.ts";
 import { mind } from "./talks.ts";
 import { wantChoice } from "./think.ts";
@@ -15,11 +16,12 @@ import type { Town } from "./town.ts";
 import type { HappeningKind, WorkKind } from "../web/scene/contract.ts";
 import type { Incident } from "./words.ts";
 
+/** Each name takes "is". */
 export const WORKS: Record<WorkKind, { name: string; place: PlaceId }> = {
   bandstand: { name: "the bandstand on the green", place: "green" },
   fountain: { name: "the fountain", place: "square" },
-  lamps: { name: "the quay lamps", place: "quay" },
-  flowerbeds: { name: "the flower beds by the square", place: "square" },
+  lamps: { name: "the string of quay lamps", place: "quay" },
+  flowerbeds: { name: "the flower garden by the square", place: "square" },
   greenhouse: { name: "the town greenhouse", place: "farm" },
   swing: { name: "the orchard swing", place: "orchard" },
   mast: { name: "the signal mast", place: "lookout" },
@@ -31,7 +33,7 @@ export const STANDS: Record<HappeningKind, { x: number; z: number; place: PlaceI
   whale: { x: 4, z: 33, place: "quay" }, balloon: { x: -39, z: -19, place: "green" }, fire: { x: -13, z: 1, place: "bakery" },
   goose: { x: -3, z: 8.4, place: "square" }, marrow: { x: 3.9, z: -1.6, place: "square" }, fiddler: { x: 2.8, z: 1.2, place: "square" },
   crate: { x: -39.5, z: 19.6, place: "beach" }, lights: { x: 0, z: 0, place: "lookout" }, stall: { x: 4.4, z: 7.4, place: "square" },
-  bonfire: { x: -43, z: 14.5, place: "beach" }, lanterns: { x: 0, z: 3, place: "square" }, race: { x: 15, z: 29, place: "quay" }, note: { x: -3.4, z: -4.3, place: "square" },
+  bonfire: { x: -43, z: 14.5, place: "beach" }, lanterns: { x: 0, z: 3, place: "square" }, race: { x: 15, z: 29, place: "quay" }, note: { x: -3.4, z: -4.3, place: "square" }, purse: { x: 1.7, z: 6.6, place: "square" },
 };
 
 interface Feast { day: number; name: string; place: PlaceId; from: number; until: number; scene: HappeningKind; prizes?: { thing: string; who: string[] }[] }
@@ -87,7 +89,7 @@ export function hourly(town: Town): void {
   }
   if (s.aim.name === "gale" && s.sky.wind > 0.9 && town.day - (s.used.gale ?? -99) > 2) gale(town);
   if (s.aim.name === "wind" && seasonOf(town.day) >= 2 && rng.chance(0.03)) setAir(town, "gale", rng.int(6, 9) * 60);
-  if (m >= 360 && m <= 1320 && rng.chance(0.26)) befall(town);
+  if (m >= 360 && m <= 1320 && rng.chance(0.23)) befall(town);
   if (m === 480) morning(town);
   s.going = s.going.filter((g) => g.until > town.t);
 }
@@ -104,13 +106,20 @@ export function minutely(town: Town): void {
 
 // ---------------------------------------------------------------- appointments
 
-const isAt = (town: Town, id: string, place: PlaceId): boolean => { const l = town.live(id); return !l.go && l.at.place === place; };
+const isAt = (town: Town, id: string, place: PlaceId): boolean => town.whereabouts(id) === place;
+
+/** Late, and on the way: worth another minute. */
+const coming = (town: Town, id: string, place: PlaceId): boolean => town.live(id).go?.to.place === place;
 
 /** False when the plans changed and the caller must stop reading them. */
 function appointment(town: Town, id: string, plan: Plan): boolean {
   const { t } = town;
   const well = (who: string) => town.awake(who) && town.live(who).ill <= t;
-  if (plan.place && plan.came === undefined && isAt(town, id, plan.place) && t >= plan.at - 15) plan.came = t;
+  if (plan.place && t >= plan.at - 15) {
+    const here = isAt(town, id, plan.place);
+    if (here) plan.came ??= t;
+    if (plan.who && isAt(town, plan.who, plan.place)) { plan.seen = (plan.seen ?? 0) + 1; if (here) plan.both = (plan.both ?? 0) + 1; }
+  }
   if (plan.do === "hand in" && plan.came !== undefined) {
     town.drop(id, plan);
     town.happen("returned", [id], { place: "hall", coins: plan.coins ?? 40, about: "the purse", weight: 40 });
@@ -124,11 +133,11 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
     if (here && isAt(town, other, plan.place) && t >= plan.at - 12 && well(id) && well(other)) {
       clear();
       town.happen("met", [id, other], { place: plan.place, thing: plan.thing!, about: plan.thing!, weight: 16 });
+      const lasts = town.rng.int(35, 60);
+      const talking = [id, other].some((x) => town.live(x).doing.kind === "talk");
       for (const [x, y] of [[id, other], [other, id]] as const) {
         const l = town.live(x);
-        const doing = { kind: plan.place === "tavern" ? "drink" as const : "rest" as const, label: `having ${plan.thing} with ${town.short(y)}`, pose: "sit" as const, since: t, until: t + town.rng.int(35, 60) };
-        if (plan.thing === "a walk" || plan.thing === "a look at the sea") doing.pose = "stand" as never;
-        if (l.doing.kind !== "talk") l.doing = doing;
+        if (!talking) company(town, x, y, plan.thing!, plan.place, lasts);
         if (plan.thing === "supper") { l.food = Math.min(100, l.food + 60); l.last.meal = t; town.pay(x, -3); town.pay("selim", 3); }
         town.feel(x, y, 5);
         town.cheer(x, 9);
@@ -136,9 +145,10 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
       }
       return false;
     }
-    if (here && t > plan.at + 42 && t - (plan.came ?? t) >= 25) {
+    if (here && t > plan.at + 42 && t - (plan.came ?? t) >= 25 && !coming(town, other, plan.place)) {
       clear();
-      if (town.live(other).ill > t) return false;
+      // "Didn't come" is only ever said of someone who didn't, however briefly.
+      if (town.live(other).ill > t || plan.seen || theirs?.came !== undefined) return false;
       const fact = town.happen("stoodup", [id, other], { place: plan.place, about: "being left waiting", weight: 30 });
       town.learn(other, fact, "heard", id);
       mind(town, id, other, fact, 14);
@@ -160,24 +170,25 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
     const other = plan.who;
     const theirs = town.live(other).plans.find((p) => p.do === "help" && p.mine && p.who === id && p.at === plan.at);
     const here = isAt(town, id, plan.place);
-    if (here && isAt(town, other, plan.place) && t - (plan.came ?? t) >= 15 && well(id) && well(other)) {
+    if (here && isAt(town, other, plan.place) && (plan.both ?? 0) >= 12 && well(id) && well(other)) {
       town.drop(id, plan);
       if (theirs) town.drop(other, theirs);
-      town.happen("helped", [id, other], { place: plan.place, thing: plan.thing!, about: plan.thing!, weight: 24 });
-      town.feel(other, id, 11);
-      town.feel(id, other, 4);
-      for (const x of [id, other]) town.cheer(x, 6);
-      town.tie(id, other).at = Math.min(town.tie(id, other).at, t - 80);
-      if (town.tie(other, id).sore !== undefined && town.rng.chance(0.4)) { delete town.tie(other, id).sore; delete town.tie(other, id).soreAt; }
-          return false;
+      helped(town, id, other, plan);
+      return false;
     }
     return true;
   }
-  if (plan.do === "help" && plan.mine && plan.who && plan.place && t > plan.at + 45 && t - (plan.came ?? t) >= 25 && isAt(town, id, plan.place)) {
+  if (plan.do === "help" && plan.mine && plan.who && plan.place && t > plan.at + 45 && t - (plan.came ?? t) >= 25 && isAt(town, id, plan.place) && !coming(town, plan.who, plan.place)) {
     const other = plan.who;
+    const theirs = town.live(other).plans.find((p) => p.do === "help" && !p.mine && p.who === id && p.at === plan.at);
     town.drop(id, plan);
-    town.live(other).plans = town.live(other).plans.filter((p) => !(p.do === "help" && p.who === id && p.at === plan.at));
-    if (isAt(town, other, plan.place) || town.live(other).ill > t) return false;
+    if (theirs) town.drop(other, theirs);
+    if (town.live(other).ill > t) return false;
+    if (plan.seen || theirs?.came !== undefined) {
+      // They came. A few minutes at it is a hand given; a head round the door is neither one thing nor the other.
+      if (theirs && (plan.both ?? 0) >= 5) helped(town, other, id, plan);
+      return false;
+    }
     const fact = town.happen("letdown", [other, id], { place: plan.place, thing: plan.thing!, about: `the promised hand with ${plan.thing}`, weight: 30 });
     mind(town, id, other, fact, 15);
     return false;
@@ -185,38 +196,51 @@ function appointment(town: Town, id: string, plan: Plan): boolean {
   return true;
 }
 
+function helped(town: Town, id: string, other: string, plan: Plan): void {
+  town.happen("helped", [id, other], { place: plan.place!, thing: plan.thing!, about: plan.thing!, weight: 24 });
+  town.feel(other, id, 11);
+  town.feel(id, other, 4);
+  for (const x of [id, other]) town.cheer(x, 6);
+  town.tie(id, other).at = Math.min(town.tie(id, other).at, town.t - 80);
+  if (town.tie(other, id).sore !== undefined && town.rng.chance(0.4)) { delete town.tie(other, id).sore; delete town.tie(other, id).soreAt; }
+}
+
 // ---------------------------------------------------------------- things that befall people
 
-/** First match wins, so the likelier reading comes first. */
-const NAMED_PLACES: [RegExp, PlaceId][] = [
-  [/\bquay|harbour wall|slipway\b/i, "quay"], [/lighthouse|the light\b/i, "light"], [/\bmill\b/i, "mill"], [/Slack Rope|the inn\b/i, "tavern"], [/reading room/i, "library"],
-  [/\bhall\b/i, "hall"], [/\bsquare\b/i, "square"], [/\bforge\b|anvil/i, "smithy"], [/\bfarm\b/i, "farm"], [/orchard/i, "orchard"], [/\bbakery\b/i, "bakery"], [/\bshop\b|counter/i, "store"],
-  [/surgery/i, "clinic"], [/net loft/i, "netloft"], [/boatyard|the yard\b|the slip\b/i, "boatyard"], [/\bbeach\b|tideline/i, "beach"], [/\bgreen\b/i, "green"], [/lookout/i, "lookout"], [/the loom|weaver's/i, "weavers"], [/the press\b/i, "press"],
-];
-export const placeIn = (text: string): PlaceId | null => NAMED_PLACES.find(([re]) => re.test(text))?.[1] ?? null;
+/** Whether someone is where a thing could befall them. */
+function fits(town: Town, inc: Incident, id: string): boolean {
+  const { place, inside } = town.live(id).at;
+  switch (inc.at) {
+    case undefined: case "away": return true;
+    case "home": return place === town.home(id);
+    case "in": return inside;
+    case "out": return !inside;
+    default: return place === inc.at;
+  }
+}
 
 const airNow = (sky: Sky): string[] => [sky.rain > 0.3 ? "rain" : "", sky.wind > 0.65 ? "wind" : "", sky.snow > 0.3 ? "snow" : "", sky.fog > 0.4 ? "fog" : "", sky.cloud < 0.5 && sky.rain < 0.1 ? "fine" : ""];
 
 function befall(town: Town): void {
   const { rng, s } = town;
   const air = airNow(s.sky);
-  for (let tries = 0; tries < 36; tries++) {
-    const inc = rng.pick(INCIDENTS);
-    if (town.day - (s.used[`i.${inc.id}`] ?? -999) < (inc.a === "*" ? 24 : 40)) continue;
+  const could = (id: string) => town.awake(id) && town.live(id).doing.kind !== "talk" && !town.live(id).go;
+  const list: { inc: Incident; as: string[] }[] = [];
+  for (const inc of INCIDENTS) {
+    if (town.day - (s.used[`i.${inc.id}`] ?? -999) < (inc.a === "*" ? 28 : inc.secret ? 112 : 64)) continue;
     if ((inc.season !== undefined && inc.season !== seasonOf(town.day)) || (inc.weather && !air.includes(inc.weather))) continue;
-    const where = placeIn(inc.said);
-    const could = (id: string) => town.awake(id) && town.live(id).doing.kind !== "talk" && !town.live(id).go;
-    const as = (inc.a === "*" ? IDS : [inc.a]).filter((id) => could(id) && (!where || town.live(id).at.place === where));
-    if (!as.length) continue;
-    const a = rng.pick(as);
-    let b: string | undefined;
-    if (inc.b) {
-      // A thing between two people happens where they both are; a thing kept from someone, where they aren't.
-      const bs = (inc.b === "*" ? IDS : [inc.b]).filter((id) => id !== a && town.awake(id) && !(coldPair(town, a, id) && inc.b === "*") && (inc.secret ? !together(town, a, id) : together(town, a, id) && could(id)));
-      if (!bs.length) continue;
-      b = rng.pick(bs);
-    }
-    return strike(town, inc, a, b);
+    const as = (inc.a === "*" ? IDS : [inc.a]).filter((id) => could(id) && fits(town, inc, id) && (!inc.b || others(inc, id).length > 0));
+    if (as.length) list.push({ inc, as });
+  }
+  // What needs two particular people in one particular place has few chances, so it goes first when it has one.
+  const one = rng.weigh(list, ({ inc }) => (inc.b && inc.b !== "*" ? 6 : inc.a !== "*" ? 2 : 1));
+  if (!one) return;
+  const a = rng.pick(one.as);
+  strike(town, one.inc, a, one.inc.b ? rng.pick(others(one.inc, a)) : undefined);
+
+  /** A thing between two people happens where they both are; a thing kept from someone, where they aren't. */
+  function others(inc: Incident, a: string): string[] {
+    return (inc.b === "*" ? IDS : [inc.b!]).filter((id) => id !== a && town.awake(id) && !(coldPair(town, a, id) && inc.b === "*") && (inc.secret && !inc.facing ? !together(town, a, id) : together(town, a, id) && could(id)));
   }
 }
 
@@ -234,8 +258,10 @@ function strike(town: Town, inc: Incident, a: string, b: string | undefined): vo
   town.s.used[`i.${inc.id}`] = town.day;
   const text = (v: string) => (inc.a === "*" && !b ? theirs(v, CAST[a]!.they) : v).replaceAll("{a}", town.short(a)).replaceAll("{b}", b ? town.short(b) : "someone");
   const secret = inc.secret === true && b !== undefined;
+  const hidden = !inc.seen || secret;
+  const { place } = town.live(a).at;
   const fact = town.happen("incident", secret ? [a] : b ? [a, b] : [a], {
-    said: text(inc.said), about: text(inc.about), weight: inc.weight, hidden: !inc.seen || secret,
+    said: text(inc.said), about: text(inc.about), weight: inc.weight, place: inc.at === "away" ? null : place, by: hidden ? [] : town.at(place).filter((id) => town.awake(id)),
     ...(secret ? { secret: true, hurts: [b!], sting: Math.max(12, Math.abs(inc.tie ?? 10) * 1.4) } : {}),
   });
   town.cheer(a, inc.mood);
@@ -477,6 +503,12 @@ function comeUpon(town: Town): void {
   const { s, t } = town;
   for (const g of s.going) {
     if (g.from > t || !g.visitor) continue;
+    if (g.kind === "purse") {
+      const finder = town.at(g.place).find((id) => town.awake(id) && town.live(id).doing.kind !== "talk" && !town.live(id).at.inside);
+      if (finder) { s.going = s.going.filter((x) => x !== g); wantChoice(town, finder, "purse", { coins: 40 }); }
+      continue;
+    }
+    if (g.kind === "lights" && g.fact === undefined) nightfall(town, g);
     const seen = `seen.${g.id}`;
     for (const id of town.about(g.place, g.kind === "lights" ? 200 : g.kind === "whale" || g.kind === "balloon" ? 26 : 13)) {
       const l = town.live(id);
@@ -494,11 +526,21 @@ function comeUpon(town: Town): void {
       if (!l.go && l.doing.kind !== "talk" && l.doing.kind !== "sleep" && l.doing.kind !== "visitor") { l.doing = { ...l.doing, kind: "watch", label: `looking at ${LOOK[g.kind] ?? "it"}`, pose: "stand", since: t, until: t + town.rng.int(10, 26) }; }
     }
   }
-  const purse = s.used.purse;
-  if (purse !== undefined && purse > 0) {
-    const place = (["square", "quay", "green"] as PlaceId[])[purse % 3]!;
-    const finder = town.at(place).find((id) => town.awake(id) && town.live(id).doing.kind !== "talk" && !town.live(id).at.inside);
-    if (finder) { s.used.purse = 0; wantChoice(town, finder, "purse", { coins: 40 }); }
+}
+
+/** The lights come: only now has it happened. */
+function nightfall(town: Town, g: Going): void {
+  g.fact = town.happen("lights", [], { place: g.place, about: "the lights in the sky", weight: 52, by: [] }).id;
+  setAir(town, "fine", g.until - town.t);
+  callOut(town, g, "the lights");
+}
+
+/** Word gets round, and people come and look. */
+export function callOut(town: Town, g: Going, thing: string): void {
+  for (const id of IDS) {
+    if (!town.awake(id) || town.live(id).ill > town.t || !town.rng.chance(0.42)) continue;
+    const at = town.t + town.rng.int(6, 70);
+    if (at < g.until - 15) town.plan(id, { do: "look", place: g.place, at, until: at + 60, thing });
   }
 }
 
