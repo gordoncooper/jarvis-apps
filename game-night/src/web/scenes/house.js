@@ -276,4 +276,315 @@ root.Scenes['house/door'] = { sun: [770, 380], spot: [452, 694], goat: { x: 1118
     s.late.push(function () { leaf(q); sweetpeas(p.at(cx + 146, top + 5, 1.06)); cup(p.at(cx - 140, top + 5, 1.1), '#efe2ca', true); });
   }, null, [510, 116, 520, 500]);
 } };
+
+/* ---------- people ---------- the living */
+var PARDOE = { coat: '#8a6a48', to: '#5c4430', h: 150, girth: .84, flare: 31, look: -.6, hair: '#d9d2cc', hairKind: 'none', skin: '#ecc3a0', collar: '#f3ead6', legs: '#3a3040', buttons: 5, brow: 1, mouth: 'flat', nose: 11,
+  after: function (p) { p.cut('M-20 -20 Q-25 -46 -8 -50 Q-16 -40 -14 -26 Z', { fill: '#ddd6ce', lift: 2 }); p.cut('M20 -20 Q25 -46 8 -50 Q16 -40 14 -26 Z', { fill: '#ddd6ce', lift: 2 }); p.cut('M-17 -44 Q0 -54 17 -45 Q6 -42 -6 -42 Z', { fill: '#e6dfd6', lift: 1.4 }); } };
+function mixin(a, b) { var o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; return o; }
+function alive(p, who, more) { var o = mixin(who, more); S.person(p, o); if (o.after) o.after(p.at(o.look * 3, -o.h - 8, o.head || 1), o); }
+/* and the others: whole people, out of tracing paper */
+function ghost(p, who, o) { S.person(new Tracing(p, o || { a: .46, tint: .34 }), who); }
+var KIT = { coat: '#a5523c', h: 92, flare: 30, hem: -22, arm: 50, look: -.5, hat: 'cap', hatFill: '#a5523c', hair: '#6b3a22', hairKind: 'fringe', skin: '#f0c9a4', wide: 1, brow: 6, mouth: 'open', legs: '#3a3040', rod: false },
+  OLIVE = { coat: '#4f6a72', h: 130, look: .7, hairKind: 'bun', hair: '#b8a898', skin: '#efcfae', apron: '#f3e6d0', collar: '#fff6e4', mouth: 'smile', brow: 5, rod: false };
+/* and somebody standing against the light: one dark card, and nothing drawn on it */
+function Dark(pen) { P.Pen.call(this, pen.s, pen.m); }
+Dark.prototype = Object.create(P.Pen.prototype);
+['at', 'skew', 'stretch'].forEach(function (f) { Dark.prototype[f] = function () { return new Dark(P.Pen.prototype[f].apply(this, arguments)); }; });
+Dark.prototype.cut = function (d, o) { if (!o || o.edge !== 0) P.Pen.prototype.cut.call(this, d, { fill: '#2a2138', lift: 1.4, edge: .5 }); };
+Dark.prototype.ink = Dark.prototype.hatch = Dark.prototype.pin = function () {};
+/* puffs, going up. from: where they come out */
+function steam(on, x, y, z, o) {
+  o = o || {}; [0, 1, 2].forEach(function (j) {
+    var s = on.sheet(z, 80 + j, 0, function (p) { var d = '', i, r = 10 + j * 2, n = 7; for (i = 0; i <= n; i++) { var c = i / n * P.TAU, b = c - .5 / n * P.TAU, q = [x + Math.cos(c) * r * 1.2, y + Math.sin(c) * r * .85]; d += i ? ' Q' + (x + Math.cos(b) * r * 1.62) + ' ' + (y + Math.sin(b) * r * 1.15) + ' ' + q.join(' ') : 'M' + q.join(' '); } p.cut(d + ' Z', { fill: '#fff6e6', lift: 0, alpha: .8 }); }, { ambient: '#fff0dc', back: null, foot: null, shadow: null }, [x - 30, y - 30, 60, 60]);
+    move(s, [{ transform: 'translate(0,4px) scale(.2)', opacity: 0 }, { transform: 'translate(' + (o.dx || 6) + 'px,-34px) scale(.8)', opacity: .8, offset: .3 }, { transform: 'translate(' + (o.dx || 6) * -1 + 'px,-76px) scale(1.4)', opacity: .4, offset: .7 }, { transform: 'translate(' + (o.dx || 6) + 'px,-112px) scale(1.8)', opacity: 0 }], 5200, { at: [x, y], delay: -1730 * j });
+  });
+}
+/* a hank of rope: fat, round, many times round, and tied across the middle */
+function coil(p, k, c) { p = p.at(0, 30, k || 1); c = c || '#b8935c'; var i, d = ''; p.cut(E(0, 0, 30, 31) + ' ' + E(0, 0, 11, 12), { fill: c, lift: 4, facet: 5 }); for (i = 0; i < 4; i++) d += E(0, 0, 14.5 + i * 4.2, 15.5 + i * 4.2) + ' '; p.ink(d, { w: 1.7, even: 1, a: .6 }); for (i = 0; i < 26; i++) { var a = i / 26 * P.TAU; p.ink('M' + Math.cos(a) * 13 + ' ' + Math.sin(a) * 14 + ' L' + Math.cos(a + .16) * 29 + ' ' + Math.sin(a + .16) * 30, { w: 1.1, even: 1, a: .3 }); } p.cut('M-33 -5 L-9 -6 L-9 6 L-33 6 Z M33 -5 L9 -6 L9 6 L33 6 Z', { fill: mix(c, '#fff', .22), lift: 2.4 }); }
+function kettle(p, c) { p.cut('M-24 0 Q-32 -30 -14 -40 L14 -40 Q32 -30 24 0 Z', { fill: c, lift: 3 }); p.cut('M22 -10 L46 -34 L40 -38 L20 -24 Z', { fill: c, lift: 2 }); p.ink('M-18 -36 Q0 -76 18 -36', { w: 4.4, even: 1, c: '#2c2230', a: 1, atop: false }); p.cut('M-13 -40 L13 -40 L9 -46 L-9 -46 Z', { fill: mix(c, '#fff', .2), lift: 1.4 }); p.pin(0, -49, 3.4); }
+function bricks(p, x0, y0, w, h, c, o) {
+  o = o || {}; var r = p.s.r, i, j, d = ['', ''], bh = o.h || 24, bw = o.w || 62; p.cut(R(x0, y0, w, h), { fill: mix(c, '#120c1c', .35), lift: 0, curl: .04 });
+  for (i = 0; i * bh < h; i++) for (j = -1; j * bw < w; j++) { var x = x0 + j * bw + (i % 2) * bw / 2, a = Math.max(x0, x + 1.6), b = Math.min(x0 + w, x + bw - 1.6); if (b - a > 6) d[r() < .6 ? 0 : 1] += R(a, y0 + i * bh + 1.6, b - a, Math.min(bh, h - i * bh) - 3.2) + ' '; }
+  p.cut(d[0], { fill: c, lift: 1.4, facet: 60 }); p.cut(d[1], { fill: mix(c, '#ffd9b0', .1), lift: 1.4, facet: 60 });
+}
+
+/* =====================================================================================
+   Backstage. The wrong side of the curtain, and one blade of light under it. */
+root.Scenes['house/wings'] = { sun: [770, 600], spot: [560, 700], goat: { x: 1130, y: 702, s: 1.02 }, draw: function (on) {
+  var i, HEMY = 612;
+  relight(on, { candles: .42, spot: .8, near: '#3a3358', back: '#2c2848', lamps: [{ x: 790, y: HEMY + 22, r: 760, sy: .32, i: 1, c: '#ffc468', z: .3, reach: .22 }, { x: 790, y: HEMY + 10, r: 620, sy: .8, i: .5, c: '#ffb050', z: .5, reach: .2 }] });
+  on.sheet(.9, 21, 1, function (p) {
+    bricks(p, X0, 70, W, 580, '#4a4062'); [[176, 250, 1.25], [250, 262, 1], [1318, 236, 1.3], [1388, 256, 1.05]].forEach(function (q) { coil(p.at(q[0], q[1]), q[2]); });
+    /* five past nine. It has been for some time */
+    p.cut(E(214, 176, 44), { fill: '#6d4a34', lift: 4 }); p.cut(E(214, 176, 35), { fill: '#e6d9bd', lift: 1 }); p.ink('M214 176 L193 172 M214 176 L228 150', { w: 4, even: 1, a: .9 }); for (i = 0; i < 12; i++) { var a = i * Math.PI / 6; p.ink('M' + (214 + Math.cos(a) * 29) + ' ' + (176 + Math.sin(a) * 29) + ' L' + (214 + Math.cos(a) * 33) + ' ' + (176 + Math.sin(a) * 33), { w: 2.4, even: 1 }); }
+  }, null, [X0, 70, W, 580]);
+  /* the curtain: thirty feet of red, mostly mends */
+  on.sheet(.5, 31, 3, function (p) {
+    p.cut('M296 60 L1262 60 L1268 ' + HEMY + ' L290 ' + HEMY + ' Z', { fill: '#7d2630', lift: 8 });
+    T.pleats(p, 296, 1262, 60, HEMY - 4, { fill: '#8f2b34', n: 34 });
+    p.cut('M288 ' + (HEMY - 30) + ' L1270 ' + (HEMY - 30) + ' L1272 ' + HEMY + ' L286 ' + HEMY + ' Z', { fill: '#6a2030', lift: 3 }); p.ink('M290 ' + (HEMY - 22) + ' L1268 ' + (HEMY - 22), { w: 2, even: 1, a: .7, c: '#c98a6a' });
+    [[410, 250, 104, 84, '#a5463a', -6], [600, 440, 130, 74, '#5b4a6a', 4], [790, 190, 90, 110, '#8a5a3a', 3], [940, 380, 120, 96, '#a5463a', -4], [1140, 240, 96, 78, '#4f5f5a', 8], [1100, 500, 110, 60, '#8a6a3a', -3], [470, 540, 96, 50, '#4f5f5a', 2], [700, 320, 66, 60, '#a08a5a', -9]].forEach(function (q) {
+      var e = p.at(q[0], q[1], 1, q[5]), w = q[2] / 2, h = q[3] / 2, d = '', x; e.cut('M' + -w + ' ' + (-h + 3) + ' L' + (w - 4) + ' ' + -h + ' L' + w + ' ' + (h - 3) + ' L' + (-w + 3) + ' ' + h + ' Z', { fill: q[4], lift: 2 }); for (x = -w + 8; x < w - 4; x += 12) d += 'M' + x + ' ' + (-h - 5) + ' L' + (x + 2) + ' ' + (-h + 6) + ' M' + x + ' ' + (h + 5) + ' L' + (x + 2) + ' ' + (h - 6) + ' '; for (x = -h + 8; x < h - 4; x += 12) d += 'M' + (-w - 5) + ' ' + x + ' L' + (-w + 6) + ' ' + (x + 2) + ' M' + (w + 5) + ' ' + x + ' L' + (w - 6) + ' ' + (x + 2) + ' '; e.ink(d, { w: 2, even: 1, a: .8, c: '#e2c49a', jit: 0 });
+    });
+    p.at(860, 540, 1, -2).cut('M-92 -20 L92 -24 L92 18 L-90 22 Z', { fill: '#e6d9bd', lift: 2 });
+    for (i = 0; i < 12; i++) p.bloom(330 + i * 80, HEMY, 74, '#ffb450', .36);
+  }, { shadow: [{ x: 0, y: 6, b: 30, a: .6 }] }, [280, 60, 1000, 560]);
+  boards(on, 640, '#8a6246', { back: null, shadow: null }, { more: function (p) {
+    p.cut('M150 648 L1420 648 L1440 700 L120 700 Z', { fill: '#ffc65e', lift: 0, edge: 0, alpha: .22, grain: .4 }); T.footShadow(p, 760, 706, 420, .6);
+  } });
+  /* the blade itself */
+  on.sheet(.3, 43, 1, function (p) { p.cut('M284 ' + (HEMY + 2) + ' L1274 ' + (HEMY + 2) + ' L1300 648 L256 650 Z', { fill: '#ffdf98', lift: 0, edge: 0, grain: .3 }); p.cut('M284 ' + (HEMY + 2) + ' L1274 ' + (HEMY + 2) + ' L1280 630 L278 632 Z', { fill: '#fff4cc', lift: 0, edge: 0, grain: .2 }); p.bloom(520, 632, 180, '#ffcf70', .5, true); p.bloom(1000, 632, 220, '#ffcf70', .5, true); }, { ambient: '#fff6e0', back: null, foot: null, shadow: null }, [240, 500, 1080, 200]);
+  [0, 1].forEach(function (j) { move(on.sheet(.28, 45 + j, 0, function (p) { var r = p.s.r, d = ''; for (i = 0; i < 60; i++) d += E(300 + r() * 960, 480 + r() * 160, 1 + r() * 1.8) + ' '; p.cut(d, { fill: '#ffe9b8', lift: 0, edge: 0, grain: 0, facet: 2 }); }, { ambient: '#ffffff', back: null, foot: null, shadow: null }, [290, 470, 980, 180]), [{ transform: 'translate(0,-26px)', opacity: 0 }, { transform: 'translate(' + (j ? -10 : 12) + 'px,0)', opacity: .8, offset: .4 }, { transform: 'translate(' + (j ? -22 : 20) + 'px,30px)', opacity: 0 }], 9000, { delay: -4500 * j }); });
+  /* everybody, close together, as people stand when nobody has said why */
+  on.sheet(.17, 51, 5, function (p) {
+    function dark(x, k, o) { S.person(new Dark(p.at(x, 704, k)), mixin({ rod: 40, look: .3 }, o)); }
+    dark(720, 1.12, { hat: 'cap', girth: 1.1, l: [30, -30], r: [-14, 20] }); dark(806, 1.2, { hat: 'top', look: -.4, cape: '#2a2138' }); dark(886, 1.02, { hairKind: 'long', look: .5, l: [16, -90], r: [-24, 100] }); dark(958, 1.14, { hat: 'bowler', girth: 1.2, look: -.6 });
+  }, { ambient: '#4a4064', back: 'rgba(255,196,104,.85)', foot: 'rgba(255,190,110,.5)' }, [650, 380, 400, 360]);
+} };
+
+/* =====================================================================================
+   Row A, from the aisle. Knees all the way along, and one seat that nobody's in. */
+root.Scenes['house/stalls'] = { sun: [1200, 300], spot: [330, 700], goat: { x: 1178, y: 702, s: 1 }, draw: function (on) {
+  var i, SX = 760, SY = 610;
+  relight(on, { candles: .4, spot: .8, near: '#383058', back: '#282344', lamps: [{ x: SX, y: SY - 60, r: 300, i: 1.1, c: '#ffd070', z: .24, reach: .3 }, { x: 1340, y: 220, r: 620, i: .55, c: '#ffb060', z: .9, reach: .4 }] });
+  on.far(function () {
+    on.sheet(.95, 21, 1, function (p) {
+      p.cut(R(X0, 70, W, 560), { fill: '#40365c', lift: 0, curl: 0 });
+      /* the stage, a long way along, still lit */
+      p.cut('M1080 70 L1470 70 L1470 420 L1130 372 Z', { fill: '#e8a04a', lift: 0, to: '#ffd68a' }); p.cut('M1060 70 L1150 70 C1130 160 1160 250 1136 380 L1096 368 C1080 260 1090 160 1060 70 Z', { fill: '#a5302e', lift: 6 }); p.cut('M1060 60 L1470 60 L1470 112 Q1420 150 1370 116 Q1320 150 1270 114 Q1220 146 1172 110 Q1120 138 1060 100 Z', { fill: '#a5302e', lift: 6 }); p.cut('M1118 372 L1470 420 L1470 456 L1106 398 Z', { fill: '#7a4a34', lift: 4 }); for (i = 0; i < 4; i++) { p.cut('M' + (1170 + i * 82) + ' ' + (376 + i * 11) + ' Q' + (1184 + i * 82) + ' ' + (350 + i * 11) + ' ' + (1198 + i * 82) + ' ' + (380 + i * 11) + ' Z', { fill: '#e8b24a', lift: 2 }); p.bloom(1184 + i * 82, 368 + i * 11, 60, '#ffcf70', .7); }
+      p.bloom(1300, 250, 420, '#ffb45a', .5);
+    }, null, [X0, 60, W, 580]);
+  });
+  /* the rows behind, getting further away */
+  on.sheet(.7, 25, 2, function (p) {
+    var b = audience(), st = stamp(120, 116, 91, function (n) { seat(n); }), r = p.s.r, k, x;
+    [[372, .5, 50], [430, .66, 66], [500, .84, 84]].forEach(function (q) { p.cut(R(X0, q[0] - 6, W, 90), { fill: '#241a34', lift: 0, edge: 0 }); for (k = 0, x = 120; x < 1420 - (500 - q[0]) * .4; x += q[2], k++) print(p.at(x, q[0], 1), st, 0, 0, q[1]); for (x = 120; x < 1420 - (500 - q[0]) * .4; x += q[2]) print(p.at(x, q[0] - 5 * q[1], 1, (r() - .5) * 8), b[Math.floor(r() * 7.99)], 0, 0, q[1], false); });
+  }, null, [X0, 280, W, 320]);
+  /* Row A, side on: seat, knees, hat on the knees */
+  function side(p, o) {
+    var c = o.fill || '#a5322e';
+    p.cut('M-52 6 L-60 -112 C-60 -132 -34 -136 -28 -118 L-14 6 Z', { fill: mix(c, '#d9973a', .4), lift: 4 }); p.cut('M-46 2 L-53 -106 C-53 -122 -36 -124 -32 -112 L-18 2 Z', { fill: c, lift: 1.6, to: mix(c, '#3a0f22', .4) });
+    p.cut('M-34 -6 Q10 -24 58 -14 L60 6 L-34 12 Z', { fill: mix(c, '#ff9a6a', .14), lift: 4 }); p.cut('M-38 -46 L36 -50 Q46 -50 46 -42 L46 -36 L-36 -32 Z', { fill: '#7a4a2e', lift: 3 }); p.cut('M30 -40 L40 -40 L44 78 L26 78 Z', { fill: '#5b3a2c', lift: 3 }); p.cut('M-30 8 L-16 8 L-14 78 L-32 78 Z', { fill: '#5b3a2c', lift: 3 });
+  }
+  function sat(p, o) {                 /* somebody in it. Traced */
+    var q = new Tracing(p, { a: .44, tint: .32 }), c = o.coat; q.cut('M-30 -10 C-40 -50 -34 -92 -12 -100 L10 -98 C22 -80 24 -44 22 -8 Z', { fill: c }); q.cut('M-22 -26 Q10 -40 62 -32 Q78 -30 76 -14 L78 62 L58 62 L54 0 L-20 4 Z', { fill: mix(c, '#3a3040', .4) }); q.cut('M56 58 L80 58 Q104 62 104 74 L56 74 Z', { fill: '#4a3a44' });
+    q.cut('M-6 -84 C10 -84 14 -60 40 -44 L56 -42 L54 -32 L30 -32 C8 -44 -10 -60 -6 -84 Z', { fill: mix(c, '#000', .12) }); if (o.lap) { q.cut('M34 -34 L32 -70 L66 -72 L68 -36 Z', { fill: '#4a4450' }); q.cut('M22 -34 L80 -38 L80 -31 L22 -28 Z', { fill: '#4a4450' }); }
+    if (o.bag) { q.cut('M44 -34 L40 -62 L48 -58 L54 -64 L60 -58 L68 -63 L66 -34 Z', { fill: '#fff4d8' }); } headOf(q.at(2, -106), mixin(o, { look: .8, skin: '#efcfae' }));
+  }
+  on.sheet(.36, 35, 4, function (p) {
+    p.cut(R(80, 628, 1390, 100), { fill: '#5b2a3c', lift: 0, edge: 0 }); p.ink('M80 690 L1470 690', { w: 3, even: 1, a: .4 });
+    var H = HEADS; [[210, 0, { lap: 1 }], [348, 3, { bag: 1 }], [486, 2, {}], [624, 5, {}], [900, 4, { lap: 1 }], [1038, 1, { bag: 1 }], [1176, 6, {}], [1314, 7, { lap: 1 }]].forEach(function (q) { side(p.at(q[0], 634, 1), {}); sat(p.at(q[0], 634, 1), mixin(H[q[1]], q[2])); });
+  }, null, [X0, 440, W, 290]);
+  /* red carpet, up the aisle */
+  boards(on, 706, '#7d2c38', null, { grooves: 2 });
+  /* one seat, clean as the day it was made */
+  on.sheet(.24, 41, 5, function (p) {
+    side(p.at(SX, 640, 1.16), { fill: '#e03a2c' }); p.at(SX + 14, 616, 1.16, -4).cut('M-26 0 L-22 -34 L22 -34 L26 0 Z', { fill: '#fffaf0', lift: 3 }); p.at(SX + 14, 616, 1.16, -4).ink('M-14 -24 L14 -24 M-15 -16 L15 -16 M-16 -8 L4 -8', { w: 2, even: 1, a: .5 });
+  }, null, [SX - 110, 470, 230, 280]);
+  /* the torch, and what it's looking at */
+  var beam = on.sheet(.2, 45, 0, function (p) { p.cut('M1010 470 L1012 482 L' + (SX + 40) + ' 700 L' + (SX - 60) + ' 520 Z', { fill: '#ffe7a0', lift: 0, edge: 0, grain: 0, curl: 0, alpha: .16 }); p.cut(E(SX, SY - 20, 118, 112), { fill: '#ffe08a', lift: 0, edge: 0, grain: 0, curl: 0, alpha: .24 }); }, { ambient: '#ffffff', back: null, foot: null, shadow: null, blur: 7 }, [SX - 150, 440, 420, 300]);
+  move(beam, [{ transform: 'rotate(0deg)' }, { transform: 'rotate(-1.4deg)', offset: .3 }, { transform: 'rotate(1.2deg)', offset: .55 }, { transform: 'rotate(.4deg)', offset: .8 }, { transform: 'rotate(0deg)' }], 6200, { at: [1010, 476], ease: 'ease-in-out' });
+  on.puppet(1040, 704, 220, 330, .15, 53, function (p) {
+    ghost(p.at(0, 0, 1.24), mixin(OLIVE, { look: -.7, l: [62, 24], r: [-10, 20], holdL: function (e) { e = e.at(0, 2, 1, -76); e.cut('M-6 -10 L6 -10 L7 24 L12 34 L-12 34 L-7 24 Z', { fill: '#8a93a8', lift: 2 }); } }), { a: .52, tint: .36 });
+    p.bloom(-58, -196, 70, '#ffe08a', .6, true);
+  }, 'puppet');
+} };
+
+/* =====================================================================================
+   The foyer bar: rain, coloured glass, and a mirror with nobody in it. */
+root.Scenes['house/foyer'] = { sun: [300, 340], spot: [520, 700], goat: { x: 316, y: 702, s: 1 }, draw: function (on) {
+  var i, j;
+  relight(on, { candles: .5, spot: .8, near: '#3c3560', back: '#38335c', lamps: [{ x: 262, y: 330, r: 520, i: .8, c: '#ff6a5a', z: .8, reach: .5 }, { x: 420, y: 560, r: 460, sy: .5, i: .8, c: '#6ae08a', z: .24, reach: .16 }, { x: 250, y: 660, r: 320, sy: .5, i: .9, c: '#ff5a4a', z: .24, reach: .16 }, { x: 900, y: 330, r: 620, i: .5, c: '#c9d0ff', z: .8, reach: .4 }] });
+  on.sheet(.95, 21, 1, function (p) {
+    p.cut(R(X0, 70, W, 600), { fill: '#6b4a5c', lift: 0, curl: .04 }); for (i = 0; i < 22; i++) p.cut('M' + (110 + i * 64) + ' 70 L' + (134 + i * 64) + ' 70 L' + (134 + i * 64) + ' 470 L' + (110 + i * 64) + ' 470 Z', { fill: i % 2 ? '#7a5468' : '#74506a', lift: 1 }); p.cut(R(X0, 462, W, 12), { fill: '#b0803e', lift: 3 }); p.cut(R(X0, 474, W, 200), { fill: '#5a3a3c', lift: 1 });
+    /* what's behind the bar: a mirror, with the room in it and nobody else */
+    p.cut('M640 470 L640 190 Q646 150 700 148 L1200 148 Q1254 150 1260 190 L1260 470 Z', { fill: '#b0803e', lift: 6 }); p.cut('M660 462 L660 200 Q664 170 706 168 L1194 168 Q1236 170 1240 200 L1240 462 Z', { fill: '#4c5a86', lift: 0, to: '#7a8ab4' });
+    [[720, 462, 740, 168, 34], [820, 462, 850, 168, 16], [1080, 462, 1120, 168, 46]].forEach(function (q) { p.cut('M' + q[0] + ' ' + q[1] + ' L' + q[2] + ' ' + q[3] + ' L' + (q[2] + q[4]) + ' ' + q[3] + ' L' + (q[0] + q[4]) + ' ' + q[1] + ' Z', { fill: '#dfe6ff', lift: 0, edge: 0, alpha: .14, grain: 0 }); });
+    p.cut('M900 452 L900 300 Q904 280 950 278 Q996 280 1000 300 L1000 452 Z', { fill: '#7a3a4a', lift: 0, alpha: .7 }); p.cut(R(916, 306, 30, 60), { fill: '#d9584a', lift: 0, alpha: .8 }); p.cut(R(954, 306, 30, 60), { fill: '#4faa6a', lift: 0, alpha: .8 });
+    [250, 330, 410].forEach(function (y) { p.cut(R(676, y, 548, 9), { fill: '#8a5c38', lift: 5 }); }); p.at(1130, 330).cut('M-12 0 L-12 -30 L-5 -42 L-5 -56 L5 -56 L5 -42 L12 -30 L12 0 Z', { fill: '#5f8a6a', lift: 2.4 }); p.at(730, 410).cut('M-14 0 L-11 -24 L11 -24 L14 0 Z', { fill: '#a9b8c9', lift: 2 });
+    p.cut(E(950, 148, 40, 26), { fill: '#d9a441', lift: 4 }); p.cut('M930 150 Q950 122 970 150 Q950 162 930 150 Z', { fill: '#f0c868', lift: 2 });
+  });
+  /* street doors, and the weather */
+  on.sheet(.8, 25, 1, function (p, s) {
+    p.cut('M148 660 L148 150 Q152 112 300 108 Q448 112 452 150 L452 660 Z', { fill: '#8a5632', lift: 6 }); p.cut('M166 660 L166 170 Q172 130 300 126 Q428 130 434 170 L434 660 Z', { fill: '#5e3826', lift: 1 });
+    [[172, 296], [304, 428]].forEach(function (q, k) {
+      p.cut(R(q[0], 236, q[1] - q[0], 424), { fill: '#a0663c', lift: 3 }); p.cut(R(q[0] + 16, 540, q[1] - q[0] - 32, 100), { fill: '#7d4c2e', lift: 1.6 }); p.lit(R(q[0] + 16, 254, q[1] - q[0] - 32, 262), { c: k ? '#3f9a62' : '#d9493c', c2: k ? '#174a3a' : '#6a1a2a', halo: 1.2, i: .8 });
+      s.late.push(function () { var x = (q[0] + q[1]) / 2, c = k ? ['#7ad89a', '#e8c84a', '#2f7a58'] : ['#f08a5a', '#f0d060', '#8a2a3a']; for (j = 0; j < 8; j++) { p.at(x, 372, 1, j * 45).cut('M0 -12 Q15 -34 0 -58 Q-15 -34 0 -12 Z', { fill: c[j % 2], lift: 0, alpha: .85, edge: .8 }); } p.cut(E(x, 372, 13), { fill: c[1], lift: 0, edge: .8 }); p.ink('M' + (q[0] + 16) + ' 300 L' + (q[1] - 16) + ' 300 M' + (q[0] + 16) + ' 446 L' + (q[1] - 16) + ' 446 M' + x + ' 254 L' + x + ' 300 M' + x + ' 446 L' + x + ' 516', { w: 4, even: 1, c: '#2a1a24', a: 1 }); p.cut(E(k ? q[0] + 11 : q[1] - 11, 530, 6), { fill: '#e8b24a', lift: 2 }); });
+    });
+    p.lit('M178 222 Q184 146 300 142 Q416 146 422 222 Z', { c: '#e0a03c', c2: '#7a4a2a', halo: .8, i: .8, bars: ['M300 142 L300 222', 'M240 150 L268 222', 'M360 150 L332 222'], bw: 4 });
+  }, null, [140, 100, 320, 570]);
+  [0, 1].forEach(function (k) { move(on.sheet(.78, 27 + k, 1, function (p) { var r = p.s.r, d = ''; for (i = 0; i < 34; i++) { var x = (i % 2 ? 190 : 322) + r() * 88, y = 200 + r() * 300, l = 14 + r() * 30; d += 'M' + x + ' ' + y + ' L' + (x + 1) + ' ' + (y + l) + ' '; } p.ink(d, { w: 2.4, even: 1, c: '#fff4e4', a: .7, atop: false }); }, { ambient: '#ffffff', back: null, foot: null, shadow: null }, [186, 190, 230, 350]), [{ transform: 'translateY(-26px)', opacity: 0 }, { transform: 'translateY(0)', opacity: .8, offset: .3 }, { transform: 'translateY(30px)', opacity: .8, offset: .75 }, { transform: 'translateY(52px)', opacity: 0 }], 2600, { delay: -1300 * k }); });
+  boards(on, 640, '#7a3f48', null, { grooves: 3, more: function (p) {
+    /* coloured light, on what's left of the carpet */
+    [['M176 646 L292 646 L360 742 L170 742 Z', '#ff4a3c'], ['M306 646 L426 646 L620 742 L420 742 Z', '#4ae07a']].forEach(function (q) { p.cut(q[0], { fill: q[1], lift: 0, edge: 0, alpha: .34, grain: .5 }); }); for (i = 0; i < 9; i++) p.cut(E(520 + i * 108, 700 + (i % 2) * 26, 26, 8), { fill: '#a5604a', lift: 1, alpha: .8 });
+  } });
+  /* two crowds, with their backs to each other */
+  on.sheet(.44, 33, 3, function (p) {
+    var back = { rod: false, mouth: 'flat' };
+    [[560, 0, -.8, 1.04], [620, 4, -.6, 1.1], [682, 1, -.9, 1], [736, 2, -.7, 1.06]].forEach(function (q) { ghost(p.at(q[0], 668, q[3]), mixin(HEADS[q[1]], mixin(back, { look: q[2], l: [30, -110], hat: HEADS[q[1]].hat === 'top' ? 'top' : HEADS[q[1]].hat, hairKind: 'bun', hair: '#9a6a4a' }))); });
+    [[1184, 6, .8, 1.04], [1246, 5, .7, 1.08], [1312, 2, .9, 1], [1368, 3, .7, 1.04]].forEach(function (q) { ghost(p.at(q[0], 668, q[3]), mixin(HEADS[q[1]], mixin(back, { look: q[2], r: [-30, 110], hairKind: 'bun', hair: '#8a5a3a' }))); });
+  }, GHOSTLY, [490, 420, 950, 260]);
+  /* Alf, who takes up most of the bar */
+  on.puppet(960, 676, 330, 390, .38, 37, function (p) { ghost(p.at(0, 0, 1.6), { coat: '#8a5a3a', h: 140, girth: 1.62, look: -.3, apron: '#f3e6d0', tache: '#8a4a2a', hair: '#8a4a2a', hairKind: 'fringe', skin: '#f0bf9a', mouth: 'open', brow: 5, rod: false, l: [58, -96], r: [-58, 96] }, { a: .58, tint: .42 }); }, 'puppet');
+  /* the bar: one long curve, polished by elbows */
+  on.sheet(.3, 41, 4, function (p) {
+    p.cut('M640 700 L646 580 Q960 616 1290 576 L1300 700 Q960 734 640 700 Z', { fill: '#8a5236', lift: 7, to: '#6a3a2e' }); for (i = 0; i < 8; i++) { var x = 664 + i * 79, y = 596 + 14 * Math.sin((i + .5) / 8 * Math.PI); p.cut('M' + x + ' ' + (y + 6) + ' L' + (x + 64) + ' ' + (y + 6) + ' L' + (x + 64) + ' ' + (y + 88) + ' L' + x + ' ' + (y + 88) + ' Z', { fill: i % 2 ? '#a5663e' : '#9a5e3a', lift: 2.4 }); }
+    p.cut('M624 566 Q960 604 1306 562 L1310 582 Q960 624 622 586 Z', { fill: '#d09a56', lift: 5 }); p.cut('M650 690 Q960 722 1290 690 L1290 700 Q960 734 650 700 Z', { fill: '#d9a441', lift: 3 });
+    /* a pan, which he's sure he left on */
+    p.at(880, 588).cut('M-30 -20 L30 -20 Q28 2 14 2 L-14 2 Q-28 2 -30 -20 Z', { fill: '#59647e', lift: 3 }); p.at(880, 588).cut('M28 -18 L74 -24 L75 -18 L29 -11 Z', { fill: '#3a3040', lift: 2 }); cup(p.at(1080, 588, 1), '#efe2ca');
+  }, null, [610, 550, 710, 190]);
+} };
+
+/* =====================================================================================
+   Mr Pardoe's corner. Every rope has a hook, and every hook has a label. */
+root.Scenes['house/corner'] = { sun: [860, 360], spot: [410, 700], goat: { x: 250, y: 702, s: .98 }, draw: function (on) {
+  var i, LX = 850, LY = 330;
+  relight(on, { candles: .4, spot: .75, near: '#302a4e', back: '#262244', lamps: [{ x: LX, y: LY + 150, r: 470, i: 1.05, c: '#ffc874' }, { x: LX, y: 640, r: 380, sy: .6, i: .6, c: '#ffbe66', z: .24, reach: .3 }] });
+  on.sheet(.8, 21, 1, function (p) {
+    bricks(p, X0, 70, W, 580, '#6a5a72');
+    var words = ['RAIN', 'MOON', 'SNOW', 'SEA', 'STAR', 'GARDEN', 'HEAVEN', 'THUNDER', 'PALACE', 'WOOD', 'DAWN', 'NOT YET'];
+    function hook(x, y, w, j) { p.cut('M' + (x - 5) + ' ' + (y - 12) + ' L' + (x + 5) + ' ' + (y - 12) + ' L' + (x + 5) + ' ' + (y + 2) + ' Q' + (x + 5) + ' ' + (y + 14) + ' ' + (x + 16) + ' ' + (y + 6) + ' L' + (x + 18) + ' ' + (y + 11) + ' Q' + (x + 4) + ' ' + (y + 24) + ' ' + (x - 5) + ' ' + (y + 8) + ' Z', { fill: '#e8b24a', lift: 2.6 }); coil(p.at(x + 6, y + 14), .98, j % 3 ? '#c9a066' : '#d9b77c'); p.cut(R(x - 30, y - 42, 72, 21), { fill: '#f6e8c8', lift: 1.8 }); var g = p.s.g, m = p.m; g.save(); g.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]); g.fillStyle = '#4a1f1c'; g.font = '900 13px Besley, Georgia, serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(w, x + 6, y - 31, 64); g.restore(); }
+    p.cut(R(170, 210, 1210, 20), { fill: '#8a5c3c', lift: 5 }); for (i = 0; i < 12; i++) hook(214 + i * 98, 220, words[i], i);
+    p.cut(R(170, 404, 420, 20), { fill: '#8a5c3c', lift: 5 }); p.cut(R(1080, 404, 300, 20), { fill: '#8a5c3c', lift: 5 }); [[214, 'CLOUD 1'], [312, 'CLOUD 2'], [410, 'SPARE'], [508, 'BIRD'], [1124, 'BELL'], [1222, 'IRON'], [1320, 'HOUSE']].forEach(function (q, j) { hook(q[0], 414, q[1], j + 1); });
+  });
+  /* the lamp, and the small warm room it makes out of a large cold one */
+  on.sheet(.5, 27, 2, function (p) {
+    p.ink('M' + LX + ' 60 L' + LX + ' ' + (LY - 38), { w: 4, even: 1, c: '#2a2030', a: 1, atop: false }); p.cut('M' + (LX - 14) + ' ' + (LY - 42) + ' L' + (LX + 14) + ' ' + (LY - 42) + ' L' + (LX + 74) + ' ' + (LY + 6) + ' L' + (LX - 74) + ' ' + (LY + 6) + ' Z', { fill: '#3f7a62', lift: 5 }); p.lit('M' + (LX - 70) + ' ' + (LY + 6) + ' Q' + LX + ' ' + (LY + 26) + ' ' + (LX + 70) + ' ' + (LY + 6) + ' Z', { c: '#ffe49a', halo: 0 }); p.bloom(LX, LY + 24, 240, '#ffd27a', .5, true);
+  }, null, [LX - 90, 60, 180, 320]);
+  on.sheet(.48, 29, 0, function (p) { p.cut('M' + (LX - 66) + ' ' + (LY + 10) + ' L' + (LX + 66) + ' ' + (LY + 10) + ' L' + (LX + 290) + ' 700 L' + (LX - 290) + ' 700 Z', { fill: '#ffd98a', lift: 0, edge: 0, grain: 0, curl: 0, alpha: .13 }); }, { ambient: '#ffffff', back: null, foot: null, shadow: null, blur: 12 }, [LX - 300, LY, 600, 380]);
+  on.sheet(.36, 31, 3, function (p) {
+    p.cut(R(700, 520, 270, 14), { fill: '#a56e42', lift: 6 }); [724, 940].forEach(function (x) { p.cut('M' + (x - 6) + ' 534 L' + (x + 22) + ' 534 L' + (x - 2) + ' 572 Z', { fill: '#7d4f30', lift: 3 }); });
+    p.cut('M732 520 L738 508 L800 508 L806 520 Z', { fill: '#4a4460', lift: 2 }); kettle(p.at(768, 508, 1.02), '#b5463a'); cup(p.at(858, 519, 1), '#efe2ca', true); cup(p.at(922, 519, 1), '#efe2ca', true);
+    /* the stool, which nobody has sat on; you could write your name on it */
+    [[676, 694, 694, 604], [764, 694, 746, 604], [708, 700, 712, 608], [732, 700, 728, 608]].forEach(function (q) { p.cut(poly([[q[0] - 5, q[1]], [q[0] + 5, q[1]], [q[2] + 5, q[3]], [q[2] - 5, q[3]]]), { fill: '#8a5a38', lift: 2.6 }); }); p.cut(E(720, 600, 52, 11), { fill: '#a56e42', lift: 3 }); p.cut(E(720, 596, 47, 8), { fill: '#c9c0c8', lift: 1, grain: 1.2 }); p.ink('M686 652 L756 650', { w: 5, even: 1, c: '#7a4c30', a: 1 });
+    /* the book, with every cue in it */
+    p.cut('M1098 704 L1112 566 L1130 566 L1130 704 Z M1190 704 L1176 566 L1158 566 L1158 704 Z', { fill: '#6d4630', lift: 3 }); p.cut('M1066 566 L1222 548 L1226 566 L1070 586 Z', { fill: '#8a5a38', lift: 4 }); p.cut('M1078 560 Q1112 536 1146 552 Q1180 528 1214 544 L1212 550 Q1180 536 1146 560 Q1112 546 1080 568 Z', { fill: '#fff6e0', lift: 3 }); p.ink('M1094 552 L1132 548 M1160 544 L1200 540', { w: 1.6, even: 1, a: .5 });
+  }, null, [650, 440, 590, 270]);
+  steam(on, 814, 466, .35, { dx: 7 });
+  boards(on, 640, '#8a6246', { back: null, shadow: null }, { more: function (p) { p.cut(E(LX, 696, 330, 46), { fill: '#ffd27a', lift: 0, edge: 0, alpha: .2, grain: .3 }); T.footShadow(p, 990, 704, 170, .7); T.footShadow(p, 720, 700, 130, .7); } });
+  on.puppet(1000, 704, 210, 330, .16, 55, function (p) { alive(p.at(0, 0, 1.3), PARDOE, { l: [12, -96], r: [-10, 14], holdL: function (e) { e = e.at(0, 2, 1, 84); e.cut(E(0, 0, 13), { fill: '#e8b24a', lift: 2.6 }); e.cut(E(0, 0, 10), { fill: '#fff8e4', lift: .8 }); e.ink('M0 0 L0 -7 M0 0 L5 2', { w: 1.8, even: 1 }); } }); });
+} };
+
+/* =====================================================================================
+   Under the stage: the works. */
+function drum(p, w, r, c) { var i; p.cut(R(-w / 2, -r, w, r * 2), { fill: c, lift: 4, to: mix(c, '#2a1a24', .4) }); for (i = 0; i < w / 11 - 2; i++) p.ink('M' + (-w / 2 + 16 + i * 11) + ' ' + -r + ' Q' + (-w / 2 + 22 + i * 11) + ' 0 ' + (-w / 2 + 16 + i * 11) + ' ' + r, { w: 6, even: 1, c: i % 2 ? '#d9b77c' : '#c09a5e', a: .95 }); [-1, 1].forEach(function (k) { p.cut(R(k * w / 2 - 7, -r - 12, 14, r * 2 + 24), { fill: mix(c, '#fff', .12), lift: 4 }); }); }
+function cog(p, r, c) { var i, n = Math.round(r / 7), d = ''; for (i = 0; i < n; i++) { var a = i / n * P.TAU, b = (i + .5) / n * P.TAU; d += (i ? 'L' : 'M') + Math.cos(a) * r + ' ' + Math.sin(a) * r + ' L' + Math.cos(a + .02) * (r + 13) + ' ' + Math.sin(a + .02) * (r + 13) + ' L' + Math.cos(b - .02) * (r + 13) + ' ' + Math.sin(b - .02) * (r + 13) + ' L' + Math.cos(b) * r + ' ' + Math.sin(b) * r + ' '; } p.cut(d + 'Z ' + E(0, 0, r * .74), { fill: c, lift: 4, facet: 60 }); for (i = 0; i < 6; i++) p.at(0, 0, 1, i * 60).cut(R(-r * .06, -r * .8, r * .12, r * .8), { fill: mix(c, '#fff', .1), lift: 3 }); p.cut(E(0, 0, r * .2), { fill: mix(c, '#2a1420', .25), lift: 3 }); p.pin(0, 0, r * .07); }
+root.Scenes['house/under'] = { sun: [770, 100], spot: [520, 702], goat: { x: 350, y: 704, s: .98 }, draw: function (on) {
+  var i, rays = [[250, 26], [392, 14], [530, 30], [676, 16], [800, 28], [946, 14], [1070, 32], [1216, 16], [1330, 24]];
+  relight(on, { candles: .42, spot: .75, near: '#383056', back: '#2e294c', lamps: [{ x: 780, y: 150, r: 700, i: .75, c: '#ffc878' }, { x: 860, y: 620, r: 380, sy: .7, i: .5, c: '#ffc070', z: .2, reach: .3 }] });
+  on.sheet(.95, 21, .5, function (p) {
+    bricks(p, X0, 70, W, 590, '#6a4f58');
+    /* the coal hole */
+    p.cut('M1160 640 L1160 520 Q1164 456 1236 454 Q1308 456 1312 520 L1312 640 Z', { fill: '#8d8492', lift: 5 }); p.cut('M1178 640 L1178 526 Q1182 474 1236 472 Q1290 474 1294 526 L1294 640 Z', { fill: '#140e1c', lift: 0 }); for (i = 0; i < 9; i++) p.cut(P.Path.ellipse(1190 + i * 12, 632 - (i * 7 % 13), 11, 9), { fill: '#2a2434', lift: 2 });
+  });
+  /* the machinery: like the inside of a clock that used to do weather */
+  on.sheet(.6, 25, 2, function (p) {
+    [[190, 650], [640, 650], [1090, 650]].forEach(function (q) { p.cut(R(q[0] - 13, 120, 26, q[1] - 110), { fill: '#7a5238', lift: 5 }); }); p.cut(R(150, 246, 990, 24), { fill: '#8a5e40', lift: 6 }); p.cut(R(150, 478, 990, 22), { fill: '#7d5238', lift: 5 });
+    drum(p.at(414, 258), 300, 42, '#9a6a46'); drum(p.at(872, 258), 330, 34, '#8a5e40'); drum(p.at(870, 488), 260, 40, '#9a6a46');
+    p.ink('M330 300 L336 560 M480 300 L470 470 M760 292 L764 448 M980 292 L972 448 M940 528 L948 640 M800 528 L792 640', { w: 5, even: 1, c: '#d9b77c', a: 1, atop: false }); [[336, 566], [948, 646], [792, 646]].forEach(function (q) { p.cut('M' + (q[0] - 17) + ' ' + q[1] + ' L' + (q[0] + 17) + ' ' + q[1] + ' L' + (q[0] + 21) + ' ' + (q[1] + 44) + ' L' + (q[0] - 21) + ' ' + (q[1] + 44) + ' Z', { fill: '#59546e', lift: 3 }); });
+  }, null, [140, 110, 1010, 590]);
+  on.sheet(.56, 27, 0, function (p) { cog(p.at(414, 474), 66, '#8a5e40'); }, null, [320, 380, 190, 190]);
+  move(on.sheet(.55, 29, 0, function (p) { cog(p.at(576, 400), 104, '#a5703f'); }, null, [450, 274, 252, 252]), [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], 48000, { at: [576, 400] });
+  /* the boards of the stage, from the side the audience never walks on */
+  on.sheet(.4, 31, 4, function (p) {
+    var x = 80, xs = rays.map(function (q) { return q[0]; }).concat([1480]); xs.forEach(function (n, j) { p.cut('M' + (x + (j ? 5 : 0)) + ' 60 L' + (n - 5) + ' 60 L' + (n - 5) + ' ' + (158 + (j % 3) * 6) + ' L' + (x + (j ? 5 : 0)) + ' ' + (160 + (j % 2) * 7) + ' Z', { fill: j % 2 ? '#8a5e40' : '#7d5238', lift: 6 }); x = n; }); p.cut(R(80, 132, 1400, 20), { fill: '#6d4630', lift: 7 });
+    rays.forEach(function (q) { p.bloom(q[0], 160, 60, '#ffd98a', .5); });
+  }, null, [80, 60, 1390, 116]);
+  on.sheet(.38, 33, 3, function (p) { rays.forEach(function (q) { p.cut('M' + (q[0] - 4) + ' 150 L' + (q[0] + 4) + ' 150 L' + (q[0] + q[1] - 50) + ' 706 L' + (q[0] - q[1] - 50) + ' 700 Z', { fill: '#ffe2a0', lift: 0, edge: 0, grain: 0, curl: 0, alpha: .17 }); }); }, { ambient: '#ffffff', back: null, foot: null, shadow: null, blur: 3 }, [140, 140, 1230, 570]);
+  on.sheet(.24, 41, 0, function (p) {
+    bricks(p, X0, 660, W, 110, '#7a5a5e', { h: 22, w: 96 }); rays.forEach(function (q) { p.cut('M' + (q[0] - 60) + ' 662 L' + (q[0] - 36) + ' 662 L' + (q[0] - 20) + ' 768 L' + (q[0] - 66) + ' 768 Z', { fill: '#ffd98a', lift: 0, edge: 0, alpha: .26, grain: .3 }); });
+    /* a wicker basket, corner of */
+    p.cut('M1226 744 L1212 640 L1392 636 L1384 748 Z', { fill: '#b08248', lift: 5 }); var d = ''; for (i = 0; i < 6; i++) d += 'M' + (1216 + i * 1.5) + ' ' + (654 + i * 16) + ' Q1300 ' + (662 + i * 16) + ' ' + (1390 - i) + ' ' + (650 + i * 16) + ' '; for (i = 0; i < 9; i++) d += 'M' + (1224 + i * 19) + ' 640 L' + (1234 + i * 18) + ' 744 '; p.ink(d, { w: 2.2, a: .5, even: 1 }); p.cut('M1204 644 L1398 638 L1396 622 L1208 626 Z', { fill: '#c9985a', lift: 4 }); p.cut('M1240 626 Q1262 600 1290 616 Q1314 596 1340 622 Z', { fill: '#8f5a7a', lift: 2 });
+    T.footShadow(p, 860, 706, 170, .7);
+  }, { back: null, shadow: null }, [X0, 590, W, 172]);
+  /* Kit. Nine, and has been for longer than you'd think */
+  on.puppet(870, 706, 210, 300, .16, 57, function (p) {
+    p.cut('M-34 0 L-26 -58 L26 -58 L34 0 Z', { fill: '#7f8aa4', lift: 3 }); p.cut('M-36 -10 L36 -10 L36 0 L-36 0 Z', { fill: '#95a0ba', lift: 2 }); p.ink('M-22 -30 L22 -30', { w: 2, a: .4 });
+    ghost(p.at(0, -34, 1.24), mixin(KIT, { look: -.7, l: [160, 14], r: [-18, 26], extra: function (e, h) { for (var j = 0; j < 9; j++) { e.cut(E(-9, h + 14 + j * 8.4, 3), { fill: '#f0c868' }); e.cut(E(9, h + 14 + j * 8.4, 3), { fill: '#f0c868' }); } } }), { a: .56, tint: .42 });
+  });
+} };
+
+/* =====================================================================================
+   High above the stage, looking down. Everything's a long way off but the moon. */
+root.Scenes['house/flies'] = { sun: [940, 380], spot: [330, 704], goat: { x: 516, y: 706, s: .98 }, draw: function (on) {
+  var i, MX = 960, MY = 440, MR = 184, up = 60;
+  relight(on, { candles: .3, spot: .8, near: '#3f3763', back: '#4a416c', lamps: [{ x: MX, y: MY, r: 330, i: 1.1, c: '#ffe6a8', z: .4, reach: .2 }, { x: 500, y: 500, r: 420, i: .75, c: '#ffc070', z: .9, reach: .3 }] });
+  /* a long way down: the boards */
+  on.sheet(.95, 21, 1.5, function (p) {
+    p.cut(R(X0, 70, W, 700), { fill: '#7a5444', lift: 0, curl: .04 }); for (i = 0; i < 24; i++) { var x = 60 + i * 62; p.ink('M' + x + ' 70 L' + (640 + (x - 640) * .74) + ' 700', { w: 2.4, even: 1, a: .6 }); } for (i = 0; i < 30; i++) { var a = (i * 53 % 24) * 62 + 60, y = 90 + (i * 97 % 560); p.ink('M' + (a + (640 - a) * .26 * (y - 70) / 630) + ' ' + y + ' L' + (a + 60 + (640 - a - 60) * .26 * (y - 70) / 630) + ' ' + y, { w: 2, even: 1, a: .5 }); }
+    p.cut(E(470, 540, 210, 96), { fill: '#ffcf80', lift: 0, edge: 0, alpha: .2, grain: .3 });
+  });
+  on.sheet(.9, 23, 1.5, function (p) {
+    /* three small steps, and a door, seen mostly from the top */
+    p.cut('M404 414 L540 414 L552 440 L392 440 Z', { fill: '#94593a', lift: 4 }); var q = p.at(472, 512, .43); door(q, {});
+    steps(p.at(472, 512), 128, 3, 13, { fill: '#96633e', out: 12 }); p.bloom(472, 460, 120, '#ffb04a', .5);
+    /* and somebody very small, saying no with both arms */
+    p.cut('M610 604 L820 640 L824 650 L612 618 Z', { fill: '#1a1230', lift: 0, edge: 0, alpha: .5 }); alive(p.at(606, 610, .52), PARDOE, { rod: false, look: .5, brow: 7, mouth: 'open', l: [86, -6], r: [-86, 6] });
+  }, null, [370, 380, 480, 280]);
+  /* what holds everything up */
+  on.sheet(.6, 27, 3, function (p) {
+    p.cut('M80 70 L250 70 L190 770 L80 770 Z', { fill: '#453a56', lift: 8 }); p.cut('M1470 70 L1330 70 L1382 770 L1470 770 Z', { fill: '#453a56', lift: 8 }); for (i = 0; i < 5; i++) { p.cut(poly([[80, 150 + i * 120], [240 - i * 10, 140 + i * 120], [239 - i * 10, 158 + i * 120], [80, 170 + i * 120]]), { fill: '#5b4c68', lift: 3 }); p.cut(poly([[1470, 150 + i * 120], [1338 + i * 9, 140 + i * 120], [1339 + i * 9, 158 + i * 120], [1470, 170 + i * 120]]), { fill: '#5b4c68', lift: 3 }); }
+    [[300, 356], [376, 414], [1210, 1130], [1276, 1172], [700, 672], [1160, 1096]].forEach(function (q) { p.ink('M' + q[0] + ' 60 L' + q[1] + ' 640', { w: 4.5, even: 1, c: '#c09a5e', a: 1, atop: false }); }); coil(p.at(214, 300), 1.2); coil(p.at(1362, 420), 1.2);
+  });
+  /* the moon, on one rope, most of which has gone */
+  var m = on.sheet(.4, 31, 5, function (p) {
+    p.ink('M' + (MX + 4) + ' 40 L' + (MX + 2) + ' ' + (112 + up), { w: 11, even: 1, c: '#c9a066', a: 1, atop: false }); p.ink('M' + (MX + 1) + ' ' + (150 + up) + ' L' + MX + ' ' + (MY - MR + 6), { w: 11, even: 1, c: '#c9a066', a: 1, atop: false });
+    [[-7, -20, -16], [7, 18, -10], [-3, -9, 12], [5, 11, 16]].forEach(function (q) { p.ink('M' + (MX + 3 + q[0] * .5) + ' ' + (108 + up) + ' Q' + (MX + q[0]) + ' ' + (122 + up) + ' ' + (MX + q[1]) + ' ' + (128 + up + q[2] * .4), { w: 2.4, even: 1, c: '#e2c48a', a: 1, atop: false }); p.ink('M' + (MX + 1 + q[0] * .5) + ' ' + (156 + up) + ' Q' + (MX + q[0]) + ' ' + (144 + up) + ' ' + (MX - q[1] * .9) + ' ' + (136 + up - q[2] * .4), { w: 2.4, even: 1, c: '#e2c48a', a: 1, atop: false }); }); p.at(0, up).ink('M' + (MX + 2) + ' 106 Q' + (MX + 5) + ' 130 ' + (MX + 1) + ' 156 M' + (MX - 1) + ' 106 Q' + (MX - 4) + ' 132 ' + (MX + 2) + ' 156', { w: 2.4, even: 1, c: '#e2c48a', a: 1, atop: false });
+    p.cut(E(MX, MY, MR), { fill: '#d9b26a', lift: 6 }); p.cut(E(MX, MY, MR - 12), { fill: '#f7e6b4', lift: 2, to: '#e2b868' }); p.cut(E(MX + 6, MY - 4, MR - 34), { fill: '#fbf0c8', lift: 1 });
+    for (i = 0; i < 26; i++) { var a = i / 26 * P.TAU; p.pin(MX + Math.cos(a) * (MR - 6), MY + Math.sin(a) * (MR - 6), 2.6); } p.ink('M' + (MX - 60) + ' ' + (MY - MR + 14) + ' L' + (MX - 66) + ' ' + (MY + MR - 14) + ' M' + (MX + 64) + ' ' + (MY - MR + 16) + ' L' + (MX + 60) + ' ' + (MY + MR - 16), { w: 2, even: 1, a: .3 });
+    /* it has seen worse */
+    p.cut(E(MX - 74, MY + 34, 30, 22), { fill: '#e08a6a', lift: 0, edge: 0, alpha: .5 }); p.cut(E(MX + 86, MY + 34, 30, 22), { fill: '#e08a6a', lift: 0, edge: 0, alpha: .5 });
+    p.ink('M' + (MX - 100) + ' ' + (MY - 22) + ' Q' + (MX - 66) + ' ' + (MY + 2) + ' ' + (MX - 34) + ' ' + (MY - 20) + ' M' + (MX + 42) + ' ' + (MY - 20) + ' Q' + (MX + 76) + ' ' + (MY + 2) + ' ' + (MX + 110) + ' ' + (MY - 22), { w: 7, a: .9, c: '#6a3a2c' }); p.ink('M' + (MX - 104) + ' ' + (MY - 62) + ' Q' + (MX - 70) + ' ' + (MY - 84) + ' ' + (MX - 34) + ' ' + (MY - 64) + ' M' + (MX + 42) + ' ' + (MY - 64) + ' Q' + (MX + 78) + ' ' + (MY - 84) + ' ' + (MX + 112) + ' ' + (MY - 62), { w: 5, a: .7, c: '#8a5a34' });
+    p.cut('M' + (MX + 4) + ' ' + (MY - 34) + ' Q' + (MX - 26) + ' ' + (MY + 26) + ' ' + (MX - 10) + ' ' + (MY + 40) + ' Q' + (MX + 12) + ' ' + (MY + 48) + ' ' + (MX + 22) + ' ' + (MY + 34) + ' Q' + (MX + 4) + ' ' + (MY + 30) + ' ' + (MX + 12) + ' ' + (MY - 30) + ' Z', { fill: '#f0d08a', lift: 4 }); p.cut('M' + (MX - 36) + ' ' + (MY + 82) + ' Q' + (MX + 4) + ' ' + (MY + 72) + ' ' + (MX + 48) + ' ' + (MY + 82) + ' Q' + (MX + 6) + ' ' + (MY + 104) + ' ' + (MX - 36) + ' ' + (MY + 82) + ' Z', { fill: '#c9624a', lift: 1.4 }); p.ink('M' + (MX - 42) + ' ' + (MY + 80) + ' Q' + (MX + 6) + ' ' + (MY + 90) + ' ' + (MX + 54) + ' ' + (MY + 78), { w: 3, a: .8, c: '#6a2a24' });
+    p.bloom(MX, MY, 420, '#ffe6a8', .16, true);
+  }, null, [MX - MR - 10, 40, MR * 2 + 20, MY + MR - 30]);
+  move(m, [{ transform: 'rotate(-1.6deg)' }, { transform: 'rotate(1.8deg)' }], 3800, { at: [MX, 40], ease: 'ease-in-out', back: true });
+  /* a bridge one plank wide, with a rope to hold on to, if you like */
+  on.sheet(.22, 41, 7, function (p) {
+    p.cut('M80 690 L1470 684 L1470 712 L80 720 Z', { fill: '#a5724a', lift: 7 }); p.cut('M80 720 L1470 712 L1470 730 L80 740 Z', { fill: '#6d4630', lift: 2 }); p.ink('M96 704 L1460 697', { w: 2.4, even: 1, a: .5 }); [130, 700, 1060, 1420].forEach(function (x) { p.cut(R(x - 7, 560, 14, 150), { fill: '#7d5238', lift: 4 }); p.ink(E(x, 572, 9, 6), { w: 4, even: 1, c: '#c9a066', a: 1 }); }); p.ink('M80 580 Q100 566 130 572 Q420 640 700 572 Q880 624 1060 572 Q1240 632 1420 572 L1470 580', { w: 6, even: 1, c: '#c9a066', a: 1, atop: false });
+  }, null, [X0, 550, W, 200]);
+} };
+
+/* =====================================================================================
+   Marrow Point: a rock, a lamp, a storm. All of it home-made. */
+root.Scenes['house/rock'] = { sun: [800, 180], spot: [398, 704], goat: { x: 1196, y: 704, s: 1 }, draw: function (on) {
+  var i, LX = 822, LY = 208;
+  relight(on, { candles: .5, spot: .8, near: '#38406c', back: '#2c3566', lamps: [{ x: LX, y: LY, r: 620, i: .85, c: '#ffe2a0' }, { x: 800, y: 560, r: 340, i: .6, c: '#ffb45e', z: .4, reach: .3 }] });
+  on.sheet(.95, 21, .5, function (p) {
+    p.cut(R(X0, 70, W, 600), { fill: '#28325c', lift: 0, curl: .05 }); [[250, 200, 150], [1240, 176, 180], [1050, 260, 110], [420, 290, 120]].forEach(function (c) { p.cut(S.leafy(p.s.r, c[0], c[1], c[2], c[2] * .3, 12, 26), { fill: '#3d487a', lift: 5 }); p.ink('M' + (c[0] - 30) + ' ' + (c[1] - c[2] * .28) + ' L' + (c[0] - 30) + ' 60 M' + (c[0] + 40) + ' ' + (c[1] - c[2] * .28) + ' L' + (c[0] + 40) + ' 60', { w: 1.8, even: 1, c: '#8a97c0', a: .6 }); });
+  });
+  /* the beam. Somebody is turning a handle */
+  [0, 1].forEach(function (k) {
+    var b = on.sheet(.8, 25 + k, 0, function (p) { p.cut('M' + LX + ' ' + (LY - 8) + ' L' + LX + ' ' + (LY + 8) + ' L' + (k ? 1500 : 130) + ' ' + (LY + 120) + ' L' + (k ? 1500 : 130) + ' ' + (LY - 60) + ' Z', { fill: '#ffe9ae', lift: 0, edge: 0, grain: 0, curl: 0, alpha: .3 }); }, { ambient: '#ffffff', back: null, foot: null, shadow: null, blur: 6 }, [k ? LX - 10 : 130, LY - 70, 690, 200]);
+    move(b, k ? [{ transform: 'scaleX(0)', opacity: 0 }, { transform: 'scaleX(0)', opacity: 0, offset: .5 }, { transform: 'scaleX(1)', opacity: 1, offset: .75 }, { transform: 'scaleX(0)', opacity: 0 }] : [{ transform: 'scaleX(0)', opacity: 0 }, { transform: 'scaleX(1)', opacity: 1, offset: .25 }, { transform: 'scaleX(0)', opacity: 0, offset: .5 }, { transform: 'scaleX(0)', opacity: 0 }], 9000, { at: [LX, LY], ease: 'ease-in-out' });
+  });
+  /* rain, on strings */
+  on.sheet(.7, 29, 2, function (p) { var r = p.s.r, d = '', e = ''; for (i = 0; i < 46; i++) { var x = 120 + i * 29 + r() * 8; if (x > 690 && x < 950) continue; d += 'M' + x + ' 60 L' + (x - 3) + ' ' + (430 + r() * 170) + ' '; for (var y = 90 + r() * 40; y < 560; y += 46 + r() * 40) e += 'M' + (x - 1) + ' ' + y + ' Q' + (x + 6) + ' ' + (y + 13) + ' ' + (x - 1) + ' ' + (y + 17) + ' Q' + (x - 8) + ' ' + (y + 13) + ' ' + (x - 1) + ' ' + y + ' Z '; } p.ink(d, { w: 1.2, even: 1, c: '#a9b6de', a: .6, atop: false, jit: 0 }); p.cut(e, { fill: '#bcd0f6', lift: 1.2, over: 1, facet: 4 }); }, null, [110, 60, 1330, 560]);
+  /* the lighthouse, which is patched canvas, and leans */
+  on.sheet(.46, 33, 3, function (p) {
+    var q = p.at(806, 640, 1, 2.4), cs = ['#d9cdb4', '#c0564a', '#e2d6bc', '#b04a42', '#d2c4a8', '#c0564a'], n = 6;
+    for (i = 0; i < n; i++) { var a = i / n, b = (i + 1) / n, w0 = 128 - 58 * a, w1 = 128 - 58 * b; q.cut(poly([[-w0, -390 * a + 4], [w0, -390 * a + 4], [w1, -390 * b], [-w1, -390 * b]]), { fill: cs[i], lift: 2.4, wash: 1.4 }); q.ink('M' + (-w1 + 4) + ' ' + (-390 * b + 4) + ' L' + (w1 - 4) + ' ' + (-390 * b + 4), { w: 2, a: .4, even: 1 }); }
+    q.hatch('M20 0 L128 0 L70 -390 L12 -390 Z', { a: 84, gap: 7, w: 1.6, k: .3 }); [[-52, -300, 46, 34, '#8a97a8', -8], [40, -236, 40, 40, '#d9b26a', 6], [74, -110, 44, 34, '#8a97a8', 10], [-84, -160, 36, 44, '#d9b26a', -4]].forEach(function (v) { var e = q.at(v[0], v[1], 1, v[5]), w = v[2] / 2, h = v[3] / 2, d = '', x; e.cut(R(-w, -h, v[2], v[3]), { fill: v[4], lift: 1.6 }); for (x = -w + 5; x < w; x += 9) d += 'M' + x + ' ' + (-h - 4) + ' L' + (x + 1) + ' ' + (-h + 4) + ' M' + x + ' ' + (h + 4) + ' L' + (x + 1) + ' ' + (h - 4) + ' '; e.ink(d, { w: 1.7, even: 1, a: .7 }); });
+    q.cut('M-88 -388 L88 -388 L82 -406 L-82 -406 Z', { fill: '#7a4a34', lift: 5 }); for (i = 0; i < 8; i++) q.cut(R(-76 + i * 20.4, -432, 5, 28), { fill: '#7a4a34', lift: 2 }); q.cut(R(-82, -438, 164, 7), { fill: '#94593a', lift: 2 });
+    q.cut('M-54 -406 L-54 -470 L54 -470 L54 -406 Z', { fill: '#2c2a48', lift: 1 }); q.cut('M-66 -470 L0 -520 L66 -470 Z', { fill: '#b04a42', lift: 5 });
+    /* the lamp is a painted moon. It's been in every play here since the first */
+    q.cut(E(0, -438, 31), { fill: '#fbeebb', lift: 2 }); q.ink('M-14 -442 Q-9 -437 -4 -442 M5 -442 Q10 -437 15 -442 M-9 -426 Q1 -419 11 -427', { w: 2.6, c: '#8a5a34', a: .9 }); p.bloom(LX, LY, 170, '#ffe9ae', .7, true); q.ink('M-27 -406 L-27 -470 M27 -406 L27 -470', { w: 4, even: 1, c: '#7a4a34', a: 1 });
+    door(p.at(800, 606, .86), {}); p.bloom(800, 520, 150, '#ffb45e', .3);
+  }, null, [650, 110, 330, 540]);
+  /* the rock: a trunk, with a cloth on it */
+  on.sheet(.36, 37, 0, function (p) {
+    p.cut('M578 700 C586 650 620 622 668 612 L940 608 C1000 616 1034 654 1046 700 Z', { fill: '#7f859c', lift: 6, to: '#a3a8bc' }); p.ink('M640 624 Q628 660 612 698 M720 612 Q716 650 700 698 M880 610 Q892 654 890 698 M970 620 Q990 660 998 698', { w: 3, a: .4 }); p.cut('M930 640 L1040 640 L1060 700 L934 700 Z', { fill: '#7a4a30', lift: 2 }); p.cut('M930 652 L1044 652 L1048 664 L931 664 Z M976 640 L990 640 L994 700 L979 700 Z', { fill: '#d9a441', lift: 1.6 }); p.cut('M900 604 C950 606 990 624 1006 650 C980 640 960 662 930 700 L880 700 Z', { fill: '#8d93aa', lift: 4 });
+  }, null, [570, 596, 500, 110]);
+  /* the sea, in two rows, on sticks */
+  function sea(z, seed, y, h, c, dir, ms) {
+    var s = on.sheet(z, seed, z * 4, function (p) {
+      var d = 'M40 ' + (y + 90), x, w = 92; for (x = 40; x < 1500; x += w) d += (x === 40 ? ' L' : ' L') + x + ' ' + y + ' C' + (x + w * .3) + ' ' + (y - h * .1) + ' ' + (x + w * .42) + ' ' + (y - h) + ' ' + (x + w * .74) + ' ' + (y - h * .9) + ' C' + (x + w * .92) + ' ' + (y - h * .8) + ' ' + (x + w * .9) + ' ' + (y - h * .42) + ' ' + (x + w * .72) + ' ' + (y - h * .46) + ' C' + (x + w * .7) + ' ' + (y - h * .1) + ' ' + (x + w * .86) + ' ' + y + ' ' + (x + w) + ' ' + y; p.cut(d + ' L1500 ' + (y + 90) + ' Z', { fill: c, lift: 5, to: mix(c, '#d9ecff', .35) });
+      for (x = 40; x < 1500; x += w) { p.ink('M' + (x + w * .2) + ' ' + (y - h * .02) + ' Q' + (x + w * .42) + ' ' + (y - h * .66) + ' ' + (x + w * .7) + ' ' + (y - h * .74), { w: 3.4, c: '#eaf6ff', a: .6 }); p.ink('M' + (x + 8) + ' ' + (y + 22) + ' Q' + (x + 40) + ' ' + (y + 10) + ' ' + (x + 76) + ' ' + (y + 24), { w: 2.4, c: '#dcefff', a: .4 }); }
+    }, null, [40, y - h - 6, 1460, h + 80]);
+    move(s, [{ transform: 'translate(' + -26 * dir + 'px,0)' }, { transform: 'translate(0,-9px)', offset: .5 }, { transform: 'translate(' + 26 * dir + 'px,0)' }], ms, { at: [770, y], ease: 'ease-in-out', back: true });
+  }
+  sea(.3, 43, 690, 44, '#3f6ea5', 1, 2600);
+  boards(on, 706, '#9a6a48', { back: null, shadow: null }, { grooves: 3 });
+  sea(.18, 47, 744, 40, '#5a8fc4', -1, 2300);
+} };
 })(window);
