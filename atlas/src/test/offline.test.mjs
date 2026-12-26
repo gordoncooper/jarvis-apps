@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { analyze } from '../src/data/analyze.js';
 import { sampleCluster } from '../src/data/sample-cluster.js';
+import { WHOLE } from './whole.mjs';
 import { offline } from '../src/data/offline.js';
 
 const A = analyze(sampleCluster().items);
@@ -22,7 +23,7 @@ const mk = {
     spec: { podSelector: {}, policyTypes: ['Egress'], egress: [{ to: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': to } }, podSelector: { matchLabels: { app: wl } } }], ports: [{ port: 80, protocol: 'TCP' }] }] } }),
   route: (ns, host, svc) => ({ apiVersion: 'gateway.networking.k8s.io/v1', kind: 'HTTPRoute', metadata: meta(host.split('.')[0], ns), spec: { hostnames: [host], parentRefs: [{ name: 'gw', namespace: 'edge' }], rules: [{ backendRefs: (Array.isArray(svc) ? svc : [svc]).map((name) => ({ name, port: 80 })) }] }, status: { parents: [{ conditions: [{ type: 'Accepted', status: 'True' }, { type: 'ResolvedRefs', status: 'True' }] }] } }),
 };
-const nodes = [mk.node('a', '192.0.2.1'), mk.node('b', '192.0.2.2'), mk.node('c', '192.0.2.3')];
+const nodes = [...WHOLE, mk.node('a', '192.0.2.1'), mk.node('b', '192.0.2.2'), mk.node('c', '192.0.2.3')];
 
 test('a node: what runs only there stops, with its addresses, and who needs it is named', () => {
   const o = offline(A, node('node-6'));
@@ -148,7 +149,7 @@ test('no answer for what is already down, finished, or not one of these kinds', 
   assert.equal(offline(A, 'app:app-photos/photos'), null);
   assert.equal(offline(A, 'ns:app-chat'), null);
   assert.equal(offline(A, 'nope'), null);
-  const B = analyze([mk.node('a', '192.0.2.1', {}, false), mk.ns('j'), mk.pod('j', 'job', 0, 'a', { ready: false, phase: 'Succeeded' })]);
+  const B = analyze([...WHOLE, mk.node('a', '192.0.2.1', {}, false), mk.ns('j'), mk.pod('j', 'job', 0, 'a', { ready: false, phase: 'Succeeded' })]);
   assert.equal(offline(B, 'node:a'), null);
   assert.equal(offline(B, 'pod:j/job-0'), null);
 });
@@ -156,6 +157,6 @@ test('no answer for what is already down, finished, or not one of these kinds', 
 test('every id it names is something Atlas can select', () => {
   for (const r of Object.values(A.R).filter((x) => ['Node', 'App', 'Service', 'Pod'].includes(x.kind))) {
     const o = offline(A, r.id);
-    if (o) for (const x of [...o.stops, ...o.needs, ...o.stays]) if (x.id) assert.ok(A.R[x.id], `${r.id}: ${x.id}`);
+    if (o) for (const x of [...o.stops, ...o.needs, ...o.stays]) if (x.id) assert.ok(A.R[x.id] || A.nsMap[x.id.replace(/^flux:/, '')]?.fluxN, `${r.id}: ${x.id}`);      // or a namespace's Flux token, drawn where it has Flux objects
   }
 });
