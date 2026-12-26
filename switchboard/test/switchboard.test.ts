@@ -242,7 +242,7 @@ test("the model's errors arrive with their status and words", async () => {
   for (const send of [background, chat]) {
     const res = await send({ say: "bad", stream: true, fail: 400 });
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual({ error: { message: "the request exceeds the available context size", code: 400 } });
+    expect(await res.json()).toEqual({ error: { code: 400, message: "the request exceeds the available context size", type: "invalid_request_error" } });
   }
   expect((await state()).use).toMatchObject({ chat: { answered: 0 }, background: { answered: 0 } });
 });
@@ -251,7 +251,7 @@ test("an error that comes after the first comment arrives as an event", async ()
   const busy = chat({ say: "long", tokens: 40 });
   await logged("start long");
   const text = await (await background({ say: "bad", stream: true, fail: 400 })).text();
-  expect(text).toEndWith('event: error\ndata: {"error":{"message":"the request exceeds the available context size","code":400},"type":"error"}\n\n');
+  expect(text).toEndWith('event: error\ndata: {"error":{"code":400,"message":"the request exceeds the available context size","type":"invalid_request_error"},"type":"error"}\n\n');
   await busy;
 });
 

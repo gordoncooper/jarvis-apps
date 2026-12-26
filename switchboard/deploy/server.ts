@@ -188,7 +188,7 @@ function lateError(body: Uint8Array): string {
   try {
     error = JSON.parse(text).error;
   } catch {}
-  return `event: error\ndata: ${JSON.stringify({ error: error ?? { message: text }, type: "error" })}\n\n`;
+  return `event: error\ndata: ${JSON.stringify({ error: error ?? { message: text, type: "api_error" }, type: "error" })}\n\n`;
 }
 
 // Asks until an answer comes back whole: once, and once more each time the job gave way.

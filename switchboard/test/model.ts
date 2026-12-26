@@ -63,7 +63,7 @@ export class Model {
     }.bind(this);
     if (call.fail) {
       free("end");
-      return Response.json({ error: { message: "the request exceeds the available context size", code: call.fail } }, { status: call.fail });
+      return Response.json({ error: { code: call.fail, message: "the request exceeds the available context size", type: "invalid_request_error" } }, { status: call.fail });
     }
     if (call.stream) return new Response(tokens() as any, { headers: { "content-type": "text/event-stream" } });
     let words = "";
