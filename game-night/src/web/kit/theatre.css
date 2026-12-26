@@ -1,0 +1,24 @@
+/* What every page shares. Drawing is done by the scripts; CSS only sets type and moves sheets. */
+@font-face { font-family: Besley; src: url(../fonts/besley.woff2) format('woff2'); font-weight: 400 900; font-display: block; }
+@font-face { font-family: Caslon; src: url(../fonts/caslon-condensed.woff2) format('woff2'); font-weight: 400 700; font-display: block; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #07060c; color: #fbeccb; overflow: hidden; }
+.house { position: relative; overflow: hidden; }
+.sheet, .flame, .print { position: absolute; }
+.print { font-family: Caslon, Georgia, serif; font-weight: 600; }
+.show { font-family: Besley, Georgia, serif; font-weight: 900; }
+
+.flame { width: 0; height: 0; }
+.flame .tongue { transform-origin: 50% 92%; animation: tongue 2.7s ease-in-out var(--d) infinite; }
+.flame .halo { position: absolute; left: -190px; top: -210px; width: 380px; height: 380px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,214,130,.62) 0, rgba(255,170,80,.26) 14%, rgba(255,130,50,.10) 34%, rgba(255,120,40,0) 68%); animation: halo 3.1s ease-in-out var(--d) infinite; }
+.wisp { transform-origin: 50% 100%; animation: wisp 6s linear var(--d) infinite; }
+@keyframes tongue { 0%,100% { transform: scale(1,1) skewX(0deg); } 22% { transform: scale(.95,1.07) skewX(2.5deg); } 41% { transform: scale(1.04,.95) skewX(-1.5deg); } 63% { transform: scale(.97,1.04) skewX(-3deg); } 82% { transform: scale(1.02,.98) skewX(1.5deg); } }
+@keyframes halo { 0%,100% { opacity: 1; } 30% { opacity: .84; } 46% { opacity: .97; } 71% { opacity: .8; } 85% { opacity: .95; } }
+@keyframes wisp { 0% { transform: translateY(10px) scale(.7,.7); opacity: 0; } 25% { opacity: .9; } 100% { transform: translateY(-34px) scale(1.25,1.15); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } .wisp { opacity: .7; } }
+
+/* names on the boxes */
+.name { width: 350px; text-align: center; color: #fbe6bd; white-space: nowrap; text-shadow: 0 -1px 1px rgba(0,0,0,.75); }
+.name b { font: 900 40px/1 Besley, serif; } .name span { font-size: 34px; color: #e9c78c; margin-left: 10px; }
+.name.on b { color: #fff3cf; }

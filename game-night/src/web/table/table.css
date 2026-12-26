@@ -1,0 +1,143 @@
+/* table.css: where things hang in the theatre, and how they move. Only transform and opacity. */
+.table { background: #07060c; height: 100vh; }
+.table.heard { cursor: none; }
+#early { position: fixed; left: 0; right: 0; top: 44%; text-align: center; font: 900 7vmin/1.2 Besley, Georgia, serif; color: #6b5236; transition: opacity .8s; white-space: pre-line; }
+#early.off { opacity: 0; }
+/* somebody has typed the TV's address into the thing in their hand */
+#small { display: none; }
+@media (max-width: 700px), (max-height: 460px) { #small { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; padding: 18px 12px; text-align: center; font: 700 20px/1.2 Caslon, Georgia, serif; color: #2b0f13; background: #f0dcae; } }
+#house { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; opacity: 0; transition: opacity 1.2s; }
+#house.up { opacity: 1; }
+.layer { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; }
+.layer .sheet { position: absolute; }
+
+/* the scene: each flat drifts a little by its depth, puppets sway on their sticks */
+.scene, .part, .seat, .cloth, .shadows, .candle, .stand, .actor, .goat, .lime { position: absolute; left: 0; top: 0; }
+.set, .bills, .drop, .apron, .iron, .cast, .dusk { width: 1540px; overflow: hidden; height: 790px; }
+.set { background: #1a1024; }
+.scene > .sheet { animation: drift 26s ease-in-out infinite; }
+@keyframes drift { 0%,100% { transform: translateX(calc(var(--dx,0) * -1px)); } 50% { transform: translateX(calc(var(--dx,0) * 1px)); } }
+.layer .puppet { animation: sway 5.2s ease-in-out var(--d,0s) infinite; transform-origin: var(--ox,50%) var(--oy,90%); }
+@keyframes sway { 0%,100% { transform: rotate(-.7deg); } 50% { transform: rotate(.9deg); } }
+.layer .chew { animation: chew 1.5s ease-in-out infinite; transform-origin: var(--ox,46%) var(--oy,55%); }
+@keyframes chew { 0%,100% { transform: rotate(-1.4deg); } 50% { transform: rotate(2.2deg) translateY(1px); } }
+.layer .dragon { animation: hang 19s ease-in-out infinite; transform-origin: 48% 0; }
+@keyframes hang { 0%,100% { transform: translateX(-16px) rotate(-5deg); } 50% { transform: translateX(16px) rotate(5deg); } }
+.dusk { background: #0b0616; opacity: 0; transition: opacity .7s; } .dusk.dim { opacity: .26; } .dusk.black { opacity: 1; transition-duration: .38s; }
+.cast { transition: opacity .38s; } .cast.gone { opacity: 0; }
+.actor { transition: transform .62s cubic-bezier(.2,.9,.3,1.12); } .actor.off { transform: translateY(440px); transition: transform .5s cubic-bezier(.6,0,.9,.6); }
+.stand { transition: transform .7s ease-in-out; }
+.lime { opacity: 0; transition: opacity .8s; } .cast.lit .lime { opacity: 1; }
+
+/* the act drop, the safety curtain, the sign on its strings */
+.drop { transition: transform .85s cubic-bezier(.35,.05,.35,1.06); } .drop.up { transform: translateY(-700px); }
+.cloth { width: 1540px; height: 668px; overflow: hidden; }
+.cloth .lamp { position: absolute; left: 90px; top: 70px; width: 1360px; height: 660px; background: radial-gradient(ellipse 620px 420px at 50% 74%, rgba(255,226,150,.60) 0, rgba(255,180,90,.24) 45%, rgba(255,170,80,0) 100%); animation: lamp 3.7s ease-in-out infinite; }
+@keyframes lamp { 0%,100% { opacity: 1; } 21% { opacity: .82; } 38% { opacity: .96; } 64% { opacity: .74; } 83% { opacity: .93; } }
+.title { position: absolute; left: 230px; top: 150px; width: 1080px; height: 470px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #48101a; opacity: 0; transition: opacity .3s; }
+.titled .title { opacity: 1; transition: opacity .6s .5s; }
+.title .over, .title .under { position: static; font-weight: 700; } .title .over { font-size: 46px; } .title .headline { width: 1080px; line-height: 1.04; letter-spacing: -.02em; margin: 14px 0 20px; color: #7a1a18; word-wrap: break-word; flex: none; } .title > div { flex: none; } .title .under { line-height: 1.18; max-width: 1000px; }
+.iron { transform: translateY(-790px); transition: transform 1.3s cubic-bezier(.5,.02,.6,1); } .iron.down { transform: none; }
+.ironword { position: absolute; left: 330px; width: 880px; top: 284px; text-align: center; white-space: nowrap; font-size: 72px; letter-spacing: .01em; color: #a5281f; } .ironsay { left: 330px; width: 880px; top: 398px; text-align: center; font-size: 48px; color: #48202a; }
+.ironway { position: absolute; left: 480px; top: 488px; z-index: 1; color: #f0dcae; } .ironway .qr { left: 0; top: 0; width: 184px; height: 184px; } .ironway .print, .ironway .show { position: absolute; left: 224px; top: 0; white-space: nowrap; font-size: 38px; line-height: 44px; } .ironway .show { top: 40px; line-height: 104px; color: #ffd98a; } .ironway .show + .print { top: 142px; }
+.sign .board { position: absolute; left: 390px; top: 84px; width: 760px; height: 170px; transform: translateY(-280px); transition: transform .9s cubic-bezier(.4,0,.5,1); } .sign .board.down { transform: none; transition: transform 1s cubic-bezier(.2,1.2,.4,1) .4s; }
+.sign { width: 1540px; height: 420px; overflow: hidden; } .sign .board .print { left: 40px; width: 680px; top: 92px; height: 60px; line-height: 60px; text-align: center; color: #48101a; white-space: nowrap; }
+
+/* bills */
+.bill { position: absolute; transition: opacity .5s; } .bill.off { opacity: 0; } .bill .says { left: 28px; top: 34px; line-height: 1.14; text-align: center; color: #35101a; word-wrap: break-word; } .bill .by { left: 28px; right: 28px; bottom: 22px; text-align: center; color: #a5281f; white-space: nowrap; font-weight: 700; }
+
+/* candles, and the dark they leave */
+.candle .wax, .candle .flame { transition: opacity .25s; } .candle .wisp { opacity: 0; animation: none; } .candle.out .wax, .candle.out .flame { opacity: 0; }
+.dark { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden; transition: opacity 1.1s, visibility 0s 1.1s; } .dark.on { opacity: 1; visibility: visible; transition: opacity 1.1s; }
+.gloom { width: 1540px; overflow: hidden; }
+
+/* the company */
+.glow, .rail { opacity: 0; transition: opacity .5s; } .on > .glow, .on > .rail { opacity: 1; }
+.face { transition: transform .8s cubic-bezier(.5,0,.6,1.2), opacity .8s; } .face canvas { transition: opacity .5s; } .face .lit, .face .ghost { opacity: 0; } .on > .face .lit { opacity: 1; }
+.token { position: absolute; width: 50px; height: 48px; margin: -24px 0 0 -25px; } .token canvas { position: absolute; left: 0; top: 0; }
+.shut { opacity: 0; transition: opacity .8s; } .off > .shut { opacity: 1; } .token { transition: opacity .6s; } .off > .token { opacity: 0; } .soon { width: 320px; text-align: center; font-size: 32px; color: #f3dcae; text-shadow: 0 1px 3px #2a0c14; }
+.out > .face { transform: translate(-6px,46px) rotate(-7deg); opacity: .62; } .zzz { position: absolute; white-space: nowrap; font-size: 34px; color: #f3dcae; opacity: 0; letter-spacing: .1em; } .out > .zzz { opacity: .95; animation: snore 3.4s ease-in-out infinite; } @keyframes snore { 0%,100% { transform: translateY(6px) scale(.9); } 50% { transform: translateY(-4px) scale(1.06); } }
+.gone > .face .dim, .gone > .face .lit { opacity: 0; } .gone > .face .ghost { opacity: .74; } .gone > .face { animation: haunt 6s ease-in-out infinite; } @keyframes haunt { 0%,100% { transform: translate(-5px,4px); } 50% { transform: translate(9px,-8px); } }
+.gone > .token { opacity: 0; } .gone > .plate { opacity: .62; }
+.plate { width: 332px; display: flex; align-items: center; justify-content: center; white-space: nowrap; color: #fbe6bd; text-shadow: 0 -1px 1px rgba(0,0,0,.75); transition: opacity .6s; } .plate b { font: 900 40px/1.1 Besley, serif; max-width: 324px; } .plate span { line-height: 1.1; color: #e9c78c; margin-left: 10px; } .off > .plate { opacity: .6; }
+.think, .note { position: absolute; } .think canvas { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity .3s; } .asked > .think canvas:first-child { opacity: 1; } .done > .think canvas:last-child { opacity: 1; } .asked > .think { animation: ponder 2.6s ease-in-out infinite; } @keyframes ponder { 0%,100% { transform: translateY(2px); } 50% { transform: translateY(-5px); } }
+.note { opacity: 0; transition: opacity .4s; } .knows > .note { opacity: 1; }
+.tag { position: absolute; width: 352px; height: 66px; } .tag .print { left: 42px; width: 296px; top: 3px; height: 60px; line-height: .95; display: flex; align-items: center; color: #35101a; } .tag p { width: 296px; }
+.boxes { overflow: hidden; }
+
+/* what's thrown, and what flutters */
+.thrown { position: absolute; width: 130px; height: 130px; } .thrown canvas { position: absolute; left: 0; top: 0; }
+.air { overflow: hidden; } .moth { position: absolute; left: 0; top: 0; } .moth div { width: 9px; height: 6px; border-radius: 50%; background: #e9d9b8; animation: flap .16s linear infinite alternate; } @keyframes flap { from { transform: scaleX(1); } to { transform: scaleX(.3); } }
+.mouse { position: absolute; left: 0; top: 716px; }
+
+/* the words */
+.words .on, .words > * { position: absolute; }
+.tale { left: 70px; top: 820px; width: 1400px; height: 236px; display: flex; align-items: center; justify-content: center; text-align: center; color: #fdeac4; line-height: 1.16; text-shadow: 0 -1px 1px rgba(0,0,0,.7); font-family: Caslon, Georgia, serif; font-weight: 600; } .tale p { max-width: 1400px; word-wrap: break-word; } .tale span { transition: opacity .28s; } .tale span.wait { opacity: 0; }
+.plaque { left: 1010px; top: 786px; width: 470px; height: 54px; transition: opacity .5s; } .plaque.none { opacity: 0; } .plaque .print { left: 30px; width: 410px; top: 5px; height: 42px; line-height: 42px; text-align: center; white-space: nowrap; font-weight: 700; color: #35101a; }
+.card { left: 40px; top: 812px; width: 1460px; height: 252px; opacity: 0; transform: translateY(46px); transition: opacity .14s, transform .3s; color: #35101a; } .card.up { opacity: 1; transform: none; transition: opacity .28s, transform .42s cubic-bezier(.2,.9,.3,1.1); }
+.card .who { position: absolute; left: 48px; top: 34px; font: 900 44px/1.05 Besley, serif; color: #a5281f; white-space: nowrap; letter-spacing: -.01em; } .card .who span { font: 600 .9em/1 Caslon, serif; color: #5a2a28; margin-left: 14px; letter-spacing: 0; }
+.card .ask { position: absolute; left: 48px; top: 92px; width: 1364px; height: 134px; display: flex; align-items: center; font: 900 54px/1.12 Besley, serif; letter-spacing: -.018em; } .card .ask p { width: 100%; word-wrap: break-word; }
+.card .foot { position: absolute; right: 48px; top: 40px; width: 460px; text-align: right; font: 600 38px/1.1 Caslon, serif; color: #5a2a28; white-space: nowrap; }
+.card .more { font: 600 .74em/1.2 Caslon, serif; letter-spacing: 0; margin-top: 8px; color: #5a2a28; }
+.card.own .ask { font-family: Caslon, serif; font-weight: 700; letter-spacing: 0; }
+.hand { position: absolute; right: 44px; top: 30px; width: 640px; height: 200px; } .hand .die2 { position: absolute; } .card.dicey .ask { width: 740px; top: 84px; height: 150px; }
+.with { position: absolute; right: 48px; width: 594px; bottom: 26px; font: 600 38px/1.1 Caslon, serif; color: #7a1f1a; white-space: nowrap; text-align: right; }
+
+/* notes on top of everything */
+.sound { position: absolute; left: 0; top: 0; padding: 10px 26px 12px; font-size: 34px; color: #35101a; background: #f3dfb4; transform: translate(40px,-80px); transition: transform .6s; box-shadow: 0 6px 18px rgba(0,0,0,.6); } .sound.up { transform: translate(40px,0); }
+.lost { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: rgba(6,3,12,.62); opacity: 0; transition: opacity .8s; } .lost.up { opacity: 1; } .lost p { left: 470px; top: 470px; width: 980px; padding: 34px 40px 38px; text-align: center; font-size: 50px; line-height: 1.2; color: #35101a; background: #f3dfb4; box-shadow: 0 12px 40px rgba(0,0,0,.7); transform: rotate(-.6deg); }
+
+/* one person in the light, and everything else dark */
+.night { background: #050309; opacity: 0; transition: opacity 1s; } .night.up { opacity: 1; }
+.night .pool { position: absolute; left: 410px; top: -80px; width: 1100px; height: 880px; background: radial-gradient(ellipse closest-side, rgba(255,226,170,.34) 0, rgba(255,200,140,.13) 52%, rgba(255,190,120,0) 100%); }
+.night .soul { position: absolute; left: 0; top: 0; } .night .tell { left: 160px; width: 1600px; top: 770px; height: 240px; display: flex; align-items: center; justify-content: center; text-align: center; color: #fdeac4; line-height: 1.16; } .night .tell p { width: 100%; word-wrap: break-word; }
+
+/* the dice: the house leans in over the boards */
+.dice { display: none; transform: translateY(1090px); transition: transform .52s cubic-bezier(.3,.8,.3,1); overflow: hidden; } .dice.on { display: block; } .dice.open { transform: none; }
+.leaning .set, .leaning .cast, .leaning .drop, .leaning .front, .leaning .boxes, .leaning .lamps, .leaning .gloom, .leaning .sign, .leaning .bills, .leaning .apron { display: none; }
+.leaning .words { transform: translateY(2400px); }   /* out of sight, but still there to be measured */
+.jolt, .eye, .mats, .nanny, .goatcard { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+.far { position: absolute; left: 0; top: 0; width: 1920px; height: 302px; } .far canvas { width: 1920px; height: 302px; }
+.eye { perspective: 2600px; perspective-origin: 960px 500px; } .world { position: absolute; left: 960px; top: 500px; width: 0; height: 0; transform-style: preserve-3d; transform: rotateX(-54deg); }
+.die { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-style: preserve-3d; } .side { position: absolute; left: 0; top: 0; width: 256px; height: 256px; margin: -128px 0 0 -128px; backface-visibility: hidden; -webkit-backface-visibility: hidden; } .side canvas { position: absolute; left: 0; top: 0; width: 256px; height: 256px; }
+.lying { position: absolute; left: -210px; top: -430px; width: 460px; height: 600px; transform-origin: 210px 430px; }
+.aura { position: absolute; width: 700px; height: 560px; margin: -280px 0 0 -350px; background: radial-gradient(ellipse closest-side, rgba(255,214,120,.62) 0, rgba(255,160,70,.24) 40%, rgba(255,140,50,0) 100%); } .aura.goat { background: radial-gradient(ellipse closest-side, rgba(200,236,130,.46) 0, rgba(150,200,90,.17) 42%, rgba(150,200,90,0) 100%); }
+.nanny { transform: translateX(560px); transition: transform .6s cubic-bezier(.3,.7,.3,1.05); } .nanny.in { transform: none; }
+.verdict { position: absolute; left: 84px; top: 860px; height: 190px; display: flex; flex-direction: column; justify-content: center; opacity: 0; transform: translateY(14px); transition: opacity .16s, transform .22s; white-space: nowrap; } .verdict.up { opacity: 1; transform: none; } .big { line-height: 1.04; letter-spacing: -.02em; color: #ffe9b8; text-shadow: 0 -2px 1px rgba(0,0,0,.6); } .note2 { position: static; line-height: 1.1; color: #f0c878; margin-top: 10px; } .verdict .note2:empty { display: none; }
+.deed { left: 80px; top: 860px; width: 1760px; height: 190px; display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.15; color: #f3dfb4; opacity: 0; transition: opacity .25s; } .deed.up { opacity: 1; }
+.goatcard { opacity: 0; transform: translateY(40px); transition: opacity .3s, transform .34s cubic-bezier(.2,.9,.3,1.1); color: #35101a; } .goatcard.up { opacity: 1; transform: none; } .goatcard .show { position: absolute; left: 1256px; top: 886px; width: 590px; white-space: nowrap; line-height: 1.2; color: #a5281f; letter-spacing: -.02em; } .goatcard .print { left: 1322px; top: 956px; width: 524px; white-space: nowrap; line-height: 1.2; }
+.mat { position: absolute; color: #fdeac4; } .mpaper canvas { position: absolute; left: -20px; top: -20px; } .mpaper { transition: opacity .4s; } .mat.no .mpaper { opacity: .55; } .mat > .show, .mat > .print { position: absolute; left: 28px; text-align: center; } .mat > .show { top: 22px; line-height: 1.1; white-space: nowrap; } .mat > .print { top: 72px; line-height: 1.08; color: #f0d6a0; }
+.small { position: absolute; } .small .m { position: absolute; left: 0; top: 0; } .mat > .yes { z-index: 2; text-shadow: 0 2px 5px rgba(20,6,16,.8); left: auto; right: 24px; top: auto; bottom: 18px; font-size: 44px; opacity: 0; transform: scale(1.5); transition: opacity .2s, transform .25s; color: #ffe08a; } .mat > .yes.up { opacity: 1; transform: none; } .mat.no > .yes { color: #f0a890; }
+.many .eye, .many .nanny, .many .candle, .many .dark { display: none; }
+
+
+/* the shadow show */
+.turnabout, .feet { position: absolute; left: 0; top: 0; width: 1540px; height: 760px; } .turnabout { transform: translateX(-3000px); }
+.shadows .sheet { animation: bob .62s ease-in-out infinite alternate; transform-origin: var(--ox,50%) 100%; } @keyframes bob { from { transform: translateY(3px) rotate(-1.1deg); } to { transform: translateY(-7px) rotate(1.1deg); } }
+.shadows .trot { animation-duration: .34s; } .shadows .boat { animation: boat 3.1s ease-in-out infinite alternate; } @keyframes boat { from { transform: translateY(16px) rotate(-7deg); } to { transform: translateY(-14px) rotate(6deg); } } .shadows .swell { animation: swell 2.3s ease-in-out infinite alternate; } @keyframes swell { from { transform: translateY(12px); } to { transform: translateY(-8px); } }
+.shadows .wave { animation: wave 1.1s ease-in-out infinite alternate; transform-origin: 50% 60%; } @keyframes wave { from { transform: translateY(40px) rotate(-14deg); } to { transform: translateY(-4px) rotate(16deg); } } .shadows .shiver { animation: shiver .09s linear infinite alternate; } @keyframes shiver { from { transform: skewX(-5deg); } to { transform: skewX(6deg) translateX(3px); } }
+.shadows .loom { animation: loom 9s ease-in-out both; } @keyframes loom { 0%,4% { transform: translateY(520px) scale(.5); opacity: 0; } 18% { transform: translateY(170px) scale(.8); opacity: .8; } 42%,74% { transform: none; opacity: 1; } 100% { transform: translateY(560px) scale(.6); opacity: 0; } } .shadows .pop { animation: pop 8.8s ease-in-out both; } @keyframes pop { 0%,35% { transform: translateY(330px); opacity: 0; } 37% { transform: translateY(260px); opacity: 1; } 41% { transform: translateY(-14px); } 45%,100% { transform: none; } }
+
+/* before the show */
+.foyer { position: absolute; left: 214px; top: 166px; width: 1120px; height: 480px; opacity: 0; transition: opacity .5s; } .welcome .foyer { opacity: 1; }
+.qr { position: absolute; left: 34px; top: 34px; width: 360px; height: 360px; } .foyer .print, .foyer .show { position: absolute; text-align: center; white-space: nowrap; color: #48101a; } .foyer .point { left: 20px; width: 388px; top: 404px; font-size: 36px; } .foyer .join, .foyer .how, .foyer .code { left: 494px; width: 594px; } .foyer .join { top: 34px; font-size: 42px; } .foyer .code { top: 78px; line-height: 170px; color: #a5281f; } .foyer .how { top: 240px; color: #5a2a28; }
+.crest { position: absolute; left: 660px; top: 85px; width: 220px; height: 28px; line-height: 28px; text-align: center; color: #4a1518; white-space: nowrap; }
+/* the curtain call */
+.high .title .over { font-size: 40px; } .high .title .headline { margin: 6px 0 0; }
+.high .title { top: 172px; height: 250px; justify-content: flex-start; } .stand .actor { transition: transform .62s cubic-bezier(.2,.9,.3,1.12), opacity .5s; } .stand.fore .actor { transform: scale(1.12); } .stand.back .actor { opacity: .66; } .stand .actor.off, .stand.fore .actor.off { transform: translateY(440px); }
+.bowing .cast, .bowing .scene { visibility: hidden; }
+
+/* What can't be seen isn't there: a hidden sheet still costs a weak TV as much as one on show. The
+   delay lets it finish leaving first. */
+.night, .lost, .sound, .title, .foyer, .card, .verdict, .goatcard, .deed, .glow, .rail, .shut, .nanny, .bill.off { visibility: hidden; }
+.night { transition: opacity 1s, visibility 0s 1s; } .lost { transition: opacity .8s, visibility 0s .8s; } .sound { transition: transform .6s, visibility 0s .6s; } .title { transition: opacity .3s, visibility 0s .3s; } .foyer { transition: opacity .5s, visibility 0s .5s; } .card { transition: opacity .14s, transform .3s, visibility 0s .3s; } .glow, .rail { transition: opacity .5s, visibility 0s .5s; } .shut { transition: opacity .8s, visibility 0s .8s; } .nanny { transition: transform .6s, visibility 0s .6s; }
+.night.up, .lost.up, .sound.up, .titled .title, .welcome .foyer, .card.up, .verdict.up, .goatcard.up, .deed.up, .on > .glow, .on > .rail, .off > .shut, .nanny.in { visibility: visible; }
+.drop, .iron, .sign .board { visibility: visible; } .drop.up { visibility: hidden; transition: transform .85s cubic-bezier(.35,.05,.35,1.06), visibility 0s .85s; } .iron { visibility: hidden; transition: transform 1.3s cubic-bezier(.5,.02,.6,1), visibility 0s 1.3s; } .iron.down { visibility: visible; transition: transform 1.3s cubic-bezier(.5,.02,.6,1); } .sign .board { visibility: hidden; transition: transform .9s cubic-bezier(.4,0,.5,1), visibility 0s .9s; } .sign .board.down { visibility: visible; }
+.dusk, .lime { visibility: hidden; transition: opacity .7s, visibility 0s .7s; } .dusk.dim, .dusk.black, .cast.lit .lime { visibility: visible; transition: opacity .6s; } .dusk.black { transition-duration: .38s; }
+/* and small things stay in small layers of their own, not one the size of the screen */
+.tale, .plaque, .card, .crest, .boxes .part, .front > .sheet, .sign .print, .deed, .title, .foyer .print, .foyer .show { will-change: transform; }
+.air { visibility: hidden; } .thrown, .moth, .mouse { visibility: visible; }
+/* once the curtain is all the way down, what's behind it can go */
+.covered .scene, .covered .cast { display: none; }
+
+.leaning .sound.up { visibility: hidden; }
