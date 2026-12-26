@@ -481,6 +481,7 @@
 .atlas-afterdark .trace-chain li{padding-left:15px;border-left:1.5px solid #2f7f92}
 .atlas-afterdark .hop{position:relative;width:100%;padding:5px 0!important}
 .atlas-afterdark .hop::before{content:"";position:absolute;left:-19.5px;top:11px;width:7px;height:7px;border-radius:50%;background:#4fb4c8;box-shadow:0 0 0 3px #111416}
+.atlas-afterdark .with .hop::before{display:none}
 .atlas-afterdark .hop[aria-current=true]::before{background:#fff;box-shadow:0 0 0 3px #111416,0 0 9px 3px var(--teal)}
 .atlas-afterdark .hop b{display:block;font-weight:500;overflow-wrap:anywhere}
 .atlas-afterdark .hop small{color:var(--dim)}
