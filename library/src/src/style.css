@@ -133,7 +133,7 @@ button:disabled:hover { background: var(--press); color: var(--press-ink); }
 .reading p { max-width: 44em; }
 
 .asks { border-top: 1px solid var(--shelf); }
-.ask { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 250px); gap: 8px 28px; padding: 15px 0 16px; border-bottom: 1px solid var(--shelf); }
+.ask { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 272px); gap: 8px 28px; padding: 15px 0 16px; border-bottom: 1px solid var(--shelf); }
 .ask p { font-size: 15px; color: var(--soft); }
 .asks + .aside { margin-top: 14px; }
 .ask .answer { display: flex; flex-direction: column; gap: 7px; align-items: stretch; }
@@ -165,11 +165,11 @@ button:disabled:hover { background: var(--press); color: var(--press-ink); }
 .naming + .wrong { margin: -10px 0 18px; }
 
 /* The entry, typed on a catalogue card. */
-.adding { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 28px clamp(28px, 4vw, 60px); align-items: start; }
+.adding { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 452px); gap: 28px clamp(28px, 4vw, 52px); align-items: start; }
 .slip-side { position: sticky; top: 20px; display: flex; flex-direction: column; gap: 16px; }
 .slip { --line: 25px; position: relative; background: var(--paper); color: var(--paper-ink); border-radius: 4px; box-shadow: 0 1px 0 rgb(8 22 30 / .25), 0 8px 22px -10px rgb(8 22 30 / .5); padding: 16px 0 46px; background-image: radial-gradient(circle at 50% calc(100% - 21px), var(--wall) 9px, transparent 9.500px); }
 .slip-head { font: 700 14.500px/20px Typed, monospace; padding: 0 20px 11px; border-bottom: 3px double var(--red); overflow-wrap: anywhere; }
-.slip pre { margin: 0; padding: 0 20px; font-size: 15.500px; line-height: var(--line); overflow-x: auto; background: repeating-linear-gradient(transparent 0 calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px) var(--line)) local; }
+.slip pre { margin: 0; padding: 0 20px; font-size: 15.500px; line-height: var(--line); max-height: calc(var(--line) * 23.5); overflow: auto; background: repeating-linear-gradient(transparent 0 calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px) var(--line)) local; }
 .slip .dim { color: var(--paper-soft); }
 .stamp { position: absolute; right: 14px; bottom: 12px; padding: 5px 9px 3px; border: 2px solid var(--red); color: var(--red); font: 700 14px/1.1 Typed, monospace; text-transform: uppercase; transform: rotate(-5deg) scale(1.500); opacity: 0; pointer-events: none; }
 .stamped { opacity: .92; transform: rotate(-5deg); transition: transform .16s cubic-bezier(.3, 0, .8, .4), opacity .1s; }

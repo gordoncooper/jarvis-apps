@@ -233,5 +233,5 @@ test('the steps mint a backup credential only for an app that keeps backed-up fi
   const runs = (volumes, readme) => steps(made('a', { volumes }, readme), { env: 'home' }).map((step) => step.run ?? step.says.split(' ')[0]);
   assert.deepEqual(runs([{ name: 'd', backup: false }]), ['Paste', 'jarvis render --env home\njarvis validate --env home', 'Commit', 'jarvis up --env home']);
   assert.deepEqual(runs([{ name: 'd', backup: true }]), ['Paste', 'jarvis secrets --env home', 'jarvis render --env home\njarvis validate --env home', 'Commit', 'jarvis up --env home']);
-  assert.equal(runs([], 'Seal a Secret named `x` for its login.')[0], 'Read');
+  assert.deepEqual(['Seal a Secret named `x` for its login.', 'Everyone in it has a secret. It sees all but your Secrets.'].map((readme) => runs([], readme)[0]), ['Read', 'Paste']);
 });

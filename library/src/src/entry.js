@@ -389,8 +389,8 @@ export function arrive({ env }, secrets) {
 /** What to do with a new entry. */
 export function steps(app, env) {
   return [
-    // An app file has no word for a Secret the app needs, so its README is all there is to go by.
-    ...(/\bSecrets?\b|\bseal(ed)?\b/i.test(app.readme) ? [{ says: 'Read its maker\'s notes, below: they speak of a password or token, which you may have to give it' }] : []),
+    // An app file has no word for a Secret the app needs, so its README is all there is to go by. One that keeps "secrets" tells a story.
+    ...(/\bSecret\b/.test(app.readme) ? [{ says: 'Read its maker\'s notes, below: they speak of a password or token, which you may have to give it' }] : []),
     { says: 'Paste it as the last lines under', file: true },
     ...arrive(env, asksOf(app.spec).volumes.some((volume) => volume.backup)),
   ];
