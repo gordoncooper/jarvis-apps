@@ -2,7 +2,7 @@
 
 Point a phone at the machines on your shelf, and each one's pods, load and traffic stand on the real box as a lava lamp. Open the page, allow the camera, lift the phone.
 
-![Five machines on a shelf, each with a lava lamp standing on it. The last one's lamp is off.](shots/shelf.jpg)
+![Five machines on a shelf, each with a lava lamp standing on it. The last one's lamp is off.](picture.webp)
 
 ## What a lamp shows
 
@@ -18,8 +18,6 @@ Point a phone at the machines on your shelf, and each one's pods, load and traff
 | A lamp burning low | `cluster-read` itself has had no news for over a minute, so what the lamp shows is old. The foot says how old |
 
 Everything comes from `cluster-read`. A number that wasn't read shows as a dash. A machine's traffic is divided by its kubelet's own clock; a pod's is evened out over a minute, because its counters come without a time.
-
-![On a phone: the shelf, a pod's card, and the list with a machine that stopped answering](shots/phone.jpg)
 
 ## Set it up
 
@@ -51,8 +49,6 @@ Without a camera the same lamps come as a list. `/?source=sample` runs it all on
 4. Machines' codes can look nearly the same. So in every picture each place is asked whose code hangs there.
 5. A code that drops out keeps its place beside the ones still seen for 0.7 s, then fades. When all of them drop out at once, a hand is before the lens or the view swept on, and a row of like boxes looks the same one box further. So all around the lamps it looks for any code of ours, and the first one found says how far the view went. A lamp whose code stays hidden comes back only once two others are found standing to each other as before. Until then it stays up only where the hand can't have reached the next machine since the last picture, which `track/drift.js` helps to judge. The phone's motion sensors aren't used: an iPhone asks a second question for them.
 
-![Four pictures of the test film, with the lamps on: 1 m at 30°, 2 m at 45°, from above, and 2 m in the dark](shots/film.jpg)
-
 A lamp looks the same from every side. So how far a code is turned, which a flat square tells least about, only turns the wax inside.
 
 ## Limits
@@ -77,6 +73,6 @@ node goggles/test/reach.mjs                  # how often a code is read, by dist
 ci/pack goggles                              # then commit deploy/
 ```
 
-`test/sweep.mjs` sweeps along a row of like boxes and sways before it, at 7 to 30 pictures a second, and fails if a lamp stands on the wrong one. With Playwright installed, `test/browser.mjs` walks through the page. `test/film.mjs` renders a film of a shelf from known places, and `test/proof.mjs` gives it to headless Chrome as its camera and measures how far each lamp is from where it should be, by the page's own account and by the pixels it drew. It fails past the limits at its end.
+`test/sweep.mjs` sweeps along a row of like boxes and sways before it, at 7 to 30 pictures a second, and fails if a lamp stands on the wrong one. With Playwright installed, `test/cuts.mjs` plays the same as a film to the real page, and `test/browser.mjs` walks through the page. `test/film.mjs` renders a film of a shelf from known places, and `test/proof.mjs` gives it to headless Chrome as its camera and measures how far each lamp is from where it should be, by the page's own account and by the pixels it drew. It fails past the limits at its end.
 
-`src/vendor/` holds zxing-wasm 3.1.9's reader (MIT, with [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp), Apache-2.0, inside) and qrcode-generator 2.0.4 (MIT), unchanged. The fonts are Righteous and Figtree, under the OFL beside them.
+`src/vendor/` holds zxing-wasm 3.1.9's reader (MIT, with [ZXing-C++](https://github.com/zxing-cpp/zxing-cpp), Apache-2.0, inside) and qrcode-generator 2.0.4 (MIT), unchanged. The fonts are Righteous and Figtree, under the OFL beside them. `tools/vendor.mjs` fetches all of these from npm and checks each one, and `tools/picture.mjs` takes the picture above.

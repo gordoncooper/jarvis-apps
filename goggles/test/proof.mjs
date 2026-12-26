@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { BASE } from '../src/gfx/shape.js';
 import { serve } from './serve.mjs';
-import { COUNT, H, HOST, PLAN, STAMP, truth, W } from './film.mjs';
+import { COUNT, H, HOST, numbered, PLAN, STAMP, truth, W } from './film.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [film, shots] = process.argv.slice(2), site = await serve(Number(HOST.split(':')[1]));
@@ -15,24 +15,18 @@ const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream',
 const page = await (await browser.newContext({ viewport: { width: 390, height: 693 }, deviceScaleFactor: 1 })).newPage(), wrong = [];
 page.on('pageerror', (e) => wrong.push(e.message));
 page.on('console', (m) => m.type() === 'error' && wrong.push(m.text()));
-await page.addInitScript(({ stamp, want }) => {
+await page.addInitScript(numbered, STAMP);
+await page.addInitScript(({ want }) => {
   window.pictures = {};
   const seen = (window.seen = new Map()), slow = +new URLSearchParams(location.search).get('every') || 1;
-  let fb = null, card = 0;
+  let first = true, card = 0;
   window.gogglesProbe = ({ gl, eye, watcher, shown, fit, view, paint, track, took }) => {
-    if (!fb) {
-      fb = gl.createFramebuffer();
+    if (first) {
+      first = false;
       // the graphics card's share of the time, which here is this machine's processor: taking the picture in and reading from it
       for (const k of ['take', 'look', 'start', 'done']) { const f = eye[k]; eye[k] = (...a) => { const t = performance.now(); try { return f.apply(eye, a); } finally { card += performance.now() - t; } }; }
     }
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, eye.pic, 0);
-    const row = new Uint8Array(stamp * 16 * 4);
-    gl.readPixels(0, stamp >> 1, stamp * 16, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
-    let i = 0;
-    for (let b = 0; b < 16; b++) if (row[(b * stamp + (stamp >> 1)) * 4] > 127) i |= 1 << b;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const out = { i, track, took, card, read: watcher.readMs, codes: shown.map((s) => ({ name: s.node.name, x: s.c.x, y: s.c.y, size: s.c.size, up: s.c.up, state: s.c.state, alpha: s.c.alpha, H: s.c.H, px: s.px / fit.scale })) };
+    const i = numberOf(gl, eye), out = { i, track, took, card, read: watcher.readMs, codes: shown.map((s) => ({ name: s.node.name, x: s.c.x, y: s.c.y, size: s.c.size, up: s.c.up, state: s.c.state, alpha: s.c.alpha, H: s.c.H, px: s.px / fit.scale })) };
     // what was drawn: the picture with the front lamp and without; the foot's lower edge is where they start to differ
     const s = shown[shown.length - 1];
     if (s && s.look.alpha === 1 && i % slow === 0) {
@@ -58,7 +52,7 @@ await page.addInitScript(({ stamp, want }) => {
     if (!seen.has(i)) seen.set(i, []);
     seen.get(i).push(out);
   };
-}, { stamp: STAMP, want: shots ? PLAN.map((s) => s.first + Math.round(s.count * (s.hand ? 0.55 : 0.8))) : [] });
+}, { want: shots ? PLAN.map((s) => s.first + Math.round(s.count * (s.hand ? 0.55 : 0.8))) : [] });
 await page.goto(`http://${HOST}/`);
 const t0 = Date.now();
 for (let last = 0; ;) {

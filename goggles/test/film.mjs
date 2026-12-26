@@ -54,14 +54,34 @@ export function truth(i) {
 function picture(i) {
   const { shot, t } = at(i), poses = [0.17, 0.5, 0.83].map((k) => camera(shot, t + k * OPEN)), im = draw(scene(), poses, { W, H, seed: i + 1, noise: shot.noise || 0.016, light: shot.light || 1 });
   if (shot.hand && t >= shot.hand[0] && t < shot.hand[1]) for (let y = 650; y < 1500; y++) for (let x = 0; x < W; x++) { const e = (y * W + x) * 3, v = 0.9 + 0.1 * Math.sin(x / 90 + y / 140); im.rgb[e] = 188 * v; im.rgb[e + 1] = 132 * v; im.rgb[e + 2] = 108 * v; }
-  for (let b = 0; b < 16; b++) for (let y = 0; y < STAMP; y++) for (let x = 0; x < STAMP; x++) { const e = (y * W + b * STAMP + x) * 3; im.rgb[e] = im.rgb[e + 1] = im.rgb[e + 2] = (i >> b) & 1 ? 255 : 0; }
-  return i420(im);
+  return framed(im, i);
 }
+
+/** Picture i as a film holds it, its number in the corner. */
+export function framed(im, i) {
+  for (let b = 0; b < 16; b++) for (let y = 0; y < STAMP; y++) for (let x = 0; x < STAMP; x++) { const e = (y * im.W + b * STAMP + x) * 3; im.rgb[e] = im.rgb[e + 1] = im.rgb[e + 2] = (i >> b) & 1 ? 255 : 0; }
+  return Buffer.concat([Buffer.from('FRAME\n'), ...i420(im)]);
+}
+export const header = (w, h, fps) => Buffer.from(`YUV4MPEG2 W${w} H${h} F${fps}:1 Ip A1:1 C420mpeg2\n`);
+/** For a page: numberOf(gl, eye) gives the number of the picture it looks at. */
+export const numbered = (stamp) => {
+  let fb = null;
+  window.numberOf = (gl, eye) => {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, (fb ??= gl.createFramebuffer()));
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, eye.pic, 0);
+    const row = new Uint8Array(stamp * 16 * 4);
+    gl.readPixels(0, stamp >> 1, stamp * 16, 1, gl.RGBA, gl.UNSIGNED_BYTE, row);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    let i = 0;
+    for (let b = 0; b < 16; b++) if (row[(b * stamp + (stamp >> 1)) * 4] > 127) i |= 1 << b;
+    return i;
+  };
+};
 
 if (process.argv[1] === import.meta.filename) {
   const [out, from, step] = process.argv.slice(2), frame = (W * H * 3) / 2 + 6;
   // played at a third of its speed: a machine without a GPU can then keep up, and what moves between two pictures is as in life
-  const head = Buffer.from(`YUV4MPEG2 W${W} H${H} F${FPS / 3}:1 Ip A1:1 C420mpeg2\n`);
+  const head = header(W, H, FPS / 3);
   if (from === undefined) {
     fs.writeFileSync(out, head);
     const cores = 2;
@@ -69,7 +89,7 @@ if (process.argv[1] === import.meta.filename) {
     console.log(`${COUNT} pictures`);
   } else {
     const fd = fs.openSync(out, 'r+');
-    for (let i = +from; i < COUNT; i += +step) { const b = Buffer.concat([Buffer.from('FRAME\n'), ...picture(i)]); fs.writeSync(fd, b, 0, b.length, head.length + i * frame); }
+    for (let i = +from; i < COUNT; i += +step) { const b = picture(i); fs.writeSync(fd, b, 0, b.length, head.length + i * frame); }
     fs.closeSync(fd);
   }
 }
