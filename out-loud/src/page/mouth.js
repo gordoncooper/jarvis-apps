@@ -68,6 +68,7 @@ export function createMouth(audio, { onStart, onDone }) {
   // What has come for this turn isn't wanted, though more may yet come for it.
   function forget(id) {
     if (now?.id === id) { silenceRun(); now = null; held = null; }
+    if (aside?.answer.id === id) aside = null;
     answers.delete(id);
   }
 

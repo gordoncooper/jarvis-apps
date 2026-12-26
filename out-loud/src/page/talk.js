@@ -3,17 +3,19 @@ import { invites, LINES } from './lines.js';
 import { createMouth } from './mouth.js';
 import { createTurns } from './turns.js';
 
-const BEFORE = 20, KEPT = 64;                     // frames sent from before a turn was noticed, 640 ms, and kept
+const BEFORE = 20;                                // frames sent from before a turn was noticed: 640 ms
 const SOON = 1500;                                // quiet after which a small sound says "I heard you"
 const ECHO = 650;                                 // an echo is no longer than Jarvis took to go quiet, and a little
-const DOZE = 60_000, LINGER = 8000;               // this long with nothing said to it, or since something wasn't, and only its name wakes it
+// This long with nothing said to it, or since something wasn't, or since several things weren't, and only its name wakes it.
+const DOZE = 60_000, LINGER = 8000, MOMENT = 1500;
 
 export function createTalk({ audio, link, clips, doze = DOZE }) {
   const turns = createTurns(), ring = [], log = [], timings = [];
-  let count = 0, sent = 0, seen = 0, sending = false;     // frames of sound: made, sent, sent when their words were last asked for, and whether they're wanted
+  let count = 0, sent = 0, seen = 0, sending = false;     // frames of sound: made, sent, sent when they last fell silent, and whether they're wanted
   let typed = '', pending = '', missed = false;   // typed words; a question with no line to send it on; one whose words were lost with it
   let leaving = 0, blipped = true;                // the answer after which it sleeps; whether the wait has been filled
   let trying = 0, leaks = 0, echoes = 0;          // while it says hello: is this a device that hears itself?
+  let latest = { id: 0, text: '' };               // the last words that came, shown only once they're a turn
   let joined = { id: 0, text: '' };               // a question that nothing was heard of yet when this turn went on with it
   let voiceAt = 0, activeAt = performance.now(), level = 0, needs = null, online = false, deaf = true;
   const clocks = new Map();                       // by turn: when they fell silent, and what each stage took after that
@@ -40,19 +42,22 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
   const entry = id => { let it = log.find(each => each.id === id); if (!it) log.push(it = { id, asked: '', answer: '' }); return it; };
   const strike = id => { const n = log.findIndex(each => each.id === id); if (n >= 0) log.splice(n, 1); };
   const unhear = id => { if (talk.heard.id === id) talk.heard = { id: 0, text: '' }; };
+  // Sound since they last fell silent, sent for a turn that came to nothing, may be the start of the next.
+  const giveBack = () => { sent = Math.min(sent, seen); };
+  const heardOf = (least = 0.4) => (mouth.said?.parts ?? []).filter(part => part.done > least).map(part => part.text).join(' ');
   const send = () => { for (const frame of ring) if (frame.n > sent) { link.sound(frame.pcm); sent = frame.n; } };
 
   const does = {
-    open({ id, over, asleep, on }) {
+    open({ id, over, cut, asleep, on }) {
       const held = Boolean(turns.state.turn?.held);
       // Over Jarvis: had it asked something by then? Held, whatever they say is meant for it.
-      link.message({ t: 'open', id, over, asleep, held, asked: held || (over && invites((mouth.said?.parts ?? []).filter(part => part.done > 0.4).map(part => part.text).join(' '))) });
-      sent = on ? Math.min(sent, seen) : Math.max(sent, count - (held ? 3 : BEFORE));      // what was said before the button isn't
+      link.message({ t: 'open', id, over, cut, asleep, held, on, asked: held || (over && invites(heardOf())) });
+      if (held) sent = Math.max(sent, count - 3);  // what was said before the button isn't
       sending = true; send(); clocks.set(id, { id });
       if (!over && !asleep) talk.heard = { id: 0, text: '' };
     },
     pause({ id }) { seen = sent; link.message({ t: 'pause', id }); const clock = clocks.get(id); if (clock) clock.spoke = voiceAt; },
-    peek({ id }) { link.message({ t: 'peek', id }); seen = sent; },
+    peek({ id }) { link.message({ t: 'peek', id }); },
     resume({ id }) {
       link.message({ t: 'resume', id }); awaited.set(id, (awaited.get(id) ?? 0) + 1);
       sending = true; send(); mouth.forget(id); strike(id); blipped = true;
@@ -67,7 +72,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     },
     drop({ id }) {
       link.message({ t: 'drop', id }); clocks.delete(id); mouth.forget(id); strike(id); unhear(id);
-      if (!turns.state.turn) sending = false;
+      if (!turns.state.turn) { sending = false; giveBack(); }
       if (leaving === id) leaving = 0;
     },
     duck() { mouth.duck(true); }, unduck() { mouth.duck(false); },
@@ -83,6 +88,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     cut({ by, join }) {
       const cut = mouth.setAside(join);
       trying = 0; blipped = true;
+      if (latest.id === by) talk.heard = latest;
       if (!cut) return;
       const { id, text } = cut;
       if (leaving === id) leaving = 0;
@@ -94,7 +100,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     },
     // The server goes on with it only when it's told to: it can't know what else happened here meanwhile.
     takeUp() { mouth.takeUp(); if (!mouth.said) return; const { id } = mouth.said; entry(id).answer = ''; link.message({ t: 'goOn', id }); },
-    linger() { activeAt = performance.now() - doze + Math.min(doze, LINGER); }, sleep() { talk.sleep(); },
+    linger({ long }) { activeAt = performance.now() - doze + Math.min(doze, long ? LINGER : MOMENT); }, sleep() { talk.sleep(); },
     leak() { does.stop(); turns.silent(); talk.mode('hold'); talk.say('echo'); },
     again() { talk.say('again'); },
     wake() { active(); },
@@ -122,14 +128,16 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     heard(message) {
       const { id, text, kind, ms, sorry } = message, { turn, asleep } = turns.state, over = turn?.id === id && turn.over && !turn.cut;
       if (clocks.has(id)) clocks.get(id).words = ms;
-      // Its own words, back through the microphone? Someone may use them too, so once isn't proof.
-      const own = over && !turn.faint && turn.voiced < ECHO && !text.endsWith('?') && isEcho(text, mouth.said);
+      // Its own words, back through the microphone? Someone may use them too, so once isn't proof, and "go on" is what
+      // one says to "shall I go on?".
+      const own = over && !turn.faint && turn.voiced < ECHO && !invites(heardOf(0)) && !text.endsWith('?') && isEcho(text, mouth.said);
       if (sorry || own) {
         perform(turns.words({ id, kind: 'nothing', wait: 0, quietly: true }));
         if (own) { if (++echoes > 1) does.leak(); } else if (!asleep && !over) talk.say(sorry);
         return;
       }
-      if (kind === 'words' && !(turn?.id === id && turn.faint && !message.called)) { talk.heard = { id, text: whole(id, text) }; const known = log.find(each => each.id === id); if (known) known.asked = talk.heard.text; }
+      if (kind === 'words') latest = { id, text };
+      if (kind === 'words' && !(turn?.id === id && turn.faint)) { talk.heard = { id, text: whole(id, text) }; const known = log.find(each => each.id === id); if (known) known.asked = talk.heard.text; }
       perform(turns.words({ ...message, begun: mouth.begun }));
     },
     line({ id, name, bye }) { if (bye) leaving = id; mouth.add(id, LINES[name], clips[name] ?? null, ['look', 'still', 'novoice'].includes(name)); },
@@ -137,16 +145,26 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       let buffer = null;
       if (pcm?.length) { buffer = audio.createBuffer(1, pcm.length, rate); const to = buffer.getChannelData(0); for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768; }
       mouth.add(id, text, buffer);
+      perform(turns.ready(id));
     },
     timing({ id, first, piece, sound }) { Object.assign(clocks.get(id) ?? {}, { first, piece, sound }); },
-    end({ id }) { mouth.end(id); },
+    end({ id }) { mouth.end(id); perform(turns.ready(id)); },
     // The model says it wasn't being spoken to.
-    pass({ id }) { mouth.forget(id); strike(id); unhear(id); if (turns.state.turn?.id === id) sending = false; perform(turns.pass(id)); },
+    pass({ id }) { mouth.forget(id); strike(id); unhear(id); const { turn } = turns.state; if (turn?.id === id) { sending = false; if (turn.stage === 'paused' && turn.words) giveBack(); } perform(turns.pass(id)); },
+    // It says that others are talking: of that turn only part was meant for it, or it heard them while someone spoke.
+    part({ id }) { perform(turns.company(id)); }, others() { perform(turns.company()); },
   };
 
   const talk = {
     log, timings, heard: { id: 0, text: '' }, silent: false, bus: mouth.bus,
-    receive(message) { if (message.t !== 'resumed' && awaited.has(message.id)) return; hears[message.t]?.(message); },
+    receive(message) {
+      if (message.t !== 'resumed' && awaited.has(message.id)) {
+        // Words are worth having all the same, and so is news of others.
+        if (message.t === 'heard' && !message.sorry) hears.heard({ ...message, sofar: true }); else if (message.t === 'part') hears.others();
+        return;
+      }
+      hears[message.t]?.(message);
+    },
     line(up) {
       if (online === up) return;
       online = up; awaited.clear();
@@ -173,8 +191,8 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     frame({ p, echo, level: loud, pcm }) {
       if (p > 0.5 && !echo) voiceAt = performance.now();
       level = loud;
-      ring.push({ n: ++count, pcm }); if (ring.length > KEPT) ring.shift();
-      if (trying) { if (p > 0.5 && echo) leaks++; } else if (online && (!deaf || turns.state.turn?.held)) perform(turns.frame({ p, echo, loud: 20 * Math.log10(loud + 1e-5) }));
+      ring.push({ n: ++count, pcm }); if (ring.length > BEFORE) ring.shift();
+      if (trying) { if (p > 0.5 && echo) leaks++; } else if (online && (!deaf || turns.state.turn?.held)) perform(turns.frame({ p, echo }));
       if (sending) send();
       this.tick();
     },

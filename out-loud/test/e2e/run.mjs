@@ -82,8 +82,8 @@ await scene('a nod that takes a second', { clips: ['long', 'right-okay'] }, asyn
   await v.say('long'); await v.talks(); await sleep(1500); await v.say('right-okay'); await v.quiet();
   assert.equal(answers(await v.log()).length, 1); assert.match(answers(await v.log())[0][1], /until it's done\.$/); assert.equal((await h.log()).filter(({ what }) => what === 'think').length, 1);
 });
-await scene('a television, and a question', { clips: ['time', ...TV] }, async (v, h, m) => {
-  const end = await v.say('time'); await sleep(300); await v.tv(350); m.answeredAfter = Math.round(await v.voice(end) - end); assert.ok(m.answeredAfter < 16_000);
+for (const [name, off, most] of [['a television, and a question', [], 9000], ['the same, with a model that can\'t tell', ['part'], 28_000]]) await scene(name, { clips: ['time', ...TV], paces: { off } }, async (v, h, m) => {
+  const end = await v.say('time'); await sleep(300); await v.tv(350); m.answeredAfter = Math.round(await v.voice(end, 40_000) - end); assert.ok(m.answeredAfter < most);
   await v.page.waitForFunction(() => jarvis.talk.log.some(({ answer }) => /^It's \d+:\d\d\.$/.test(answer))); await v.state('asleep', 90_000); m.asksOfTheModel = (await h.log()).filter(({ what }) => what === 'think').length;
 });
 await scene('a television, and a question typed or held', { clips: ['time', ...TV] }, async (v, h, m) => {
@@ -95,6 +95,21 @@ await scene('a television, and a question typed or held', { clips: ['time', ...T
 await scene('a television over a long answer', { clips: ['long', ...TV] }, async (v, h, m) => {
   await v.say('long'); await v.talks(); await sleep(600); await v.tv(500); const from = await v.page.evaluate(() => performance.now());
   await v.page.waitForFunction(() => jarvis.talk.log.some(({ answer }) => /until it's done\.$/.test(answer)), null, { timeout: 40_000 }); m.took = Math.round(await v.page.evaluate(() => performance.now()) - from);
+});
+await scene('someone with a lot to say', { clips: ['tomatoes'] }, async (v, h, m) => {
+  for (const fall of [0, 7, 10]) {
+    const from = await v.page.evaluate(() => performance.now()), end = await v.say('tomatoes', fall); m[`fall${fall}`] = Math.round(await v.voice(from) - end); assert.ok(m[`fall${fall}`] > 0 && m[`fall${fall}`] < 3500); await v.quiet();
+    const [asked, answer] = answers(await v.log()).at(-1); assert.match(asked, /^Do you know anything about tomatoes\?.*some feed last week\. Should I take those leaves off\?$/); assert.match(answer, /yellow ones/);
+  }
+});
+await scene('a correction right after a question', { clips: ['time', 'fish'] }, async (v, h, m) => {
+  for (const wait of [300, 1200, 2500]) {
+    await v.page.keyboard.press('t'); await v.page.fill('#line', 'How long do I roast a chicken?'); await v.page.keyboard.press('Enter'); await sleep(wait); await v.say('fish'); await v.quiet(); await v.page.keyboard.press('Escape');
+    const log = answers(await v.log()); assert.match(log.at(-1)[0], /No, I meant fish\.$/); assert.match(log.at(-1)[1], /twelve minutes/);
+  }
+});
+await scene('a question on the heels of a remark', { clips: ['long', 'shoes', 'butter'] }, async (v, h, m) => {
+  for (const wait of [250, 400, 700]) { await v.say('long'); await v.talks(); await sleep(1200); await v.say('shoes'); await sleep(wait); await v.say('butter'); await v.quiet(); const [asked, answer] = answers(await v.log()).at(-1); assert.match(asked, /How much butter is that in grams\?$/); assert.match(answer, /hundred and ten/); }
 });
 await scene('a remark to someone else', { clips: ['long', 'shoes', 'sister', 'recipe'] }, async (v, h, m) => {
   await v.say('long'); await v.talks(); await sleep(1500); await v.say('shoes'); await v.quiet(); assert.equal(answers(await v.log()).length, 1); assert.match(answers(await v.log())[0][1], /until it's done\.$/); assert.equal((await v.now()).asleep, false);

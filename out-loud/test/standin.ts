@@ -67,7 +67,7 @@ export interface Paces {
   first: number;                // ms to the model's first word
   words: number;                // words a second after that
   speak: number;                // seconds of work per second of speech
-  off: string[];                // "model", "waking", "voice", "hear", "speak", "stall", "cluster"
+  off: string[];                // "model", "waking", "voice", "hear", "speak", "stall", "part" (it never says that only part was for it), "cluster"
 }
 // Parakeet on a card, a 35B model on another, and Kokoro on a CPU (LocalAI's was timed at half a second per second).
 export const PACES: Paces = { hear: 120, first: 220, words: 45, speak: 0.45, off: [] };
@@ -80,11 +80,17 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
   const reply = (said: string): string | { tool: string; args: object } => {
     if (answers.length) return answers.shift()!;
     // However it was cut, it's nothing but words of theirs.
-    if (bare(said.replace(/^\[.*?\] /, "")).every((word) => THEIRS.has(word))) return "[pass]";
+    const parts = said.replace(/^\[.*?\] /, "").split(/(?<=[.?!])\s+/), theirs = parts.filter((part) => bare(part).every((word) => THEIRS.has(word)));
+    if (theirs.length === parts.length) return "[pass]";
+    if (theirs.length && !paces.off.includes("part")) { const answer = reply(`${said.match(/^\[.*?\] /)?.[0] ?? ""}${parts.filter((part) => !theirs.includes(part)).join(" ")}`); return typeof answer === "string" ? `[part] ${answer}` : answer; }
     if (/machine/i.test(said)) return { tool: "look_at_machines", args: {} };
     if (/time is it/i.test(said)) return `It's ${said.match(/, (\d+:\d\d)/)?.[1] ?? "late"}.`;
     if (/egg/i.test(said)) return "About six minutes, from when the water's properly boiling. Then put it straight into cold water, or it keeps cooking.";
     if (/lights/i.test(said)) return "I can't see the lights from here, only the machines.";
+    if (/leaves off\?/i.test(said)) return "Yes, take the yellow ones off, and water them in the morning instead.";
+    if (/fish/i.test(said)) return "About twelve minutes, for fish.";
+    if (/chicken\?/i.test(said)) return "An hour and a half, for a big one. Then let it rest for ten minutes before you cut it, or the juice runs out.";
+    if (/butter/i.test(said)) return "About a hundred and ten grams.";
     if (/cold recipe/i.test(said)) return "Try a gazpacho. It takes ten minutes, and nothing gets hot.";
     if (/friends/i.test(said)) return "I'd roast a big tray of vegetables with chickpeas, and do a chicken beside it. Everything goes in at once, so you're free until it's done.";
     return "Right you are. I don't know much more about that one, but ask me something else and I'll try.";

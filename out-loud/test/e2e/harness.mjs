@@ -47,9 +47,10 @@ function room({ leak, mic }) {
       return sound;
     }
   };
-  room.say = name => new Promise(async done => {
+  // `fall`: so much softer after its first three seconds, in dB.
+  room.say = (name, fall = 0) => new Promise(async done => {
     room.clips[name] ??= await room.audio.decodeAudioData(Uint8Array.from(atob(room.data[name]), x => x.charCodeAt(0)).buffer);
-    const sound = room.audio.createBufferSource(); sound.buffer = room.clips[name]; sound.theirs = true; sound.connect(room.person); sound.onended = () => done(performance.now()); sound.start();
+    const sound = room.audio.createBufferSource(); sound.buffer = room.clips[name]; sound.theirs = true; const voice = room.audio.createGain(); voice.gain.setTargetAtTime(10 ** (-fall / 20), room.audio.currentTime + 3, 0.2); sound.connect(voice).connect(room.person); sound.onended = () => done(performance.now()); sound.start();
   });
   // A television, going round with this much quiet between its sentences, until it's off.
   room.tv = async (names, gap, gain = 1) => {
@@ -78,12 +79,12 @@ export async function visit(browser, url, { leak = 0, mic = true, clips = [], vi
     log: () => page.evaluate(() => jarvis.talk.log.map(({ asked, answer }) => [asked, answer])),
     state: (state, timeout) => page.waitForFunction(state => jarvis.talk?.now.state === state, state, { timeout, polling: 20 }),
     quiet: async () => { await page.waitForFunction(() => jarvis.talk.now.floor === 'free' && !jarvis.talk.said && ['ready', 'asleep', 'trouble'].includes(jarvis.talk.now.state), null, { polling: 30 }); },
-    say: name => page.evaluate(name => room.say(name), name),
+    say: (name, fall) => page.evaluate(([name, fall]) => room.say(name, fall), [name, fall]),
     tv: (gap, gain) => page.evaluate(([gap, gain]) => { void room.tv(['tv-rain', 'tv-letter', 'tv-football'], gap, gain); }, [gap, gain]), tvOff: () => page.evaluate(() => { room.set?.disconnect(); room.set = null; }),
     talks: async () => { await page.waitForFunction(() => jarvis.talk.now.state === 'speaking', null, { polling: 10 }); },
     // When the first sound louder than `least` came out after t.
     out: async (t, least = 0.01) => (await page.waitForFunction(([t, least]) => room.out.find(([at, loud]) => at > t && loud > least)?.[0], [t, least], { polling: 20 })).jsonValue(),
-    voice: async t => (await page.waitForFunction(t => room.voice.find(at => at > t), t, { polling: 20 })).jsonValue(),
+    voice: async (t, timeout) => (await page.waitForFunction(t => room.voice.find(at => at > t), t, { polling: 20, timeout })).jsonValue(),
     outs: () => page.evaluate(() => room.out), mics: () => page.evaluate(() => room.mic),
     close: () => page.context().close(),
   };

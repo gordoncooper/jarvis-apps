@@ -46,14 +46,14 @@ export interface Pace { delay: number; hear: number; first: number; words: numbe
 export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, doze = 60_000, waits = undefined as undefined | { still: number; late: number } } = {}) {
   now += 1000; timers = [];
   const { createConversation } = await import("../src/server/conversation.ts"), { createTalk } = await import("../src/page/talk.js"), { createLink } = await import("../src/page/link.js"), { LINES } = await import("../src/page/lines.js");
-  const pace: Pace = { delay: 10, hear: 120, first: 250, words: 45, speak: 0.35, ...given }, words = [""], lengths = [0], asked: string[][] = [], voice = { off: false }, busy = { model: 0, voice: 0 }, theirs = new Set<number>(), line = { up: true, frozen: false };
+  const pace: Pace = { delay: 10, hear: 120, first: 250, words: 45, speak: 0.35, ...given }, words = [""], lengths = [0], whole: number[] = [], asked: string[][] = [], voice = { off: false }, busy = { model: 0, voice: 0 }, theirs = new Set<number>(), line = { up: true, frozen: false };
   const talks = (send: any) => createConversation({
     waits, tools: [], send,
     voice: {
       get pace() { return pace.speak; }, up: async () => true,
       // It hears a word when most of it is there: each sample is the number of the word it belongs to.
       async listen(pcm: Int16Array, signal: AbortSignal) {
-        const heard = new Map<number, number>(); for (let i = 0; i < pcm.length; i += 512) if (pcm[i]) heard.set(pcm[i], (heard.get(pcm[i]) ?? 0) + 32);
+        const heard = new Map<number, number>(); for (let i = 0; i < pcm.length; i += 512) if (pcm[i]) heard.set(pcm[i], (heard.get(pcm[i]) ?? 0) + 32); for (const [word, ms] of heard) whole[word] = Math.max(whole[word] ?? 0, ms / lengths[word]);
         await wait(pace.hear, signal); if (voice.off) throw new Error("voice said 500");
         // Where one voice breaks into another's sentence, it writes a new one.
         const said = [...heard].filter(([word, ms]) => ms >= lengths[word] / 2).map(([word]) => word);
@@ -109,6 +109,12 @@ export async function room({ reply = (_said: string): string => "Right you are. 
     line: { drop() { line.up = false; for (const socket of [...sockets]) socket.close(); }, back() { line.up = true; }, freeze() { line.frozen = true; line.up = false; }, thaw() { line.frozen = false; line.up = true; } },
     speaks: () => until(() => talk.now.state === "speaking"),
     quiet: (most?: number) => until(() => talk.now.floor === "free" && !talk.said && talk.now.state !== "hearing", most),
+    // How much of each word ever reached the recogniser, from the first they said.
+    get whole() { return Array.from({ length: words.length - 1 }, (_, n) => Math.min(1, whole[n + 1] ?? 0)); },
     get log() { return talk.log.filter(({ asked }: any) => asked).map(({ asked, answer }: any) => [asked, answer]); },
   };
 }
+
+// The same talk every time, at random: things to ask about, a number from 0 to 1, and one of a list.
+export const THINGS = "apple brush candle drum engine fence garden hammer island jacket kettle ladder mirror needle oven parcel quilt ribbon saddle tunnel umbrella violin window yogurt zipper anchor basket carpet dagger eagle feather goblet harbour igloo jungle kitten lantern magnet nephew orchard pillow quarry rocket shovel ticket uncle velvet walrus".split(" ");
+export const chance = (seed: number) => { const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647; return { random, pick: <T>(list: T[]) => list[Math.floor(random() * list.length)] }; };

@@ -34,6 +34,9 @@ describe("whoever cuts in, whenever", () => {
       expect([noise, after, it.log]).toEqual([noise, after, [["How do I make eggs?", LONG]]]); expect(it.asked).toHaveLength(1);
     }
   });
+  test("what follows a nod isn't clipped, however soon it comes", async () => {
+    for (let gap = 200; gap < 900; gap += 8) { const it = await room({ reply: () => LONG }); await it.say("How do I make eggs?"); await it.speaks(); await it.say(900, "Mm-hmm.", gap, "I have a question."); await it.quiet(); expect([gap, it.whole.at(-4)! > 0.95]).toEqual([gap, true]); }
+  });
   test("a nod counts as one even when the answer will end in a question", async () => {
     const it = await room({ reply: () => "You could roast some carrots with a little honey on them. Do you want the recipe?" }); await it.say("What goes with chicken?"); await it.speaks(); await it.say(400, "Mm-hmm."); await it.quiet();
     expect(it.log).toHaveLength(1); await it.say("Yeah."); await it.quiet(); expect(it.log.at(-1)![0]).toBe("Yeah.");
