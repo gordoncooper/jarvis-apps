@@ -32,7 +32,7 @@ spec:
       models: []
       # LocalAI's image and backends come in one build for a CPU and one for an NVIDIA card. A copy whose container
       # asks for nvidia.com/gpu gets cuda13, any other cpu. They belong to one LocalAI release: move every tag and
-      # digest below, and the README's version, together, then run test/check.py. Renovate reads the repository beside
+      # digest below, and the README's version, together, then run src/test/check.py. Renovate reads the repository beside
       # each image's tag.
       images:
         cpu:

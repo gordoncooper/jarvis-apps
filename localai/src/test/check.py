@@ -2,8 +2,8 @@
 """Runs LocalAI in Docker as its pod would, and checks what the README promises. By hand, at each move to another LocalAI
 release, since most of it rests on how that release behaves.
 
-    python3 localai/test/check.py          # the README's CPU entry: 4 GB to download, 8 GB of memory
-    python3 localai/test/check.py speak    # one model of it: 700 MB
+    python3 localai/src/test/check.py          # the README's CPU entry: 4 GB to download, 8 GB of memory
+    python3 localai/src/test/check.py speak    # one model of it: 700 MB
 
 Needs Linux, Docker, helm and PyYAML, and leaves only the image behind. A CUDA build needs a card, so only its pin is
 checked. routes.txt is rewritten with the paths that answer: read what git shows as new there, and close in app.yaml what
