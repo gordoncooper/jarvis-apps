@@ -137,8 +137,8 @@ test('a code that drops out stays a moment, goes with the picture, then goes', (
 
 test('it stays 0.7 s and is gone after 1.3 s', () => {
   const { look } = follow(['node1'], from({})), l = see(room(['node1']).filter((s) => s.kind !== 'tag'), from({}), { seed: 1 }), alpha = [];
-  for (let i = 0; i < 42; i++) alpha.push(look(from({}), { l })[0]?.alpha ?? 0);
-  assert.ok(alpha[19] > 0.98 && alpha[24] < 0.95 && alpha[24] > 0.7 && alpha[41] === 0, [19, 24, 41].map((i) => alpha[i]).join());
+  for (let i = 0; i < 28; i++) alpha.push(look(from({}), { l, dt: 1 / 20 })[0]?.alpha ?? 0);
+  assert.ok(alpha[12] > 0.98 && alpha[15] < 0.95 && alpha[15] > 0.7 && alpha[27] === 0, [12, 15, 27].map((i) => alpha[i]).join());
 });
 
 test('a lamp nobody can place goes at once where it could stand on the next machine, and stays where it could not', () => {
