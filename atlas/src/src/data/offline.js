@@ -6,6 +6,7 @@
 //     needs  apps that declare a need for what stops, and who needs those
 //     stays  what another ready copy or address carries on
 //     ids    everything named here, to light up
+//   What a controller checks is no longer checked when what writes its status (managedFields) has no other ready copy.
 //   null: not one of those kinds, or not running to begin with (then incidents.js says what it takes down).
 //
 // It works the same for whatever a cluster runs: names are the cluster's, and each line is one relation its objects
@@ -19,10 +20,18 @@ const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 const and = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 const uniq = (xs) => [...new Set(xs)];
 const wl = (p) => `${p.ns}/${workloadOf(p)}`;
+const kinds = (xs) => { const n = {}; for (const x of xs) n[x.kind] = (n[x.kind] || 0) + 1; return Object.entries(n).map(([k, v]) => plural(v, k, k.replace(/y$/, 'ie') + 's')); };
+/** The objects whose status a workload writes: the writer's name ends in the workload's, and in no longer one's. With
+    two workloads of that name, only the objects beside it are surely its own. */
+function writes(A, p) {
+  const name = workloadOf(p), all = uniq(A.pods.map(workloadOf)), ends = (by, w) => `-${by}`.endsWith(`-${w}`);
+  const alone = A.pods.every((q) => q.ns === p.ns || workloadOf(q) !== name);
+  return A.fx.filter((f) => f.by && !f.paused && ends(f.by, name) && (alone || f.ns === p.ns) && !all.some((w) => w.length > name.length && ends(f.by, w)));
+}
 const cache = new WeakMap();
 
 export function offline(A, id) {
-  if (!A?.R[id]) return null;
+  if (!A?.R[id] || A.part) return null;      // half a cluster can't say what else stops
   if (!cache.has(A)) cache.set(A, new Map());
   const c = cache.get(A);
   if (!c.has(id)) c.set(id, work(A, A.R[id]));
@@ -68,11 +77,14 @@ function work(A, r) {
   const groups = new Map(), rest = [], apps = A.nsList.some((n) => appOf(n.name));
   for (const p of gone) { if (!groups.has(wl(p))) groups.set(wl(p), []); groups.get(wl(p)).push(p); }
   let whole = 0, piece = 0;
+  const unchecked = [];
   for (const [key, [p]] of groups) {
     const others = A.pods.filter((q) => wl(q) === key && live(q));
     if (others.length) {
       if (p.owner?.kind !== 'DaemonSet') stays.push({ id: p.id, t: workloadOf(p), sub: `${plural(others.length, 'copy', 'copies')} left, on ${and(uniq(others.map((q) => q.node?.short).filter(Boolean)))}`, copies: others.length });
-    } else if (!isNode) { /* the selection itself: only what else it affects is worth a line */ }
+    } else unchecked.push(...writes(A, p));
+    if (others.length) { /* carried on */ }
+    else if (!isNode) { /* the selection itself: only what else it affects is worth a line */ }
     else if (!appOf(p.ns)) rest.push(p);
     else if (nsPods(p.ns).some(live)) { piece++; add(2, p.id, workloadOf(p), `part of ${nameOf(p.ns)}`); }
     else if (!told.has(p.ns)) { told.add(p.ns); whole++; add(1, p.id, nameOf(p.ns), reach(p.ns)); }
@@ -114,8 +126,9 @@ function work(A, r) {
     if (!isNode) count.push(xs.length === 1 ? t : plural(xs.length, one));
   };
   const isLost = (ns, svc) => lost.has(A.svcBy(ns, svc));
-  point(A.hooks.filter((h) => h.fail && h.targets.some((x) => isLost(x.ns, x.svc))), 'admission webhook', 'failurePolicy Fail');
+  point(A.hooks.filter((h) => h.targets.some((x) => x.fail && isLost(x.ns, x.svc))), 'admission webhook', 'failurePolicy Fail');
   point(A.apis.filter((x) => isLost(x.ns, x.svc)), 'APIService');
+  if (unchecked.length) add(6, unchecked[0].token, and(kinds(unchecked)), isNode ? 'no longer checked: what writes their status runs only here' : 'no longer checked: it writes their status');
   stops.sort((a, b) => a.rank - b.rank);      // stable: as found within a rank
 
   /* LoadBalancer Services this node publishes, and other addresses still do */
@@ -148,7 +161,8 @@ function work(A, r) {
   const first = count.length ? `${single ? stops.find((x) => count[0] !== 'published port' || x.t.startsWith(count[0])).t : and(count.map((x) => (x === 'published port' ? portText(left) : x)))} ${single ? 'stops' : 'stop'}` : '';
   const then = needs.length === 1 ? `${needs[0].t} loses something it needs` : needs.length ? `${whole ? needs.length : plural(needs.length, 'app')} lose something they need` : '';
   const copies = !isNode && stays[0]?.copies;
-  const line = first || then ? [first, then].filter(Boolean).join(', ')
+  const late = !unchecked.length || isNode ? '' : `${kinds(unchecked).length > 1 ? `${unchecked.length} objects` : kinds(unchecked)[0]} ${unchecked.length === 1 ? 'is' : 'are'} no longer checked`;
+  const line = first || then || late ? [first, then, late].filter(Boolean).join(', ')
     : copies ? `nothing stops: ${copies === 1 ? 'another copy is' : `${copies} other copies are`} running`
     : stays.length ? 'nothing stops' : 'nothing else is affected, as far as Atlas can see';
 
