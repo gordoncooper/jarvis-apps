@@ -119,8 +119,8 @@ function takeOut(call: Call): boolean {
 
 const since = Date.now();
 const use = {
-  chat: { answered: 0, hungUp: 0, gaveWay: 0, tokens: 0, busyMs: 0 },
-  background: { answered: 0, hungUp: 0, gaveWay: 0, tokens: 0, busyMs: 0 },
+  chat: { answered: 0, hungUp: 0, gaveWay: 0, turnedAway: 0, tokens: 0, busyMs: 0 },
+  background: { answered: 0, hungUp: 0, gaveWay: 0, turnedAway: 0, tokens: 0, busyMs: 0 },
 };
 
 // While an answer streams, one event is about one token. The model's own count, at the end, is exact.
@@ -165,7 +165,7 @@ async function chat(call: Call, ask: Ask): Promise<Response> {
 }
 
 async function background(call: Call, ask: Ask): Promise<Response> {
-  const answer = whole(call, ask).catch(unreachable).finally(() => leave(call));
+  const answer = whole(call, ask).catch(noAnswer).finally(() => leave(call));
   const soon = call.streams ? await Promise.race([answer, Bun.sleep(PING_MS)]) : await answer;
   if (soon) return new Response(soon.body, soon);
   // Not yet: start the stream now, and keep it alive with comments, as llama-server does.
@@ -238,7 +238,8 @@ async function handle(lane: Lane, req: Request, address: string): Promise<Respon
     req.signal.throwIfAborted();
     if (!body) {
       leave(call);
-      const full = refusal("Switchboard holds as many background calls as it has room for. Ask again soon.");
+      use[lane].turnedAway++;
+      const full = refusal(503, "Switchboard holds as many background calls as it has room for. Ask again soon.");
       full.headers.set("retry-after", "30");
       return new Response(full.body, full);
     }
@@ -288,25 +289,36 @@ function wantsStream(body: ArrayBuffer): boolean {
 }
 
 // In the shape of llama-server's own.
-function refusal(message: string): Answer {
+function refusal(status: number, message: string): Answer {
+  const type = status === 503 ? "unavailable_error" : "server_error";
   const headers = new Headers({ "content-type": "application/json" });
-  return { status: 503, headers, body: Buffer.from(JSON.stringify({ error: { code: 503, message, type: "unavailable_error" } })) };
+  return { status, headers, body: Buffer.from(JSON.stringify({ error: { code: status, message, type } })) };
 }
 
-const unreachable = (error: any) =>
-  refusal(`The model server can't be reached, or closed the connection (${error?.code ?? error}). It may be off, or still loading.`);
+// 503 says "not now", so a caller asks again. 502 says the model took this call and dropped it, which it may
+// do every time.
+const NOT_THERE = /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|it stopped answering)$/;
 
-for (const lane of ["chat", "background"] as const)
+function noAnswer(error: any): Answer {
+  const why = String(error?.code ?? error);
+  return NOT_THERE.test(why)
+    ? refusal(503, `The model server can't be reached (${why}). It may be off, or starting up.`)
+    : refusal(502, `The model server closed the connection before its answer was whole (${why}).`);
+}
+
+const serve = (lane: Lane) =>
   Bun.serve({
     port: PORT[lane],
     idleTimeout: 0, // a caller may wait as long as it likes
     development: false,
     fetch: (req, server) => handle(lane, req, server.requestIP(req)?.address ?? ""),
     error: (error) => {
-      const answer = unreachable(error);
+      const answer = noAnswer(error);
       return new Response(answer.body, answer);
     },
   });
+const chats = serve("chat");
+serve("background");
 
 // ── The page ──
 
@@ -359,4 +371,8 @@ Bun.serve({
   },
 });
 
-process.on("SIGTERM", () => process.exit(0)); // as PID 1, nothing else ends it
+// As PID 1, nothing else ends it. The chats it has are answered first, in the 30 s a pod gets to stop.
+process.on("SIGTERM", async () => {
+  await chats.stop();
+  process.exit(0);
+});

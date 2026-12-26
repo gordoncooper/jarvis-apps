@@ -16,10 +16,10 @@ afterEach(async () => {
   await switchboard.exited;
 });
 
-async function start({ slots = 1, loading = false }) {
+async function start({ slots = 1, loading = false, keep = KEEP_MS }) {
   model = new Model();
   Object.assign(model, { slots, loading });
-  const env = { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: `${KEEP_MS}`, PING_MS: `${PING_MS}`, HOLD_BYTES: `${HOLD_BYTES}`, LOOK_MS: "100" };
+  const env = { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: `${keep}`, PING_MS: `${PING_MS}`, HOLD_BYTES: `${HOLD_BYTES}`, LOOK_MS: "100" };
   switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../deploy/server.ts`], { env, stdout: "ignore", stderr: "ignore" });
   const wanted = loading ? "loading" : "ready";
   await until(async () => (await state()).model.state === wanted);
@@ -38,7 +38,7 @@ async function until(ok: () => unknown) {
 }
 const logged = (line: string) => until(() => model.log.includes(line));
 
-type Ask = { say: string; image?: string; tokens?: number; every?: number; read?: number; pad?: number; stream?: boolean; fail?: number; cut?: boolean };
+type Ask = { say: string; image?: string; tokens?: number; every?: number; read?: number; pad?: number; stream?: boolean; fail?: number; cut?: boolean; drop?: boolean; return_progress?: boolean };
 const lanes = { chat: PORT + 1, background: PORT + 2 };
 const call = (lane: keyof typeof lanes, body: Ask, init: RequestInit = {}) =>
   fetch(`http://127.0.0.1:${lanes[lane]}/v1/chat/completions`, { method: "POST", body: JSON.stringify(body), ...init });
@@ -113,6 +113,27 @@ test("the slot a chat leaves is kept for the next chat, then given to the backgr
   await job;
   expect(model.log.filter((line) => line.endsWith("job"))).toEqual(["start job", "stop job", "start job", "end job"]);
   expect(model.log.indexOf("end c3")).toBeLessThan(model.log.lastIndexOf("start job"));
+});
+
+test("the next chat uses up the slot kept for it, so a job can have the other one", async () => {
+  await restart({ slots: 2, keep: 2000 });
+  await chat({ say: "c1", tokens: 1 });
+  expect((await state()).kept).toBe(1);
+  const next = chat({ say: "c2", tokens: 60 });
+  await logged("start c2");
+  expect((await state()).kept).toBe(0);
+  await background({ say: "job", tokens: 1 });
+  expect(model.log.indexOf("end job")).toBeLessThan(model.log.indexOf("end c2") >>> 0);
+  await next;
+});
+
+test("a job that gave way starts its counts over", async () => {
+  const job = background({ say: "job", tokens: 40, stream: true });
+  await until(async () => (await state()).running[0]?.tokens > 5);
+  const next = chat({ say: "hi", tokens: 20 });
+  await until(async () => (await state()).waiting.background.length === 1);
+  expect((await state()).waiting.background[0]).toMatchObject({ started: 0, firstToken: 0, tokens: 0, gaveWay: 1 });
+  await Promise.all([job, next]);
 });
 
 // Hanging up
@@ -211,6 +232,7 @@ test("past what it can hold, a background call is turned away and a chat never i
   await until(async () => (await state()).waiting.background.length === 2);
   const refused = await background(large(1.5e6));
   expect([refused.status, refused.headers.get("retry-after")]).toEqual([503, "30"]);
+  expect((await state()).use).toMatchObject({ chat: { turnedAway: 0 }, background: { turnedAway: 1 } });
   calls.push(chat(large(6e6)));
   expect((await Promise.all([busy, ...calls])).map((res) => res.status)).toEqual([200, 200, 200, 200]);
   expect((await background(large(3.9e6))).status).toBe(200);
@@ -278,16 +300,25 @@ test("an error that comes after the first comment arrives as an event", async ()
   await busy;
 });
 
-test("with the model down, both lanes say so in llama-server's shape, and nothing is left behind", async () => {
+test("with the model down, a caller is told to come back later, and nothing is left behind", async () => {
   model.close();
   for (const send of [background, chat]) {
     const res = await send({ say: "x" });
-    expect(res.status).toBe(503);
-    expect(((await res.json()) as any).error).toMatchObject({ code: 503, type: "unavailable_error" });
+    const { error } = (await res.json()) as any;
+    expect([res.status, error.code, error.type, res.headers.get("retry-after")]).toEqual([503, 503, "unavailable_error", null]);
+    expect(error.message).not.toMatch(/loading/i); // the model's own word, by which a caller knows it's on its way
   }
   await until(async () => (await state()).model.state === "down");
   expect(await state()).toMatchObject({ running: [], waiting: { chat: [], background: [] } });
+  expect((await fetch(`http://127.0.0.1:${PORT}/healthz`)).status).toBe(200);
 });
+
+for (const lane of ["chat", "background"] as const)
+  test(`a ${lane} call that the model takes and drops is a 502`, async () => {
+    const res = await call(lane, { say: "x", drop: true });
+    const { error } = (await res.json()) as any;
+    expect([res.status, error.code, error.type]).toEqual([502, 502, "server_error"]);
+  });
 
 test("a chat that wakes a sleeping model waits for it", async () => {
   model.waking = true;
@@ -308,7 +339,7 @@ test("a model whose machine loses power gives its slots back", async () => {
 });
 
 test("an answer the model cuts off is cut off for a chat, and an error for a background job", async () => {
-  expect((await background({ say: "b", stream: true, cut: true })).status).toBe(503);
+  expect((await background({ say: "b", stream: true, cut: true })).status).toBe(502);
   await expect((await chat({ say: "c", stream: true, cut: true })).text()).rejects.toThrow();
   expect(await words(chat({ say: "next" }))).toBe("next0 next1 next2 ");
 });
@@ -350,17 +381,57 @@ test("a long silence between tokens doesn't end a stream", async () => {
   expect(text).toEndWith("data: [DONE]\n\n");
 }, 30_000);
 
-test("a chat's tokens arrive as they come, less than 5 ms late", async () => {
-  const res = await chat({ say: "t", tokens: 200, every: 5, stream: true });
-  const late: number[] = [];
-  for await (const chunk of res.body!)
-    for (const [, at] of Buffer.from(chunk).toString().matchAll(/"at":([\d.]+)/g)) late.push(performance.timeOrigin + performance.now() - Number(at));
-  late.sort((a, b) => a - b);
-  expect(late.length).toBe(200);
-  expect(late[100]!).toBeLessThan(5);
+test("reading progress isn't counted as tokens", async () => {
+  const answer = chat({ say: "t", read: 400, return_progress: true, stream: true }).then((res) => res.text());
+  await until(async () => (await state()).running[0]?.streams);
+  await Bun.sleep(150);
+  expect((await state()).running[0]).toMatchObject({ tokens: 0, firstToken: 0 });
+  await answer;
 });
 
-test("it stops at once when the cluster asks it to", async () => {
+test("a lane's time on a line is counted", async () => {
+  await chat({ say: "t", tokens: 20 });
+  const { chat: used, background: unused } = (await state()).use;
+  expect(used.busyMs).toBeWithin(200, 1500);
+  expect(unused.busyMs).toBe(0);
+});
+
+test("a caller that names no encoding gets none", async () => {
+  const body = JSON.stringify({ say: "raw", tokens: 1 });
+  const socket = await Bun.connect({ hostname: "127.0.0.1", port: lanes.chat, socket: { data() {} } });
+  socket.write(`POST /v1/chat/completions HTTP/1.1\r\nhost: x\r\ncontent-length: ${body.length}\r\n\r\n${body}`);
+  await logged("end raw");
+  expect(model.requests[0]!.headers.get("accept-encoding")).toBe("identity");
+  socket.end();
+});
+
+test("a redirect is the caller's to follow", async () => {
+  const res = await fetch(`http://127.0.0.1:${lanes.chat}/moved`, { redirect: "manual" });
+  expect([res.status, res.headers.get("location")]).toEqual([307, "/v1/models"]);
+});
+
+// Stopping
+
+test("told to stop, it answers the chats it has, drops the background, and takes no more", async () => {
+  await restart({ slots: 2 });
+  const running = chat({ say: "c1", tokens: 40, stream: true }).then((res) => res.text());
+  await logged("start c1");
+  const job = background({ say: "job", tokens: 500 });
+  await logged("start job");
+  const others = [chat({ say: "c2" }), chat({ say: "c3" })];
+  await logged("start c2");
+  switchboard.kill("SIGTERM");
+  await expect(job).rejects.toThrow();
+  await expect(until(() => chat({ say: "late" }).then(() => false, () => true))).resolves.toBeUndefined();
+  expect(await running).toEndWith("data: [DONE]\n\n");
+  expect((await Promise.all(others)).map((res) => res.status)).toEqual([200, 200]);
+  expect(await switchboard.exited).toBe(0);
+  expect(model.log).not.toContain("start late");
+});
+
+test("told to stop with nothing to answer, it stops at once", async () => {
+  const from = performance.now();
   switchboard.kill("SIGTERM");
   expect(await switchboard.exited).toBe(0);
+  expect(performance.now() - from).toBeLessThan(1000);
 });

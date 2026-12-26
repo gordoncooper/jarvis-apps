@@ -41,8 +41,9 @@ h1 { font-size: 21px; font-weight: 600; padding: 2px 14px 3px; border-radius: 4p
   --screw: radial-gradient(circle 5px, #7d6230 0 1px, var(--brass) 1.5px 4px, #0000 5px); background: var(--screw) 8px 8px / 16px 16px no-repeat, var(--screw) calc(100% - 8px) 8px / 16px 16px no-repeat,
   var(--screw) 8px calc(100% - 8px) / 16px 16px no-repeat, var(--screw) calc(100% - 8px) calc(100% - 8px) / 16px 16px no-repeat, var(--recess); }
 #lines li { width: 104px; text-align: center; line-height: 1.2; }
-#lines small { display: block; font-size: 14px; color: var(--soft); }
+#lines small { display: block; margin-inline: -8px; font-size: 14px; white-space: nowrap; color: var(--soft); }
 .jack { display: block; width: clamp(48px, 5vw, 60px); aspect-ratio: 1; margin: 12px auto 0; border-radius: 50%; background: radial-gradient(circle, #020a0b 0 32%, #7d6230 33% 38%, #f3d894 44%, var(--brass) 56%, #8b6c34 69%); box-shadow: 0 2px 4px #0009; }
+#lines:has(li:nth-child(7)) { gap: 12px 8px; } #lines:has(li:nth-child(7)) li { width: 72px; } /* so their cords cover no name */
 .kept .jack { outline: 3px dashed var(--chat); outline-offset: 4px; }
 
 .lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; margin-top: 84px; }
@@ -72,6 +73,8 @@ footer { margin-top: 28px; font-size: 15px; color: var(--soft); padding-left: 46
 
 @media (max-width: 760px) {
   #lines { gap: 12px 8px; } #lines li { width: 72px; }
+  #lines:has(li:nth-child(5)) li { width: 40px; font-size: 14px; } #lines:has(li:nth-child(5)) .jack { width: 36px; }
+  #lines:has(li:nth-child(5)) small { position: absolute; clip-path: inset(50%); }
   .top { grid-template-columns: minmax(0, 1fr); } #meter { max-width: 230px; margin: auto; }
   .lanes { grid-template-columns: minmax(0, 1fr); gap: 34px; margin-top: 72px; } .lane, footer { padding-left: 38px; }
 }
@@ -161,7 +164,7 @@ function card(call, place, state) {
     <p>${on ? doing(call, now) : why(call, place, state)}</p><p class="from">${html(who(call))}</p></li>`;
 }
 
-function used({ answered, hungUp, gaveWay, tokens, busyMs }, lane, { running, now }) {
+function used({ answered, hungUp, gaveWay, turnedAway, tokens, busyMs }, lane, { running, now }) {
   const ms = running.filter((call) => call.lane === lane).reduce((sum, call) => sum + now - call.started, busyMs);
   const hours = Math.floor(ms / 3600000), minutes = Math.floor(ms / 60000) % 60;
   const reel = (count, places) => [...String(count).padStart(places, "0")].map((digit) => `<i>${digit}</i>`).join("");
@@ -172,6 +175,7 @@ function used({ answered, hungUp, gaveWay, tokens, busyMs }, lane, { running, no
     row("Time on a line", `${hours} hours ${minutes} minutes`, `${reel(hours, 2)}<u>h</u>${reel(minutes, 2)}<u>m</u>`),
     lane === "background" ? row("Gave way", gaveWay, reel(gaveWay, 4)) : "",
     row("Hung up", hungUp, reel(hungUp, 3)),
+    lane === "background" ? row("Turned away", turnedAway, reel(turnedAway, 3)) : "",
   ].join("");
 }
 
@@ -267,7 +271,7 @@ document.fonts.ready.then(cords);
 
 function sample() {
   const slots = 2, since = Date.now() - 9.4 * 3600000;
-  const use = { chat: { answered: 412, hungUp: 9, gaveWay: 0, tokens: 186240, busyMs: 6420000 }, background: { answered: 1287, hungUp: 3, gaveWay: 64, tokens: 1904416, busyMs: 41250000 } };
+  const use = { chat: { answered: 412, hungUp: 9, gaveWay: 0, turnedAway: 0, tokens: 186240, busyMs: 6420000 }, background: { answered: 1287, hungUp: 3, gaveWay: 64, turnedAway: 2, tokens: 1904416, busyMs: 41250000 } };
   const running = [], waiting = { chat: [], background: [] }, keptUntil = [];
   let id = 1700, nextChat = 0, nextJob = 0;
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
