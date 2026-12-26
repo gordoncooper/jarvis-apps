@@ -68,8 +68,10 @@ export interface ModelFacts {
   build?: string;
   /** Whether it can be shown a picture. Left out when the server doesn't say, and then it isn't. */
   vision?: boolean;
-  /** A short mark of its sampling defaults and chat template. */
-  settings?: string;
+  /** How it samples when nobody says otherwise, by the server's own names for it. */
+  sampling?: Record<string, number | string>;
+  /** A short mark of its chat template. */
+  template?: string;
   /** One of several on a server that loads models as they're asked for. */
   router?: boolean;
 }

@@ -1,11 +1,11 @@
 // What the page asks for, put together from what's kept.
 import { clip } from '../shared/checks';
 import { compare, type Comparison, type RunData, type Tally } from '../shared/compare';
-import { namesOf, shortName } from '../shared/names';
+import { changes, list, namesOf, sameModel, shortName } from '../shared/names';
 import { MOST_OWN, readOwn } from '../shared/own';
 import type { Blind, Detail, Go, JobInfo, Line, PickName, Seat, SeatName, StartWish, State } from '../shared/state';
 import { SIZES, type Mark, type ModelFacts, type Msg, type Size } from '../shared/types';
-import { look, sameModel, type Found } from './models';
+import { look, type Found } from './models';
 import { askedWith, keyOf, plan, TASTED, type Asked, type Step } from './plan';
 import type { Runner } from './runner';
 import type { AnswerRow, Job, RunRow, Store } from './store';
@@ -93,9 +93,11 @@ export class Bench {
     return {
       state: this.runner.broke ? 'stopped' : job.state, note: this.runner.broke ?? job.note, runs: job.runs.map((id) => ({ id, name: labels.get(id) ?? '' })),
       passes: job.passes, done: steps.length - todo.length, of: steps.length,
-      minutes: this.minutes(job, todo), asking: next && this.asking(next), waiting, instead: instead ? shortName(instead.id) : null,
+      minutes: this.minutes(job, todo), asking: next && this.asking(next), waiting, instead: instead ? this.instead(this.store.run(step!.run)!.model, instead) : null,
     };
   }
+  /** What the server holds instead of the model a run is about: another one, or the same one set up differently. */
+  private instead = (was: ModelFacts, is: ModelFacts): JobInfo['instead'] => ({ name: shortName(is.id), changes: was.id === is.id ? list(changes(was, is)) : '' });
   private asking(s: Step): JobInfo['asking'] {
     if (s.what === 'speed') return { run: s.run, what: 'speed', title: `Timing a ${s.size} question and its follow-up`, kind: null, pass: s.round };
     if (s.what === 'taste') return { run: s.run, what: 'taste', title: TASTED.find((t) => t.hash === s.hash)?.request.title ?? '', kind: null, pass: s.pass };

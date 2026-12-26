@@ -43,51 +43,69 @@ export function gapOver(pairs: { a: boolean[]; b: boolean[] }[], o: { oneKind?: 
   return { gap: 100 * mean(d), low, high, tasks: d.length, says: lead(low, high) };
 }
 
+/** More right answers in 100 than this are too many to give up unsaid. */
+const DEAR = 10;
+/** Who may well be better although nobody can call it: ahead, and perhaps by more than DEAR. Speed doesn't decide against them. */
+export const mayBeBetter = (g: Gap): 'a' | 'b' | null => (g.gap > LEVEL && g.high > DEAR ? 'b' : g.gap < -LEVEL && g.low < -DEAR ? 'a' : null);
+
 export type Quicker = 'a' | 'b' | 'same' | 'unsure';
-/** A sample half as long again as its neighbours was held up by something else, and is left out. */
+/** A sample half as long again as its neighbours was held up by something else, and is left out, unless they all vary like that. */
 const HELD_UP = Math.log(1.5);
+/** Samples that vary by nature, as thinking does, have to speak for themselves. Fewer than this say too little. */
+const VARIED = 4;
 /** Under a tenth apart, nobody would notice. */
 const NOTICED = Math.log(1.1);
 
-function timed(x: number[]) {
+function timed(x: number[], varied = false) {
   const logs = x.map(Math.log), middle = [...logs].sort((p, q) => p - q)[(logs.length - 1) >> 1]!;
-  const kept = logs.filter((v) => v <= middle + HELD_UP), at = mean(kept);
-  return {
-    at, n: kept.length, squares: kept.reduce((s, v) => s + (v - at) ** 2, 0),
-    // Up to a third may be held up. More than that isn't bad luck, it's a busy server.
-    steady: kept.length > 1 && logs.length - kept.length <= logs.length / 3 && kept.every((v) => Math.abs(v - middle) <= HELD_UP),
-  };
+  const quick = logs.filter((v) => v <= middle + HELD_UP), held = logs.filter((v) => v > middle + HELD_UP), usual = spread(quick);
+  // One held up stands well clear of the rest, and up to a third may be. Otherwise it varies by nature, or its server is busy.
+  const steady = !varied && quick.length > 1 && held.length <= logs.length / 3 && quick.every((v) => v >= middle - HELD_UP) &&
+    held.every((v) => v > usual.at + 4 * Math.sqrt(usual.squares / (quick.length - 1)));
+  return { ...(steady ? usual : spread(logs)), steady };
 }
-/** The usual time: the geometric mean without samples that were held up. Null with nothing timed. */
+const spread = (x: number[]) => { const at = mean(x); return { at, n: x.length, squares: x.reduce((s, v) => s + (v - at) ** 2, 0) }; };
+type Timed = ReturnType<typeof timed>;
+/** The usual time: the geometric mean, without samples that were held up. Null with nothing timed. */
 export const usual = (x: number[]) => (x.length ? Math.exp(timed(x).at) : null);
 
 export interface Cell { a: number[]; b: number[] }
-/** The cells both were timed in, and the noise they share: a few samples alone say little about it. */
+/** The cells both were timed in, and the noise that the steady ones share: a few samples alone say little about it. */
 function measured(cells: Cell[]) {
-  const sides = cells.map((c) => (c.a.length && c.b.length ? { a: timed(c.a), b: timed(c.b) } : null));
-  const all = sides.flatMap((s) => (s ? [s.a, s.b] : [])), df = all.reduce((t, x) => t + x.n - 1, 0);
+  const both = cells.map((c) => (c.a.length && c.b.length ? c : null)), varies = both.map((c) => !!c && !(timed(c.a).steady && timed(c.b).steady));
+  // Both sides are read the same way, or leaving out one side's slow samples would favour it. And six samples of
+  // something that varies can look steady by luck: if two cells vary, all of them do.
+  const all = varies.filter(Boolean).length > 1, sides = both.map((c, i) => c && { a: timed(c.a, all || varies[i]), b: timed(c.b, all || varies[i]) });
+  const steady = sides.flatMap((s) => (s ? [s.a, s.b] : [])).filter((x) => x.steady), df = steady.reduce((t, x) => t + x.n - 1, 0);
   // Timers aren't perfect: two stand-ins that agree to the millisecond still get 1% of noise.
-  return { sides, df, noise: Math.max(0.01, Math.sqrt(all.reduce((t, x) => t + x.squares, 0) / Math.max(1, df))) };
+  return { sides, pool: { df, variance: Math.max(1e-4, steady.reduce((t, x) => t + x.squares, 0) / Math.max(1, df)) } };
 }
-const judged = (apart: number, noticed: boolean, steady: boolean, spread: number, df: number): Quicker =>
-  !steady || df < 2 ? 'unsure' : !noticed ? 'same' : Math.abs(apart) > cutoff(SPEEDS, df) * spread ? (apart > 0 ? 'b' : 'a') : 'unsure';
+/** Over some cells: how far apart the two are, against how far apart noise alone could put them (Welch and Satterthwaite). */
+function judged(of: { a: Timed; b: Timed }[], pool: { df: number; variance: number }, noticed: boolean): Quicker {
+  const all = of.flatMap((s) => [s.a, s.b]), steady = all.filter((x) => x.steady), varied = all.filter((x) => !x.steady);
+  if (varied.some((x) => x.n < VARIED) || (steady.length > 0 && pool.df < 2)) return 'unsure';
+  const parts = [
+    ...(steady.length ? [{ v: pool.variance * steady.reduce((t, x) => t + 1 / x.n, 0), df: pool.df }] : []),
+    ...varied.map((x) => ({ v: Math.max(1e-4, x.squares / (x.n - 1)) / x.n, df: x.n - 1 })),
+  ];
+  const v = parts.reduce((t, p) => t + p.v, 0), df = v ** 2 / parts.reduce((t, p) => t + p.v ** 2 / p.df, 0);
+  const apart = mean(of.map((s) => s.a.at - s.b.at));
+  if (Math.abs(apart) > (cutoff(SPEEDS, df) * Math.sqrt(v)) / of.length && noticed) return apart > 0 ? 'b' : 'a';
+  // Close together says they're the same only when both are steady.
+  return noticed || varied.length ? 'unsure' : 'same';
+}
 
 /** Who is quicker in each cell, from seconds per sample. `felt` is the least difference in seconds a person would feel. */
 export function quicker(cells: Cell[], felt = 0): Quicker[] {
-  const { sides, df, noise } = measured(cells);
-  return sides.map((s) => {
-    if (!s) return 'unsure';
-    const d = s.a.at - s.b.at, noticed = Math.abs(d) >= NOTICED && Math.abs(Math.exp(s.a.at) - Math.exp(s.b.at)) >= felt;
-    return judged(d, noticed, s.a.steady && s.b.steady, noise * Math.sqrt(1 / s.a.n + 1 / s.b.n), df);
-  });
+  const { sides, pool } = measured(cells);
+  return sides.map((s) => (s ? judged([s], pool, Math.abs(s.a.at - s.b.at) >= NOTICED && Math.abs(Math.exp(s.a.at) - Math.exp(s.b.at)) >= felt) : 'unsure'));
 }
 /** Over all the cells both were timed in, each counting the same, so that a length only one of them managed favours nobody. */
 export function quickerOver(cells: Cell[]): { a: number | null; b: number | null; says: Quicker } {
-  const { sides, df, noise } = measured(cells), both = sides.filter((s) => s !== null);
+  const { sides, pool } = measured(cells), both = sides.filter((s) => s !== null);
   if (!both.length) return { a: null, b: null, says: 'unsure' };
-  const at = (w: 'a' | 'b') => mean(both.map((s) => s[w].at)), d = at('a') - at('b');
-  const spread = (noise * Math.sqrt(both.reduce((t, s) => t + 1 / s.a.n + 1 / s.b.n, 0))) / both.length;
-  return { a: Math.exp(at('a')), b: Math.exp(at('b')), says: judged(d, Math.abs(d) >= NOTICED, both.every((s) => s.a.steady && s.b.steady), spread, df) };
+  const at = (w: 'a' | 'b') => mean(both.map((s) => s[w].at));
+  return { a: Math.exp(at('a')), b: Math.exp(at('b')), says: judged(both, pool, Math.abs(at('a') - at('b')) >= NOTICED) };
 }
 
 /** The chance of a split at least this lopsided if every pick were a coin toss. */

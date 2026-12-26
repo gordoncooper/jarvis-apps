@@ -17,11 +17,11 @@ const count = (v: unknown) => (typeof v === 'number' && v > 0 ? v : undefined);
 /** The sampling a server uses when nobody says otherwise. Changed settings make it another model to measure. */
 const SAMPLING = ['temperature', 'dynatemp_range', 'dynatemp_exponent', 'top_k', 'top_p', 'min_p', 'top_n_sigma', 'typical_p', 'xtc_probability', 'xtc_threshold',
   'repeat_last_n', 'repeat_penalty', 'presence_penalty', 'frequency_penalty', 'dry_multiplier', 'dry_base', 'dry_allowed_length', 'mirostat', 'mirostat_tau', 'mirostat_eta'];
-const settings = (props: any): string | undefined => {
+const sampling = (props: any): ModelFacts['sampling'] => {
   const p = props?.default_generation_settings?.params;
   if (!p) return undefined;
-  const sampling = SAMPLING.map((k) => (typeof p[k] === 'number' ? Number(p[k].toFixed(4)) : ''));
-  return Bun.hash([...sampling, ...(Array.isArray(p.samplers) ? p.samplers : []), props.chat_template ?? ''].join('|')).toString(36);
+  const said = SAMPLING.filter((k) => typeof p[k] === 'number').map((k): [string, number | string] => [k, Number(p[k].toFixed(4))]);
+  return Object.fromEntries([...said, ...(Array.isArray(p.samplers) ? [['samplers', p.samplers.join(', ')]] : [])]);
 };
 
 /** A router is asked about one model, without waking it. */
@@ -48,7 +48,7 @@ export async function look(base: string, stop?: AbortSignal): Promise<Found> {
         context: count(m.meta?.n_ctx) ?? count(props?.default_generation_settings?.n_ctx),
         slots: count(props?.total_slots), path: text(props?.model_path), build: text(props?.build_info),
         vision: Array.isArray(sees) ? sees.includes('image') : props?.modalities?.vision,
-        settings: settings(props), router: router || undefined,
+        sampling: sampling(props), template: text(props?.chat_template) && Bun.hash(props.chat_template).toString(36), router: router || undefined,
       });
     }
     // One model and no facts yet: llama-server answers /v1/models with a null meta while it loads.
@@ -58,10 +58,6 @@ export async function look(base: string, stop?: AbortSignal): Promise<Found> {
     return { state: 'silent' };
   }
 }
-
-/** Whether two looks saw the same model, run the same way. A fact that one look couldn't read says nothing. */
-export const sameModel = (a: ModelFacts, b: ModelFacts) =>
-  a.id === b.id && (['bytes', 'params', 'quant', 'context', 'settings'] as const).every((k) => !a[k] || !b[k] || a[k] === b[k]);
 
 /** How many answers the server is writing now, or null when it doesn't say. */
 export async function working(base: string, model: ModelFacts, stop?: AbortSignal): Promise<number | null> {

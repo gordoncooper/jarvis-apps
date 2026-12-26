@@ -1,9 +1,9 @@
 // The one worker: one question at a time, politely, until the run is done or someone stops it.
 import { join } from 'node:path';
-import { shortName } from '../shared/names';
+import { sameModel, shortName } from '../shared/names';
 import type { ModelFacts } from '../shared/types';
 import { newChat } from '../tasks/speed';
-import { ask, look, NoAnswer, sameModel, working, type Question, type Said } from './models';
+import { ask, look, NoAnswer, working, type Question, type Said } from './models';
 import { askedWith, keyOf, plan, TASTED, type Step } from './plan';
 import type { Job, RunRow, Store } from './store';
 import { MOST, time } from './timing';
@@ -92,7 +92,7 @@ export class Runner {
     const job = this.store.job()!, tried = this.done(job.runs);
     this.warm.clear();
     let unanswered = 0;
-    /** By run, what its server gave no answer to since its last one. Three in a row is about the server, not the model. */
+    /** By run, what its server gave no answer to since its last one. */
     const streaks = new Map(job.runs.map((id): [number, Step[]] => [id, []]));
     // Worked out again whenever a round ends: a router may only say that a model sees once it has loaded it.
     for (let todo; (todo = this.steps(job).filter((s) => !tried.has(keyOf(s)))).length; ) for (const step of todo) {
@@ -104,7 +104,7 @@ export class Runner {
         this.set(step, null);
         try {
           await this.wakeModel(run);
-          await this.take(run, step);
+          await this.take(run, step, tries);
           this.warm.set(run.id, Date.now());
           streak.length = 0;
           break;
@@ -113,7 +113,9 @@ export class Runner {
           if (!(e instanceof NoAnswer)) throw e;
           if (e.why === 'again' && tries < TRIES) { await this.sleep(this.pause); continue; }
           if (e.why === 'again' || e.why === 'refused') streak.push(step);
-          if (streak.length >= TRIES) return this.giveUp(job, run, streak, e.message);
+          // Three in a row is about the server, unless it still answers a hello: then it's about those three.
+          if (streak.length >= TRIES && !(await this.answers(run))) return this.giveUp(job, run, streak, e.message);
+          if (streak.length >= TRIES) streak.length = 0;
           // What the server refused stays refused. What it failed on is left unasked, for the next start.
           if (e.why === 'again') unanswered++;
           else this.refused(run, step, e);
@@ -148,7 +150,7 @@ export class Runner {
           if (!run.model.bytes && same.bytes) this.store.learn(run.id, (run.model = same));
           return;
         }
-        if (found.models.length) this.set(step, 'changed', found.models[0]);
+        if (found.models.length) this.set(step, 'changed', found.models.find((m) => m.id === run.model.id) ?? found.models[0]);
         else this.set(step, 'silent');
       } else this.set(step, found.state === 'loading' ? 'loading' : 'silent');
       await this.sleep(wait);
@@ -172,12 +174,20 @@ export class Runner {
    */
   private async wakeModel(run: RunRow) {
     if (this.turn.get(run.where) === run.id && Date.now() - (this.warm.get(run.id) ?? 0) < COLD) return;
-    for (let i = 0; i < 2; i++) {
-      const said = await this.ask(run, { messages: newChat('short', crypto.randomUUID()), most: 8, seed: 1 });
-      if (i) this.opening.set(run.id, said.prompt?.remembered ?? 0);
-    }
+    await this.hello(run);
+    this.opening.set(run.id, (await this.hello(run)).prompt?.remembered ?? 0);
     this.turn.set(run.where, run.id);
     this.warm.set(run.id, Date.now());
+  }
+
+  private hello = (run: RunRow) => this.ask(run, { messages: newChat('short', crypto.randomUUID()), most: 8, seed: 1 });
+  /** Whether the server answers anything at all. */
+  private async answers(run: RunRow): Promise<boolean> {
+    try { return !!(await this.hello(run)); } catch (e) {
+      this.stopper.signal.throwIfAborted();
+      if (e instanceof NoAnswer) return false;
+      throw e;
+    }
   }
 
   private async ask(run: RunRow, q: Question): Promise<Said> {
@@ -192,7 +202,7 @@ export class Runner {
     return this.pictures.get(name)!;
   }
 
-  private async take(run: RunRow, step: Step) {
+  private async take(run: RunRow, step: Step, tries: number) {
     if (step.what === 'speed') {
       let n = 0;
       this.store.addTimings(await time(step.size, run.id, step.round, this.opening.get(run.id) ?? 0, async (messages) => {
@@ -206,7 +216,7 @@ export class Runner {
     const messages = task?.messages ?? TASTED.find((t) => t.hash === step.hash)?.request.messages;
     if (!messages) return; // one of your own, removed since the run began
     const image = task?.image ? await this.picture(task.image) : undefined;
-    const said = await this.ask(run, { messages, tools: task?.tools, image, most: MOST, seed: step.pass });
+    const said = await this.ask(run, { messages, tools: task?.tools, image, most: MOST, seed: step.pass + 1000 * (tries - 1) }); // an answer the server choked on would only come out the same
     this.store.addAnswer({
       run: run.id, hash: step.hash, pass: step.pass, text: said.text, calls: said.calls, end: said.end, thought: said.thinking.length, fail: null,
       ms: said.at.done, tokens: said.tokens ?? null, at: Date.now(),

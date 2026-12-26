@@ -1,7 +1,7 @@
 // The arithmetic behind "too close to call", against known values and made-up models whose gap is known.
 import { describe, expect, test } from 'bun:test';
 import { coinToss, cutoff, gapOver, quicker, quickerOver, share, usual } from '../src/shared/stats';
-import { tryOut } from '../tools/calibrate';
+import { dice, tryOut } from '../tools/calibrate';
 
 const right = (n: number, of = 3) => Array.from({ length: of }, (_, i) => i < n);
 const tasks = (n: number, a: number, b: number, of = 3) => Array.from({ length: n }, () => ({ a: right(a, of), b: right(b, of) }));
@@ -71,6 +71,25 @@ describe('speed', () => {
     expect(quicker([cell([...six(1).slice(1), 4], six(1.5))])).toEqual(['a']);
     expect(usual([1, 1, 1, 1, 1, 9])).toBeCloseTo(1, 9);
     expect(quicker([cell(six(0.05), six(0.1))], 0.15)).toEqual(['same']);
+  });
+  test('one that takes a different time at every go still has a speed, once it’s far enough off', () => {
+    const thinker = [12, 19, 24, 27, 38, 55], usually = Math.exp(thinker.reduce((s, x) => s + Math.log(x), 0) / 6);
+    expect(quicker([cell(thinker, six(0.4))], 0.15)).toEqual(['b']);
+    expect(quicker([cell(six(2), six(1)), cell(thinker, six(0.4))])).toEqual(['b', 'b']); // and says nothing of the steady ones
+    expect(usual(thinker)).toBeCloseTo(usually, 9);
+    expect(quicker([cell(thinker, [16, 21, 25, 31, 33, 47])])).toEqual(['unsure']); // never the same: nobody can say
+    expect(quicker([cell(thinker, six(22))])).toEqual(['unsure']);
+    expect(quicker([cell([12, 55], six(0.4))])).toEqual(['unsure']);
+    expect(quickerOver([cell(thinker, six(0.4)), cell([8, 14, 15, 22, 31, 60], six(0.5))]).says).toBe('b');
+  });
+  test('two that both take a different time at every go are seldom called', () => {
+    const d = dice(3);
+    let wrong = 0;
+    for (let i = 0; i < 2000; i++) {
+      const go = () => Array.from({ length: 6 }, () => 20 * Math.exp(0.5 * d.bell()));
+      wrong += Number(quicker(Array.from({ length: 6 }, () => cell(go(), go()))).some((x) => x === 'a' || x === 'b'));
+    }
+    expect(wrong / 2000).toBeLessThan(0.05);
   });
   test('over all lengths: like with like, each counting the same', () => {
     expect(quickerOver([cell(six(1), six(2)), cell(six(4), six(8))])).toMatchObject({ a: expect.closeTo(2, 1), b: expect.closeTo(4, 1), says: 'a' });

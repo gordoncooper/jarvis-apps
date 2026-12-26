@@ -2,7 +2,7 @@
 //   bun tools/calibrate.ts [trials]
 // A task has a difficulty and each model a leaning on it, so some tasks are always right, some never, and the two models
 // agree on more than chance would have. Every trial draws new tasks: the range has to hold for tasks like these, not only these.
-import { gapOver, quicker, coinToss, type Gap } from '../src/shared/stats';
+import { coinToss, gapOver, mayBeBetter, quicker, type Gap } from '../src/shared/stats';
 
 const TRIALS = Number(Bun.argv[2] ?? 20_000);
 
@@ -70,6 +70,17 @@ if (import.meta.main) {
     }
   }
 
+  console.log('\nWhat it says when the better one, b, is slower. Percent of trials.');
+  row('world'.padEnd(27), 'goes', 'run b', 'b if you can wait', 'run a, it’s quicker');
+  for (const [name, w] of worlds.filter(([n]) => n === 'equal, middling' || n.endsWith('apart'))) for (const passes of [1, 3]) {
+    const d = dice(11), said = { better: 0, trade: 0, quicker: 0 };
+    for (let i = 0; i < TRIALS; i++) {
+      const g = gapOver(Array.from({ length: 113 }, () => task(w, d)).map(([p, q]) => ({ a: go(p, passes, d), b: go(q, passes, d) })))!;
+      said[g.says === 'b' ? 'better' : g.says === 'close' && mayBeBetter(g) === 'b' ? 'trade' : 'quicker']++;
+    }
+    row(name.padEnd(27), String(passes).padStart(4), pc(said.better / TRIALS), pc(said.trade / TRIALS).padStart(17), pc(said.quicker / TRIALS).padStart(19));
+  }
+
   // Looking after each pass, and at eight kinds at once.
   const d = dice(5), equal = worlds[0]![1];
   let peeked = 0, kinds = 0;
@@ -91,6 +102,13 @@ if (import.meta.main) {
       cells += 6;
     }
     console.log(`  ${ratio === 1 ? 'the same' : `${Math.round((ratio - 1) * 100)}% slower`}: called ${pc(right / cells)}% of cells, a wrong call on ${pc(any / (TRIALS / 4))}% of pages`);
+  }
+  console.log('\nThe same speed, but every timing varies by nature, as thinking does: a wrong call on this many pages.');
+  for (const spread of [0.1, 0.2, 0.3, 0.5, 0.8]) {
+    let any = 0;
+    const side = (x: number) => Array.from({ length: 6 }, () => x * Math.exp(spread * d.bell()));
+    for (let i = 0; i < TRIALS / 4; i++) any += Number(quicker([0.4, 1, 6, 0.3, 0.4, 0.5].map((s) => ({ a: side(s), b: side(s) }))).some((x) => x === 'a' || x === 'b'));
+    console.log(`  by ${Math.round(100 * spread)}%: ${pc(any / (TRIALS / 4))}%`);
   }
   const need = (n: number) => { let k = Math.ceil(n / 2); while (coinToss(k, n) > 0.05) k++; return k; };
   console.log(`\nTaste: a winner needs ${[8, 12, 16].map((n) => `${need(n)} of ${n}`).join(', ')}.`);

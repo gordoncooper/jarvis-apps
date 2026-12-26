@@ -112,6 +112,9 @@ try {
   await page.getByRole('link', { name: 'How to switch to Kestrel 30B' }).click();
   await page.locator('.values').getByRole('button', { name: 'Copy' }).click();
   assert.match(await page.evaluate(() => navigator.clipboard.readText()), /LLAMA_ARG_HF_REPO: made-up\/Kestrel-30B-GGUF:Q4_K_M\n\s+LLAMA_ARG_CTX_SIZE: "32768"/);
+  await page.locator('.values').getByRole('radio', { name: 'Heron 9B' }).check();
+  await page.getByRole('heading', { name: 'To run Heron 9B' }).waitFor();
+  assert.match(await text('.values pre'), /Heron-9B/, 'the heading and the values are about the same model');
   step('every answer can be read, and the values copied');
 
   // Your own task: tried first, then the only thing a new run asks.

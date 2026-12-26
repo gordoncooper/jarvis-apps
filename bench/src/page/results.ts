@@ -1,13 +1,12 @@
 // What a comparison looks like: the verdict on the level, each kind of job, and how long you'd wait.
 import { outward, plural, seconds, shownGap, TYPICAL_WORDS, type Comparison, type KindRow, type Pace, type Side } from '../shared/compare';
-import { valuesFor } from '../shared/names';
+import { list, valuesFor } from '../shared/names';
 import type { RunInfo } from '../shared/state';
 import { KIND_NAMES, type Size, type Turn } from '../shared/types';
 import { calm, choose, day, h, put, wide } from './dom';
 import { reach, Rig, scaleOver, steelRule, tag, vial, type Lane, type Who } from './level';
 
 const WHO: Who[] = ['a', 'b'];
-const list = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} and ${x.at(-1)}`);
 const minus = (n: number) => (n < 0 ? `−${-n}` : String(n));
 const signed = (n: number) => (n > 0 ? `+${n}` : minus(n));
 
@@ -189,11 +188,12 @@ export function speed(c: Comparison): HTMLElement | null {
 // ---------------------------------------------------------------- values
 
 export function values(c: Comparison): HTMLElement | null {
-  const runs = WHO.map((w) => ({ w, yaml: valuesFor(c[w].model) })).filter((x) => x.yaml);
+  const runs = WHO.map((w) => ({ w, yaml: valuesFor(c[w].model, c[w === 'a' ? 'b' : 'a'].model) })).filter((x) => x.yaml);
   if (!runs.length) return null;
-  const pick = c.verdict.run, first = runs.find((r) => r.w === pick) ?? runs[0]!;
+  const pick = c.verdict.run, first = runs.find((r) => r.w === pick) ?? runs.at(-1)!;
   const code = h('pre', { tabindex: '0' }), copy = h('button.btn.pale', { type: 'button' }, 'Copy');
-  const show = (w: Who) => { code.textContent = runs.find((r) => r.w === w)!.yaml; copy.textContent = 'Copy'; };
+  const title = h('h2', { id: 'vh' });
+  const show = (w: Who) => { title.textContent = `To run ${c[w].name}`; code.textContent = runs.find((r) => r.w === w)!.yaml; copy.textContent = 'Copy'; };
   copy.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(code.textContent!); copy.textContent = 'Copied'; } catch {
       getSelection()!.selectAllChildren(code);
@@ -202,7 +202,8 @@ export function values(c: Comparison): HTMLElement | null {
   });
   show(first.w);
   return h('section.values', { id: 'values', 'aria-labelledby': 'vh' }, h('div.wrap',
-    h('div.left', h('h2', { id: 'vh' }, `To run ${pick ? c[pick].name : 'either'}`),
-      h('p.b', 'Put these under the ', h('code', 'llama-cpp'), ' entry in your env’s ', h('code', 'values/apps.yaml'), '. They set the model, and the room for a chat it was measured with.')),
+    h('div.left', title,
+      h('p.b', 'These go in the ', h('code', 'llama-cpp'), ' entry in your env’s ', h('code', 'values/apps.yaml'), '. If it has ', h('code', 'values:'), ' already, change these lines inside it: of two, only the last counts.'),
+      h('p.b', h('code', 'LLAMA_ARG_CTX_SIZE'), ' is the room for a chat that it was measured with. It fits a card with as much free memory, and the same other settings. For a smaller one, leave that line out and the server works out what fits.')),
     h('div.right', runs.length > 1 && choose<Who>('Which model', runs.map((r) => [r.w, c[r.w].name]), first.w, show), h('div.code', code, copy))));
 }

@@ -36,7 +36,8 @@ export function running(act: { stop: () => Promise<unknown>; resume: () => Promi
       busy: [`Waiting: ${who} is answering someone else`, 'Another chat or app on your server is using it. Bench carries on when it’s done.'],
       loading: [`Waiting: ${who} is still loading`, 'Bench carries on as soon as the model is ready.'],
       silent: [`Waiting: ${who}’s server doesn’t answer`, 'Bench tries again every so often, and carries on when it does.'],
-      changed: [`Waiting: ${who} isn’t on its server`, `${job.instead ?? 'Another model'} is there now. Put ${who} back to finish this run, or stop here and measure what’s there.`],
+      changed: job.instead?.changes ? [`Waiting: ${who} is set up differently now`, `It has ${job.instead.changes}. Put that back to finish this run, or stop here and measure it as it is.`]
+        : [`Waiting: ${who} isn’t on its server`, `${job.instead?.name ?? 'Another model'} is there now. Put ${who} back to finish this run, or stop here and measure what’s there.`],
       now: [`Asking ${who}`, 'One question at a time, so anyone else waits for one answer at most.'],
     }[job.waiting ?? 'now'] as [string, string];
     title.textContent = head;
@@ -57,9 +58,13 @@ export function running(act: { stop: () => Promise<unknown>; resume: () => Promi
     h('div.count.enamel', h('div.wheels', drums, beside), tape, shut, cover), h('div.now', title, text, next, button, after))) };
 }
 
-const NEEDS = `grants:
-  - provide baseline llama-cpp:api
-  - provide candidate llama-cpp-two:api`;
+const NEEDS = `bench:
+  grants:
+    - provide baseline llama-cpp:api
+    - provide candidate llama-cpp-two:api
+# A second model server, on a card of its own:
+llama-cpp-two:
+  app: llama-cpp`;
 
 /** What was chosen, kept while the page looks again. */
 const chosen: StartWish = { passes: 3, again: false };

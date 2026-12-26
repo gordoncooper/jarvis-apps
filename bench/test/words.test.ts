@@ -1,7 +1,7 @@
 // What the page says: names, values, verdicts, your own checks, and the sample.
 import { describe, expect, test } from 'bun:test';
 import { compare, outward, seconds, TYPICAL_WORDS, type RunData, type Tally } from '../src/shared/compare';
-import { namesOf, repoOf, shortName, valuesFor } from '../src/shared/names';
+import { changes, namesOf, repoOf, sameModel, shortName, valuesFor } from '../src/shared/names';
 import { found, ownCheck, readOwn } from '../src/shared/own';
 import type { ModelFacts } from '../src/shared/types';
 import { TASKS } from '../src/tasks';
@@ -28,9 +28,24 @@ test('two models never share a name, whatever they share', () => {
   expect(new Set(three).size).toBe(4);
 });
 
+test('what makes a model another one, and what doesn’t', () => {
+  const was = model('x/A-9B', { quant: 'Q4_K_M', context: 32768, sampling: { temperature: 0.8, top_k: 40 }, template: 'a' }), is = (more: Partial<ModelFacts>) => changes(was, { ...was, ...more });
+  expect(is({ context: 32512 })).toEqual([]); // fitted to the card's free memory, which is never quite the same
+  expect(sameModel(was, { ...was, context: 32512 })).toBe(true);
+  expect(is({ context: 8192 })).toEqual(['room for 8,192 tokens instead of 32,768']);
+  expect(is({ sampling: { temperature: 0.2, top_k: 20 } })).toEqual(['temperature 0.2 instead of 0.8', 'top k 20 instead of 40']);
+  expect(is({ quant: 'Q8_0', bytes: 9, template: 'b' })).toEqual(['Q8_0 instead of Q4_K_M', 'another chat template']);
+  expect(is({ quant: undefined, context: undefined, sampling: undefined, template: undefined })).toEqual([]);
+  expect(sameModel(was, { ...was, id: 'x/B-9B' })).toBe(false);
+});
+
 test('values that llama-cpp takes, from the id or from where the cache put the file', () => {
   expect(repoOf(model('someone/Heron-9B-GGUF:Q4_K_M'))).toBe('someone/Heron-9B-GGUF:Q4_K_M');
   expect(repoOf(model('heron', { path: '/models/models--someone--Heron-9B-GGUF/snapshots/abc123/Heron-9B-Q4_K_M.gguf' }))).toBe('someone/Heron-9B-GGUF:Q4_K_M');
+  // Named by its repository alone, the server would fetch its usual quant, not the file that was measured.
+  const cached = (file: string) => ({ build: 'v1', path: `/models/models--someone--Heron-9B-GGUF/snapshots/abc123/${file}` });
+  expect(repoOf(model('someone/Heron-9B-GGUF', cached('Heron-9B-Q6_K.gguf')))).toBe('someone/Heron-9B-GGUF:Q6_K');
+  expect(repoOf(model('someone/Heron-9B-GGUF', cached('Heron-9B-Q6_K-00001-of-00002.gguf')))).toBe('someone/Heron-9B-GGUF:Q6_K');
   expect(repoOf(model('heron.gguf', { path: '/models/heron.gguf' }))).toBeNull();
   expect(repoOf(model('someone/Heron-9B'))).toBeNull(); // as another server names it: not a repository llama.cpp reads
   expect(valuesFor(model('a/b:Q4', { context: 8192, slots: 2, build: 'v1.2.0' }))).toEndWith('LLAMA_ARG_HF_REPO: a/b:Q4\n            LLAMA_ARG_CTX_SIZE: "8192"');
@@ -57,6 +72,31 @@ describe('the verdict', () => {
     expect(v.why).toBe('Heron got 70 in 100 right and Kestrel got 72, but another run could turn that round. With Heron, a typical answer takes about 5 seconds, not 10.');
     expect(say(run(1, 'Heron', 70, 1), run(2, 'Kestrel', 72, 1))).toMatchObject({ call: 'close', run: null, values: null, action: 'No reason to change.' });
     expect(say(run(1, 'Heron', 70, 1), run(2, 'Kestrel', 70, 1)).why).toStartWith('Each got 70 in 100 right.');
+  });
+  test('the quicker one isn’t advised over one that may well be better: that’s yours to weigh', () => {
+    // 58 against 73 where each wins some: not a lead anyone can call, and not one to throw away.
+    const some = (id: number, name: string, wait: number, wins: (i: number) => boolean, goes = 1) => run(id, name, 0, wait, { marks: Object.fromEntries(tasks.map((t, i) => [t.hash, Array(goes).fill(wins(i))])) });
+    const heron = some(1, 'Heron', 1, (i) => i < 45 || (i >= 60 && i < 73)), kestrel = (wait: number, goes = 1) => some(2, 'Kestrel', wait, (i) => i < 60 || i >= 87, goes);
+    const v = say(heron, kestrel(2)), c = compare(heron, kestrel(2), tasks, none);
+    expect([c.overall!.says, c.speed.answer.says, Math.round(c.overall!.gap)]).toEqual(['close', 'a', 15]);
+    expect(v).toMatchObject({ call: 'trade', run: null, values: null, headline: 'Too close to call.', action: 'Run Kestrel if you can wait, Heron if you can’t.' });
+    expect(v.why).toBe('Kestrel may be the better one: it got 73 in 100 right and Heron got 58, which could also be luck. With Heron, a typical answer takes about 5 seconds, not 10. Asking each question three times would narrow it.');
+    expect(say(kestrel(2), { ...heron, id: 3 }).action).toBe('Run Kestrel if you can wait, Heron if you can’t.');
+    expect(say(heron, kestrel(1)).action).toBe('No clear reason to change.');
+    expect(say(heron, kestrel(0.5))).toMatchObject({ call: 'quicker', run: 'b' });
+    expect(compare(some(1, 'Heron', 1, (i) => i < 58, 3), kestrel(2, 3), tasks, none).verdict.why).not.toContain('three times');
+  });
+  test('the wait is mentioned when it’s too close to call too', () => {
+    const odd = run(2, 'Kestrel', 90, 1);
+    odd.timings = [0.5, 0.9, 1.4, 2.2, 3.5, 5].map((first) => ({ ...odd.timings[0]!, first }));
+    expect(say(run(1, 'Heron', 60, 1), odd).why).toEndWith('Their speeds are too close to call.');
+  });
+  test('the same model set up differently: what differs is said, and is in the values', () => {
+    const toy = (id: number, right: number, sampling: Record<string, number>, more = {}) => ({ ...run(id, 'Toy', right, 1), model: model('x/Toy-7B-GGUF:Q4_K_M', { sampling, build: 'v1', ...more }) });
+    const v = compare(toy(1, 60, { temperature: 0.8, top_k: 40 }), toy(2, 85, { temperature: 0.2, top_k: 40 }), tasks, none);
+    expect([v.a.name, v.b.name]).toEqual(['Toy 7B (temperature 0.8)', 'Toy 7B (temperature 0.2)']);
+    expect(v.verdict.notes).toEqual(['They’re the same model, set up differently. Toy 7B (temperature 0.2) has temperature 0.2 instead of 0.8.']);
+    expect(v.verdict.values).toEndWith('LLAMA_ARG_HF_REPO: x/Toy-7B-GGUF:Q4_K_M\n            LLAMA_ARG_TEMPERATURE: "0.2"');
   });
   test('too little asked: nothing is called', () => {
     const few = run(2, 'Kestrel', 80, 1);
@@ -139,5 +179,5 @@ test('the sample: its words are marked as they should be, and it shows both verd
   }
   for (const t of TASTED) expect(TASTE.map((r) => r.id)).toContain(t.id);
   expect((await sample('').compare(1, 2)).verdict).toMatchObject({ call: 'better', run: 'b' });
-  expect((await sample('close').compare(1, 2)).verdict).toMatchObject({ call: 'quicker', run: 'a' });
+  expect((await sample('close').compare(1, 2)).verdict).toMatchObject({ call: 'trade', run: null });
 });

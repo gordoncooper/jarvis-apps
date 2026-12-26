@@ -5,7 +5,6 @@ import { KINDS, type Kind } from '../src/shared/types';
 import { asAnswer } from './tried';
 import { TRIED } from './answers';
 
-
 for (const kind of KINDS.filter((k): k is Exclude<Kind, 'own'> => k !== 'own')) {
   describe(kind, () => {
     for (const task of TASKS.filter((t) => t.kind === kind)) {
@@ -28,4 +27,9 @@ test('ids are unique, match their kind, and every tried answer has its task', ()
   expect(new Set(ids).size).toBe(ids.length);
   for (const t of TASKS) expect(t.id.startsWith(t.kind + '.')).toBe(true);
   for (const id of Object.keys(TRIED)) expect(ids).toContain(id);
+});
+test('earlier calls have ids that Mistral’s own templates take: nine letters and digits', () => {
+  const ids = TASKS.flatMap((t) => t.messages.flatMap((m) => [...(m.tool_calls ?? []).map((c) => c.id), ...(m.tool_call_id ? [m.tool_call_id] : [])]));
+  expect(ids.length).toBe(10);
+  for (const id of ids) expect(id).toMatch(/^[A-Za-z0-9]{9}$/);
 });

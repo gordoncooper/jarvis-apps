@@ -100,8 +100,10 @@ export class Store {
   copy(now = new Date()): void {
     if (!this.changed) return;
     const name = `bench-${now.toISOString().slice(0, 19).replace(/[-:]/g, '')}.db`, to = join(this.dir, 'copies', name);
-    rmSync(`${to}.part`, { force: true });
-    this.db.query('vacuum into ?').run(`${to}.part`);
+    // A copy that failed, or was cut off, would keep its room for good, and a full volume needs it back.
+    const tidy = () => { for (const f of readdirSync(join(this.dir, 'copies'))) if (f.includes('.part')) rmSync(join(this.dir, 'copies', f)); };
+    tidy();
+    try { this.db.query('vacuum into ?').run(`${to}.part`); } catch (e) { tidy(); throw e; }
     renameSync(`${to}.part`, to);
     this.changed = false;
     for (const old of this.copies().slice(0, -COPIES)) rmSync(join(this.dir, 'copies', old));

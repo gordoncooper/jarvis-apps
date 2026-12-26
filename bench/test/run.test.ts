@@ -197,7 +197,7 @@ describe('manners', () => {
     s.is.name = 'x/Other-9B';
     await until(() => r.runner.now.waiting === 'changed', 5000);
     const had = r.store.answered(1).length;
-    expect((await r.b.state()).job).toMatchObject({ waiting: 'changed', instead: 'Other 9B' });
+    expect((await r.b.state()).job).toMatchObject({ waiting: 'changed', instead: { name: 'Other 9B', changes: '' } });
     await Bun.sleep(100);
     expect(r.store.answered(1).length).toBe(had);
     s.is.name = 'x/Mine-9B';
@@ -240,6 +240,32 @@ describe('manners', () => {
     const steps = plan([{ id: 1, where: 'x', model: { id: 'x', vision: true } }], 3, askedWith([])), pictures = new Set(askedWith([]).filter((t) => t.task.image).map((t) => t.hash));
     expect(steps.map((s) => (s.what === 'task' && pictures.has(s.hash) ? 'p' : '-')).join('')).not.toContain('ppp');
   });
+
+  test('questions that fail every time are left out, however often it’s started again, and hold nothing up', async () => {
+    const fails = ['facts.lunch-plan', 'json.voicemail', 'sums.scone-flour'], good = server({ name: 'x/Heron-9B' }), bad = server({ name: 'x/Kestrel-30B', fails }), r = bench(folder(), good.where, bad.where);
+    await measured(r);
+    expect(r.store.job()).toMatchObject({ state: 'done', note: 'The server failed on 3 of the questions. Start again to ask just those.' });
+    await measured(r);
+    expect(r.store.job()).toMatchObject({ state: 'done' });
+    await measured(r, { passes: 3, again: false });
+    expect(r.store.job()).toMatchObject({ state: 'done' });
+    expect([1, 2].map((id) => r.store.answered(id).length)).toEqual([3 * PASS + TASTE.length, 3 * (PASS - 3) + TASTE.length]);
+    expect(r.b.compare(1, 2)).toMatchObject({ shared: PASS - 3, of: PASS });
+    // Each of the three was tried with other luck, not the same failure over again.
+    expect(r.store.answers(2).filter((a) => a.fail)).toEqual([]);
+  }, 120_000);
+
+  test('a context that came out a little smaller is no other model; a much smaller one is said to be', async () => {
+    const s = server({ name: 'x/Mine-9B' }), r = bench(folder(), s.where);
+    await r.b.start(once);
+    await until(() => r.store.answered(1).length > 5);
+    s.is.context = 32512;
+    const had = r.store.answered(1).length;
+    await until(() => r.store.answered(1).length > had + 5);
+    s.is.context = 8192;
+    await until(() => r.runner.now.waiting === 'changed', 5000);
+    expect((await r.b.state()).job!.instead).toEqual({ name: 'Mine 9B', changes: 'room for 8,192 tokens instead of 32,768' });
+  }, 30_000);
 
   test('a server that never takes a question isn’t marked at all', async () => {
     const s = server({ state: 'refusing' }), r = bench(folder(), s.where);
@@ -299,6 +325,15 @@ describe('timing', () => {
       for (const t of rows) { expect(t.thinking).toBeGreaterThan(0.08); expect(t.first).toBeGreaterThan(t.thinking); expect(t.pace).toBeGreaterThan(1200); expect(t.pace).toBeLessThan(2400); }
       expect(r.store.answers(1).filter((a) => a.text.includes('think>'))).toEqual([]);
     }, 60_000);
+  test('a model that thinks for a different time at each go still has a speed', async () => {
+    const quick = server({ name: 'x/Quick-9B', skill: 1, writes: 4000 }), slow = server({ name: 'x/Thinker-9B', skill: 1, writes: 4000, thinks: [600, 2750] }), r = bench(folder(), quick.where, slow.where);
+    await r.b.start(once);
+    await until(() => [1, 2].every((id) => r.store.timings(id).length >= 2 * SPEED));
+    await r.b.stop();
+    const c = r.b.compare(1, 2);
+    expect(c.speed.answer.says).toBe('a');
+    expect(c.speed.rows.every((x) => x.first.says === 'a')).toBe(true);
+  }, 60_000);
   test('an answer held back until it’s whole is timed by the server’s own clock', async () => {
     const { rows, c } = await timed({ holds: true, writes: 500, reads: 50_000 });
     expect(new Set(rows.map((t) => t.clock))).toEqual(new Set(['server']));
@@ -404,6 +439,18 @@ describe('what is kept', () => {
     again.copy(new Date(2027, 0, 2));
     again.close();
     expect(readdirSync(join(dir, 'copies'))).toEqual(copies);
+  });
+  test('a copy that fails, or was cut off, keeps no room', () => {
+    const dir = folder(), copies = join(dir, 'copies'), store = stocked(dir);
+    writeFileSync(join(copies, 'bench-20260101T000000.db.part'), 'half of one');
+    store.copy(new Date(2027, 0, 1));
+    expect(readdirSync(copies).filter((f) => f.includes('.part'))).toEqual([]);
+    store.addRun('baseline', 'x:1', { id: 'newer', vision: false });
+    store.db.exec('begin'); // which is how a copy can be made to fail here
+    expect(() => store.copy(new Date(2027, 0, 2))).toThrow();
+    store.db.exec('rollback');
+    expect(readdirSync(copies).length).toBe(1);
+    store.close();
   });
   for (const [what, bytes] of [['unreadable', 'not a database, half of one'], ['empty', '']] as const)
     test(`a database a restore left ${what} gives way to its newest good copy, and is kept beside it`, async () => {

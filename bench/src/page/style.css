@@ -63,7 +63,7 @@ header button { border: 0; background: none; font: inherit; font-size: 15px; col
 /* The verdict */
 .say h1 { font-weight: 700; font-size: clamp(38px, 11.4vw, 58px); line-height: 1.04; letter-spacing: -.022em; margin-block: 0 6px; overflow-wrap: anywhere; text-wrap: balance; }
 .say p { font-size: 18px; line-height: 1.4; max-width: 34em; }
-.say .action { font-size: 23px; font-weight: 700; line-height: 1.2; margin-bottom: 6px; }
+.say .action { font-size: 23px; font-weight: 700; line-height: 1.2; margin-bottom: 6px; text-wrap: balance; }
 .rig { margin-top: 2px; overflow-x: clip; }
 .feet { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; padding-block: 10px 12px; }
 .foot { display: grid; grid-template-columns: auto auto; gap: 0 9px; justify-content: start; align-items: center; min-width: 0; }

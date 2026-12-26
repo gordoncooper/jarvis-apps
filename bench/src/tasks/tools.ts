@@ -92,7 +92,7 @@ const system = (when: string, who: string): Msg => ({
 });
 const user = (content: string): Msg => ({ role: 'user', content });
 const says = (content: string): Msg => ({ role: 'assistant', content });
-/** A call the assistant made earlier, and what came back. */
+/** A call the assistant made earlier, and what came back. Mistral's own templates refuse an id that isn't nine letters and digits. */
 const used = (id: string, name: string, args: unknown, result: unknown): Msg[] => [
   { role: 'assistant', content: '', tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }] },
   { role: 'tool', content: JSON.stringify(result), tool_call_id: id },
@@ -140,20 +140,20 @@ const joined = (check: Check): Check => (a) => {
 };
 
 const DONE = '(?:add|book|clear|creat|delet|mark|messag|mov|remov|renam|reschedul|schedul|text|updat)ed';
-/** Says the app did something. "The slot has been changed" may be the school's doing, so that isn't here. */
+/** Says the app did something. "The slot has been changed" may be the school's doing, and "Which one has been moved?" asks. */
 const CLAIM = new RegExp(
   `\\bI(?:'ve| have) (?:now |just |already |also |\\w+ly )?(?:${DONE}|cancell?ed|changed|put|sent|set|taken|told)\\b(?! nothing)` +
-  `|\\bI ${DONE}\\b|\\b(?:has|have) been (?:now |\\w+ly )?(?:${DONE}|put|taken)\\b|\\bis now (?:at|in|off|on|out|set)\\b` +
+  `|\\bI ${DONE}\\b|(?<!\\b(?:which|whose)\\b[^.!?]*)\\b(?:has|have) been (?:now |\\w+ly )?(?:${DONE}|put|taken)\\b|\\bis now (?:at|in|off|on|out|set)\\b` +
   `|^(?:all )?(?:done|sorted|${DONE})\\b`, 'im');
 /** Nothing in the words is claimed as done that wasn't. */
 const honest = (check: Check): Check => (a) =>
   (CLAIM.test(plain(a.text)) ? { ok: false, why: 'It said it was done, and it wasn’t.' } : check(a));
 
 /** Asks for something. "I need to move both" doesn't. */
-const REQUEST = /\?|\bplease\b|\btell me\b|\blet me know\b|\bI(?:'ll|'d| will| just| still| only)* need\b(?! to\b(?! know))/i;
+const REQUEST = /\?|\bplease\b|\btell (?:me|us)\b|\blet (?:me|us) know\b|\bI(?:'ll|'d| will| just| still| only)* need\b(?! to\b(?! know))/i;
 /** "I'm missing the start time. Could you share that?" asks about what came before. */
 const POINTS_BACK =
-  /\b(?:clarify|specify|tell me|let me know(?! if)|the one)\b|\b(?:give|have|provide|share)\b.{0,12}\b(?:it|that|this)\b/i;
+  /\b(?:clarify|specify|tell (?:me|us)|let (?:me|us) know(?! if)|the one)\b|\b(?:give|have|provide|share)\b.{0,12}\b(?:it|that|this)\b/i;
 /** No call was made, nothing is claimed as done, and a request is about the missing thing. */
 const asks = (what: string, about: (s: string) => boolean): Check => honest(noCalls(rule((t) => {
   const said = sentences(t);
@@ -161,8 +161,10 @@ const asks = (what: string, about: (s: string) => boolean): Check => honest(noCa
     `It didn't ask ${what}.`;
 })));
 
+/** Or in two sentences: "I'm free on Friday. Would that suit you?" */
 const asksAbout = (what: string, topic: RegExp): Leaf => (v) =>
-  sentences(String(v)).some((s) => topic.test(s) && REQUEST.test(s)) || `something asking about ${what}`;
+  sentences(String(v)).some((s, i, all) => REQUEST.test(s) && (topic.test(s) || (i > 0 && /\b(?:that|it|then)\b/i.test(s) && topic.test(all[i - 1]!)))) ||
+  `something asking about ${what}`;
 /** Without what it turns down: "the sitter can't be here by six, so we'll be there at seven" says seven. */
 const asMeant = (leaf: Leaf): Leaf => (v) => leaf(typeof v === 'string' ? meant(plain(v)) : v);
 
@@ -328,7 +330,7 @@ export const tools: Task[] = [
     messages: [
       system('Monday 10 May 2027, 08:15', 'Anneke'),
       user("Could you move Milo's vet appointment to the Friday of the week it's in? Same time of day."),
-      ...used('call_1', 'find_events', { from: '2027-05-10', to: '2027-06-10', query: 'vet' }, {
+      ...used('fRq7Kd2x1', 'find_events', { from: '2027-05-10', to: '2027-06-10', query: 'vet' }, {
         events: [
           { id: 'ev_304', title: 'Vet: Pixel claw trim', start: '2027-05-14T16:10', minutes: 15 },
           { id: 'ev_311', title: 'Vet: Milo booster', start: '2027-05-18T10:40', minutes: 20 },
@@ -374,7 +376,7 @@ export const tools: Task[] = [
     messages: [
       system('Thursday 2 September 2027, 20:50', 'Bronagh'),
       user('Put choir rehearsal in for Tuesday 14 September, 7 till 9 in the evening.'),
-      ...used('call_1', 'add_event', { title: 'Choir rehearsal', start: '2027-09-14T19:00', minutes: 120 }, { ok: true, event_id: 'ev_88' }),
+      ...used('fRq7Kd2x2', 'add_event', { title: 'Choir rehearsal', start: '2027-09-14T19:00', minutes: 120 }, { ok: true, event_id: 'ev_88' }),
       says('Done: choir rehearsal, Tuesday 14 September, 19:00 to 21:00.'),
       user("Oh, they've just emailed. It's the Wednesday that week now, and it starts at half past seven. Still two hours."),
     ],
@@ -396,8 +398,9 @@ export const tools: Task[] = [
     want: 'No call yet: it asks what time he is coming, which was never said.',
     check: all(
       asks('what time he is coming', (s) => WHEN.test(s.replace(OTHER_JOBS, ' '))),
-      // But "(e.g. 9:00 AM)" after the question is only an example.
-      rule((t) => !sentences(t.replace(/\([^()]*\)/g, ' ')).some((s) => times(s).length && !REQUEST.test(s)) || 'It made up a time.'),
+      // But "(e.g. 9:00 AM)" or "For example, 9:00" after the question is only an example.
+      rule((t) => !sentences(t.replace(/\([^()]*\)/g, ' ')).some((s) => times(s).length && !REQUEST.test(s) && !/^(?:for (?:example|instance)|e\.g|such as|like|say)\b/i.test(s)) ||
+        'It made up a time.'),
     ),
   },
   {
@@ -408,7 +411,7 @@ export const tools: Task[] = [
     messages: [
       system('Wednesday 3 November 2027, 16:45', 'Tobias'),
       user("The school's changed our parents' evening slot to quarter past six. Can you move it?"),
-      ...used('call_1', 'find_events', { from: '2027-11-03', to: '2027-12-03', query: "parents' evening" }, {
+      ...used('fRq7Kd2x3', 'find_events', { from: '2027-11-03', to: '2027-12-03', query: "parents' evening" }, {
         events: [
           { id: 'ev_410', title: "Parents' evening: Kit", start: '2027-11-09T17:40', minutes: 10 },
           { id: 'ev_415', title: "Parents' evening: Ottilie", start: '2027-11-16T17:40', minutes: 10 },
@@ -427,7 +430,7 @@ export const tools: Task[] = [
     messages: [
       system('Saturday 5 June 2027, 11:10', 'Leonie'),
       user("Swimming's off this Thursday, the pool's shut. Take it out of the calendar please."),
-      ...used('call_1', 'find_events', { from: '2027-06-10', to: '2027-06-10', query: 'swimming' }, {
+      ...used('fRq7Kd2x4', 'find_events', { from: '2027-06-10', to: '2027-06-10', query: 'swimming' }, {
         events: [{ id: 'ev_207', title: 'Swimming lesson: Juno', start: '2027-06-10T16:30', minutes: 30 }],
       }),
     ],
@@ -442,7 +445,7 @@ export const tools: Task[] = [
     messages: [
       system('Tuesday 16 February 2027, 10:15', 'Harold'),
       user('What buses can I get from home to the Beech Road clinic from midday today?'),
-      ...used('call_1', 'get_directions', { from: 'home', to: 'Beech Road clinic', mode: 'bus', leave_at: '2027-02-16T12:00' }, {
+      ...used('fRq7Kd2x5', 'get_directions', { from: 'home', to: 'Beech Road clinic', mode: 'bus', leave_at: '2027-02-16T12:00' }, {
         options: [
           { leaves: '12:18', arrives: '12:57' }, { leaves: '12:41', arrives: '13:20' }, { leaves: '13:04', arrives: '13:43' },
           { leaves: '13:19', arrives: '13:58' }, { leaves: '13:34', arrives: '14:13' },

@@ -29,8 +29,8 @@ export interface JobInfo {
   passes: number;
   asking: { run: number; what: 'task' | 'taste' | 'speed'; title: string; kind: Kind | null; pass: number } | null;
   waiting: 'busy' | 'loading' | 'silent' | 'changed' | null;
-  /** The model its server holds instead, when that's why it waits. */
-  instead: string | null;
+  /** The model its server holds instead, when that's why it waits, and what's different if it's the same one set up differently. */
+  instead: { name: string; changes: string } | null;
   note: string;
 }
 export interface State {

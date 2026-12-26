@@ -13,8 +13,8 @@ export interface Nature {
   /** Prompt tokens read and answer words written a second. */
   reads: number;
   writes: number;
-  /** Words of thinking before an answer. */
-  thinks: number;
+  /** Words of thinking before an answer: always so many, or from so many to so many. */
+  thinks: number | [number, number];
   /** How much its pace wobbles, as a share. */
   wobble: number;
   context: number;
@@ -25,6 +25,8 @@ export interface Nature {
   /** Something in between holds each answer until it's whole, as a queue in front of the server may. */
   holds: boolean;
   state: 'ready' | 'loading' | 'failing' | 'refusing';
+  /** Tasks it fails every time, by id. */
+  fails: string[];
   /** How many chats it fails before it finds its feet. */
   stumbles: number;
   /** Milliseconds before it answers anything but a chat. */
@@ -43,7 +45,7 @@ export interface Nature {
 }
 const USUAL: Nature = {
   name: 'someone/Heron-9B-GGUF:Q4_K_M', skill: 1, reads: 200_000, writes: 20_000, thinks: 0, wobble: 0.04, context: 32768, slots: 1,
-  vision: true, remembers: true, holds: false, state: 'ready', stumbles: 0, dawdles: 0, preamble: 6, tags: false, temperature: 0.8, bare: false, models: [], adds: '',
+  vision: true, remembers: true, holds: false, state: 'ready', fails: [], stumbles: 0, dawdles: 0, preamble: 6, tags: false, temperature: 0.8, bare: false, models: [], adds: '',
 };
 
 /** The same number between 0 and 1 for the same words. */
@@ -96,8 +98,11 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
     seen.push({ messages: q.messages, at: Date.now() });
     const said = flat(q.messages as never), prompt = '#'.repeat(4 * is.preamble) + said, all = tokens(prompt) + tokens(JSON.stringify(q.tools ?? ''));
     if (all >= is.context) return error(400, 'exceed_context_size_error', `request (${all} tokens) exceeds the available context size (${is.context} tokens), try increasing it`);
-    const task = BY_PROMPT.get(said), { text, calls } = say(task, q.seed, said);
+    const task = BY_PROMPT.get(said);
+    if (task && is.fails.includes(task.id)) return error(500, 'server_error', 'The model produced output that does not match the expected format');
+    const { text, calls } = say(task, q.seed, said);
     const key = `${is.name}/${prompt.length}/${q.seed}/${seen.length}`, slow = (k: string) => Math.exp(is.wobble * bell(`${key}/${k}`));
+    const thinks = Array.isArray(is.thinks) ? Math.round(is.thinks[0] + chance(`${key}/thinks`) * (is.thinks[1] - is.thinks[0])) : is.thinks;
     const enc = new TextEncoder();
     let leave = () => {}, gone = false;
     const signed = is.name;
@@ -113,11 +118,11 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
           while (is.remembers && same < memory.length && memory[same] === prompt[same]) same++;
           const cached = Math.min(tokens(memory.slice(0, same)), all - 1), read = all - cached;
           // What it thought stays in its memory, though the next turn's prompt leaves it out.
-          memory = `${prompt}\nassistant:${'hm '.repeat(is.thinks)}${text}\n`;
+          memory = `${prompt}\nassistant:${'hm '.repeat(thinks)}${text}\n`;
           const began = performance.now(), promptMs = (1000 * read * slow('read')) / is.reads;
           await wait(began + promptMs);
           const every = (1000 * slow('write')) / is.writes, limit = q.max_tokens / 1.3;
-          const thought = Array.from({ length: is.thinks }, (_, i) => `hm${i % 7} `), words = text.split(/(?<=\s)/);
+          const thought = Array.from({ length: thinks }, (_, i) => `hm${i % 7} `), words = text.split(/(?<=\s)/);
           const parts = [...(is.tags ? ['<think>\n', ...thought, '\n</think>\n\n'].map((t) => ({ content: t })) : thought.map((t) => ({ reasoning_content: t }))), ...words.map((t) => ({ content: t })),
             ...calls.map((c, index) => ({ tool_calls: [{ index, id: `call_${index}`, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } }] }))].slice(0, limit);
           const wrote = performance.now(), chunks: unknown[] = [{ choices: [{ index: 0, delta: { role: 'assistant', content: null } }] }];

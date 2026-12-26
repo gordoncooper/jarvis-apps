@@ -29,7 +29,7 @@ apps:
       - provide candidate llama-cpp-two:api
 ```
 
-Give it the model servers themselves, not a queue in front of them, such as `switchboard`: what it times is the server.
+`llama-cpp-two` is a second entry with `app: llama-cpp`, its own grants (its own card among them) and its own `values`. Give Bench the model servers themselves, not a queue in front of them, such as `switchboard`: what it times is the server.
 
 One server is enough: provide only `baseline`, measure, change the model in `llama-cpp`'s values, and measure again. It asks for no GPU of its own.
 
@@ -48,13 +48,21 @@ One server is enough: provide only `baseline`, measure, change the model in `lla
   | 17 in 100 | 82% | 99% | 98% | never |
 
   Looking after each of three goes calls a false winner 2% of the time.
-- **Speed only breaks a tie,** and only a difference a person would notice: a tenth, and 0.15 seconds. Two made-up models as quick as each other get a wrong call anywhere on the page 0.6% of the time. A new chat opens with words no server has seen, and one the server says it knew already is thrown away. A sample that waited behind someone else is taken again.
+- **Speed only breaks a tie,** and not against a model that may well be better: one that's ahead, and perhaps by more than 10 in 100. Then it's yours to weigh: "Run Kestrel if you can wait, Heron if you can't." With the better model the slower one, Bench still advises the quicker this often:
+
+  | True gap | Asked once | Three times |
+  | --- | --- | --- |
+  | 5 in 100 | 21% | 16% |
+  | 11 in 100 | 2% | 0.4% |
+  | 17 in 100 | 0.1% | never |
+- **A difference in speed** counts when a person would notice it: a tenth, and 0.15 seconds. Two made-up models as quick as each other get a wrong call anywhere on the page 0.6% of the time, and under 3% when they think for a different time at each go. A new chat opens with words no server has seen, and one the server says it knew already is thrown away. A sample that waited behind someone else is taken again.
 - **Kinds of job** have 13 to 18 questions each, so only a big gap shows; the page says so.
 
 ## Limits
 
 - Asking two models everything three times is about 700 questions: an hour or so on a home card, more for a model that thinks. An answer may take 4,096 tokens, thinking included.
-- A model is asked with its server's own settings, so a run measures the model as you run it: its quant, its context and its sampling. Change one and it counts as another model. Whether it thinks, for how long, and a helper model that drafts for it aren't things a server reports: after changing one of those, tick "from scratch".
+- A model is asked with its server's own settings, so a run measures the model as you run it: its quant, its context and its sampling. Change one and it counts as another model. A context within a tenth of the last one doesn't: a server that fits it to the card's free memory never gets quite the same. Whether it thinks, for how long, and a helper model that drafts for it aren't things a server reports: after changing one of those, tick "from scratch".
+- Some models' own templates refuse part of what Bench sends. Gemma 2's takes no earlier tool call, so it gets the five questions that hold one wrong, and the page says its server refused them.
 - The questions are in English, about a British sort of home life.
 - There is no login: anyone who can open the page can start and stop runs, and read your own tasks.
 - Any OpenAI-compatible server works. Without llama.cpp's timings Bench can't tell a queue from a slow card, and has no values to paste.

@@ -1,6 +1,6 @@
 // Two runs side by side: the verdict in words, and everything the page draws. The server and the sample use the same code.
-import { namesOf, valuesFor } from './names';
-import { coinToss, gapOver, quicker, quickerOver, share, usual, type Cell, type Gap, type Quicker } from './stats';
+import { changes, list, namesOf, valuesFor } from './names';
+import { coinToss, gapOver, quicker, quickerOver, mayBeBetter, share, usual, type Cell, type Gap, type Quicker } from './stats';
 import { KINDS, SIZES, type Kind, type ModelFacts, type Size, type Turn } from './types';
 
 export interface Timing {
@@ -47,8 +47,11 @@ export interface Comparison {
   verdict: Verdict;
 }
 export interface Verdict {
-  /** better: right more often. quicker: too close on answers, so the quicker one. close: nothing between them. early: too little asked. */
-  call: 'better' | 'quicker' | 'close' | 'early';
+  /**
+   * better: right more often. quicker: too close on answers, so the quicker one. trade: too close, but the slower one may
+   * well be better, so it's yours to weigh. close: nothing between them. early: too little asked.
+   */
+  call: 'better' | 'quicker' | 'trade' | 'close' | 'early';
   run: 'a' | 'b' | null;
   headline: string;
   /** What to do, where the headline doesn't say. */
@@ -127,16 +130,16 @@ function speeds(a: RunData, b: RunData, nameA: string, nameB: string): Compariso
   const cells = (value: (t: Timing) => number, of: (t: Timing) => boolean = () => true): Cell[] =>
     spots.map((s) => ({ a: at(a, s).filter(of).map(value), b: at(b, s).filter(of).map(value) }));
   const timed = (t: Timing) => t.pace > 0, upside = (x: number | null) => (x === null ? null : 1 / x);
-  const firsts = cells((t) => t.first), perWord = cells((t) => 1 / t.pace, timed), firstSays = quicker(firsts, FELT), wordSays = quicker(perWord), over = quickerOver(perWord);
-  const thought = (r: RunData, s: (typeof spots)[number]) => { const x = at(r, s).map((t) => t.thinking); return x.length ? mean(x) : 0; };
   const whole = (r: RunData) => at(r, { turn: 'new', size: 'middling' }).filter(timed).map((t) => t.first + TYPICAL_WORDS / t.pace), answers = { a: whole(a), b: whole(b) };
+  const firsts = cells((t) => t.first), perWord = cells((t) => 1 / t.pace, timed), waits = quicker([...firsts, answers], FELT), wordSays = quicker(perWord), over = quickerOver(perWord);
+  const thought = (r: RunData, s: (typeof spots)[number]) => { const x = at(r, s).map((t) => t.thinking); return x.length ? mean(x) : 0; };
   return {
     rows: spots.map((s, i) => ({
-      ...s, first: { a: usual(firsts[i]!.a), b: usual(firsts[i]!.b), says: firstSays[i]! }, thinks: { a: thought(a, s), b: thought(b, s) },
+      ...s, first: { a: usual(firsts[i]!.a), b: usual(firsts[i]!.b), says: waits[i]! }, thinks: { a: thought(a, s), b: thought(b, s) },
       words: { a: upside(usual(perWord[i]!.a)), b: upside(usual(perWord[i]!.b)), says: wordSays[i]! },
     })),
     words: { a: upside(over.a), b: upside(over.b), says: over.says },
-    answer: { a: usual(answers.a), b: usual(answers.b), says: quicker([answers], FELT)[0]! },
+    answer: { a: usual(answers.a), b: usual(answers.b), says: waits.at(-1)! },
     notes: a.id === b.id ? timingNotes(a, nameA) : [...timingNotes(a, nameA), ...timingNotes(b, nameB)],
   };
 }
@@ -167,13 +170,16 @@ function judge(c: Omit<Comparison, 'verdict'>, a: RunData, b: RunData): Verdict 
   let v: Pick<Verdict, 'call' | 'run' | 'headline' | 'action' | 'why'>;
   if (overall.says !== 'close') {
     const w = overall.says, l = other(w);
-    const wait = faster === l ? ` You’ll wait longer: ${typical(w)}` : faster === w ? ` It’s quicker too: ${typical(w)}` : quick.says === 'same' ? ' You’ll wait about as long for either.' : '';
+    const wait = faster === l ? ` You’ll wait longer: ${typical(w)}` : faster === w ? ` It’s quicker too: ${typical(w)}`
+      : quick.says === 'same' ? ' You’ll wait about as long for either.' : quick.a && quick.b ? ' Their speeds are too close to call.' : '';
     v = { call: 'better', run: w, headline: `Run ${name[w]}.`, action: '', why: `It got ${got(w)} in 100 right; ${name[l]} got ${got(l)}.${wait}` };
   } else {
-    const scores = got('a') === got('b') ? `Each got ${got('a')} in 100 right.` : `${name.a} got ${got('a')} in 100 right and ${name.b} got ${got('b')}, but another run could turn that round.`;
-    v = faster
-      ? { call: 'quicker', run: faster, headline: 'Too close to call.', action: `Run ${name[faster]}: it’s quicker.`, why: `${scores} With ${name[faster]}, ${typical(faster)}` }
-      : { call: 'close', run: null, headline: 'Too close to call.', action: 'No reason to change.', why: `${scores}${quick.says === 'same' ? ' You’d wait about as long for either.' : ''}` };
+    const maybe = mayBeBetter(overall), headline = 'Too close to call.', more = maybe && Math.min(A.passes.least, B.passes.least) < 3 ? ' Asking each question three times would narrow it.' : '';
+    const scores = maybe && maybe !== faster ? `${name[maybe]} may be the better one: it got ${got(maybe)} in 100 right and ${name[other(maybe)]} got ${got(other(maybe))}, which could also be luck.`
+      : got('a') === got('b') ? `Each got ${got('a')} in 100 right.` : `${name.a} got ${got('a')} in 100 right and ${name.b} got ${got('b')}, but another run could turn that round.`;
+    v = !faster ? { call: 'close', run: null, headline, action: maybe ? 'No clear reason to change.' : 'No reason to change.', why: `${scores}${quick.says === 'same' ? ' You’d wait about as long for either.' : ''}${more}` }
+      : maybe === other(faster) ? { call: 'trade', run: null, headline, action: `Run ${name[maybe]} if you can wait, ${name[faster]} if you can’t.`, why: `${scores} With ${name[faster]}, ${typical(faster)}${more}` }
+        : { call: 'quicker', run: faster, headline, action: `Run ${name[faster]}: it’s quicker.`, why: `${scores} With ${name[faster]}, ${typical(faster)}` };
   }
   const blind = c.kinds.find((k) => k.kind === 'image')?.blind;
   if (blind === 'a' || blind === 'b')
@@ -186,5 +192,7 @@ function judge(c: Omit<Comparison, 'verdict'>, a: RunData, b: RunData): Verdict 
     if (r.cutShort > 0.05 * Object.values(r.marks).flat().length) notes.push(`${name[x]} ran out of room ${plural(r.cutShort, 'time')}, mostly while thinking. Wrong, then.`);
   }
   if (c.shared < c.of) notes.push(`This rests on ${c.shared} of ${c.of} questions: the ones both have answered.`);
-  return { ...v, notes, values: v.run ? valuesFor((v.run === 'a' ? A : B).model) : null };
+  const apart = A.id !== B.id && A.model.id === B.model.id ? changes(A.model, B.model) : [];
+  if (apart.length) notes.push(`They’re the same model, set up differently. ${name.b} has ${list(apart)}.`);
+  return { ...v, notes, values: v.run ? valuesFor((v.run === 'a' ? A : B).model, (v.run === 'a' ? B : A).model) : null };
 }
