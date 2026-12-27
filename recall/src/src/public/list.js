@@ -41,8 +41,8 @@ export function numbers(shelf) {
 
 function draw() {
   const { shelf, kind } = want, n = numbers(shelf), kinds = Object.keys(KINDS).filter((k) => n[k]), all = kinds.reduce((sum, k) => sum + n[k], 0), shut = state.shut && !state.all;
-  put($("list-head"), h("h1", SHELVES[shelf] ?? "Everything"), shelf >= 0 && !shut && h("p.sub", `${who(shelf, " can read this")}.`),
-    kinds.length > 1 && h("div.chips", { role: "group", "aria-label": "Show only" }, ["", ...kinds].map((k) => h("button.chip", { type: "button", "aria-pressed": String(k === kind), onclick: () => go({ shelf: shelf < 0 ? "" : shelf, kind: k }, true) }, KINDS[k] ?? "All", h("small", (n[k] ?? all).toLocaleString("en-GB"))))));
+  put($("list-head"), h("h1", SHELVES[shelf] ?? "Everything"), shelf >= 0 && !shut && h("p.sub", `For ${who(shelf).replace(/^./, (c) => c.toLowerCase())}.`));
+  put($("list-kinds"), kinds.length > 1 && ["", ...kinds].map((k) => h("button.chip", { type: "button", "aria-pressed": String(k === kind), onclick: () => go({ shelf: shelf < 0 ? "" : shelf, kind: k }, true) }, KINDS[k] ?? "All", h("small", (n[k] ?? all).toLocaleString("en-GB")))));
   $("open").hidden = state.locked || shelf === HOUSE;
   $("house").hidden = !home;
   if (home) house(home);
@@ -82,14 +82,14 @@ function house({ about, told }) {
     h("section.panel", h("header", h("h2", "About this home"), text && h("a.link", { href: to({ doc: about.id, edit: true }) }, "Edit")),
       text ? h("a.say", { href: to({ doc: about.id }) }, text) : [h("p.sub", "Who lives here, what they like to be called, and what a guest should know. Jarvis has it in mind in every conversation."), h("a.plain", { href: to({ doc: about.id, edit: true }) }, icon("edit"), h("span", "Write it"))]),
     h("section.panel", h("header", h("h2", "Told to Jarvis"), told.docs > lines.length && h("a.link", { href: to({ docs: told.id }) }, `See all ${told.docs}`)),
-      lines.length ? h("ul", lines.map((d) => h("li", h("a", { href: to({ doc: d.id }) }, h("span", d.title), h("small", when(d.changed).replace(/^on /, "")))))) : h("p.sub", "What you ask Jarvis to remember comes here. Say “Jarvis, remember that the bins go out on Tuesday.”")));
+      lines.length ? h("ul", lines.map((d) => h("li", h("a", { href: to({ doc: d.id }) }, h("span", d.title), h("small", when(d.changed).replace(/^on /, "")), icon("next"))))) : h("p.sub", "What you ask Jarvis to remember comes here. Say “Jarvis, remember that the bins go out on Tuesday.”")));
 }
 
 const add = (words, name, as, shelf) => h(`a.${name}`, { href: to({ add: true, as, on: shelf < 0 ? "" : shelf }) }, icon({ link: "page", files: "files" }[as] ?? "notes"), h("span", words));
 function none(shelf, shut) {
   if (shut) return put($("none"), h("p", "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again."));
-  put($("none"), h("h2", shelf < 0 ? "Nothing in here yet" : home ? "Nothing else in here yet" : `Nothing on ${SHELVES[shelf]} yet`),
-    h("p", ["For what you keep to yourself.", "For projects, work and things to look up, which your own apps can read too.", "For what everyone at home may know: the Wi-Fi, recipes, who has the spare key."][shelf] ?? "Put in what you'd like to find again, and later any word you remember brings it back."),
+  put($("none"), h("h2", shelf < 0 ? "Nothing in here yet" : home ? "Nothing else in here yet" : "Nothing here yet"),
+    h("p", ["For what you keep to yourself.", "For projects, work and things to look up. Apps that work for you alone, such as an assistant of your own, can read them here.", "For what everyone at home may know: the Wi-Fi, recipes, who has the spare key."][shelf] ?? "Put in what you'd like to find again, and later any word you remember brings it back."),
     h("div.row", add("Write a note", "solid", "", shelf), add("Add a web page", "plain", "link", shelf), add("Add files", "plain", "files", shelf)));
 }
 
@@ -114,7 +114,7 @@ function head(s) {
   $("docs-bar").replaceWith(bar({ shelf: s.shelf }, s.told ? [] : acts(t, () => go({ shelf: s.shelf }, true)), s.title, "docs-bar"));
   put($("docs-head"), h("h1", s.title),
     s.told ? h("p.sub", "What Jarvis was asked to remember. It says these aloud, so put right what's wrong.")
-      : [h("p.meta", h("span", what({ kind: s.kind, url: s.key })), onShelf(s.shelf), words && h("span", words)), bad && h("p.bad", bad), s.note && h("p.sub", s.note),
+      : [h("p.meta", h("span", what({ ...s, url: s.key, key: "" })), onShelf(s.shelf), words && h("span", words)), bad && h("p.bad", bad), s.note && h("p.sub", s.note),
         out.length > 0 && h("details", h("summary", `${count(out.reduce((sum, [, n]) => sum + n, 0), "file")} left out`), h("ul", out.map(([why, n]) => h("li", `${n.toLocaleString("en-GB")}: ${why}`, s.skipped.examples?.[why]?.length > 0 && h("small", `Such as ${s.skipped.examples[why].slice(0, 3).join(", ")}`))))),
         s.docs > 0 && h("a.plain", { href: to({ q: "", source: s.id }) }, icon("search"), h("span", "Search in it"))]);
 }

@@ -198,7 +198,7 @@ const titled = (text) => (/^\s*(?:#+\s+)?(.+)$/m.exec(text)?.[1] ?? "Note").repl
 const notes = [MINE, APPS, HOUSE].map((shelf) => source("notes", "", "Notes", { shelf })), files = [MINE, APPS, HOUSE].map((shelf) => source("files", "", "Files", { shelf }));
 const told = source("notes", "", "Told to Jarvis", { shelf: HOUSE, told: true }), about = keep(notes[HOUSE], { title: "About this home", type: "markdown", about: 1, changed: now - 30 * DAY }, ABOUT);
 notes[HOUSE].about = about.id;
-for (const [days, text, heard] of TOLD) keep(told, { title: text, type: "markdown", told: 1, heard, changed: now - days * DAY }, text);
+for (const [days, text, heard] of TOLD) keep(told, { title: text, type: "markdown", told: 1, heard, added: now - days * DAY, changed: now - days * DAY }, text);
 for (const [shelf, days, text] of NOTES) keep(notes[shelf], { title: titled(text), type: "markdown", added: now - days * DAY, changed: now - days * DAY }, text);
 {
   let at = 0;

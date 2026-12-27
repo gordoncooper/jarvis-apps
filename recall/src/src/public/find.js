@@ -1,6 +1,6 @@
 // Finding, as you type, and asking: the same words, answered with sentences from the library itself.
 
-import { $, api, count, form, go, h, icon, marked, onReturn, onShelf, onState, put, sourceOf, state, stay, to, when, wrong } from "./core.js";
+import { $, api, count, go, h, icon, marked, onReturn, onShelf, onState, put, sourceOf, state, stay, to, when, wrong } from "./core.js";
 import { KINDS, tile, what } from "./things.js";
 
 const box = $("q"), list = $("found"), answer = $("answer");
@@ -92,17 +92,17 @@ function lines(r) {
   return all.filter((l) => l.line.trim()).sort((a, b) => Boolean(b.marks.length) - Boolean(a.marks.length) || a.n - b.n).slice(0, 3).sort((a, b) => a.n - b.n).map(({ line, n, marks }) => h("span", h("i", String(n)), near({ text: line, marks }, 60)));
 }
 /** Where in it a passage stands: a page, a line, or the heading it's under. */
-const spot = (r, x = r) => (r.type === "pdf" ? `Page ${x.loc}` : r.type === "code" ? `Line ${x.loc}` : x.trail.split(" › ").pop().replace(r.title, "") || `Line ${x.loc}`);
+const spot = (r, x = r) => (r.type === "pdf" ? `Page ${x.loc}` : r.type === "code" ? `Line ${x.loc}` : x.trail.split(" › ").pop().replace(r.title, ""));
 /** What a match lacks, where it isn't all of what was typed. */
-const lacks = (r) => (r.by === "meaning" ? "Similar meaning" : r.missing.length && r.missing.length < 4 ? `Without ${r.missing.map((w) => `“${w}”`).join(", ")}` : "");
+const lacks = (r) => (r.by === "meaning" ? "In other words" : r.missing.length && r.missing.length < 4 ? `Without ${r.missing.map((w) => `“${w}”`).join(", ")}` : "");
 export const about = (r) => [h("span", r.type === "pdf" ? `PDF, page ${r.loc}` : what(r)), state?.all && onShelf(r.shelf), /notes|files/.test(r.kind) && h("span", when(r.changed).replace(/^on /, ""))];
 
 function row(r) {
   const open = (seq) => to({ doc: `${r.doc}:${seq}`, q: want.q.trim() });
-  const more = r.more.length > 0 && h("ul", { hidden: true }, r.more.map((m) => h("li", h("a", { href: open(m.seq) }, h("small", spot(r, m)), h("span", near(m, 60))))));
+  const more = r.more.length > 0 && h("ul", { hidden: true }, r.more.map((m) => h("li", h("a", { href: open(m.seq) }, spot(r, m) && h("small", spot(r, m)), h("span", near(m, 60))))));
   // The title stands over it, marked like the rest, so it isn't said twice.
   const cut = r.type !== "code" && r.text.startsWith(`${r.title} `) ? r.title.length + 1 : 0, part = (from, to) => r.marks.filter(([s, e]) => s >= from && e <= to).map(([s, e]) => [s - from, e - from]);
-  return h(`li.hit.${form(r.type)}`, h("a", { href: open(r.seq) }, h("div.name", tile(r.kind), h("h3", marked(r.title, part(0, cut)))), h("p.pass", r.type === "code" ? lines(r) : near({ text: r.text.slice(cut), marks: part(cut, Infinity) }, 150)), h("div.meta", about(r), lacks(r) && h("span", lacks(r)))),
+  return h(`li.hit${r.type === "code" ? ".mono" : ""}`, h("a", { href: open(r.seq) }, h("div.name", tile(r.kind), h("h3", marked(r.title, part(0, cut)))), h("p.pass", r.type === "code" ? lines(r) : near({ text: r.text.slice(cut), marks: part(cut, Infinity) }, innerWidth < 760 ? 60 : 150)), h("div.meta", about(r), lacks(r) && h("span", lacks(r)))),
     more && [h("button.link", { type: "button", "aria-expanded": "false", onclick: (e) => { more.hidden = !more.hidden; choosing = true; e.currentTarget.setAttribute("aria-expanded", String(!more.hidden)); } }, `${count(r.more.length, "more place")} in it`, icon("down")), more]);
 }
 
@@ -144,7 +144,7 @@ async function ask(q) {
   }
 }
 /** The sentence with what it hangs on, and what stands around it, so it's read in its place. */
-const said = ({ lead, before, quote, after }, p, q) => h("li", h(`p.say.${form(p.type)}`, lead && h("b", lead.startsWith(`${p.title}\n`) ? lead.slice(p.title.length + 1) : lead), before && h("span", before), h("mark", quote), after && h("span", after)),
+const said = ({ lead, before, quote, after }, p, q) => h("li", h("p.say", lead && h("b", lead.startsWith(`${p.title}\n`) ? lead.slice(p.title.length + 1) : lead), before && h("span", before), h("mark", quote), after && h("span", after)),
   h("a.from", { href: to({ doc: `${p.doc}:${p.seq}`, q }) }, tile(p.kind), h("b", p.title), h("span.meta", about(p))));
 
 // --- Hands -------------------------------------------------------------------------------------------------------------

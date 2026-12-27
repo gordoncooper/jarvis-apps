@@ -14,7 +14,7 @@ function shelves(on) {
   return h("label.shelf", now, icon("down"), list);
 }
 const chosen = () => (state.all ? Number($("shelf").value) : HOUSE);
-const top = (cancel, on, save) => h("div.bar", h("button.plain", { type: "button", onclick: cancel }, "Cancel"), h("div.end", on !== null && shelves(on), save));
+const top = (cancel, on, save, words = "Cancel") => h("div.bar", h("button.plain", { type: "button", onclick: cancel }, words), h("div.end", on !== null && shelves(on), save));
 export async function show(p, swap) {
   if ("doc" in p) return edit(p.doc, swap);
   const as = p.as in WAYS ? p.as : "", on = SHELVES[p.on] ? Number(p.on) : 0;
@@ -47,7 +47,7 @@ async function send(box, save, shelf) {
     for (const name of ["add key", "add for", "add"]) draft.set(name, "");
     await touch();
     if (box.isConnected && "add" in here()) go({ doc: id }, true);
-    tell(`Saved on ${SHELVES[shelf]}.`);
+    tell(`Saved to ${SHELVES[shelf]}.`);
   } catch (error) { save.disabled = false; if (!error.said) resend("add", () => { if (draft.get("add") === text) send(box, save, shelf); }); wrong(error); }
 }
 /** Nothing that was written goes without a word. */
@@ -69,7 +69,7 @@ function link(on, tabs) {
       draft.set("link", "");
       await touch();
       if (box.isConnected) go({ docs: id }, true);
-      tell(had ? `It was on ${SHELVES[shelf]} already, so it's being looked at again.` : `Added to ${SHELVES[shelf]}.`);
+      tell(had ? `It was in ${SHELVES[shelf]} already, so it's being looked at again.` : `Added to ${SHELVES[shelf]}.`);
     } catch (error) { save.disabled = false; wrong(error); }
   } }, "Add");
   box.value = draft.get("link"); save.disabled = !box.value.trim();
@@ -82,8 +82,8 @@ function link(on, tabs) {
 const MOST = 256 * 2 ** 20, size = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString("en-GB")} kB` : `${(n / 1e6).toLocaleString("en-GB", { maximumFractionDigits: 1 })} MB`);
 function pick(on, tabs) {
   const save = h("button.solid", { type: "button", disabled: !picked.length, onclick: () => upload(chosen()) }, picked.length > 1 ? `Add ${picked.length} files` : "Add");
-  put(view, top(() => { picked = []; added = []; cancel(); }, on, save), h("h1.vh", "Add"), tabs,
-    h("button.drophere", { type: "button", onclick: () => $("pick").click() }, icon("files"), h("b", picked.length ? "Choose others" : "Choose files"), h("span", "Or drop them anywhere on this page, whole folders too. It reads PDF, Word, web pages, Markdown and plain text.")),
+  put(view, top(() => { picked = []; added = []; cancel(); }, on, save, added.length && !picked.length ? "Done" : "Cancel"), h("h1.vh", "Add"), tabs,
+    h("button.drophere", { type: "button", onclick: () => $("pick").click() }, icon("files"), h("b", picked.length ? "Choose others" : "Choose files"), h("span", h("span.mouse", "Or drop them anywhere on this page, whole folders too. "), "PDF, Word, web pages, Markdown and plain text.")),
     picked.length > 0 && h("ul.queue", picked.slice(0, 100).map((f) => h("li", h("b", f.name), h("small", f.size === undefined ? "" : size(f.size)))), picked.length > 100 && h("li", `And ${picked.length - 100} more`)),
     added.length > 0 && [h("h2", "Added just now"), h("ul.queue", { id: "added" }, added.map((it) => it.row))]);
   keys(save);
@@ -111,7 +111,7 @@ async function upload(shelf) {
       let last = 0;
       const { id, title, had } = await api.file(file, shelf, (part) => { const now = Date.now(); if (now - last > 200 || part === 1) { last = now; line(it, part < 1 ? `Sending, ${Math.floor(part * 100)}%` : "Being read"); } });
       Object.assign(it, { id, name: title, shelf, done: had });
-      line(it, had ? `It was on ${SHELVES[shelf]} already` : "Being read");
+      line(it, had ? `It was in ${SHELVES[shelf]} already` : "Being read");
       await touch();
     } catch (error) { it.done = true; line(it, error.said ? error.message : "Recall didn't answer, so this one isn't in. Add it again.", true); if (!error.said) wrong(error); }
   };
@@ -126,7 +126,7 @@ onState(async () => {
   if (!mine.length) return;
   try {
     const { docs } = await api.these(mine.map((it) => it.id));
-    for (const it of mine) { const d = docs.find((x) => x.id === it.id); if (d && !/waiting|reading/.test(d.state)) { it.done = true; it.name = d.title; line(it, d.state === "failed" ? d.problem : d.note || `On ${SHELVES[sourceOf(d.source)?.shelf ?? it.shelf]}`, d.state === "failed"); } }
+    for (const it of mine) { const d = docs.find((x) => x.id === it.id); if (d && !/waiting|reading/.test(d.state)) { it.done = true; it.name = d.title; line(it, d.state === "failed" ? d.problem : d.note || `Added to ${SHELVES[sourceOf(d.source)?.shelf ?? it.shelf]}`, d.state === "failed"); } }
   } catch { /* it's asked again with the next state */ }
 });
 $("pick").onchange = (e) => { files([...e.target.files]); e.target.value = ""; };
@@ -193,16 +193,17 @@ async function edit(id, swap) {
   // Two people had it open, or this was written before it was changed: neither is lost without someone saying so.
   const clash = (words) => put(other, h("div.hint", { role: "alert" }, h("p", h("b", words)), h("div.row", own && h("button.plain", { type: "button", onclick: another }, "Keep mine as a new note"), h("button.plain", { type: "button", onclick: () => save(true) }, "Replace it with mine"), h("button.plain", { type: "button", onclick: done }, "See how it is now"))));
   const another = async () => { try { const { id } = await api.note(box.value, 0, { key: uuid(), shelf: note.shelf }); draft.set(name, ""); await touch(); go({ doc: id }, true); } catch (error) { wrong(error); } };
-  const box = h("textarea", { id: "note", "aria-label": note.title, placeholder: note.about ? "Ada and Joe live here with Pip, who is six. Joe likes to be called Captain." : "", oninput: () => { draft.set(name, JSON.stringify({ text: box.value, was })); left(); } }), other = h("div"), room = h("p.sub", { role: "status" });
+  const box = h("textarea", { id: "note", "aria-label": note.title, placeholder: note.about ? "For example: Ada and Joe live here with Pip, who is six. Joe likes to be called Captain." : "", oninput: () => { draft.set(name, JSON.stringify({ text: box.value, was })); left(); } }), other = h("div"), room = h("p.sub", { role: "status" });
   const keep = h("button.solid", { type: "button", title: "Ctrl+Enter", onclick: save }, "Save");
-  const left = () => { const n = most - box.value.trimEnd().length; keep.disabled = Boolean(most) && n < 0; room.classList.toggle("bad", n < 0); room.textContent = !most ? "" : n < 0 ? `${count(-n, "letter")} too many` : `Room for ${count(n, "letter")}`; };
+  const left = () => { const n = most - box.value.trimEnd().length; keep.disabled = most && n < 0 || box.value === old && (!own || chosen() === note.shelf); room.classList.toggle("bad", n < 0); room.textContent = !most ? "" : n < 0 ? `${count(-n, "character")} too many` : `${count(n, "character")} left`; };
   box.value = had?.text ?? old;
   put(view, top(() => drop(box.value !== old, done), own ? note.shelf : null, keep), h(own ? "h1.vh" : "h1", note.about ? note.title : note.told ? "Correct this line" : "Edit"),
     note.about ? h("p.sub", "Who lives here, and what they like to be called. The pets. What matters to you all, and what a guest should know. Jarvis has it in mind in every conversation, so keep it short.") : note.heard && h("p.sub", `Heard as “${note.heard}”`),
-    had && h("p.hint", "This is what you wrote and didn't save."), other, box, room);
+    had && h("p.hint", "This is what you wrote and didn't save."), other, room, box);
   if (had && was !== note.changed) clash("This note was changed somewhere else since you wrote this.");
   keys(keep);
   if (note.told) box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); keep.click(); } });
+  $("shelf")?.addEventListener("change", left);
   left();
   swap();
   box.focus({ preventScroll: true });

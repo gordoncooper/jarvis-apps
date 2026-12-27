@@ -18,7 +18,7 @@
   <a class="brand" href="#"><img src="../icon.svg" alt="" width="28" height="28">Recall</a>
   <a class="add" id="to-add" href="#add" data-icon="add"><span>Add</span></a>
   <div id="places"></div>
-  <a class="open" id="no-password" href="#settings" data-icon="unlock" hidden><span><b>No password yet</b> Anyone on your network can read all of this. <u>Set one</u></span></a>
+  <a class="open" id="no-password" href="#settings=password" data-icon="unlock" hidden><span><b>No password yet</b> Anyone on your network can read all of this. <u>Set one</u></span></a>
   <a class="gear" id="to-settings" href="#settings"></a>
 </nav>
 
@@ -35,8 +35,9 @@
 
 <main>
 <section id="v-list" class="broad" hidden>
-  <a class="open phone" id="open" href="#settings" data-icon="unlock" hidden><span>No password yet, so anyone on your network can read this. <u>Set one</u></span></a>
+  <a class="open phone" id="open" href="#settings=password" data-icon="unlock" hidden><span>No password yet, so anyone on your network can read this. <u>Set one</u></span></a>
   <header id="list-head"></header>
+  <div class="chips" id="list-kinds" role="group" aria-label="Show only"></div>
   <div id="house" hidden></div>
   <ul id="things" role="list"></ul>
   <div id="none" class="none" hidden></div>

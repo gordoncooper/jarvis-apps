@@ -1,6 +1,6 @@
 // A thing in the library, wherever it's shown: what it is, what can be done with it, and the way back from it.
 
-import { HOUSE, MARKS, SHELVES, api, away, count, doing, go, h, host, icon, menu, read, sourceOf, state, sure, tell, to, touch, when, who, wrong } from "./core.js";
+import { MARKS, SHELVES, api, count, doing, go, h, host, icon, menu, read, state, sure, tell, to, touch, when, who, wrong } from "./core.js";
 
 export const KINDS = { notes: "Notes", files: "Files", page: "Web pages", repo: "Repositories" };
 /** A thing's own sign, so a note is told from a file at a glance. */
@@ -36,7 +36,7 @@ const short = (title) => (title.length > 60 ? `${title.slice(0, 57).trimEnd()}�
 /** To another shelf: which one is said in words, with who reads it, and nothing happens till it's chosen and moved. */
 async function move(t) {
   let next = t.shelf;
-  const picks = (yes) => { yes.disabled = true; return h("div", SHELVES.map((name, i) => h("label.pick", h("input", { type: "radio", name: "shelf", checked: i === t.shelf, onchange: () => { next = i; yes.disabled = i === t.shelf; yes.textContent = yes.disabled ? "Move" : `Move to ${name}`; } }), icon(MARKS[i]), h("span", h("b", name), h("small", i === t.shelf ? `It's here now. ${who(i)}` : who(i)))))); };
+  const picks = (yes) => { yes.disabled = true; return h("div", SHELVES.map((name, i) => h("label.pick", h("input", { type: "radio", name: "shelf", checked: i === t.shelf, onchange: () => { next = i; yes.disabled = i === t.shelf; yes.textContent = yes.disabled ? "Move" : `Move to ${name}`; } }), icon(MARKS[i]), h("span", h("b", name), h("small", i === t.shelf ? "It's here now" : who(i)))))); };
   if (await sure(`Move “${short(t.title)}”`, "Move", picks)) moveTo(t, next);
 }
 export async function moveTo(t, shelf, back = false) {
@@ -45,18 +45,25 @@ export async function moveTo(t, shelf, back = false) {
     const { id } = await (whole ? api.moveSource(had, shelf) : api.moveDoc(had, shelf));
     await touch();
     // The same thing stood there already, and it's that one now.
-    if (id !== had) { if (/^#docs?=/.test(location.hash)) go(whole ? { docs: id } : { doc: id }, true); return tell(`It was on ${SHELVES[shelf]} already, so there's one of it now.`); }
-    tell(`${back ? "It's back on" : "Moved to"} ${SHELVES[shelf]}.`, 9000, !back && ["Undo", () => moveTo({ ...t, shelf }, was, true)]);
+    if (id !== had) { if (/^#docs?=/.test(location.hash)) go(whole ? { docs: id } : { doc: id }, true); return tell(`It was in ${SHELVES[shelf]} already, so there's one of it now.`); }
+    tell(`Moved ${back ? "back " : ""}to ${SHELVES[shelf]}.`, 8000, !back && ["Undo", () => moveTo({ ...t, shelf }, was, true)]);
   } catch (error) { wrong(error); }
 }
 
-/** The way back, named for where it leads, and what can be done here: all in words on a desk, the first one and the rest behind three dots on a phone. */
+/**
+ * The way back, and what can be done here: the first thing and Move in words, and the rest behind three dots. On a phone Move
+ * is there too. The name comes in between once it has scrolled away.
+ */
 export function bar(home, all, name, id) {
-  const from = history.state?.from, p = from == null ? home : read(from);
-  const words = "docs" in p ? sourceOf(p.docs)?.title ?? "Back" : "q" in p || "ask" in p ? "Results" : ["doc", "add", "settings"].some((k) => k in p) ? "Back" : state.all ? SHELVES[p.shelf] ?? "Everything" : SHELVES[HOUSE];
-  return h("div.bar", { id }, h("a.back", { href: to(p), onclick: (e) => { if (from != null) { e.preventDefault(); history.back(); } } }, icon("back"), h("span", words)), h("a.icon.phone", { href: "#q=", "aria-label": "Search" }, icon("search")),
-    all.map((a, i) => doing(`plain${i ? ".desk" : ""}`, a)), all.length > 1 && h("div.phone", menu(`More for ${name}`, all.slice(1))));
+  const [one, ...more] = all, move = more.find((a) => a.icon === "move"), rest = more.filter((a) => a !== move);
+  const el = h("div.bar", { id }, h("a.back", { href: to(history.state?.from == null ? home : read(history.state.from)), onclick: (e) => { if (history.state?.from != null) { e.preventDefault(); history.back(); } } }, icon("back"), h("span", "Back")), h("b.passing", { "aria-hidden": "true" }, name),
+    h("a.icon.phone", { href: "#q=", "aria-label": "Search" }, icon("search")), one && doing("plain", one), move && h("div.desk", doing("plain", move)), rest.length > 0 ? menu(`More for ${name}`, [move, ...rest].filter(Boolean)) : move && h("div.phone", menu(`More for ${name}`, [move])));
+  el.classList.toggle("moves", Boolean(move));
+  return el;
 }
+/** Says when the name over a page has scrolled under its bar. */
+const under = new IntersectionObserver(([e]) => { for (const el of document.querySelectorAll(".bar")) el.classList.toggle("past", !e.isIntersecting && e.boundingClientRect.top < innerHeight / 2); }, { rootMargin: "-90px 0px 0px" });
+export const follow = (h1) => { under.disconnect(); under.observe(h1); };
 /** Where a thing has its place, for one that was opened by its address. */
 export const homeOf = (t) => (t.kind === "repo" && t.id ? { docs: t.source } : { shelf: t.shelf });
 /** The way to a file of a repository, at a line. */

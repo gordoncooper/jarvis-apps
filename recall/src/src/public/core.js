@@ -29,7 +29,7 @@ const PATHS = {
   all: "M12 4l8.5 4.5L12 13 3.5 8.5zM3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5", mine: "M12 12a4 4 0 100-8 4 4 0 000 8zM4.5 20.5c.5-4 3.5-6 7.5-6s7 2 7.5 6",
   apps: "M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z", house: "M3.5 11.5L12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20",
   notes: "M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 8.5h7M8.5 12h4", files: "M6 3.5h8l4.5 4.5v12.5H6zM14 3.5V8h4.5", page: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM3.5 12h17M12 3.5c5 5.5 5 11.5 0 17M12 3.5c-5 5.5-5 11.5 0 17", repo: "M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5",
-  add: "M12 5v14M5 12h14", search: "M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L20.5 20.5", back: "M14.5 5.5L8 12l6.5 6.5", down: "M6 9.5l6 6 6-6", up: "M6 14.5l6-6 6 6", x: "M6 6l12 12M18 6L6 18", more: "M5.5 12h.01M12 12h.01M18.5 12h.01",
+  add: "M12 5v14M5 12h14", search: "M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L20.5 20.5", back: "M14.5 5.5L8 12l6.5 6.5", next: "M9.5 5.5L16 12l-6.5 6.5", down: "M6 9.5l6 6 6-6", up: "M6 14.5l6-6 6 6", x: "M6 6l12 12M18 6L6 18", more: "M5.5 12h.01M12 12h.01M18.5 12h.01",
   edit: "M4.5 19.5l1-4.5L16 4.5l3.5 3.5L9 18.5zM13.5 7l3.5 3.5", move: "M3.5 18.5v-13h6l2 2.5h9v10.5zM9 13.2h6.5M13 10.5l2.7 2.7L13 16", remove: "M4.5 6.5h15M9.5 6V4h5v2M6.5 6.5l1 13.5h9l1-13.5M10.2 10v6.5M13.8 10v6.5", out: "M13.5 4.5h6v6M19.5 4.5L11 13M17.5 14v5.5h-13v-13H10", save: "M12 4v11M7.5 11l4.5 4.5 4.5-4.5M4.5 19.5h15",
   again: "M19.5 12a7.5 7.5 0 11-2.2-5.3L19.5 9M19.5 4v5h-5", settings: "M4 7.5h9M18.5 7.5H20M4 16.5h1.5M11 16.5h9M15.7 10a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8.3 19a2.5 2.5 0 100-5 2.5 2.5 0 000 5z", lock: "M6 10.5h12v9.5H6zM8.5 10.5V8a3.5 3.5 0 017 0v2.5", unlock: "M6 10.5h12v9.5H6zM8.5 10.5V8a3.5 3.5 0 016.7-1.5", ask: "M4 5h16v11.5h-8L7.5 20.5v-4H4zM9.8 9a2.2 2.2 0 113 2c-.6.2-.8.6-.8 1M12 14h.01",
 };
@@ -84,8 +84,8 @@ export const sure = (title, yes, inside, danger = false) => new Promise((done) =
 
 /** From the one only you read to the one everybody does, by their numbers. */
 export const SHELVES = ["Mine", "My apps", "The house"], MARKS = ["mine", "apps", "house"], HOUSE = 2;
-/** Who reads it, or that they can. Until there's a password that's more people than its name says, and that's said too. */
-export const who = (shelf, can = "") => ["Only you", "You and your own apps", "Everyone at home and Jarvis"][shelf] + can + (shelf < HOUSE && !state?.locked ? ", once there's a password" : "");
+/** Who reads it. Until there's a password that's more people than its name says, and that's said too. */
+export const who = (shelf) => ["Only you", "You, and the apps that work for you alone", "Everyone at home, and Jarvis"][shelf] + (shelf < HOUSE && !state?.locked ? ", once there's a password" : "");
 export const onShelf = (shelf) => h("span.on", icon(MARKS[shelf]), SHELVES[shelf]);
 
 // --- Words -----------------------------------------------------------------------------------------------------------
@@ -101,8 +101,6 @@ export function when(ms) {
   return said({ day: "numeric", month: "long", ...(new Date(ms).getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
 }
 export const host = (url) => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
-/** How a text is set tells what it came from before its label does. */
-export const form = (type) => (type === "code" ? "mono" : /pdf|html|word|text/.test(type) ? "serif" : "sans");
 
 /** A name nobody else has. crypto.randomUUID is only there over https. */
 export const uuid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");

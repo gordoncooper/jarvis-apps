@@ -13,7 +13,7 @@ const TITLES = { find: "Search", settings: "Settings" };
 // What isn't an address of ours, an old one of the shelves among them, shows everything.
 const viewOf = (p) => ("doc" in p ? ("edit" in p ? "write" : "doc") : "add" in p ? "write" : "docs" in p ? "docs" : "q" in p || "ask" in p ? "find" : "settings" in p ? "settings" : "list");
 const left = new Map(); // where each step of the history was scrolled to, and how much of a list there was
-let step = 0, last = 0, at = null, now = "", place = null; // the shelf they're on, also while something from it is open
+let step = 0, last = 0, at = null, now = "";
 
 async function route(e) {
   const p = here(), view = viewOf(p), was = location.hash, before = e ? new URL(e.oldURL).hash : null;
@@ -48,30 +48,31 @@ async function route(e) {
 addEventListener("hashchange", route);
 history.scrollRestoration = "manual";
 
-/** Everything and the shelves, with the one they're on, and Add, which puts it there. */
+/** Everything and the shelves, with the one they're on or that what's open stands on, and Add, which puts it on the shelf they're looking at. */
 function around(p = here(), view = viewOf(p)) {
-  if (view === "list") place = state.all ? p.shelf ?? "" : String(HOUSE); else if (/find|settings/.test(view)) place = null;
+  const place = view === "list" ? (state.all ? p.shelf ?? "" : HOUSE) : view === "doc" ? thing.shelf() : view === "docs" ? state.sources.find((s) => s.id === Number(p.docs))?.shelf : null;
   for (const a of $("nav").querySelectorAll("a")) {
-    const { shelf } = a.dataset, mine = shelf === undefined ? a.id === "to-settings" && view === "settings" || a.id === "to-add" && "add" in p : shelf === place && !("add" in p);
+    const { shelf } = a.dataset, mine = shelf === undefined ? a.id === "to-settings" && view === "settings" || a.id === "to-add" && "add" in p : shelf === String(place);
     mine ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
-  $("to-add").href = to({ add: true, on: SHELVES[place] ? place : null });
+  $("to-add").href = to({ add: true, on: view === "list" && SHELVES[place] ? place : null });
 }
 onState((s) => {
   const total = (shelf) => Object.values(list.numbers(shelf)).reduce((a, b) => a + b, 0) || "", signed = `${s.all}${s.locked}`;
   if ($("places").dataset.for !== signed) {
     $("places").dataset.for = signed;
-    put($("places"), s.all && h("a", { href: "#", "data-shelf": "" }, icon("all"), h("span", "Everything"), h("small")), SHELVES.map((name, i) => (s.all || i === HOUSE) && h("a", { href: to({ shelf: i }), "data-shelf": i }, icon(MARKS[i]), h("span", name), h("small"))));
+    put($("places"), s.all && h("a", { href: "#", "data-shelf": "" }, icon("all"), h("span", "Everything"), h("small")), s.all && h("p", "Shelves"), SHELVES.map((name, i) => (s.all || i === HOUSE) && h("a", { href: to({ shelf: i }), "data-shelf": i }, icon(MARKS[i]), h("span", name), h("small"))));
     put($("to-settings"), icon(s.all ? "settings" : "lock"), h("span", s.all ? "Settings" : "Sign in"));
     document.body.classList.toggle("guest", !s.all);
-    if (now) { around(); if (/list|docs|settings/.test(now)) VIEWS[now].show(here(), () => {}); }
+    if (now) { if (/list|docs|settings/.test(now)) VIEWS[now].show(here(), () => {}); }
   }
-  for (const a of $("places").children) a.querySelector("small").textContent = total(a.dataset.shelf === "" ? -1 : Number(a.dataset.shelf)).toLocaleString("en-GB");
+  if (now) around();
+  for (const a of $("places").querySelectorAll("a")) a.querySelector("small").textContent = total(a.dataset.shelf === "" ? -1 : Number(a.dataset.shelf)).toLocaleString("en-GB");
   $("no-password").hidden = s.locked;
   $("notice").hidden = !s.said;
   $("said").textContent = s.said;
-  $("seen").textContent = s.shut ? "I've looked them over. Open them again" : "OK";
-  if (now === "settings") settings.show();
+  $("seen").textContent = s.shut ? "I've looked it over. Open it again" : "OK";
+  if (now === "settings") settings.show(here());
 });
 $("seen").onclick = () => api.seen().then(() => poke(), wrong);
 

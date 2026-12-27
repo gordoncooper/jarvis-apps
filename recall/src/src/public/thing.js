@@ -1,8 +1,8 @@
 // A thing's own page: what it is, what can be done with it, and its text, opened at the spot that was looked for.
 // Only the part around the reader is loaded. The rest holds its place, so the scrollbar is as long as the whole of it.
 
-import { $, api, away, calm, form, go, h, here, icon, leave, marked, onReturn, onShelf, onState, put, state, stay, when, wrong } from "./core.js";
-import { acts, bar, github, homeOf, what } from "./things.js";
+import { $, api, calm, count, h, here, icon, leave, marked, onReturn, onShelf, onState, put, state, stay, when, wrong } from "./core.js";
+import { acts, bar, follow, github, homeOf, what } from "./things.js";
 import { search } from "./find.js";
 import { blocks } from "./text.js";
 import { join, matcher, whole } from "./rank.js";
@@ -37,6 +37,8 @@ export async function show(p, swap = () => {}, again = false) {
     put(view, bar({}, [], ""), h("h1", "It isn't in here"), h("p.sub", error.message));
   }
 }
+/** The shelf of what's open. */
+export const shelf = () => d?.shelf;
 const visible = () => document.body.dataset.view === "doc";
 onReturn(() => { if (visible()) show(here(), undefined, Boolean(d)); });
 /** Read meanwhile, changed, moved or removed by someone else, or this device signed out: whoever has it open sees that at once. */
@@ -66,16 +68,17 @@ function draw() {
   const n = Math.ceil(d.pieces / STEP);
   parts = Array.from({ length: n }, (_, i) => ({ i, had: null, el: h("div.part", { "data-i": i }) }));
   const empty = d.state === "failed" ? "" : /waiting|reading/.test(d.state) && !d.pieces ? "It's being read now. What it says will show here by itself." : d.pieces ? "" : d.about ? "Who lives here, what they like to be called, the pets, and what a guest should know. Jarvis has it in mind in every conversation, and it's empty so far." : "There's no text in it.";
-  put(view, h("div", { id: "doc-bar" }), h("header", { id: "doc-head" }), h(`article.body.${form(d.type)}`, { id: "text" }, empty && h("p.sub", empty), parts.map((x) => x.el)),
-    places.length > 1 && h("div.step", { role: "group", "aria-label": "Places found" }, h("span", { id: "stn" }), h("button.icon", { type: "button", "aria-label": "Previous place", onclick: () => step(-1) }, icon("up")), h("button.icon", { type: "button", "aria-label": "Next place", onclick: () => step(1) }, icon("down"))));
+  put(view, h("div", { id: "doc-bar" }), h("header", { id: "doc-head" }), h(`article.body${d.type === "code" ? ".mono" : ""}`, { id: "text" }, empty && h("p.sub", empty), parts.map((x) => x.el)),
+    places.length > 1 && h("div.step", { role: "group", "aria-label": "Matches" }, h("span", { id: "stn" }), h("button.icon", { type: "button", "aria-label": "Previous match", onclick: () => step(-1) }, icon("up")), h("button.icon", { type: "button", "aria-label": "Next match", onclick: () => step(1) }, icon("down"))));
   head();
 }
 function head() {
-  const t = { ...d, source: d.source, original: original() }, title = h("h1", marked(d.title, find.marks(d.title))), date = d.told ? "" : d.kind === "page" ? `text from ${when(d.changed).replace(/^on /, "")}` : d.kind === "files" ? `added ${when(d.added)}` : d.about && !d.pieces ? "" : `changed ${when(d.changed)}`;
+  const t = { ...d, source: d.source, original: original() }, title = h("h1", marked(d.title, find.marks(d.title))), date = d.told ? (d.changed - d.added > 1000 ? `changed ${when(d.changed)}` : `told ${when(d.added)}`) : d.kind === "page" ? `text from ${when(d.changed).replace(/^on /, "")}` : d.kind === "files" ? `added ${when(d.added)}` : d.about && !d.pieces ? "" : `changed ${when(d.changed)}`;
   $("doc-bar").replaceWith(bar(homeOf(d), acts(t, () => leave({ shelf: d.shelf })), d.title, "doc-bar"));
+  follow(title);
   put($("doc-head"), title,
     h("p.meta", h("span", what(d)), onShelf(d.shelf), date && h("span", date), d.kind === "repo" && h("span", d.from)),
-    d.heard && h("p.sub", `Told ${when(d.changed)}, and heard as “${d.heard}”`), d.state === "failed" && h("p.bad", d.problem), d.note && h("p.sub", d.note));
+    d.heard && h("p.sub", `What Jarvis heard: “${d.heard}”`), d.state === "failed" && h("p.bad", d.problem), d.note && h("p.sub", d.note));
 }
 
 // --- The text ----------------------------------------------------------------------------------------------------------
@@ -136,7 +139,7 @@ function marker(q, instead, half) {
 /** Brings the passage it was opened at to where the eye is. */
 function light(behavior) {
   const el = view.querySelector(".lit"), word = (el ? [...view.querySelectorAll(".lit mark, .lit:is(mark)")] : [])[0] ?? el, now = places.findIndex((x) => x.seq === at);
-  if ($("stn")) $("stn").textContent = now < 0 ? `${places.length} places` : `${now + 1} of ${places.length}`;
+  if ($("stn")) $("stn").textContent = now < 0 ? count(places.length, "match", "matches") : `Match ${now + 1} of ${places.length}`;
   const y = word ? word.getBoundingClientRect().top + scrollY : 0;
   scrollTo({ top: y < innerHeight * 0.7 ? 0 : y - innerHeight * 0.35, behavior: calm.matches ? "instant" : behavior });
 }

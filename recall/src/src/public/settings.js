@@ -4,40 +4,44 @@ import { $, api, count, go, h, put, state, tell, touch, wrong } from "./core.js"
 
 const view = $("v-settings");
 let drawn = "";
-export function show() { const key = JSON.stringify([state.locked, state.all, state.shut]); if (key !== drawn) { drawn = key; draw(); } going(); }
+export function show(p, swap = () => {}) {
+  const key = JSON.stringify([state.locked, state.all, state.shut]), first = key !== drawn || p.settings === "password" && !state.locked && !$("password");
+  if (first) { drawn = key; draw(!state.all ? "in" : p.settings === "password" && !state.locked ? "new" : ""); }
+  going(); swap();
+  if (first) $("password")?.focus({ preventScroll: true });
+}
 
-function draw(asking = !state.all ? "in" : "") {
-  const button = (name, words, act) => h(`button.${name}`, { type: "button", onclick: act }, words), did = async (work, words, to) => { try { await work(); await touch(); if (to) go(to); show(); tell(words); } catch (error) { wrong(error); } };
+function draw(asking) {
+  const button = (name, words, act) => h(`button.${name}`, { type: "button", onclick: act }, words), did = async (work, words, to) => { try { await work(); await touch(); if (to) go(to); else go({ settings: true }, true); tell(words); } catch (error) { wrong(error); } };
+  const open = (asking) => { draw(asking); going(); $("password")?.focus({ preventScroll: true }); };
   put(view, h("h1", state.all ? "Settings" : "Sign in"),
     state.shut && !state.all && h("p.sub", "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again."),
     h("section.block", state.all && h("h2", "Password"),
       asking ? ask(asking, did, button)
-        : state.locked ? [h("p", "This device is signed in, so it shows all three shelves. Every other one sees The house alone, till someone signs in there."), h("div.row", button("plain", "Change the password", () => draw("new")), button("plain", "Sign out", () => did(api.signOut, "Signed out. This device shows The house now.", {})))]
-        : [h("p", "There's no password yet, so anyone on your network can read and change what's on all three shelves. With one, they see The house alone."), h("div.row", button("solid", "Set a password", () => draw("new")))]),
-    state.all && h("section.block", h("h2", "What's been read"), h("div", { id: "going" })));
-  view.querySelector("#password")?.focus({ preventScroll: true });
+        : state.locked ? [h("p", "This device is signed in, so it shows everything. Everyone else on your network sees The house alone, which they can add to and change."), h("div.row", button("plain", "Change the password", () => open("new")), button("plain", "Sign out", () => did(api.signOut, "Signed out. This device shows The house now.", {})))]
+        : [h("p", "There's no password yet, so anyone on your network can read and change everything here. With one, they see The house alone, which they can add to and change."), h("div.row", button("solid", "Set a password", () => open("new")))]),
+    state.all && h("section.block", { id: "going" }));
 }
 function ask(asking, did, button) {
   const input = h("input", { id: "password", type: "password", autocomplete: asking === "in" ? "current-password" : "new-password", required: true, maxlength: 200 });
-  return h("form.field", { onsubmit: (e) => { e.preventDefault(); if (asking === "in") did(() => api.signIn(input.value), "Signed in. This device stays so.", {}); else did(() => api.setPassword(input.value), "Your password is set, and this device is signed in."); } },
-    asking === "in" && h("p", "With the password this device shows all three shelves. Without it, you can read The house, add to it and put right what's on it."),
+  return h("form.field", { onsubmit: (e) => { e.preventDefault(); if (asking === "in") did(() => api.signIn(input.value), "Signed in. You'll stay signed in on this device.", {}); else did(() => api.setPassword(input.value), "Your password is set, and this device is signed in."); } },
+    asking === "in" && h("p", "With the password you see everything on this device. Without it you see The house, which you can add to and change."),
     // For a password manager, which wants a name to go with it.
     h("input", { type: "text", name: "username", autocomplete: "username", value: "Recall", hidden: true }),
     h("label", { for: "password" }, asking === "in" ? "Password" : "New password"),
     h("div.with", input, button("link", "Show", (e) => { const shown = input.type === "text"; input.type = shown ? "password" : "text"; e.currentTarget.textContent = shown ? "Show" : "Hide"; })),
-    asking !== "in" && h("p.sub", "If it's ever forgotten, Recall's README has the command that takes it away."),
-    h("div.row", h("button.solid", asking === "in" ? "Sign in" : "Set password"), asking !== "in" && button("plain", "Cancel", () => draw(""))));
+    asking !== "in" && h("p.sub", "If it's ever forgotten, whoever looks after Recall here can take it away."),
+    h("div.row", h("button.solid", asking === "in" ? "Sign in" : "Set password"), asking !== "in" && button("plain", "Cancel", () => { draw(""); going(); go({ settings: true }, true); })));
 }
 
 /** What's still to be done, and what this Recall can't do. */
 function going() {
   if (!$("going")) return;
   const { sources, docs, unlearned, embeddings, model } = state, left = sources.reduce((sum, s) => sum + (s.waiting || Number(s.state === "waiting" || s.state === "reading")), 0), refused = sources.reduce((sum, s) => sum + s.refused, 0), failed = sources.reduce((sum, s) => sum + s.failed, 0);
-  put($("going"), h("ul.facts",
-    h("li", left ? `${count(left, "thing")} still to be read.` : docs ? "All of it." : "There's nothing in here yet."),
-    failed > 0 && h("li", `${count(failed, "file")} couldn't be read. Each says why on its own page.`),
-    unlearned > 0 && embeddings && h("li", `The meaning of ${count(unlearned, "passage")} is still being worked out. Their words are found already.`),
-    refused > 0 && h("li", `The embeddings server couldn't take ${count(refused, "passage")}, so ${refused === 1 ? "it's" : "they're"} found by ${refused === 1 ? "its" : "their"} words only.`),
-    !embeddings && h("li", "There's no embeddings server here, so it finds by words and not by meaning."),
-    !model && h("li", "There's no language model here, so it can't pick out an answer to a question.")));
+  const facts = [left > 0 && `${count(left, "thing")} still to be read.`, failed > 0 && `${count(failed, "file")} couldn't be read. Each says why on its own page.`,
+    unlearned > 0 && embeddings && `The meaning of ${count(unlearned, "passage")} is still being worked out. Their words are found already.`,
+    refused > 0 && `The embeddings server couldn't take ${count(refused, "passage")}, so ${refused === 1 ? "it's" : "they're"} found by ${refused === 1 ? "its" : "their"} words only.`,
+    !embeddings && "There's no embeddings server here, so it finds by words and not by meaning.", !model && "There's no language model here, so it can't pick out an answer to a question."].filter(Boolean);
+  $("going").hidden = !facts.length;
+  put($("going"), h("h2", "Good to know"), h("ul.facts", facts.map((fact) => h("li", fact))));
 }

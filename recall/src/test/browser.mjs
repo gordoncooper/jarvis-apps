@@ -32,68 +32,94 @@ const open = async (url, options = WIDE) => {
 const shot = (page, name) => shots && page.screenshot({ path: join(shots, `${name}.png`) });
 const step = async (name, run) => { const from = performance.now(); try { await run(); console.log(`ok    ${name} (${Math.round(performance.now() - from)} ms)`); } catch (error) { failed++; console.log(`WRONG ${name}\n      ${String(error.message).split("\n").slice(0, 4).join("\n      ")}`); } };
 const sees = (page, text) => page.getByText(text).filter({ visible: true }).first().waitFor({ timeout: 15_000 });
-const first = (page) => page.locator("#list li").first();
-/** The shelf something goes on, which is also what puts it there. */
-const onto = (page, shelf) => page.locator(".shelves .shelf", { hasText: shelf }).click();
+const first = (page) => page.locator("#found > li").first();
+const press = (page, name, options) => page.getByRole("button", { name, ...options }).filter({ visible: true }).first().click();
+const follow = (page, name, options) => page.getByRole("link", { name, ...options }).filter({ visible: true }).first().click();
+/** The shelf beside Save. */
+const onto = (page, shelf) => page.locator("#shelf").selectOption(String(shelf));
+const cards = (page) => page.locator("#things .card h3").allInnerTexts();
+/** Where they are and how far down. */
+const place = (page) => page.evaluate(() => [location.hash, Math.round(scrollY)]);
 const ask = async (at, path, body, method = body ? "POST" : "GET") => (await fetch(`${at.url}/api/${path}`, { method, body: body && JSON.stringify(body) })).json();
 const door = async (at, name, args = {}) => (await (await fetch(at.house, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json()).result.structuredContent;
+const wrong = (words) => { throw new Error(typeof words === "string" ? words : JSON.stringify(words)); };
 
 const empty = await serve("empty"), full = await serve();
 
+// --- The first things in it ------------------------------------------------------------------------------------------------
+
 const phone = await open(empty.url, PHONE);
-await step("the first minute: write one thing, put it on a shelf that says who reads it, and find it by its first letters", async () => {
-  await sees(phone, "Put one thing in");
+await step("the first minute: a note, on a shelf that says who reads it, and it's there on the front page", async () => {
+  await sees(phone, "Nothing in here yet"); await sees(phone, /No password yet/);
   await shot(phone, "first-minute");
-  await phone.locator("#paste").fill("Spare key\nThe spare key for the boathouse is under the second cleat on the slipway.");
-  // Nothing is chosen for them, and each shelf says whose it is.
-  const shelves = await phone.locator(".shelves .shelf").allInnerTexts();
-  if (shelves.length !== 3 || !/^Mine\n+No app can read it, but anyone on your network can, until you set a password/.test(shelves[0]) || !/^The house\n+Everyone at home/.test(shelves[2])) throw new Error(JSON.stringify(shelves));
-  if (await phone.locator(".shelf.first").count()) throw new Error("one is chosen already");
-  await shot(phone, "which-shelf-phone");
-  await onto(phone, "The house");
-  await sees(phone, "It's on The house.");
-  await phone.locator("#q").waitFor();
+  await follow(phone, "Write a note");
+  if (!(await phone.locator("#v-write .solid").isDisabled())) wrong("nothing can be saved");
+  await phone.locator("#note").fill("Spare key\nThe spare key for the boathouse is under the second cleat on the slipway.");
+  // One is chosen already, the one only they read, and each says whose it is.
+  const shelves = await phone.locator("#shelf option").allInnerTexts();
+  if ((await phone.locator("#shelf").inputValue()) !== "0" || !/^Mine \(only you, once there's a password\)$/.test(shelves[0]) || !/^The house \(everyone at home, and Jarvis\)$/.test(shelves[2])) wrong(shelves);
+  await onto(phone, 2);
+  await shot(phone, "a-new-note");
+  await press(phone, "Save");
+  await sees(phone, "Saved to The house.");
+  await phone.locator("#v-doc h1", { hasText: "Spare key" }).waitFor();
+  if (await phone.locator("#text").getByText(/^Spare key/).count()) wrong("the title is said twice");
+  await phone.locator("#v-doc .back").click();
+  await phone.locator(".card", { hasText: "second cleat" }).getByText("The house").waitFor();
+  await shot(phone, "the-first-thing");
   await phone.locator("#q").pressSequentially("boath");
   await first(phone).getByText("second cleat").waitFor();
-  if ((await first(phone).locator("mark").first().innerText()) !== "boathouse") throw new Error("the word isn't marked");
+  if ((await first(phone).locator("mark").first().innerText()) !== "boathouse") wrong("the word isn't marked");
 });
-await step("a repository by its address, searched as soon as it's read", async () => {
-  await phone.getByRole("link", { name: "Add" }).click();
-  await phone.locator("#paste").fill("https://github.com/example/tidepool");
-  await sees(phone, "A public repository");
-  // The last choice stands out, and any other is as near.
-  if (!/The house/.test(await phone.locator(".shelf.first").innerText())) throw new Error("the last choice is forgotten");
-  await onto(phone, "My apps");
-  await sees(phone, /files|documents/);
+await step("a repository by its address: one thing in the list, and its files on a page of its own", async () => {
+  await follow(phone, "Add"); await follow(phone, "Web page");
+  await phone.locator("#link").fill("https://github.com/example/tidepool");
+  await onto(phone, 1);
+  await phone.keyboard.press("Enter");
+  await phone.locator("#v-docs h1", { hasText: "example/tidepool" }).waitFor();
+  await phone.locator("#docs li", { hasText: "agent/tidepool_agent/buffer.py" }).waitFor();
+  await shot(phone, "a-repository");
+  await phone.locator("#docs-find").fill("sensors.md"); await phone.waitForTimeout(400);
+  if ((await phone.locator("#docs li").count()) !== 1) wrong("its name finds more than one");
+  await follow(phone, "My apps"); await phone.locator("#things .card").first().waitFor();
+  if (JSON.stringify(await cards(phone)) !== '["example/tidepool"]') wrong(await cards(phone));
   await phone.goto(`${empty.url}/#q=MAX_WAITING_BATCHES`);
   await first(phone).getByText("readingQueue.ts").first().waitFor();
 });
 await step("files: one that's read, and one that says why it can't be", async () => {
-  await phone.goto(`${empty.url}/#add`);
+  await phone.goto(`${empty.url}/#add&as=files`);
   await phone.locator("#pick").setInputFiles([{ name: "quokka.md", mimeType: "text/markdown", buffer: Buffer.from("# Quokkas\n\nThey smile a great deal.") }, { name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\nnot really") }]);
-  await sees(phone, "2 files");
-  await shot(phone, "files-which-shelf");
-  await onto(phone, "Mine");
+  await shot(phone, "files-to-add");
+  await press(phone, "Add 2 files");
   await sees(phone, "It's damaged, and nothing in it can be read.");
-  await sees(phone, "Read, and on Mine. You can find it already.");
+  await phone.locator("#added li", { hasText: "Quokkas" }).getByText("Added to Mine").waitFor();
   await shot(phone, "added");
 });
-
+await step("one more file, and it opens", async () => {
+  await phone.locator("#pick").setInputFiles([{ name: "wallaby.txt", mimeType: "text/plain", buffer: Buffer.from("The wallaby is by the fence.") }]);
+  await press(phone, "Add", { exact: true });
+  await phone.locator("#v-doc #text", { hasText: "by the fence" }).waitFor();
+});
 await step("a folder: every file in it, whatever folder it's in, but not what's hidden", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "recall-folder-")), page = await open(`${empty.url}/#add`, WIDE);
+  const folder = mkdtempSync(join(tmpdir(), "recall-folder-")), page = await open(`${empty.url}/#shelf=1`, WIDE);
   // More than a hundred in one place, since that's how many the browser gives at a time, and more than a hundred that can't be read.
   for (const [path, text] of [["Papers/bandicoot.md", "# Bandicoot\n\nIt digs."], ["Papers/2024/potoroo.md", "# Potoroo\n\nIt hops."], ["Papers/.obsidian/hidden.md", "# Hidden\n\nNobody asked for the thylacine."], ["Papers/.DS_Store", "thylacine"], ...Array.from({ length: 110 }, (_, i) => [`Papers/a few pictures/${i}.png`, `\x89PNG\r\n\x1a\n\0\0\0${i}`]), ...Array.from({ length: 130 }, (_, i) => [`Papers/days/day ${i + 1}.md`, `# Day ${i + 1}\n\nSeen: bettong number ${i + 1}.`])]) { mkdirSync(dirname(join(folder, path)), { recursive: true }); writeFileSync(join(folder, path), text); }
   mkdirSync(join(folder, "Nothing/.hidden"), { recursive: true });
-  const devtools = await page.context().newCDPSession(page), docs = async () => (await (await fetch(`${empty.url}/api/state`)).json()).docs, before = await docs();
-  const drop = async (name) => { for (const type of ["dragEnter", "dragOver", "drop"]) { if (type === "drop") await shot(page, "let-go"); await devtools.send("Input.dispatchDragEvent", { type, x: 400, y: 300, data: { items: [], files: [join(folder, name)], dragOperationsMask: 1 } }); } };
+  const devtools = await page.context().newCDPSession(page), docs = async () => (await ask(empty, "state")).docs, before = await docs();
+  const drop = async (name) => { for (const type of ["dragEnter", "dragOver", "drop"]) { if (type === "drop") await shot(page, "let-go"); await devtools.send("Input.dispatchDragEvent", { type, x: 700, y: 400, data: { items: [], files: [join(folder, name)], dragOperationsMask: 1 } }); } };
+  await page.locator("#things .card").first().waitFor();
   await drop("Papers");
-  // Let go in the middle of the page, over My apps, it goes there and nothing more is asked.
-  await page.locator("#rows li", { hasText: "Read, and on My apps. You can find it already." }).nth(59).waitFor({ timeout: 30_000 });
+  // Let go over a shelf, that's the one that's chosen.
+  await page.locator("#v-write .solid", { hasText: "Add 242 files" }).waitFor();
+  if ((await page.locator("#shelf").inputValue()) !== "1") wrong("another shelf is chosen");
+  await page.keyboard.press("Control+Enter");
+  await page.locator("#added li", { hasText: "Added to My apps" }).nth(59).waitFor({ timeout: 30_000 });
   await shot(page, "folder");
-  if ((await docs()) !== before + 242) throw new Error(`${(await docs()) - before} files came in`);
+  for (let i = 0; i < 50 && (await docs()) !== before + 242; i++) await page.waitForTimeout(100);
+  if ((await docs()) !== before + 242) wrong(`${(await docs()) - before} files came in`);
   for (const [word, n] of [["potoroo", 1], ["bandicoot", 1], ["thylacine", 0]]) {
     const last = (await (await fetch(`${empty.url}/api/find?q=${word}`)).text()).trim().split("\n").at(-1);
-    if (JSON.parse(last).results.length !== n) throw new Error(`${word}: ${last}`);
+    if (JSON.parse(last).results.length !== n) wrong(`${word}: ${last}`);
   }
   await drop("Nothing");
   await sees(page, "There's no file in that folder.");
@@ -101,246 +127,246 @@ await step("a folder: every file in it, whatever folder it's in, but not what's 
 });
 await step("a file the browser can't open doesn't look like Recall being away", async () => {
   const page = await open(`${empty.url}/#add`, WIDE);
-  await page.locator("#v-add").waitFor();
-  await page.evaluate(() => { const data = new DataTransfer(), file = new File(["x"], "gone.md"); Object.defineProperty(file, "slice", { value: () => ({ arrayBuffer: () => Promise.reject(new DOMException("gone", "NotFoundError")) }) }); data.items.add(file); const e = new ClipboardEvent("paste", { clipboardData: data, cancelable: true, bubbles: true }); Object.defineProperty(e, "clipboardData", { value: { files: [file], getData: () => "" } }); document.getElementById("paste").dispatchEvent(e); });
-  await onto(page, "Mine");
+  await page.locator("#note").waitFor();
+  await page.evaluate(() => { const file = new File(["x"], "gone.md"); Object.defineProperty(file, "slice", { value: () => ({ arrayBuffer: () => Promise.reject(new DOMException("gone", "NotFoundError")) }) }); const e = new ClipboardEvent("paste", { clipboardData: new DataTransfer(), cancelable: true, bubbles: true }); Object.defineProperty(e, "clipboardData", { value: { files: [file], getData: () => "" } }); document.getElementById("note").dispatchEvent(e); });
+  await sees(page, "gone.md");
+  await page.locator("#v-write .solid").click();
   await sees(page, "Your browser couldn't open this one, so it isn't in.");
-  if (await page.getByText("Recall isn't answering").count()) throw new Error("it says that Recall is away");
+  if (await page.getByText("Recall isn't answering").count()) wrong("it says that Recall is away");
 });
-await step("a text the embeddings server won't take is said under Shelves", async () => {
-  await fetch(`${empty.url}/api/note`, { method: "POST", body: JSON.stringify({ text: "The numbat eats termites." }) });
-  const page = await open(`${empty.url}/#shelves`, WIDE);
-  await sees(page, "The embeddings server couldn't take 1 passage, so it's found by its words only.");
-  await shot(page, "refused");
+await step("a text the embeddings server won't take is said under Settings", async () => {
+  await ask(empty, "note", { text: "The numbat eats termites." });
+  await sees(await open(`${empty.url}/#settings`, WIDE), "The embeddings server couldn't take 1 passage, so it's found by its words only.");
 });
-await step("nothing that's typed is lost: the server away, a file sent meanwhile, a picture that comes with the words", async () => {
-  const page = await open(empty.url, WIDE), away = (route) => route.abort();
+await step("nothing that's typed is lost: the server away, a page left and come back to, Cancel, a picture that comes with the words", async () => {
+  const page = await open(`${empty.url}/#add`, WIDE), away = (route) => route.abort();
   expected.push(/ERR_FAILED/);
-  await page.goto(`${empty.url}/#add`);
-  await page.locator("#paste").fill("Wombat\nThe wombat's key is with Ottilie.");
+  await page.locator("#note").fill("Wombat\nThe wombat's key is with Ottilie.");
   await page.route("**/api/**", away);
-  await onto(page, "Mine");
+  await page.keyboard.press("Control+Enter");
   await sees(page, "What you wrote is kept here, and is sent when it's back.");
   await page.unroute("**/api/**", away);
   await page.locator("#v-doc:not([hidden])", { hasText: "with Ottilie" }).waitFor({ timeout: 15_000 });
-  // A file is sent while a note is begun: the note stays where it is.
-  await page.goto(`${empty.url}/#add`);
-  await page.locator("#pick").setInputFiles([{ name: "slow.md", mimeType: "text/markdown", buffer: Buffer.from(`# Slow\n\n${"It takes its time. ".repeat(200_000)}`) }]);
-  await onto(page, "Mine");
-  await page.locator("#paste").pressSequentially("A note I'm still wri", { delay: 15 });
-  await sees(page, "You can find it already.");
-  if ((await page.locator("#paste").inputValue()) !== "A note I'm still wri") throw new Error("the note is gone");
+  await follow(page, "Add"); await page.locator("#note").fill("A note I'm still wri");
+  await follow(page, /^Mine/); await page.locator("#v-list h1", { hasText: "Mine" }).waitFor();
+  await follow(page, "Add");
+  if ((await page.locator("#note").inputValue()) !== "A note I'm still wri") wrong("the note is gone");
   // Words copied with a picture of themselves are words.
-  const taken = await page.locator("#paste").evaluate((box) => { const data = new DataTransfer(); data.setData("text/plain", "words"); data.items.add(new File(["x"], "image.png", { type: "image/png" })); const e = new ClipboardEvent("paste", { clipboardData: data, cancelable: true, bubbles: true }); box.dispatchEvent(e); return e.defaultPrevented; });
-  if (taken) throw new Error("the words were dropped for the picture");
-  await page.locator("#paste").fill("");
+  if (await page.locator("#note").evaluate((box) => { const data = new DataTransfer(); data.setData("text/plain", "words"); data.items.add(new File(["x"], "image.png", { type: "image/png" })); const e = new ClipboardEvent("paste", { clipboardData: data, cancelable: true, bubbles: true }); box.dispatchEvent(e); return e.defaultPrevented; })) wrong("the words were dropped for the picture");
+  await page.keyboard.press("Escape"); await sees(page, "Throw away what you wrote?"); await shot(page, "throw-away");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await press(page, "Cancel"); await press(page, "Throw away");
+  await page.locator("#v-list h1", { hasText: "Mine" }).waitFor();
+  await follow(page, "Add"); await page.locator("#v-write:not([hidden]) #note").waitFor(); if (await page.locator("#note").inputValue()) wrong("it's still there");
 });
 await step("two people change one note, and nobody's words go in silence", async () => {
-  const { id } = await (await fetch(`${empty.url}/api/note`, { method: "POST", body: JSON.stringify({ text: "Gate\n\nThe gate code is 4471." }) })).json();
-  const page = await open(`${empty.url}/#doc=${id}&edit`, WIDE);
+  const { id } = await ask(empty, "note", { text: "Gate\n\nThe gate code is 4471." }), page = await open(`${empty.url}/#doc=${id}`, WIDE);
   expected.push(/409/);
+  await follow(page, "Edit");
   await page.locator("#note").fill("Gate\n\nThe gate code is 1111.");
-  await fetch(`${empty.url}/api/note/${id}`, { method: "POST", body: JSON.stringify({ text: "Gate\n\nThe gate code is 9920." }) });
-  await page.getByRole("button", { name: "Save" }).click();
+  await ask(empty, `note/${id}`, { text: "Gate\n\nThe gate code is 9920." });
+  await press(page, "Save");
   await sees(page, "This note was changed somewhere else since you opened it.");
   await shot(page, "changed-elsewhere");
-  await page.getByRole("button", { name: "Keep mine as a new note" }).click();
+  await press(page, "Keep mine as a new note");
   await page.locator("#text", { hasText: "1111" }).waitFor();
-  const { text } = await (await fetch(`${empty.url}/api/doc/${id}`)).json();
-  if (!text.map((p) => p.text).join("").includes("9920")) throw new Error("the other one's words are gone");
+  if (!(await ask(empty, `doc/${id}`)).text.map((p) => p.text).join("").includes("9920")) wrong("the other one's words are gone");
 });
+
+// --- A large library ---------------------------------------------------------------------------------------------------------
 
 const wide = await open(full.url);
-await step("results as you type, the row's reason, and more places in one document", async () => {
-  await wide.locator("#q").pressSequentially("boiler pressure", { delay: 30 });
+await step("the front page: everything, the newest first, one kind of it, more as they scroll, and Back to the same place", async () => {
+  await wide.locator(".card").nth(59).waitFor();
+  await shot(wide, "everything");
+  if ((await wide.locator("#places a").first().innerText()).replace(/\s+/g, " ") !== "Everything 102") wrong(await wide.locator("#places a").first().innerText());
+  await wide.evaluate(() => scrollTo(0, document.body.scrollHeight));
+  await wide.locator(".card").nth(101).waitFor();
+  await wide.locator(".card").nth(90).scrollIntoViewIfNeeded();
+  const before = await place(wide), title = await wide.locator(".card h3").nth(90).innerText();
+  await wide.locator(".card > a").nth(90).click();
+  await wide.locator("#v-doc h1", { hasText: title }).waitFor();
+  await wide.locator("#v-doc .back").click(); await wide.locator(".card").nth(90).waitFor(); await wide.waitForTimeout(150);
+  if (JSON.stringify(await place(wide)) !== JSON.stringify(before)) wrong([before, await place(wide)]);
+  await press(wide, /^Web pages/); await wide.waitForTimeout(300);
+  if ((await wide.locator(".card").count()) !== 22 || (await wide.locator(".tile.page").count()) < 22) wrong(await wide.locator(".card").count());
+  await shot(wide, "web-pages");
+});
+await step("results as you type, what a match lacks, and more places in one document", async () => {
+  await wide.goto(full.url); await wide.locator("#q").pressSequentially("boiler pressure", { delay: 30 });
   await first(wide).locator("mark").first().waitFor();
   await wide.waitForTimeout(700);
-  await sees(wide, /Both words/);
+  await sees(wide, "Without “boiler”");
   await shot(wide, "results");
-  await wide.locator(".fold").first().click();
-  await wide.locator(".more a").first().waitFor();
+  await wide.locator(".hit > .link").first().click();
+  await wide.locator(".hit li a").first().waitFor();
+  // However many letters were typed, it's one step back.
+  await wide.goBack(); await wide.locator("#v-list:not([hidden]) .card").first().waitFor(); await wide.goForward(); await first(wide).waitFor();
 });
-await step("arrow keys, Enter, and the document opens with the passage lit", async () => {
+await step("arrow keys and Enter, opened at the spot, from place to place, and back to the same result", async () => {
   await wide.locator("#q").focus();
-  await wide.keyboard.press("ArrowDown"); await wide.keyboard.press("ArrowDown"); await wide.keyboard.press("Enter");
+  for (const key of ["ArrowDown", "ArrowDown", "ArrowDown", "Enter"]) await wide.keyboard.press(key);
   await wide.waitForURL(/#doc=/);
-  await wide.locator("#v-doc mark").first().waitFor();
-  const { y } = await wide.locator("#v-doc mark").first().boundingBox();
-  if (y < 0 || y > 860) throw new Error(`the passage is off the screen, at ${y}`);
-  await wide.waitForTimeout(500);
-  await shot(wide, "reader");
-  await wide.goBack();
-  await first(wide).waitFor();
+  const lit = wide.locator(".lit mark").first(), seen = async () => { await lit.waitFor(); await wide.waitForTimeout(500); const { y } = await lit.boundingBox(); if (y < 124 || y > 860) wrong(`the passage is off the screen, at ${y}`); };
+  await seen(); await shot(wide, "opened-at-the-spot");
+  const at = await wide.locator("#stn").innerText();
+  await press(wide, "Next match"); await seen();
+  if ((await wide.locator("#stn").innerText()) === at) wrong("it stands still");
+  await wide.keyboard.press("p"); await seen();
+  await follow(wide, "Back"); await first(wide).waitFor(); await wide.waitForTimeout(200);
+  if (!(await wide.locator(".hit").nth(2).evaluate((li) => li.contains(document.activeElement)))) wrong("the keyboard is somewhere else");
 });
-await step("by meaning, with none of the words", async () => {
-  await wide.goto(`${full.url}/#q=daughter`);
-  await wide.locator("#list li.lm", { hasText: "Pip" }).first().waitFor();
+await step("a long document is as long as its scrollbar says, and its end is one key away", async () => {
+  const page = await open(empty.url, WIDE), long = Array.from({ length: 6000 }, (_, i) => `Line ${i + 1} of the long one. ${"It goes on about nothing in particular. ".repeat(3)}`).join("\n\n");
+  const { id } = await (await fetch(`${empty.url}/api/file?name=long.txt&shelf=0`, { method: "POST", body: long })).json();
+  await page.goto(`${empty.url}/#doc=${id}`); await page.locator("#text", { hasText: "Line 40 of" }).waitFor({ timeout: 30_000 });
+  await page.keyboard.press("End"); await page.locator("#text", { hasText: "Line 6000 of" }).waitFor();
+  await page.evaluate(() => scrollTo(0, document.body.scrollHeight / 2)); await page.waitForTimeout(600);
+  const middle = await page.evaluate(() => Number(/Line (\d+)/.exec(document.elementFromPoint(700, 450).textContent)?.[1]));
+  if (!(middle > 2000 && middle < 4000)) wrong(`halfway down stands line ${middle}`);
+});
+await step("by meaning, with none of the words; and nothing found says so", async () => {
+  await wide.goto(`${full.url}/#q=daughter`); await wide.locator(".hit", { hasText: "Pip" }).getByText("In other words").first().waitFor();
+  await wide.goto(`${full.url}/#q=zymurgy`); await sees(wide, "Nothing about “zymurgy”"); await shot(wide, "nothing");
+  await follow(wide, "Write a note about it"); if ((await wide.locator("#note").inputValue()) !== "zymurgy") wrong("the word is lost"); await wide.locator("#note").fill("");
 });
 const night = await open(full.url, { ...PHONE, colorScheme: "dark" });
-await step("Ask: the library's own sentence in its place, and nothing the model made up", async () => {
-  await night.getByRole("link", { name: "Ask" }).click();
-  await night.locator("#a").fill("How many tucks does nylon need?");
-  await night.getByRole("button", { name: "Ask" }).click();
-  await night.locator(".ans mark", { hasText: "Nylon and polyester are slippery and need five." }).waitFor();
-  await sees(night, /comes from/);
-  if (await night.getByText("licence").count()) throw new Error("it shows what's in no passage");
+const question = async (words) => { await night.locator("#q").fill(words); await night.keyboard.press("Enter"); };
+await step("a question: the library's own sentence in its place, and nothing the model made up", async () => {
+  await question("How many tucks does nylon need?");
+  await night.locator("#answer mark", { hasText: "Nylon and polyester are slippery and need five." }).waitFor();
+  await sees(night, "Word for word from what's in here.");
+  if (await night.locator("#answer").getByText("licence").count()) wrong("it shows what's in no passage");
   await shot(night, "ask");
-  await night.locator("#a").fill("What are the adult subs for the 2026 season?");
-  await night.getByRole("button", { name: "Ask" }).click();
-  await night.locator(".ans mark", { hasText: "Agreed adult £92, family £150, junior £20, no increase for juniors." }).waitFor();
+  await question("What are the adult subs for the 2026 season?");
+  await night.locator("#answer mark", { hasText: "Agreed adult £92, family £150, junior £20, no increase for juniors." }).waitFor();
+  // Words that aren't a question can be asked too.
+  await question("adult subs 2024"); await night.waitForTimeout(400); if (await night.locator("#answer li").count()) wrong("it asked by itself");
+  await press(night, /^Get an answer/); await sees(night, "It isn't in here."); await shot(night, "not-in-here");
 });
-await step("Ask: no word from the model for a while, and then the answer", async () => {
-  await night.locator("#a").fill("How many tucks does nylon need, please?");
-  await night.getByRole("button", { name: "Ask" }).click();
+await step("no word from the model for a while, and then the answer", async () => {
+  await question("How many tucks does nylon need, please?");
   await sees(night, /Reading the \d+ passages/);
   await sees(night, "No word from the model yet. It may still be reading, or waiting its turn behind another chat.");
-  await shot(night, "ask-waiting");
-  await night.locator(".ans mark", { hasText: "Nylon and polyester are slippery and need five." }).waitFor();
-  await sees(night, /comes from/);
-  if (await night.getByText("No word from the model yet").count()) throw new Error("it still says that it's waiting");
+  await night.locator("#answer mark", { hasText: "Nylon and polyester are slippery and need five." }).waitFor();
+  await sees(night, "Word for word from what's in here.");
+  if (await night.getByText("No word from the model yet").count()) wrong("it still says that it's waiting");
 });
-await step("Ask: it isn't in here", async () => {
-  await night.locator("#a").fill("What were the adult subs in 2024?");
-  await night.getByRole("button", { name: "Ask" }).click();
-  await sees(night, "It isn't in here");
-  await shot(night, "not-in-here");
+await step("a page moved from its card: nothing happens till the shelf is chosen and Move is pressed. Undone, and removed", async () => {
+  await wide.goto(`${full.url}/#shelf=1&kind=page`);
+  const card = wide.locator(".card", { hasText: "eye splice" }), doing = async (name) => { await card.hover(); await card.getByRole("button", { name: /^More for/ }).click(); await card.getByRole("button", { name, exact: true }).click(); };
+  await doing("Move");
+  const dialog = wide.getByRole("dialog"); await shot(wide, "move");
+  if (!(await dialog.getByRole("button", { name: "Move" }).isDisabled())) wrong("it moves to where it is");
+  await dialog.getByText("Everyone at home, and Jarvis").click(); await dialog.getByRole("button", { name: "Move to The house" }).click();
+  await sees(wide, "Moved to The house."); await card.waitFor({ state: "detached" });
+  await press(wide, "Undo"); await sees(wide, "Moved back to My apps."); await card.waitFor();
+  await doing("Remove"); await dialog.getByRole("button", { name: "Remove" }).click(); await sees(wide, "Removed."); await card.waitFor({ state: "detached" });
 });
-await step("the shelves: what's on each, a page moved with one tap, and removed", async () => {
-  await wide.goto(`${full.url}/#shelves`);
-  await sees(wide, "example/tidepool");
-  await shot(wide, "shelves");
-  const on = (n) => wide.locator(`.shelf-of:nth-child(${n}) li.small`, { hasText: "eye splice" });
-  await on(2).getByRole("button", { name: /^Mine:/ }).click();
-  await sees(wide, "It's on Mine. No app can read it, but anyone on your network can, until you set a password.");
-  await on(1).scrollIntoViewIfNeeded();
-  await wide.getByRole("button", { name: "Undo" }).click();
-  await on(2).waitFor();
-  await on(2).getByRole("button", { name: "Remove" }).click();
-  await on(2).getByRole("button", { name: "Yes, remove" }).click();
-  await on(2).waitFor({ state: "detached" });
+await step("links from 0.2.0 lead somewhere sensible", async () => {
+  expected.push(/404/);
+  const { sources } = await ask(full, "state"), id = (kind) => sources.find((s) => s.kind === kind && s.docs).id;
+  for (const [old, view, words] of [["#shelves", "list", "Everything"], ["#ask", "find", ""], ["#add&on=2", "write", ""], [`#docs=${id("notes")}`, "list", "My apps"], [`#docs=${id("page")}`, "doc", ""], [`#q=&source=${id("repo")}`, "find", ""], ["#doc=999", "doc", "It isn't in here"], ["#nonsense", "list", "Everything"]]) {
+    await wide.goto("about:blank"); await wide.goto(`${full.url}/${old}`); await wide.locator(`#v-${view}:not([hidden]) h1`, { hasText: words }).first().waitFor({ state: "attached" });
+  }
 });
-await step("from Find to Ask: what's typed replaces the words that came along", async () => {
-  await wide.goto(`${full.url}/#q=boiler`);
-  await first(wide).waitFor();
-  await wide.getByRole("link", { name: "Ask" }).click();
-  await wide.locator("#v-ask:not([hidden])").waitFor();
-  await wide.keyboard.type("how do I top it up?");
-  if ((await wide.locator("#a").inputValue()) !== "how do I top it up?") throw new Error(await wide.locator("#a").inputValue());
+await step("on a phone and a desk, in every view, the shelves and Add are there and nothing runs off the side", async () => {
+  const { things } = await ask(full, "things"), repo = (await ask(full, "things?kind=repo")).things[0].source;
+  for (const size of [PHONE, WIDE, { viewport: { width: 800, height: 700 } }]) {
+    const page = await open(full.url, size);
+    for (const hash of ["", "#shelf=2", "#q=boiler", `#doc=${things[0].id}`, `#doc=${things.at(-1).id}`, `#docs=${repo}`, "#add", "#add&as=link", "#add&as=files", "#settings"]) {
+      await page.goto("about:blank"); await page.goto(`${full.url}/${hash}`); await page.locator("#places a").first().waitFor(); await page.waitForTimeout(250);
+      const [there, over] = await page.evaluate(() => [[...document.querySelectorAll("#places a, #to-add")].filter((a) => { const { top, bottom, width } = a.getBoundingClientRect(); return width && top >= 0 && bottom <= innerHeight; }).length, document.documentElement.scrollWidth - innerWidth]);
+      if (there !== 5 || over > 0) wrong([size.viewport.width, hash, there, over]);
+    }
+  }
 });
-await step("nothing found says so", async () => { await wide.goto(`${full.url}/#q=zymurgy`); await sees(wide, "Nothing in here about"); await shot(wide, "nothing"); });
 
-// --- Who can read what ---------------------------------------------------------------------------------------------------
+// --- Who can read what -------------------------------------------------------------------------------------------------------
 
-const home = await serve("empty"), desk = await open(home.url), hand = await open(`${home.url}/#shelves`, PHONE);
-const notes = {};
+const home = await serve("empty"), desk = await open(home.url), hand = await open(home.url, PHONE), notes = {};
 for (const [name, shelf, text] of [["bins", 2, "Bins\n\nThe bins go out on Tuesday."], ["pay", 0, "Payslip\n\nThe salary went up to 4,120."], ["work", 1, "Server\n\nThe rack is behind the door."]]) notes[name] = (await ask(home, "note", { text, shelf })).id;
-expected.push(/404/, /403/); // from here on some things aren't there for everyone
-await step("with no password it says who can read it all, and one tap sets one", async () => {
-  await desk.goto(`${home.url}/#shelves`);
-  await sees(desk, "There's no password yet");
-  await shot(desk, "no-password"); await hand.waitForTimeout(300); await shot(hand, "no-password-phone");
-  await desk.goto(`${home.url}/#doc=${notes.pay}`);
-  await sees(desk, "No app can read it, but anyone on your network can, until you set a password.");
-  await hand.goto(`${home.url}/#doc=${notes.pay}`);
-  await sees(hand, "The salary went up");
-  await desk.goto(`${home.url}/#shelves`);
-  await desk.getByRole("button", { name: "Set a password" }).click();
-  await desk.locator("#password").fill("eucalyptus");
-  await desk.keyboard.press("Enter");
-  await sees(desk, "This device is signed in, so it shows all three.");
-  await sees(desk, "Only you can read it.");
-  await shot(desk, "signed-in");
+expected.push(/403/); // from here on some things aren't there for everyone
+await step("with no password it says who can read it all, and one tap leads to setting one", async () => {
+  await sees(desk, "No password yet"); await sees(hand, "No password yet, so anyone on your network can read this.");
+  await follow(desk, /^Mine/); await sees(desk, "For only you, once there's a password.");
+  await hand.goto(`${home.url}/#doc=${notes.pay}`); await sees(hand, "The salary went up");
+  await follow(desk, /^No password yet/);
+  await desk.locator("#password").fill("eucalyptus"); await desk.keyboard.press("Enter");
+  await sees(desk, /^This device is signed in, so it shows everything/); await shot(desk, "signed-in");
+  await follow(desk, /^Mine/); await desk.getByText("For only you.", { exact: true }).waitFor();
+  if (await desk.locator("#no-password").isVisible()) wrong("it still says there's none");
 });
 await step("the other device is shut out at once, from what it was looking at too", async () => {
   await sees(hand, "It isn't in here");
-  if (await hand.getByText("salary").filter({ visible: true }).count()) throw new Error("it still shows it");
-  await hand.goto(`${home.url}/#shelves`);
-  await sees(hand, "Everyone at home can read this shelf, add to it, and put right what's on it.");
-  if (await hand.locator(".shelf-of:visible").count() !== 1) throw new Error("it shows more than The house");
+  if (await hand.getByText("salary").filter({ visible: true }).count()) wrong("it still shows it");
+  for (const hash of ["", "#shelf=0", "#shelf=2"]) { await hand.goto(`${home.url}/${hash}`); await hand.locator(".card", { hasText: "Bins" }).waitFor(); if (JSON.stringify(await cards(hand)) !== '["Bins"]') wrong(await cards(hand)); }
+  if ((await hand.locator("#places a").allInnerTexts()).join().trim() !== "The house") wrong("it shows more than The house");
   await shot(hand, "the-house-phone");
-  await hand.goto(`${home.url}/#q=salary`); await sees(hand, "Nothing in here about");
+  await hand.goto(`${home.url}/#q=salary`); await sees(hand, "Nothing about “salary”");
 });
-await step("someone who isn't signed in puts something on The house, and it's the only shelf they're asked about", async () => {
-  await hand.goto(`${home.url}/#add`);
-  await hand.locator("#paste").fill("Plumber\n\nPriya, she knows the boiler.");
-  if ((await hand.locator(".shelves .shelf").count()) !== 1) throw new Error("more than one shelf");
+await step("someone who isn't signed in puts something on The house, and nobody asks them for a shelf", async () => {
+  await follow(hand, "Add");
+  await hand.locator("#note").fill("Plumber\n\nPriya, she knows the boiler.");
+  if (await hand.locator("#shelf").count()) wrong("it asks for a shelf");
   await shot(hand, "add-to-the-house");
-  await onto(hand, "The house");
+  await press(hand, "Save");
   await hand.locator("#text", { hasText: "knows the boiler" }).waitFor();
-  if (await hand.locator(".shelver").count()) throw new Error("it can be moved");
+  await press(hand, /^More for/); if (await hand.getByRole("button", { name: "Move", exact: true }).filter({ visible: true }).count()) wrong("it can be moved");
 });
-await step("moved with one tap while someone else reads it, and back with Undo", async () => {
-  await hand.goto(`${home.url}/#doc=${notes.bins}`);
-  await sees(hand, "The bins go out on Tuesday.");
-  await desk.goto(`${home.url}/#doc=${notes.bins}`);
-  await shot(desk, "a-note");
-  const from = Date.now();
-  await desk.locator(".places .shelver button", { hasText: "Mine" }).click();
-  await sees(desk, "It's on Mine. Only you can read it.");
+await step("moved while someone else reads it, and back with Undo", async () => {
+  await hand.goto(`${home.url}/#doc=${notes.bins}`); await sees(hand, "The bins go out on Tuesday.");
+  await desk.goto(`${home.url}/#doc=${notes.bins}`); await shot(desk, "a-note");
+  await press(desk, "Move", { exact: true }); await desk.getByRole("dialog").getByText("Only you").click(); const from = Date.now(); await press(desk, "Move to Mine");
+  await sees(desk, "Moved to Mine."); await desk.locator("#v-doc .meta", { hasText: "Mine" }).waitFor();
   await sees(hand, "It isn't in here");
-  if (Date.now() - from > 1500) throw new Error(`it took ${Date.now() - from} ms`);
-  await shot(desk, "moved"); await shot(hand, "gone-phone");
-  if ((await door(home, "search", { query: "bins" })).passages.length) throw new Error("the house's door still has it");
-  await desk.getByRole("button", { name: "Undo" }).click();
-  await sees(desk, "It's back on The house.");
-  await hand.goto(`${home.url}/#q=bins`);
-  await first(hand).getByText("Tuesday").waitFor();
+  if (Date.now() - from > 1500) wrong(`it took ${Date.now() - from} ms`);
+  await shot(desk, "moved");
+  if ((await door(home, "search", { query: "bins" })).passages.length) wrong("the house's door still has it");
+  await press(desk, "Undo"); await sees(desk, "Moved back to The house.");
+  await hand.goto(`${home.url}/#q=bins`); await first(hand).getByText("Tuesday").waitFor();
+});
+await step("the shelf changed beside Save moves it", async () => {
+  await desk.goto(`${home.url}/#doc=${notes.work}`); await follow(desk, "Edit"); await onto(desk, 0); await press(desk, "Save");
+  await sees(desk, "Moved to Mine."); if ((await desk.evaluate((id) => fetch(`api/doc/${id}`).then((r) => r.json()), notes.work)).shelf !== 0) wrong("it's where it was");
 });
 await step("wrong password, right password, and signing out", async () => {
-  await hand.goto(`${home.url}/#shelves`);
-  await hand.getByRole("button", { name: "Sign in" }).click();
-  await hand.locator("#password").fill("wombat"); await hand.getByRole("button", { name: "Show it" }).click();
+  await hand.goto(home.url); await follow(hand, "Sign in");
+  await hand.locator("#password").fill("wombat"); await press(hand, "Show");
   await shot(hand, "sign-in-phone");
-  await hand.keyboard.press("Tab"); await hand.locator(".lock .solid").click();
-  await sees(hand, "That isn't the password.");
-  await hand.locator("#password").fill("eucalyptus"); await hand.locator(".lock .solid").click();
-  await sees(hand, "This device is signed in, so it shows all three.");
+  await hand.locator("#v-settings .solid").click(); await sees(hand, "That isn't the password.");
+  await hand.locator("#password").fill("eucalyptus"); await hand.locator("#v-settings .solid").click();
+  await sees(hand, "Signed in. You'll stay signed in on this device."); await hand.locator(".card", { hasText: "Payslip" }).waitFor();
   await hand.goto(`${home.url}/#q=salary`); await first(hand).getByText("went up").waitFor();
   await hand.reload(); await first(hand).getByText("went up").waitFor();
   await shot(hand, "results-phone");
-  await hand.goto(`${home.url}/#shelves`);
-  await hand.getByRole("button", { name: "Sign out here" }).click();
-  await sees(hand, "Signed out. This device shows The house now.");
+  await hand.locator(".top .gear").click(); await press(hand, "Sign out"); await sees(hand, "Signed out. This device shows The house now.");
+  await hand.locator("#v-list h1", { hasText: "The house" }).waitFor();
 });
-await step("a pile sorted tap by tap, and nothing jumps under the finger", async () => {
-  const cookie = (await desk.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; ");
-  for (const n of [1, 2, 3, 4]) await fetch(`${home.url}/api/note`, { method: "POST", headers: { cookie }, body: JSON.stringify({ text: `Pile ${n}`, shelf: 0 }) });
-  await desk.goto(`${home.url}/#shelves`);
-  await desk.locator(".shelf-of:nth-child(1) li h3 a").first().click();
-  await desk.locator("#docs li").nth(4).waitFor();
-  const before = await desk.locator("#docs li b").allInnerTexts();
-  await desk.locator("#docs li").nth(0).getByRole("button", { name: /^The house:/ }).click();
-  await desk.locator("#docs li").nth(1).getByRole("button", { name: /^My apps:/ }).click();
-  await desk.locator("#docs li.gone").nth(1).waitFor(); await desk.waitForTimeout(1300);
-  if (JSON.stringify(await desk.locator("#docs li b").allInnerTexts()) !== JSON.stringify(before)) throw new Error("the list moved");
-  await shot(desk, "sorting");
-  if (!/^3 notes/.test(await desk.locator("#docs-row .st").innerText())) throw new Error(await desk.locator("#docs-row .st").innerText());
-});
-await step("About this home: written by anyone at home, never too long, and at the house's door at once", async () => {
-  await hand.goto(`${home.url}/#shelves`);
-  await hand.getByRole("link", { name: "Write it" }).click();
+await step("About this home: written by anyone at home, never too long, at the house's door at once, and read where it stands", async () => {
+  await hand.goto(home.url); await follow(hand, "Write it");
   await hand.locator("#note").waitFor(); await shot(hand, "about-phone");
   await hand.locator("#note").fill("x".repeat(1507));
-  await sees(hand, "7 letters too many");
-  if (!(await hand.getByRole("button", { name: "Save" }).isDisabled())) throw new Error("it can be saved");
+  await sees(hand, "7 characters too many");
+  if (!(await hand.getByRole("button", { name: "Save" }).isDisabled())) wrong("it can be saved");
   await hand.locator("#note").fill("Ada likes to be called Captain. The cat is Ottoline.");
-  await hand.getByRole("button", { name: "Save" }).click();
-  await hand.locator("#v-doc:not([hidden]) #note").waitFor({ state: "detached" });
-  if ((await door(home, "about")).text !== "Ada likes to be called Captain. The cat is Ottoline.") throw new Error("the door doesn't have it");
-  await hand.goto(`${home.url}/#shelves`); await sees(hand, "52 letters. Jarvis has it in mind in every conversation.");
+  await press(hand, "Save");
+  await hand.locator("#house .say", { hasText: "Ada likes to be called Captain." }).waitFor();
+  if ((await door(home, "about")).text !== "Ada likes to be called Captain. The cat is Ottoline.") wrong("the door doesn't have it");
+  if ((await cards(hand)).length !== 2) wrong(await cards(hand));
 });
 await step("Told to Jarvis: a line comes in while it's looked at, is put right, and taken away", async () => {
-  await hand.goto(`${home.url}/#shelves`); await sees(hand, "Nothing yet. Say “Jarvis, remember that the bins go out on Tuesday.”");
+  await sees(hand, /What you ask Jarvis to remember comes here/);
   await door(home, "remember", { text: "The bins go out on Thursday.", heard: "Jarvis remember the bins go out on Thursday" });
-  await sees(hand, "1 line, in the words Jarvis wrote down.");
-  await hand.getByRole("link", { name: "Told to Jarvis" }).click();
-  await sees(hand, "Heard: “Jarvis remember the bins go out on Thursday”"); await shot(hand, "told-phone");
-  await hand.getByRole("link", { name: "Correct it" }).click();
-  await hand.locator("#note").fill("The bins go out on Tuesday."); await hand.keyboard.press("Enter");
-  await hand.locator("#docs li", { hasText: "Tuesday." }).waitFor();
-  if ((await door(home, "search", { query: "bins thursday" })).passages.some((p) => p.kind === "told" && /Thursday/.test(p.text))) throw new Error("the old one is still there");
-  await hand.getByRole("button", { name: "Remove it" }).click(); await hand.getByRole("button", { name: "Yes, remove it" }).click();
-  await hand.locator("#docs li").waitFor({ state: "detached" });
+  await hand.locator("#house li", { hasText: "Thursday" }).click();
+  await sees(hand, "What Jarvis heard: “Jarvis remember the bins go out on Thursday”"); await shot(hand, "told-phone");
+  await follow(hand, "Edit"); await hand.locator("#note").fill("The bins go out on Tuesday."); await hand.keyboard.press("Enter");
+  await hand.locator("#v-doc h1", { hasText: "Tuesday." }).waitFor();
+  if ((await door(home, "search", { query: "bins thursday" })).passages.some((p) => p.kind === "told" && /Thursday/.test(p.text))) wrong("the old one is still there");
+  for (const day of ["Monday", "Friday", "Sunday"]) await door(home, "remember", { text: `Nobody comes on ${day}.` });
+  await hand.locator("#places a").click(); await follow(hand, "See all 4"); await hand.locator("#docs li", { hasText: "Tuesday." }).click();
+  await press(hand, /^More for/); await press(hand, "Remove"); await hand.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await hand.locator("#docs li").nth(2).waitFor(); if (await hand.locator("#docs li", { hasText: "Tuesday." }).count()) wrong("it's still there");
 });
 
 // The page alone, as any file server gives it: no API answers.
@@ -350,20 +376,22 @@ const files = createServer((req, res) => {
   try { const body = readFileSync(join(here, "../src", path.endsWith("/") ? `${path}index.html` : path)); res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "text/html" }).end(body); } catch { res.writeHead(404).end(); }
 }).listen(0, "127.0.0.1");
 await new Promise((done) => files.once("listening", done));
-const table = await open(`http://127.0.0.1:${files.address().port}/public/?source=sample#shelves`);
-await step("the sample has its shelves, and what someone else would see of them", async () => {
-  await sees(table, "Told to Jarvis"); await shot(table, "sample-shelves");
-  await table.getByRole("button", { name: "Sign out here" }).click(); await sees(table, "Everyone at home can read this shelf");
-  await table.goto(`http://127.0.0.1:${files.address().port}/public/?source=sample#q=mooring`); await sees(table, "Nothing in here about");
+const table = await open(`http://127.0.0.1:${files.address().port}/public/?source=sample#shelf=2`);
+await step("?source=sample, with no server behind it: the house, a note, and what someone else would see", async () => {
+  await sees(table, "Ada and Joe live here with Pip"); await sees(table, "The bins go out on Wednesday evening."); await shot(table, "sample-house");
+  await follow(table, "Add"); await table.locator("#note").fill("Plumber\nPriya knows the boiler."); await table.keyboard.press("Control+Enter"); await sees(table, "Saved to The house.");
+  await follow(table, "The house"); await table.locator(".card", { hasText: "Priya knows" }).waitFor();
+  await follow(table, "Settings"); await press(table, "Sign out"); await sees(table, "Signed out. This device shows The house now.");
+  await table.locator("#q").fill("mooring"); await sees(table, "Nothing about “mooring”");
 });
 const sample = await open(`http://127.0.0.1:${files.address().port}/public/?source=sample`, PHONE);
-await step("?source=sample, with no server behind it", async () => {
+await step("the sample on a phone: found, and opened at the spot", async () => {
   await sample.locator("#q").fill("boiler pressure");
   await first(sample).locator("mark").first().waitFor();
   await sample.waitForTimeout(500);
   await shot(sample, "sample-phone");
-  await first(sample).locator("h3 a").click();
-  await sample.locator("#v-doc mark").first().waitFor();
+  await sample.locator(".hit > a", { hasText: "Harland" }).click();
+  await sample.locator("#v-doc .lit mark").first().waitFor();
 });
 
 console.log(errors.length ? `console: ${errors.join("\n")}` : "nothing on the console");
