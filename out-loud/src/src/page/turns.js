@@ -72,7 +72,8 @@ export function createTurns(tuning = {}) {
   let hinted = -Infinity;              // when something last hinted at it
   let passes = 0, sorry = false;       // turns in a row that weren't for Jarvis; whether it has asked again already
   let run = 0, gap = 0, ducked = false, leaks = 0, spokeAt = -Infinity;
-  let mode = 'open', asleep = false;
+  let mode = 'open', asleep = false;   // open; name: it answers only to its name, or right after an answer; hold
+  let expected = true;                 // by name: it was touched, or only its name was said, so what comes next needs none
   let out = [];
   const act = (what, more) => out.push({ do: what, ...more });
   const done = () => { const acts = out; out = []; return acts; };
@@ -81,11 +82,14 @@ export function createTurns(tuning = {}) {
   const maybe = () => now - hinted < T.company, hint = () => { if (maybe()) company = now; hinted = now; }, sure = () => { company = hinted = now; };
   const notAlone = () => now - company < T.company, most = () => (notAlone() ? T.others : T.enough);
 
+  // By name, a turn that nobody called it for is a follow-up, and only if all of it was meant for Jarvis.
+  const loose = it => mode === 'name' && !it.named;
+
   const unduck = () => { if (ducked) { ducked = false; act('unduck'); } }, calm = () => { run = gap = 0; unduck(); };
   // A turn is `over` an answer, and `faint` if that answer goes on regardless, unless it's told to stop or called.
   const open = more => {
     const over = floor !== 'free';
-    turn = { id: ++ids, over, faint: over && (crowded || closed()), cut: false, joined: false, on: false, asleep, began: now, voiced: run, unread: run, quiet: 0, low: 0, again: 0, stage: 'talking', words: null, ripe: null, since: null, ready: false, rest: false, held: false, tail: 0, ...more };
+    turn = { id: ++ids, over, faint: over && (crowded || closed() || (mode === 'name' && floor === 'sounding' && !last?.only)), named: expected, only: false, cut: false, joined: false, on: false, asleep, began: now, voiced: run, unread: run, quiet: 0, low: 0, again: 0, stage: 'talking', words: null, ripe: null, since: null, ready: false, rest: false, held: false, tail: 0, ...more };
     if (over && !turn.faint) act('hold');
     act('open', { id: turn.id, over: turn.over, cut: turn.cut, asleep, on: turn.on });
     run = gap = 0; ducked = false;
@@ -104,7 +108,7 @@ export function createTurns(tuning = {}) {
   // for a while: someone who talks into every answer isn't adding to it. What's set aside already stays there.
   const cut = begun => {
     const join = !begun && !last?.closed && (Boolean(aside) || (!last?.late && now - (notAlone() ? last?.ripe ?? askedAt : last?.since ?? askedAt) < most()));
-    if (!join) aside = last ?? {}; else Object.assign(turn, { joined: true, joins: (last?.joins ?? 0) + 1, ripe: last?.ripe ?? turn.ripe, since: last?.since ?? askedAt });
+    if (!join) aside = last ?? {}; else Object.assign(turn, { joined: true, named: turn.named || last?.named, joins: (last?.joins ?? 0) + 1, ripe: last?.ripe ?? turn.ripe, since: last?.since ?? askedAt });
     turn.cut = true; turn.faint = crowded = false; floor = 'free'; last = null;
     act('cut', { by: turn.id, join });
   };
@@ -115,7 +119,7 @@ export function createTurns(tuning = {}) {
     act('commit', { id: turn.id, ...more });
     // What joined a question that was complete may as well have been said by someone else.
     others = turn.joined ? others + turn.voiced : 0;
-    floor = 'asked'; askedAt = now; last = turn; last.since ??= now; turn = null;
+    floor = 'asked'; askedAt = now; last = turn; last.since ??= now; turn = null; expected = last.only;
   };
   // They've gone on for so long that it's answered as far as it got. Whoever is still speaking is heard all the same:
   // alone, the answer waits for them to finish; among others, it doesn't.
@@ -123,12 +127,14 @@ export function createTurns(tuning = {}) {
 
   // What they said so far is nothing, but they're still speaking.
   const anew = () => { drop(); run = T.sure; open({ on: true }); };
+  // By name, once others are talking it takes its name again, in what's being said just now too.
+  const away = () => { asleep = true; passes = 0; if (turn) anew(); };
 
   // Someone spoke for a while, and it came to nothing.
-  const missed = ({ over, asleep: dozing, voiced }, { kind, quietly }) => kind === 'nothing' && !quietly && !over && !dozing && voiced >= 900;
+  const missed = (it, { kind, quietly }) => kind === 'nothing' && !quietly && !it.over && !it.asleep && !loose(it) && it.voiced >= 900;
 
   // Over an answer that goes on regardless, a question may still be for Jarvis, though not every one in a quiz show is.
-  const quizzed = () => last && (last.quizzed = (last.quizzed ?? 0) + 1) <= T.quiz;
+  const quizzed = () => mode !== 'name' && last && (last.quizzed = (last.quizzed ?? 0) + 1) <= T.quiz;
   // What the words change, whether or not they're still speaking.
   function weigh({ kind, complete, asks, called, stops, begun }) {
     // Whoever says "stop" wants no more of that answer, whatever else was said.
@@ -181,7 +187,7 @@ export function createTurns(tuning = {}) {
       now += FRAME_MS;
       if (floor !== 'free' && p >= T.on) leaks = Math.max(0, leaks + (echo ? FRAME_MS : -FRAME_MS));
       const own = echo && p >= T.on && leaks >= T.own;
-      if (own && leaks >= T.leak && !turn?.held && mode === 'open') { leaks = 0; act('leak'); return done(); }
+      if (own && leaks >= T.leak && !turn?.held && mode !== 'hold') { leaks = 0; act('leak'); return done(); }
       if (turn?.held) {
         if (p >= T.on) turn.voiced += FRAME_MS;
         if (turn.tail > 0 && (turn.tail -= FRAME_MS) <= 0) {
@@ -195,7 +201,7 @@ export function createTurns(tuning = {}) {
         const speech = p >= (floor === 'sounding' ? T.onOver : T.on);
         if (speech && own) { calm(); return done(); }
         if (speech) { run += FRAME_MS; gap = 0; } else if (run && (gap += FRAME_MS) > T.gap) calm();
-        if (floor === 'sounding' && run >= T.duck && !ducked && !crowded) { ducked = true; act('duck'); }
+        if (floor === 'sounding' && run >= T.duck && !ducked && !crowded && mode !== 'name') { ducked = true; act('duck'); }
         lose(p);
         // While its words are still being found there's no answer to lose, so it's simply the same turn.
         const goingOn = floor === 'asked' && last?.stage === 'paused' && !last.words && !last.closed;
@@ -229,6 +235,8 @@ export function createTurns(tuning = {}) {
     words({ id, kind, wait = 0, quietly = false, complete = true, asks = false, called = false, stops = false, others: overheard = false, another = false, sofar = false, begun = floor === 'sounding' }) {
       const words = { kind, wait, quietly, complete, asks, called, stops, begun };
       if (kind === 'words') sorry = false;
+      const it = turn?.id === id ? turn : last?.id === id ? last : null;
+      if (it) { it.only = false; it.named ||= called; }
       if (overheard) sure();
       // Another Jarvis in the room is nobody to stop for, or to wait for.
       if (another && turn?.id === id && turn.over && !turn.cut) { crowded = true; if (!turn.faint) { turn.faint = true; act('carryOn'); } }
@@ -264,13 +272,14 @@ export function createTurns(tuning = {}) {
       if (more && !aside) goOn();
       if (aside) {
         aside.remarks = (aside.remarks ?? 0) + 1; aside.chatter = (aside.chatter ?? 0) + mine.voiced;
-        crowded = aside.remarks > 1 || aside.chatter >= T.chatter || Boolean(aside.late);
+        crowded = mode === 'name' || aside.remarks > 1 || aside.chatter >= T.chatter || Boolean(aside.late);
         if (more && !crowded) { goOn({ over: true, cut: true }); return done(); }
         if (turn && !turn.faint && !crowded) turn.over = turn.cut = true; else { if (turn) turn.faint = true; takeUp(); if (more) goOn(); }
         return done();
       }
       if (turn?.over && floor === 'free') { if (!turn.faint && !turn.cut) act('carryOn'); turn.over = turn.faint = false; }
       crowded = false;
+      if (loose(mine)) { away(); return done(); }
       // Someone may just be turning to Jarvis, or be speaking already, but not for ever.
       if (++passes > (turn || run ? 4 : 3)) act('sleep'); else act('linger', { long: passes < 2 });
       return done();
@@ -279,8 +288,10 @@ export function createTurns(tuning = {}) {
     // The model says that others are talking too. Of that turn, given its id, only part was for Jarvis, and that's what it
     // answers: there's nothing more to wait for.
     company(id) {
-      if (id === undefined) { hint(); return done(); }
+      if (id === undefined) { hint(); if (turn && loose(turn) && !turn.asleep && floor === 'free' && !aside) away(); return done(); }
       sure();
+      const mine = turn?.id === id ? turn : last?.id === id ? last : null;
+      if (mine && loose(mine)) { act('drop', { id }); return this.pass(id); }
       if (turn?.id === id) { const { stage } = turn; commit({ sofar: stage === 'talking' }); crowded = true; if (stage === 'talking') { run = T.sure; open({ on: true, rest: true }); } }
       else if (last?.id === id) { crowded = true; if (turn?.over && !turn.cut && !turn.faint) { turn.faint = true; act('carryOn'); } }
       return done();
@@ -324,10 +335,12 @@ export function createTurns(tuning = {}) {
       act('say', { id: ids });
       return done();
     },
+    // Of that turn only its name was said, and the answer is "Yes?".
+    expect(id) { if (turn?.id === id) turn.only = true; else if (last?.id === id) last.only = expected = true; return done(); },
     // Jarvis has something to say of its own accord. Its number, as an answer to nobody.
     announce() { last = null; floor = 'asked'; askedAt = now; return ++ids; },
     hush() { quit(); return done(); },
     listen(how) { mode = how; if (turn && !turn.held) drop(); calm(); return done(); },
-    sleep(yes) { asleep = yes; passes = 0; if (yes ? !turn?.held : turn?.asleep) quit(); return done(); },
+    sleep(yes) { asleep = yes; expected = !yes; passes = 0; if (yes ? !turn?.held : turn?.asleep) quit(); return done(); },
   };
 }

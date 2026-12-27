@@ -197,6 +197,15 @@ await scene('asleep', { query: '?timings&doze=2' }, async (v, h, m) => {
   assert.equal((await v.now()).state, 'asleep'); assert.equal((await h.log()).some(({ what }) => what === 'think'), false); assert.equal(answers(await v.log()).length, 0);
   m.gap = await gapAfter(v, 'jarvis-time'); await v.quiet(); assert.match(answers(await v.log())[0][0], /^Jarvis, what time/);
 });
+await scene('by name, in a busy room', { clips: ['time', 'jarvis-time', 'shoes', 'long', 'stop', ...TV] }, async (v, h, m) => {
+  await v.page.click('#mic'); assert.deepEqual([(await v.now()).mode, await v.page.textContent('#mic')], ['name', 'By name']);
+  await v.state('asleep', 9000); assert.match(await v.page.textContent('#hint'), /Say .Jarvis./); await v.say('time'); await v.tv(300); await sleep(9000); await v.tvOff(); await sleep(1200);
+  assert.deepEqual([(await v.now()).state, (await h.log()).some(({ what }) => what === 'think'), answers(await v.log()).length], ['asleep', false, 0]);
+  m.gap = await gapAfter(v, 'jarvis-time'); await v.quiet(); m.followUp = await gapAfter(v, 'long'); await sleep(1500); await v.say('shoes'); assert.equal((await v.now()).state, 'speaking'); await v.quiet(); await sleep(600); await v.say('shoes'); await v.state('asleep', 4000);
+  const log = answers(await v.log()); assert.equal(log.length, 2); assert.match(log[1][1], /until it's done\.$/); m.asksOfTheModel = (await h.log()).filter(({ what }) => what === 'think').length; assert.ok(m.asksOfTheModel <= 4);
+  await v.page.click('#touch'); await v.say('long'); await v.talks(); await sleep(900); await v.say('stop'); await sleep(600); assert.equal((await v.now()).floor, 'free');
+  await v.page.reload(); await v.start(); assert.equal((await v.now()).mode, 'name');
+});
 await scene('a newer page on the server', { query: '?timings&doze=2' }, async (v, h, m) => {
   await v.page.evaluate(() => { document.documentElement.dataset.edition = 'older'; }); await v.state('asleep', 6000); await v.page.waitForFunction(() => /newer me/.test(document.getElementById('hint').textContent), null, { timeout: 12_000 });
   // It still answers to its name, and offers again when it's back asleep.
@@ -204,7 +213,7 @@ await scene('a newer page on the server', { query: '?timings&doze=2' }, async (v
   const loads = async () => { await v.page.evaluate(() => { window.old = true; }); await v.page.click('#touch'); await v.page.waitForFunction(() => !window.old && document.body.dataset.started === 'no'); assert.notEqual(await v.page.evaluate(() => document.documentElement.dataset.edition), 'older'); };
   await loads(); await v.start(); await v.quiet(); await sleep(11_000); assert.doesNotMatch(await v.page.textContent('#hint'), /newer/);
   // On Hold to talk it never sleeps, so it offers whenever it's free, and holding still talks.
-  await v.page.click('#touch'); await v.page.click('#mic'); await v.page.evaluate(() => { document.documentElement.dataset.edition = 'older'; }); await v.page.waitForFunction(() => /newer me/.test(document.getElementById('hint').textContent), null, { timeout: 12_000 }); await loads();
+  await v.page.click('#touch'); await v.page.click('#mic'); await v.page.click('#mic'); await v.page.evaluate(() => { document.documentElement.dataset.edition = 'older'; }); await v.page.waitForFunction(() => /newer me/.test(document.getElementById('hint').textContent), null, { timeout: 12_000 }); await loads();
 });
 await scene('goodbye', {}, async (v, h, m) => { await v.say('thanks'); await v.talks(); await v.state('asleep', 5000); assert.match((await v.log()).at(-1)[1], /Any time/); assert.equal((await h.log()).some(({ what }) => what === 'think'), false); });
 await scene('talk that isn\'t for it', {}, async (v, h, m) => { await h.says('[pass]', '[pass]', '[pass]'); await v.say('news'); await v.quiet(); assert.equal((await v.now()).asleep, false); await v.state('asleep', 12_000); assert.equal(answers(await v.log()).length, 0); });
@@ -217,7 +226,7 @@ await scene('the line drops while they speak', { expect: /WebSocket/ }, async (v
   const said = v.say('time'); await sleep(500); h.stop(); await said; await h.start(); await v.page.waitForFunction(() => jarvis.talk.log.some(({ answer }) => /didn\u2019t catch that/.test(answer)));
 });
 await scene('the button that says to hold it, and nothing to hear or read', { clips: ['time'] }, async (v, h, m) => {
-  await v.page.click('#mic'); assert.equal((await v.now()).mode, 'hold'); const { x, y, width, height } = await v.page.locator('#mic').boundingBox(); await v.page.mouse.move(x + width / 2, y + height / 2); await v.page.mouse.down(); await sleep(200); await v.say('time'); await v.page.mouse.up(); await v.talks(); await v.quiet();
+  await v.page.click('#mic'); await v.page.click('#mic'); assert.equal((await v.now()).mode, 'hold'); const { x, y, width, height } = await v.page.locator('#mic').boundingBox(); await v.page.mouse.move(x + width / 2, y + height / 2); await v.page.mouse.down(); await sleep(200); await v.say('time'); await v.page.mouse.up(); await v.talks(); await v.quiet();
   assert.match(answers(await v.log())[0][1], /It's/); assert.equal((await v.now()).mode, 'hold'); await v.page.click('#mic'); assert.equal((await v.now()).mode, 'open');
   await v.page.click('#sound'); await v.page.click('#read'); await v.page.click('#caption'); await v.page.click('#close'); await v.say('time'); await v.talks(); await sleep(700); assert.equal(await v.page.evaluate(() => getComputedStyle(document.getElementById('answer')).opacity), '1');
 });
