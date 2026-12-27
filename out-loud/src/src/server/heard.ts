@@ -66,7 +66,7 @@ const HALF = /^(?:(?:okay|right|so|and|well) )?(?:can|could|would|will|do|did|ar
 export function understand(raw: string, { over = false, asleep = false, asked = false } = {}): Heard {
   const text = asleep ? called(raw) : raw.trim();
   const nothing: Heard = { text: "", kind: "nothing", wait: 0, finished: true, reply: null, bye: false, asks: false, called: false, stops: false, complete: false };
-  const words = (more: Partial<Heard>): Heard => ({ text, kind: "words", wait: 480, finished: true, reply: null, bye: false, complete: more.finished !== false || /[.!?…]["”’)]*\s/.test(text), asks: /\?(?=\s|$)/.test(text), called: called(raw) !== "", stops: text.split(/(?<=[.!?…])\s+/).some((each) => madeOf(bare(each), STOP)), ...more });
+  const words = (more: Partial<Heard>): Heard => ({ text, kind: "words", wait: 480, finished: true, reply: null, bye: false, complete: more.finished !== false || /[.!?…]["”’)]*\s/.test(called(raw) || text), asks: /\?(?=\s|$)/.test(text), called: called(raw) !== "", stops: text.split(/(?<=[.!?…])\s+/).some((each) => madeOf(bare(each), STOP)), ...more });
   const all = bare(text), said = all.replace(NAMED, "").trim(), end = text.at(-1) ?? "", asks = end === "?";
   if (!all) return nothing;
   if (!said) return words({ wait: 640, reply: "yes" });

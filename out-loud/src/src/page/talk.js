@@ -8,6 +8,7 @@ const SOON = 1500;                                // quiet after which a small s
 const ECHO = 650;                                 // an echo is no longer than Jarvis took to go quiet, and a little
 // This long with nothing said to it, or since something wasn't, or since several things weren't, and only its name wakes it.
 const DOZE = 60_000, LINGER = 8000, MOMENT = 1500;
+const FOLLOW = 6000;                              // by name, how long after an answer or a touch one can begin without it
 
 export function createTalk({ audio, link, clips, doze = DOZE }) {
   const turns = createTurns(), ring = [], log = [], timings = [];
@@ -37,6 +38,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       if (leaving === id) { leaving = 0; if (!speech) talk.sleep(); }
     },
   });
+  const patience = () => (turns.state.mode === 'name' ? Math.min(doze, FOLLOW) : doze);
   const active = () => { activeAt = performance.now(); }, whole = (id, text) => (joined.id === id ? `${joined.text} ${text}` : text);
   // What was asked and what was heard of the answer, by turn. It lives as long as the page does.
   const entry = id => { let it = log.find(each => each.id === id); if (!it) log.push(it = { id, asked: '', answer: '' }); return it; };
@@ -100,7 +102,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     },
     // The server goes on with it only when it's told to: it can't know what else happened here meanwhile.
     takeUp() { mouth.takeUp(); if (!mouth.said) return; const { id } = mouth.said; entry(id).answer = ''; link.message({ t: 'goOn', id }); },
-    linger({ long }) { activeAt = performance.now() - doze + Math.min(doze, long ? LINGER : MOMENT); }, sleep() { talk.sleep(); },
+    linger({ long }) { activeAt = performance.now() - patience() + Math.min(patience(), long ? LINGER : MOMENT); }, sleep() { talk.sleep(); },
     leak() { does.stop(); turns.silent(); talk.mode('hold'); talk.say('echo'); },
     again() { talk.say('again'); },
     wake() { active(); },
@@ -140,7 +142,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       if (kind === 'words' && !(turn?.id === id && turn.faint)) { talk.heard = { id, text: whole(id, text) }; const known = log.find(each => each.id === id); if (known) known.asked = talk.heard.text; }
       perform(turns.words({ ...message, begun: mouth.begun }));
     },
-    line({ id, name, bye }) { if (bye) leaving = id; mouth.add(id, LINES[name], clips[name] ?? null, ['look', 'still', 'novoice'].includes(name)); },
+    line({ id, name, bye }) { if (bye) leaving = id; if (name === 'yes') perform(turns.expect(id)); mouth.add(id, LINES[name], clips[name] ?? null, ['look', 'still', 'novoice'].includes(name)); },
     piece({ id, text, rate, pcm }) {
       let buffer = null;
       if (pcm?.length) { buffer = audio.createBuffer(1, pcm.length, rate); const to = buffer.getChannelData(0); for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768; }
@@ -202,7 +204,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       const { floor, turn, asleep, mode } = turns.state, now = performance.now();
       if (!blipped && floor === 'asked' && now - voiceAt > SOON) { blipped = true; blip(); }
       // Speech alone doesn't keep it awake: that may be a television.
-      if (floor !== 'free') active(); else if (!asleep && mode === 'open' && !deaf && !turn && now - activeAt > doze) this.sleep();
+      if (floor !== 'free') active(); else if (!asleep && mode !== 'hold' && !deaf && !turn && now - activeAt > patience()) this.sleep();
     },
     // What the server needs to know when the line comes back: it keeps nothing.
     greeting: () => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, quiet: talk.silent, history: exchanges(log) }),

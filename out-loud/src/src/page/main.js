@@ -62,7 +62,7 @@ async function listen() {
     const clean = await ear.open();
     canHear = granted = true;
     if (document.hidden) ear.close();
-    if (!clean && mode === 'open') { setMode('hold', false); talk.say('echo'); }
+    if (!clean && mode !== 'hold') { setMode('hold', false); talk.say('echo'); }
   } catch (error) {
     console.warn('no microphone:', error.name);
     canHear = false;
@@ -110,7 +110,7 @@ let pressed = 0, finger = null, offered = false;
 const holds = () => talk && canHear;
 // It's never loaded unasked: a new page needs a tap before it can listen. Where it doesn't sleep, any lull will do.
 const offers = () => newer && (talk.now.asleep || (talk.now.state === 'ready' && (talk.now.mode === 'hold' || talk.now.deaf)));
-const tapped = () => { if (offered || offers()) location.reload(); else if (talk.now.asleep) talk.wake(); else if (talk.now.floor !== 'free' && !sample) talk.hush(); };
+const tapped = () => { if (offered || offers()) location.reload(); else if (talk.now.asleep || talk.now.floor === 'free') talk.wake(); else if (!sample) talk.hush(); };
 $('touch').addEventListener('pointerdown', event => {
   if (!talk || pressed) return;
   // After a call or a lock the first touch only brings the sound back.
@@ -152,9 +152,10 @@ $('type').addEventListener('submit', event => {
   if (text) { $('line').value = ''; void audio.resume(); talk.type(text); }
 });
 
+const MODES = { open: 'Listening', name: 'By name', hold: 'Hold to talk' };
 function setMode(how, remember = true) {
   mode = how; talk?.mode(how); if (remember) keep.set('mode', how);
-  $('mic').textContent = how === 'open' ? 'Listening' : 'Hold to talk'; $('mic').setAttribute('aria-pressed', how === 'open');
+  $('mic').textContent = MODES[how]; $('mic').setAttribute('aria-pressed', how !== 'hold');
 }
 function setSound(off, remember = true) {
   silent = off; talk?.quieten(off); if (remember) keep.set('sound', off ? 'off' : 'on');
@@ -165,7 +166,7 @@ let heldAt = 0;
 $('mic').addEventListener('pointerdown', event => { heldAt = 0; if (mode !== 'hold' || !holds()) return; heldAt = performance.now(); $('mic').setPointerCapture(event.pointerId); void audio.resume(); talk.press(); });
 for (const end of ['pointerup', 'pointercancel']) $('mic').addEventListener(end, () => { if (heldAt) talk.release(); });
 $('mic').addEventListener('contextmenu', event => event.preventDefault());
-$('mic').addEventListener('click', () => { if (heldAt && performance.now() - heldAt > 240) return; setMode(mode === 'open' ? 'hold' : 'open'); $('touch').focus({ preventScroll: true }); });
+$('mic').addEventListener('click', () => { if (heldAt && performance.now() - heldAt > 240) return; const ways = Object.keys(MODES); setMode(ways[(ways.indexOf(mode) + 1) % ways.length]); $('touch').focus({ preventScroll: true }); });
 $('sound').addEventListener('click', () => setSound(!silent));
 setMode(mode, false); setSound(silent, false);
 
