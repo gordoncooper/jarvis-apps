@@ -26,7 +26,7 @@ An app says so in its own folder, every file optional:
 - `icon.svg`, square, on a white plate. An app whose page has one at `src/src/icon.svg` needs no second.
 - `picture.webp`, wide, for the app's page.
 
-Without them, the title comes from the folder's name, the tagline from the README's first sentence, the category from what the app asks for, and the cover is a print cut from its name, the same one each time. `src/cards.yaml` here holds words for apps in this repository that came before `catalog.yaml`.
+Without them, the title comes from the folder's name, the tagline from the README's first sentence, the category from what the app asks for, and the cover is a print cut from its name, the same one each time.
 
 The README's words count as the maker's:
 
@@ -41,7 +41,7 @@ Turn on `cluster-read` under `features` in `values/switches.yaml`, then:
 ```yaml
 apps:
   library:
-    version: v0.1.0
+    version: v0.1.1
     grants:
       - provide cluster cluster-read:http
 ```
@@ -66,4 +66,4 @@ ci/pack library                                    # then commit deploy/
 
 `src/test/core.py` has a jarvis checkout judge the entries and updates the page writes, for made-up apps and for all of these; its first lines say how to run it. After a change to what an entry holds, run it too.
 
-What ships but isn't ours is js-yaml and the typefaces Besley, Libre Franklin and Courier Prime, each beside its license: `src/tools/vendor.sh` fetches them. `src/tools/covers.mjs` found the number that starts the covers' dice. `src/cards.yaml` ships nowhere: the page reads it from this repository.
+What ships but isn't ours is js-yaml and the typefaces Besley, Libre Franklin and Courier Prime, each beside its license: `src/tools/vendor.sh` fetches them. `src/tools/covers.mjs` found the number that starts the covers' dice.

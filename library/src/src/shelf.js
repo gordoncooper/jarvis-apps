@@ -7,8 +7,6 @@ import { repository } from './cluster.js';
 const APP_NAME = /^[a-z0-9]([a-z0-9-]{0,57}[a-z0-9])?$/;
 const FRESH_MS = 10 * 60 * 1000;
 const ICON_CHARS = 100_000;
-// The repository's words for its apps that have no catalog.yaml of their own, by folder.
-const CARDS = 'library/src/cards.yaml';
 // Where a browser keeps what it read. The number goes up when what's kept of an app changes shape.
 const keptAt = (address) => `library.shelf.1 ${address}`;
 
@@ -94,14 +92,8 @@ export async function readShelf(address, fetcher = fetch, last = []) {
   };
   let limit = null;
   let whole = true;
-  // Asked for only when an app has no catalog.yaml: what the cards say, and whether that's what main says now.
-  let cards;
-  const readCards = async () => {
-    const text = files.has(CARDS) ? await raw('HEAD', CARDS).catch(() => { whole = false; }) : '';
-    return { says: yaml(text) ?? {}, now: !files.has(CARDS) || await isFile(text ?? '', files.get(CARDS)) };
-  };
   const read = async (name) => {
-    const hash = folders.has(name) ? `${folders.get(name)} ${files.get(CARDS) ?? ''}` : '';
+    const hash = folders.get(name) ?? '';
     const before = hash && last.find((app) => app.name === name && app.hash === hash);
     if (before) return before;
     // What only changes how an app looks may be missing for once.
@@ -123,8 +115,7 @@ export async function readShelf(address, fetcher = fetch, last = []) {
     // An app with a page of ours has its icon where the page serves it, so it needs no second copy.
     const [readme, catalog, icon] = await Promise.all([own('README.md'), looks(own('catalog.yaml')), looks(own(files.has(`${name}/icon.svg`) ? 'icon.svg' : 'src/src/icon.svg'))]);
     const spec = yaml(file)?.spec;
-    const stand = catalog ? null : await (cards ??= readCards());
-    const card = yaml(catalog) ?? stand?.says[name] ?? {};
+    const card = yaml(catalog) ?? {};
     return {
       name,
       version: ref === 'HEAD' ? '' : version,
@@ -137,7 +128,7 @@ export async function readShelf(address, fetcher = fetch, last = []) {
       icon: /<svg\b/.test(icon ?? '') && icon.length < ICON_CHARS ? icon : '',
       picture: files.has(`${name}/picture.webp`) ? rawUrl(ref, `${name}/picture.webp`) : '',
       url: `${repo.url}/tree/${ref === 'HEAD' ? 'HEAD' : `${name}/${version}`}/${name}`,
-      hash: settled && !plain && stand?.now !== false ? hash : '',
+      hash: settled && !plain ? hash : '',
       ...(plain ? { plain } : {}),
     };
   };

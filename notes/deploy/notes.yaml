@@ -45,8 +45,8 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: seed
-          # nginxinc/nginx-unprivileged 1.31.7-alpine-slim, used only for its shell.
-          image: docker.io/nginxinc/nginx-unprivileged@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          # Used only for its shell.
+          image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
           # Seed once: never overwrite what the user has since edited or deleted.
           command:
             - sh
@@ -72,8 +72,8 @@ spec:
               readOnly: true
       containers:
         - name: notes
-          # sigoden/dufs v0.47.0: a small file server; drop and edit text notes in /data.
-          image: docker.io/sigoden/dufs@sha256:e5152c04e41d5a9d785546278b632bf035c8a08c52d7e8d35f4b59681f5ff35a
+          # A small file server: drop and edit text notes in /data.
+          image: docker.io/sigoden/dufs:v0.47.0@sha256:e5152c04e41d5a9d785546278b632bf035c8a08c52d7e8d35f4b59681f5ff35a
           args: ["/data", "--allow-all", "--port", "5000"]
           ports:
             - name: http

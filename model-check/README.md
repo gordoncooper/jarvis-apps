@@ -10,7 +10,9 @@ Minimal caller app that proves another hosted app can reach a model server's Ope
 ```yaml
 apps:
   model-check:
-    version: v0.1.0
+    version: v0.1.1
     grants:
       - provide model llama-cpp:api
 ```
+
+With the `switchboard` app in front of the model, the line is `provide model switchboard:background`: nobody sits waiting for this call, and it gives way to anyone chatting.
