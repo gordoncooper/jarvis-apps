@@ -4,12 +4,12 @@
 import { invites, LINES } from "../page/lines.js";
 import { type Aloud, createAloud } from "./aloud.ts";
 import { bare, called, type Heard, understand } from "./heard.ts";
-import { createDesk, SAYS } from "./desk.ts";
+import { createDesk, known, SAYS, shares } from "./desk.ts";
 import { dated, drawn, type House, type Line as Told, type Passage, shown, telling, written } from "./house.ts";
 import { type Call, type Message, type Model, ModelError } from "./model.ts";
 import { createPieces } from "./pieces.ts";
 import { plain, say } from "./say.ts";
-import { ahead, nameless, recites, type Wish, wish } from "./told.ts";
+import { ahead, byDate, nameless, recites, unrelated, type Wish, wish } from "./told.ts";
 import { type Tool, WRITES } from "./tools.ts";
 import type { Sound, Voice } from "./voice.ts";
 
@@ -25,10 +25,10 @@ ${about}`}`;
 const AWAY = `
 
 This home has a library of what's written down about it, but it can't be reached right now. If they ask about something that may stand there, say so, and never guess. You can't write anything down now either.`;
-const WRITE = (days: string, lines: string) => `(You're asked to write something down. Call remember for it, with one whole sentence that still makes sense in a year.${lines && ` These lines are written down already:\n${lines}\nIf one of them no longer holds with what they say now, give its number as instead.`} ${days} If you can't tell what they mean, ask them.)`;
-const RIGHTS = (days: string, lines: string) => `(You have just written down line 1:\n${lines}\nIf they're putting that right, call remember with the whole sentence as it should be, and its number as instead. If not, just answer them. ${days})`;
+const WRITE = (days: string, lines: string) => `(You're asked to write something down. Call remember for it, with one whole sentence that still makes sense in a year.${lines && ` These lines are written down already:\n${lines}\nIf one of them no longer holds with what they say now, give its number as instead, or else 0.`}${days} If you can't tell what they mean, ask them.)`;
+const RIGHTS = (days: string, lines: string) => `(You have just written down line 1:\n${lines}\nIf they're putting that right, call remember with the whole sentence as it should be, and its number as instead. If not, just answer them.${days})`;
 const STILL_SAYS = (line: string) => `(It still says: \u201c${line}\u201d If they're putting that right, call remember with the whole sentence as it should be now. If not, just answer them.)`;
-const FORGETS = (lines: string) => `(You're asked to forget something that's written down. Call forget with the number of the line they mean:\n${lines || "There are none."}\nIf it's none of these, tell them so.)`;
+const FORGETS = (lines: string) => `(You're asked to forget something that's written down. Call forget with the number of the line they mean, or 0 if it's none of these:\n${lines})`;
 // Said right after an answer, and it may have been the television's turn.
 const PERHAPS = "(Nobody said your name with this. If it may be a television, or people talking to each other, answer only [pass].)";
 const NOT_YET = "(Nothing has been done yet: that takes a call of the tool. Call it, or ask them what you need to know first.)";
@@ -243,20 +243,20 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   }
 
   // What this home's library has on a question as things stand now, or null where it can't be reached. `lines` are the
-  // ones told to it that a wish may be about, the one just written first.
-  type Near = { about: string; passages: Passage[]; more: Passage[]; lines: Told[] };
+  // ones told to it that a wish may be about, the one just written first. `wished`: what it's about, in more words.
+  type Near = { about: string; wished: string; passages: Passage[]; more: Passage[]; lines: Told[] };
   async function library(mine: Answer, asked: Wish | null): Promise<Near | null> {
     const { signal } = mine.stop, all = recites(mine.said);
     try {
       await desk!.idle();
-      const last = history.findLast((each) => each.id !== mine.id), beside = !asked || asked.what === "right", just = lately(mine.id)?.kept ?? [];
+      const last = history.findLast((each) => each.id !== mine.id), beside = (!asked || asked.what === "right") && !unrelated(mine.said, !last || Boolean(last.asked)) && !tools.some(({ asks }) => asks?.test(mine.said)), just = lately(mine.id)?.kept ?? [];
       const [about, passages, more, latest, alike] = await Promise.all([
         house!.about(signal), beside ? house!.find(nameless(mine.said), signal) : [], beside && last?.asked ? house!.find(last.asked, signal) : [],
-        all || asked?.what === "forget" ? house!.told(signal) : [], asked?.may && asked.about ? house!.find(asked.about, signal, ALIKE) : [],
+        all || asked?.may ? house!.told(signal) : [], asked?.may && asked.about ? house!.find(asked.about, signal, ALIKE) : [],
       ]);
-      const lines = [...just.flatMap(({ id, line }) => (id === null ? [] : [{ id, title: line, date: Date.now() }])), ...(asked?.what === "right" ? [] : [...alike.filter(({ kind }) => kind === "told").map(({ id, text, date }) => ({ id: parseInt(id), title: text, date })), ...latest])];
+      const wished = known(asked?.about ?? "", about), lines = [...just.flatMap(({ id, line }) => (id === null ? [] : [{ id, title: line, date: Date.now() }])), ...(asked?.what === "right" ? [] : [...latest.filter(({ title }) => shares(title, wished)), ...alike.filter(({ kind }) => kind === "told").map(({ id, text, date }) => ({ id: parseInt(id), title: text, date })), ...(asked?.what === "forget" ? latest : [])])];
       return {
-        about, passages: all ? latest.slice(0, LINES_READ).map(({ id, title, date }) => ({ id: String(id), title: "", kind: "told", page: 0, date, text: title, fit: 1 })) : passages, more,
+        about, wished, passages: all ? latest.slice(0, LINES_READ).map(({ id, title, date }) => ({ id: String(id), title: "", kind: "told", page: 0, date, text: title, fit: 1 })) : passages, more,
         lines: lines.filter(({ id }, n) => lines.findIndex((each) => each.id === id) === n).slice(0, LINES_READ),
       };
     } catch (error) { if (!signal.aborted) console.error("knowledge:", (error as Error).name); return null; }
@@ -271,7 +271,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     let asked = before ? null : mine.wish, taken = ""; const found: Passage[] = [];
     // "No, the one about the wellies": it has forgotten the wrong one.
     if (asked?.what === "right" && lately(id)?.kept.every((each) => each.id === null)) asked = { ...asked, what: "forget", first: true };
-    let near: Near | null = null, held = "", nudged = false, advised = false, hollow = false;
+    let near = null as Near | null, held = "", nudged = false, advised = false, hollow = false;
 
     // Whatever it waits for, it doesn't wait in silence, or for ever.
     let still: Timer | undefined, giveUp: Timer | undefined;
@@ -314,35 +314,36 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     try {
       if (!model) throw new ModelError("nomodel", "no model provided");
       if (house) { near = await library(mine, asked); timing.look = since(); if (signal.aborted) return; }
+      if (asked && near) asked = { ...asked, about: near.wished };
       if (asked?.may && (asked.what === "undo" || asked.what === "nothing" || asked.first || !near)) {
         if (mine.judging) return stop.abort();
         if (near && (asked.first || asked.what === "undo")) taken = lately(id) ? await desk!.takeBack(mine.sure, signal) : asked.first ? "" : SAYS.which;
         if (signal.aborted) return;
         if (!asked.first) answers(asked.what === "nothing" ? SAYS.never : near ? taken : SAYS.away); else if (!near) answers(SAYS.away);
       }
-      // Only one line is about it: then nobody has to think about which.
-      const one = asked?.may && asked.what === "forget" && near && (asked.called || meant) ? desk!.only(near.lines, asked.about) : 0;
-      if (one) {
+      // Only one line is about it, or there is none at all: then nobody has to think about which.
+      const sure = asked?.may && (asked.called || meant), one = sure && asked!.what === "forget" && near ? (near.lines.length ? desk!.only(near.lines, asked!.about) || null : 0) : null;
+      if (one !== null) {
         if (mine.judging) return stop.abort();
-        const { say: said = SORRY } = await desk!.write(id, asked!, near!.lines, [{ id: "", name: "forget", args: JSON.stringify({ number: one }) }], { heard: mine.said, zone, again: true, sure: mine.sure, signal });
+        const { say: said = SORRY } = await desk!.write(id, asked!, near!.lines, [{ id: "", name: "forget", args: JSON.stringify({ number: one }) }], { heard: mine.said, about: near!.about, zone, again: true, sure: mine.sure, signal });
         if (signal.aborted) return;
         answers(`${taken} ${said}`.trim());
       }
-      const now = Date.now(), all = near ? [...near.passages, ...near.more.filter(({ id }) => !near.passages.some((each) => each.id === id))] : [], lines = near?.lines ?? [], numbered = lines.map(({ title }, n) => `${n + 1}. ${title}`).join("\n");
+      const now = Date.now(), all = near ? [...near.passages, ...near.more.filter(({ id }) => !near!.passages.some((each) => each.id === id))] : [], lines = near?.lines ?? [], numbered = lines.map(({ title }, n) => `${n + 1}. ${title}`).join("\n");
       const stands = [
         all.length ? `(From the library; if it answers them, say where it's from:\n${written(all, now, zone, recites(mine.said) ? LINES_READ : undefined)})` : recites(mine.said) && near ? "(The library has nothing they told you yet.)" : "",
         !asked ? "" : !asked.may ? UNNAMED : asked.what === "forget" ? FORGETS(numbered) : (asked.what === "right" ? RIGHTS : WRITE)(ahead(mine.said, now, zone), numbered),
         asked?.may && !asked.called && !meant ? PERHAPS : "",
       ].filter(Boolean).join("\n\n");
       found.push(...all);
-      const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (!house ? "" : near ? KNOWS(near.about) : AWAY) }, ...recall(id), { role: "user", content: exchange.user + (stands && `\n\n${stands}`) }];
+      const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (!house ? "" : near ? KNOWS(near.about) : AWAY) }, ...recall(id), { role: "user", content: (asked?.may ? byDate(exchange.user, now, zone) : exchange.user) + (stands && `\n\n${stands}`) }];
       if (before) messages.push({ role: "assistant", content: before }, { role: "user", content: GO_ON });
       const able: Tool[] = asked?.may ? WRITES.filter(({ name }) => (name === "forget") === (asked.what === "forget")) : tools;
       const offered = able.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
       for (let round = 0; round < 4 && !mine.written; round++) {
         const calls: Call[] = [];
         patience();
-        for await (const delta of model.think(messages, round < 3 ? offered : [], signal)) {
+        for await (const delta of model.think(messages, round < 3 ? offered : [], signal, sure && asked!.what === "forget")) {
           patience();
           timing.first ??= since();
           if ("text" in delta) write(delta.text); else calls.push(delta.call);
@@ -366,7 +367,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
         if (asked?.may) {
           // A television after all, whatever else it wants to do with it.
           if (passed && !asked.called && !meant) break;
-          const { say: said, tell: more } = await desk!.write(id, asked, lines, calls, { heard: mine.said, zone, again: advised, sure: mine.sure, signal });
+          const { say: said, tell: more } = await desk!.write(id, asked, lines, calls, { heard: mine.said, about: near!.about, zone, again: advised, sure: mine.sure, signal });
           advised = true;
           if (said) { answers(`${taken} ${said}`.trim()); break; }
           if (signal.aborted) break;
@@ -414,7 +415,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     if (signal.aborted && !late) return clearTimeout(still);
     pieces.end();
     if (late) ending = "late"; else if (!count && !before && !ending) ending = "again";
-    const from = asked ? null : drawn(exchange.assistant, mine.said, [...found, ...(near?.about ? [{ id: "", title: "About this home", kind: "about" as const, page: 0, date: 0, text: near!.about, fit: 0 }] : [])]);
+    const from = asked ? null : drawn(exchange.assistant, mine.said, found);
     if (from) { exchange.asked = near!.more.includes(from) ? history.findLast((each) => each.id !== id)?.asked : nameless(mine.said); send({ t: "from", id, text: shown(from, Date.now(), zone) }); }
     await mine.speaking;
     clearTimeout(still);

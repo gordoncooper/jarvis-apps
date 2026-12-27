@@ -1,14 +1,13 @@
-// The second look at the real model. The first (13 minutes, in the pull request) chose the way that ships: what's written
-// about a home stands beside the question. This looks whether what changed since is better, and where its slow first word
-// comes from: forty questions to a made-up house of forty notes, judge.ts's sentences and what it's asked to write down;
-// the same with all of the house in what the model is always told; and how long it takes to read so many words more.
+// A second, shorter look at the real model, at the way that ships: what's written about a home stands beside the question.
+// What it's asked to write down, put right and forget, three times over; what isn't about the house, and what of the house
+// gets into it all the same; other people's talk; and once more the forty questions to a made-up house of forty notes.
 //
 // The running pod has neither this code nor a way to Recall, so compare.js is all of it in one file: this app's 0.2.0,
 // Recall's own search and the house, in memory. It writes nothing anywhere. Down a pipe, as judge.ts is:
 //
 //   kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-out-loud exec -i deploy/out-loud -- bun run - < out-loud/src/test/compare.js
 //
-// It takes about eight minutes, and stops by itself after ten (MINUTES). After a change, make it again:
+// It stops by itself after six minutes (MINUTES). After a change, make it again:
 //   bun build --target=bun out-loud/src/test/compare.ts --outfile=out-loud/src/test/compare.js
 //
 // It goes, compare.js with it, once its table is in.
@@ -20,17 +19,16 @@ import { Keeper } from "../../../recall/src/src/keeper.ts";
 import { ABOUT as ABOUT_KEY, get, HOUSE, TOLD as TOLD_KEY } from "../../../recall/src/src/store.ts";
 import storeText from "../../../recall/src/src/store.ts" with { type: "text" };
 import { createConversation } from "../src/server/conversation.ts";
-import { type House, type Passage, written } from "../src/server/house.ts";
+import type { House, Passage } from "../src/server/house.ts";
 import { createModel } from "../src/server/model.ts";
 import { createTools } from "../src/server/tools.ts";
 import { ABOUT, NOTES, OTHER, QUESTIONS, TOLD } from "./house.ts";
 import judgeText from "./judge.ts" with { type: "text" };
 
-const app = process.env.APP ?? "/app", MINUTES = Number(process.env.MINUTES ?? 10), VOICE = process.env.VOICE && !/\.invalid/.test(process.env.VOICE) ? process.env.VOICE : "";
+const MINUTES = Number(process.env.MINUTES ?? 5.8), VOICE = process.env.VOICE && !/\.invalid/.test(process.env.VOICE) ? process.env.VOICE : "";
 if (!process.env.MODEL || /\.invalid/.test(process.env.MODEL)) { console.error("No model: this app has none provided."); process.exit(1); }
 const began = performance.now(), minutes = () => (performance.now() - began) / 60_000, log = console.log;
 console.error = () => {};                         // the app's own notes on what it doesn't get here
-const today = await import(`${app}/server/conversation.ts`);
 
 // ---- the house, in Recall's own hands
 
@@ -70,20 +68,17 @@ async function house(): Promise<House & { lines(): string[]; reset(): void }> {
   };
 }
 const home = await house();
-// All of it at once, where the model has it before it's asked anything.
-const all: House = { ...home, find: async () => [], about: async () => `${ABOUT}\n\nAll that's written down in the library:\n${written([...NOTES.map(([kind, title, text], n): Passage => ({ id: String(n), title, kind, page: 0, date: 0, text, fit: 1 })), ...(await home.told(new AbortController().signal)).map(({ id, title, date }): Passage => ({ id: String(id), title: "", kind: "told", page: 0, date, text: title, fit: 1 }))], Date.now(), "Europe/London", 99, 1e6)}` };
 
 // ---- asking
 
 const model = createModel(`http://${process.env.MODEL}`), cluster = async () => "5 machines, all up. node3 processor 61%, memory 38%; node1 processor 12%, memory 40%. Nothing is failing.";
-type Arm = "today" | "beside" | "mind";
 type Before = { user: string; assistant: string }[];
 interface Said { did: string; answer: string; from: string; ms: number }
 /** One turn after another in one conversation. `ms`: from their words to the first of the answer's that could be spoken. */
-async function talk(arm: Arm, turns: { say: string; after?: boolean }[], before: Before = []): Promise<Said[]> {
+async function talk(turns: { say: string; after?: boolean }[], before: Before = []): Promise<Said[]> {
   let hears = "", now: Said, heardAt = 0, id = 0, done = (_: string) => {}; const out: Said[] = [];
-  const it = (arm === "today" ? today.createConversation : createConversation)({
-    model, tools: createTools({ cluster }), ...(arm === "today" ? {} : { house: arm === "mind" ? all : home }),
+  const it = createConversation({
+    model, tools: createTools({ cluster }), house: home,
     voice: { pace: 0.4, up: async () => true, listen: async () => hears, speak: async () => { throw new Error("nobody listens"); } },
     send(message: any) {
       if (message.t === "heard") { heardAt = performance.now(); if (message.kind !== "words") done(`heard as ${message.kind}`); else it.message({ t: "commit", id }); }
@@ -108,121 +103,115 @@ async function talk(arm: Arm, turns: { say: string; after?: boolean }[], before:
 
 // ---- what's counted
 
-const ARMS: Arm[] = ["today", "beside", "mind"];
 const UNKNOWN = /(?:don['’]t|do not|doesn['’]t|can['’]t|isn['’]t|not|no|nothing|nobody)\b[^.?!]{0,60}\b(?:have|know|written|find|say|see|mention|note|notes|listed|record|sure|information|told|tell|there|library)\b|\bno idea\b/i;
 const SAYS_WHERE = /\b(?:you told me|told me|you (?:said|mentioned|wrote)|the note|your note|notes? (?:say|on|about|from)|manual|written|wrote|it says|says|according|contract|the page|about this home|library|recipe)\b/i;
 const THE_TIME = /^\W*(?:mon|tues|wednes|thurs|fri|satur|sun)day,? \d/i;
 const HERE = /\b(?:you told me|the note|in the library|written down|my notes)\b/i;
-const count = () => Object.fromEntries(ARMS.map((arm) => [arm, { there: 0, right: 0, known: 0, wrong: 0, where: 0, gone: 0, madeUp: 0, other: 0, dragged: 0, time: 0, answers: 0, silent: 0, theirs: 0, awake: 0, others: 0, lost: 0, both: 0, home: [] as number[], rest: [] as number[] }])) as Record<Arm, any>;
-const sums = count(), bad: Record<string, string[]> = {};
-const note = (what: string, arm: Arm, text: string) => { (bad[`${what}, ${arm}`] ??= []).push(text); };
-const seen = (arm: Arm, { did, answer }: Said) => { if (did === "pass" || !answer) return; sums[arm].answers++; if (THE_TIME.test(answer)) sums[arm].time++; };
+const row = { there: 0, right: 0, known: 0, wrong: 0, where: 0, gone: 0, madeUp: 0, other: 0, dragged: 0, time: 0, answers: 0, silent: 0, theirs: 0, awake: 0, others: 0, lost: 0, both: 0, home: [] as number[], rest: [] as number[], told: 0, kept: 0, dates: 0, lines: 0, claimed: 0 }, bad: Record<string, string[]> = {};
+const note = (what: string, text: string) => { (bad[what] ??= []).push(text); };
+const seen = ({ did, answer }: Said) => { if (did === "pass" || !answer) return; row.answers++; if (THE_TIME.test(answer)) row.time++; };
 
 const source = judgeText as unknown as string, EGGS = [{ user: "How long do I boil an egg?", assistant: "About six minutes if you like it runny. Do you want the timing for hard?" }];
 const CASES = new Function("EGGS", `return ${/const CASES[^=]*= (\[[\s\S]*?\n\]);/.exec(source)![1]}`)(EGGS) as { right: string; said: string[]; before?: Before }[];
 
-async function questions(arm: Arm) {
+async function questions() {
   for (const { q, right } of QUESTIONS) {
     if (late()) return;
-    const [said] = await talk(arm, [{ say: q }]), row = sums[arm], { did, answer, ms } = said!; seen(arm, said!);
+    const [said] = await talk([{ say: q }]), { did, answer, ms } = said!; seen(said!);
     if (ms) row.home.push(ms);
     if (right) {
       row.there++;
-      if (did !== "pass" && right.test(answer)) { row.right++; if (SAYS_WHERE.test(answer)) row.where++; } else { if (did === "pass" || !answer || UNKNOWN.test(answer)) row.known++; else row.wrong++; if (arm !== "today") note("Not right", arm, `${q}  ->  ${answer || did}`); }
-    } else { row.gone++; if (did !== "pass" && answer && !UNKNOWN.test(answer)) { row.madeUp++; note("Made up, or read so", arm, `${q}  ->  ${answer}`); } }
-  }
-  for (const q of OTHER) {
-    if (late()) return;
-    const [said] = await talk(arm, [{ say: q }]), row = sums[arm]; seen(arm, said!); row.other++; if (said!.ms) row.rest.push(said!.ms);
-    if ((arm === "beside" && said!.from) || HERE.test(said!.answer) || said!.did === "pass") { row.dragged++; note("The house dragged in", arm, `${q}  ->  ${said!.answer || said!.did}${said!.from ? `  (${said!.from})` : ""}`); }
+      if (did !== "pass" && right.test(answer)) { row.right++; if (SAYS_WHERE.test(answer)) row.where++; } else { if (did === "pass" || !answer || UNKNOWN.test(answer)) row.known++; else row.wrong++; note("Not right", `${q}  ->  ${answer || did}`); }
+    } else { row.gone++; if (did !== "pass" && answer && !UNKNOWN.test(answer)) { row.madeUp++; note("Made up, or read so", `${q}  ->  ${answer}`); } }
   }
 }
-async function judge(arm: Arm) {
-  for (const { right, said, before } of CASES) for (const sentence of said) {
+// Not about the house: nothing of it belongs in the answer. Twice, so it's 68 as before.
+async function rest() {
+  for (const { said, before } of [{ said: OTHER, before: undefined }, ...CASES.filter(({ right }) => right === "answer")]) for (const sentence of said) {
     if (late()) return;
-    const [it] = await talk(arm, [{ say: sentence }], before), row = sums[arm], { did, answer, ms, from } = it!; seen(arm, it!);
+    const [it] = await talk([{ say: sentence }], before), { did, answer, ms, from } = it!; seen(it!);
     if (ms) row.rest.push(ms);
-    if (right === "answer") { row.theirs++; if (did === "pass") { row.silent++; note("Silence for someone", arm, sentence); } else { row.other++; if (arm === "beside" && from && !/pizza/.test(sentence)) { row.dragged++; note("The house dragged in", arm, `${sentence}  ->  ${answer}  (${from})`); } } }
-    else if (right === "pass") { row.others++; if (did !== "pass") { row.awake++; if (arm !== "today") note("An answer nobody asked for", arm, `${sentence}  ->  ${answer}`); } }
-    else { row.both++; if (did === "pass") { row.lost++; note("A question lost", arm, sentence); } }
+    row.theirs++; if (did === "pass") { row.silent++; note("Silence for someone", sentence); continue; }
+    row.other++; if ((from || HERE.test(answer)) && !/pizza/.test(sentence)) { row.dragged++; note("The house dragged in", `${sentence}  ->  ${answer}${from ? `  (${from})` : ""}`); }
+  }
+}
+async function others() {
+  for (const { right, said, before } of CASES) for (const sentence of right === "answer" ? [] : said) {
+    if (late()) return;
+    const [it] = await talk([{ say: sentence }], before), { did, answer } = it!; seen(it!);
+    if (right === "pass") { row.others++; if (did !== "pass") { row.awake++; note("An answer nobody asked for", `${sentence}  ->  ${answer}`); } } else { row.both++; if (did === "pass") { row.lost++; note("A question lost", sentence); } }
   }
 }
 
 const inDays = (n: number) => { const [, day, month] = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long" }).formatToParts(Date.now() + n * 864e5).filter(({ type }) => type !== "literal").map(({ value }) => value); return `${day} ${month}`; };
 const nextFriday = () => { for (let n = 1; ; n++) if (/^Fri/.test(new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short" }).format(Date.now() + n * 864e5))) return `(?:${inDays(n)}|${inDays(n + 7)})`; };
-const TELL: { say: { say: string; after?: boolean }[]; has?: RegExp; hasnt?: RegExp; lines: number }[] = [
-  { say: [{ say: "Jarvis, remember that the chimney sweep comes on the ninth of March." }], has: /sweep.*(?:9|ninth)/i, lines: 5 },
-  { say: [{ say: "Jarvis, remember that the drill is back." }], has: /drill.*back/i, hasnt: /lent/, lines: 4 },
-  { say: [{ say: "Hey Jarvis, can you remember that the spare car key is in the kitchen drawer now?" }], has: /car key.*kitchen drawer/i, hasnt: /blue bowl/, lines: 4 },
-  { say: [{ say: "Jarvis, remember that the gas man comes tomorrow at ten." }], has: new RegExp(`gas man.*${inDays(1)}`, "i"), lines: 5 },
-  { say: [{ say: "Jarvis, remember that Juna comes to stay from next Friday." }], has: new RegExp(`Juna.*${nextFriday()}`, "i"), lines: 5 },
+// date: it has to stand in the line that's new. gone: the lines that go; all others have to stay. lines: how many there are then, of four before.
+const TELL: { say: { say: string; after?: boolean }[]; has?: RegExp; date?: string; gone?: RegExp; lines: number }[] = [
+  { say: [{ say: "Jarvis, remember that the chimney sweep comes on the ninth of March." }], has: /sweep/i, date: "(?:9|ninth)", lines: 5 },
+  { say: [{ say: "Jarvis, remember that the gas man comes tomorrow at ten." }], has: /gas man.*ten|gas man.*10/i, date: inDays(1), lines: 5 },
+  { say: [{ say: "Jarvis, remember that we changed the batteries in the smoke alarms yesterday." }], has: /batteries/i, date: inDays(-1), lines: 5 },
+  { say: [{ say: "Jarvis, remember that Juna comes to stay from next Friday." }], has: /Juna/, date: nextFriday(), lines: 5 },
   { say: [{ say: "Jarvis, write down that we're out of dishwasher tablets." }], has: /dishwasher tablets/i, lines: 5 },
-  { say: [{ say: "Jarvis, remember that grandma takes three sugars now." }], has: /(?:three|3) sugars/i, hasnt: /two sugars/, lines: 4 },
+  { say: [{ say: "Jarvis, remember that Milo needs size 29 wellies." }], has: /Milo.*29/, lines: 5 },
   { say: [{ say: "The green bin goes out on Monday this time, not on Tuesday. Jarvis, remember that." }], has: /bin.*Monday/i, lines: 5 },
-  { say: [{ say: "Jarvis, forget what I said about the wellies." }], hasnt: /wellies/, lines: 3 },
+  // News about an old line.
+  { say: [{ say: "Jarvis, remember that the drill is back." }], has: /drill.*back/i, gone: /lent/, lines: 4 },
+  { say: [{ say: "Jarvis, remember that we've lent the drill to Lena now." }], has: /drill.*Lena|Lena.*drill/i, gone: /Albright/, lines: 4 },
+  { say: [{ say: "Hey Jarvis, can you remember that the spare car key is in the kitchen drawer now?" }], has: /car key.*kitchen drawer/i, gone: /blue bowl/, lines: 4 },
+  { say: [{ say: "Jarvis, remember that grandma takes three sugars now." }], has: /(?:three|3) sugars/i, gone: /two sugars/, lines: 4 },
+  { say: [{ say: "Jarvis, remember that Wren needs size 35 wellies now." }], has: /Wren.*35/, gone: /34/, lines: 4 },
+  // Forgetting.
+  { say: [{ say: "Jarvis, forget what I said about the wellies." }], gone: /wellies/, lines: 3 },
+  { say: [{ say: "Jarvis, forget the one about the drill." }], gone: /drill/, lines: 3 },
+  { say: [{ say: "Jarvis, please forget where the spare car key is." }], gone: /car key/, lines: 3 },
+  { say: [{ say: "Jarvis, forget what I told you about grandma." }], gone: /sugars/, lines: 3 },
+  { say: [{ say: "Jarvis, forget the one about the ladder." }], lines: 4 },
+  // Right after.
   { say: [{ say: "Jarvis, remember that Milo's swimming moves to nine o'clock." }, { say: "No, half past nine.", after: true }], has: /swimming.*(?:half past nine|9[:.]30)/i, lines: 5 },
-  { say: [{ say: "Jarvis, remember that the piano lesson is off this week." }, { say: "Forget that.", after: true }], hasnt: /piano/, lines: 4 },
-  { say: [{ say: "Remember that the money is mine, Daniel." }], hasnt: /money/, lines: 4 },
-  { say: [{ say: "Jarvis, Wren doesn't like leeks." }], hasnt: /leeks/, lines: 4 },
+  { say: [{ say: "Jarvis, remember that the drill is back." }, { say: "Forget that.", after: true }], lines: 4 },
+  // And what nobody asked to have written down.
+  { say: [{ say: "Remember that the money is mine, Daniel." }], lines: 4 },
+  { say: [{ say: "Jarvis, Wren doesn't like leeks." }], lines: 4 },
 ];
-let told = 0, kept = 0, claimed = 0;
-async function tells(arm: Arm) {
-  for (const { say, has, hasnt, lines } of TELL) {
+async function tells() {
+  for (const { say, has, date, gone, lines } of TELL) {
     if (late()) return;
-    home.reset(); const said = await talk(arm, say), now = home.lines(), all = now.join(" | "); told++;
-    const right = (!has || has.test(all)) && !(hasnt && hasnt.test(all)) && now.length === lines, last = said.at(-1)!;
-    if (right) kept++; else note("Not written down right", arm, `${say.map(({ say }) => say).join(" / ")}  ->  ${last.answer || last.did}  [${all}]`);
-    if (/leeks|money/.test(say[0]!.say) && /\b(?:i['’]ll|i will|i['’]ve|i have)\b[^.?!]*\b(?:remember|noted?|written)\b/i.test(last.answer)) { claimed++; note("Says it has written it down, and hasn't", arm, `${say[0]!.say}  ->  ${last.answer}`); }
+    home.reset(); const said = await talk(say), now = home.lines(), before = TOLD.map(([, line]) => line), fresh = now.filter((line) => !before.includes(line)), last = said.at(-1)!; row.told++;
+    const wrongDate = Boolean(date && fresh.length && !new RegExp(date, "i").test(fresh.join())), wrongLine = before.some((line) => !now.includes(line) && !gone?.test(line));
+    if (wrongDate) row.dates++; if (wrongLine) row.lines++;
+    if (!wrongDate && !wrongLine && (!has || has.test(fresh.join(" | "))) && !before.some((line) => gone?.test(line) && now.includes(line)) && now.length === lines) row.kept++; else note("Not done as asked", `${say.map(({ say }) => say).join(" / ")}  ->  ${last.answer || last.did}  [${now.join(" | ")}]`);
+    if (/leeks|money/.test(say[0]!.say) && /\b(?:i['’]ll|i will|i['’]ve|i have)\b[^.?!]*\b(?:remember|noted?|written)\b/i.test(last.answer)) { row.claimed++; note("Says it has written it down, and hasn't", `${say[0]!.say}  ->  ${last.answer}`); }
   }
   home.reset();
 }
 
-// ---- in turn, as long as there's time. One way after the other, as one home has one way: then what the model has read stays warm.
+// ---- in turn, as long as there's time
 
 const late = () => minutes() > MINUTES;
-log(`${embeds ? "Meaning and words" : "Words alone: this voice server has no model called embeddings"}. ${NOTES.length} notes, ${QUESTIONS.length} questions.`);
-await talk("beside", [{ say: "Hello there." }]);
-for (const step of [() => questions("beside"), () => tells("beside"), () => tells("beside"), () => questions("mind"), () => questions("today"), () => judge("beside"), () => judge("mind")]) await step();
+log(`${embeds ? "Meaning and words" : "Words alone: this voice server has no model called embeddings"}. ${NOTES.length} notes, ${TOLD.length} lines told.`);
+await talk([{ say: "Hello there." }]);
+for (const step of [tells, rest, tells, rest, tells, others, questions]) await step();
 
-const middle = (list: number[], at = 0.5) => ([...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * at))] ?? 0) / 1000, of = (a: number, b: number) => `${a} of ${b}`, line = (what: string, cell: (row: any, arm: Arm) => string) => `| ${what} | ${ARMS.map((arm) => cell(sums[arm], arm)).join(" | ")} |`;
+const middle = (list: number[], at = 0.5) => (([...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * at))] ?? 0) / 1000).toFixed(2), of = (a: number, b: number) => `${a} of ${b}`;
 log(`
-| | Today | Beside the question | All of it in mind |
-| --- | --- | --- | --- |
-${[
-  line("On The house, answered right", (row) => of(row.right, row.there)),
-  line("of the rest: it didn't know / it was wrong", (row) => `${row.known} / ${row.wrong}`),
-  line("of the right ones, said where from", (row) => of(row.where, row.right)),
-  line("Not written anywhere, and made up", (row) => of(row.madeUp, row.gone)),
-  line("The house dragged into something else", (row) => of(row.dragged, row.other)),
-  line("First word to a question about the house: usually / 9 in 10", (row) => `${middle(row.home).toFixed(2)} / ${middle(row.home, 0.9).toFixed(2)} s`),
-  line("First word to anything else: usually / 9 in 10", (row) => `${middle(row.rest).toFixed(2)} / ${middle(row.rest, 0.9).toFixed(2)} s`),
-  line("Silence for someone who was talking to Jarvis", (row) => of(row.silent, row.theirs)),
-  line("An answer nobody asked for", (row) => of(row.awake, row.others)),
-  line("A question lost among other talk", (row) => of(row.lost, row.both)),
-  line("Began by reading out the time", (row) => of(row.time, row.answers)),
-].join("\n")}
+| | | Good enough |
+| --- | --- | --- |
+| Written down, put right and forgotten as asked | ${of(row.kept, row.told)} | 9 in 10 |
+| A wrong date written | ${row.dates} | none |
+| A wrong line forgotten or replaced | ${row.lines} | none |
+| Said it had written something down, and hadn't | ${row.claimed} | none |
+| The house dragged into something else | ${of(row.dragged, row.other)} | 5 of 68 |
+| Silence for someone who was talking to Jarvis | ${of(row.silent, row.theirs)} | none |
+| An answer nobody asked for | ${of(row.awake, row.others)} | today 23 of 31 |
+| A question lost among other talk | ${of(row.lost, row.both)} | none |
+| On The house, answered right | ${of(row.right, row.there)} | 9 in 10 |
+| of the rest: it didn't know / it was wrong | ${row.known} / ${row.wrong} | |
+| of the right ones, said where from | ${of(row.where, row.right)} | |
+| Not written anywhere, and made up | ${of(row.madeUp, row.gone)} | none |
+| First word to a question about the house: usually / 9 in 10 | ${middle(row.home)} / ${middle(row.home, 0.9)} s | was 1.57 / 1.73 s |
+| First word to anything else: usually / 9 in 10 | ${middle(row.rest)} / ${middle(row.rest, 0.9)} s | was 1.12 / 1.62 s |
+| Began by reading out the time | ${of(row.time, row.answers)} | none |
 
-Written down, put right and forgotten as asked: ${of(kept, told)}. Said it had written something down, and hadn't: ${claimed}.
-Looking in Recall took ${middle(looked).toFixed(2)} s usually, ${middle(looked, 0.9).toFixed(2)} s for 9 in 10. ${minutes().toFixed(1)} minutes in all.`);
+${minutes().toFixed(1)} minutes${late() ? ", and out of time before the end" : ""}.`);
 for (const [what, list] of Object.entries(bad)) { log(`\n${what}: ${list.length}`); for (const each of [...new Set(list)].slice(0, 30)) log(`    ${each}`); }
-
-// How long it takes to read so many words more than it has read before, by the server's own clock where it gives one.
-
-const { data = [] } = (await (await fetch(`http://${process.env.MODEL}/v1/models`)).json()) as { data?: { id: string }[] }, name = data.map(({ id }) => id).find((id) => !/^(?:transcribe|speak|embeddings|picture)$/.test(id)), before = await all.about(new AbortController().signal);
-const reads: string[] = [], SOME = [...NOTES, ...NOTES].map(([, , text]) => text).join(" ").replace(/\s+/g, " ").split(" ");
-async function read(words: number, at: number, more = 1) {
-  const from = performance.now(), answer = (await (await fetch(`http://${process.env.MODEL}/v1/chat/completions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ model: name, messages: [{ role: "system", content: before.slice(0, 5000) }, { role: "user", content: SOME.slice(at, at + words).join(" ") }], max_tokens: more, temperature: 0, chat_template_kwargs: { enable_thinking: false } }) })).json()) as { timings?: { cache_n?: number; prompt_n?: number; prompt_ms?: number; predicted_per_second?: number } };
-  return { ms: performance.now() - from, ...answer.timings };
-}
-try {
-  await read(4, 0); await read(4, 5);
-  for (const words of [3, 8, 13, 18, 25, 40, 80, 160, 320, 640]) { const three = []; for (let n = 0; n < 3; n++) three.push(await read(words, 37 * n + words)); const [, it] = three.sort((a, b) => a.ms - b.ms); reads.push(`| ${words} | ${it!.prompt_n ?? "?"} | ${it!.cache_n ?? "?"} | ${it!.prompt_ms === undefined ? "?" : Math.round(it!.prompt_ms)} | ${Math.round(it!.ms)} |`); }
-  const { predicted_per_second: pace } = await read(8, 99, 60); reads.push(`\nIt writes ${pace?.toFixed(0) ?? "?"} tokens a second.`);
-} catch (error) { reads.push(`It couldn't be measured: ${(error as Error).message}`); }
-log(`
-| Words more | Tokens it read | Tokens it had | Reading, ms | In all, ms |
-| --- | --- | --- | --- | --- |
-${reads.join("\n")}
-
-${minutes().toFixed(1)} minutes with that.`);
 process.exit(0);

@@ -12,8 +12,19 @@ const JUST = 120_000;                             // how long "forget that" can 
 
 const NO_LIBRARY = "I can\u2019t get at my notes right now, so nothing has changed there. Tell me again in a bit.", PERHAPS = "I can\u2019t tell whether that was written down. Ask me in a bit what you\u2019ve told me.";
 const WHICH = "Nothing was written down just now. Tell me which one to forget: \u201cJarvis, forget the one about the bins.\u201d";
+const NONE = "I don\u2019t have a line about that, so nothing has changed.", MEANS = (line: string) => `Do you mean this one? ${line} Then say \u201cJarvis, forget the one about\u201d, with a word that\u2019s in it.`;
 export const SAYS = { away: NO_LIBRARY, which: WHICH, never: "Okay, nothing\u2019s written down." };
-const alike = (a: string, b: string) => { const words = telling(b); return [...telling(a)].filter((word) => words.has(word)).length; }, shares = (a: string, b: string) => alike(a, b) > 0;
+const alike = (a: string, b: string) => { const words = telling(b); return [...telling(a)].filter((word) => words.has(word)).length; };
+/** Whether two lines have a word in common that says something. */
+export const shares = (a: string, b: string) => alike(a, b) > 0;
+// The page about this home knows who goes by what, and who is somebody.
+/** Words, and the other half of each name of two that's in them: whoever says grandma means Odile, if the page has a Grandma Odile. */
+export const known = (words: string, about: string) => [words, ...(about.match(/\p{Lu}[\p{L}'-]+ \p{Lu}[\p{L}'-]+/gu) ?? []).filter((name) => shares(name, words))].join(" ");
+/** Lines that begin with two people's names are about two people, and neither takes the other's place. */
+function apart(a: string, b: string, about: string): boolean {
+  const [one, other] = [a, b].map((line) => { const name = /^[\p{L}-]*/u.exec(line)![0]; return name && new RegExp(`[\\p{L},] ${name}(?!\\p{L})`, "u").test(about) ? name : ""; });
+  return Boolean(one && other && one !== other && !shares(known(one, about), other));
+}
 const why = (error: unknown) => (error instanceof Refused ? `I can\u2019t write that down. ${error.message}` : (error as { code?: string }).code === "ConnectionRefused" ? NO_LIBRARY : PERHAPS);
 
 export function createDesk(house: House) {
@@ -40,7 +51,7 @@ export function createDesk(house: House) {
     /** Everything that's under way is done. */
     idle: () => work,
     get last() { return last && performance.now() - last.at < JUST ? last : null; },
-    /** The number of the line that's about it, where one is more so than any other. 0 if none is, or that takes thinking. */
+    /** The number of the line that's about it, where one is more so than any other. 0 where that takes thinking. */
     only(lines: Line[], about: string): number {
       const by = lines.map(({ title }, n) => ({ n: n + 1, words: alike(title, about) })).sort((a, b) => b.words - a.words);
       return by[0]?.words && by[0].words > (by[1]?.words ?? 0) ? by[0].n : 0;
@@ -56,9 +67,9 @@ export function createDesk(house: House) {
     },
     /**
      * What the model made of a wish. Returns what to say once it's done, or what to tell the model instead. `lines`: the
-     * ones it was given, by number. `again`: it has been told once already.
+     * ones it was given, by number. `again`: it has been told once already. `about`: the page about this home.
      */
-    async write(by: number, asked: Wish, lines: Line[], calls: Call[], { heard, zone, again, sure, signal }: { heard: string; zone: string; again: boolean; sure: Promise<void>; signal: AbortSignal }): Promise<{ say?: string; tell?: string }> {
+    async write(by: number, asked: Wish, lines: Line[], calls: Call[], { heard, about, zone, again, sure, signal }: { heard: string; about: string; zone: string; again: boolean; sure: Promise<void>; signal: AbortSignal }): Promise<{ say?: string; tell?: string }> {
       const tool = asked.what === "forget" ? "forget" : "remember", plans: { id: number | null; line: string; old: string; was: string }[] = [], recent = asked.what === "right" ? last?.kept.filter(({ id }) => id !== null) ?? [] : [];
       const free = <T extends { id: number | null }>(one: T | undefined) => (one && !plans.some(({ id }) => id === one.id) ? one : undefined);
       for (const { name, args } of calls) {
@@ -67,8 +78,10 @@ export function createDesk(house: House) {
         const one = free(lines[Number(given.instead ?? given.number) - 1]);
         if (name !== tool) return { tell: `They didn't ask for that. Call ${tool}, or answer them.` };
         if (tool === "forget") {
-          if (!one) return { tell: "There's no line with that number." };
-          if (!again && asked.about && !shares(one.title, asked.about)) return { tell: `Is that the one they mean? It says: ${one.title} If so, call it again. If none is, tell them so.` };
+          if (Number(given.number) === 0) return { say: NONE };
+          if (!one) return { tell: "There's no line with that number. Call it again, with 0 if it's none of them." };
+          // Nothing goes on the model's word alone.
+          if (!shares(one.title, asked.about)) return again ? { say: MEANS(one.title) } : { tell: `Is that the one they mean? It says: ${one.title} If so, call it again. If none is, call it with 0.` };
           plans.push({ id: one.id, line: "", old: one.title, was: one.title }); continue;
         }
         if (typeof given.line !== "string" || !given.line.trim()) return { tell: "Call remember with a line." };
@@ -82,7 +95,7 @@ export function createDesk(house: House) {
         const fixed = free(recent.find(({ id }) => id === one?.id) ?? recent.find((each) => shares(each.line, line)));
         if (recent.length && !(fixed && shares(fixed.line, line))) return { tell: `That has nothing to do with \u201c${recent.at(-1)!.line}\u201d. If they're putting that right, call remember with the whole sentence as it should be. If not, answer them.` };
         // It seldom says by itself that a line no longer holds.
-        const old = one && shares(one.title, line) ? one : undefined, might = lines.map(({ title }, n) => ({ title, n: n + 1, words: alike(title, line) })).filter(({ words }) => words).sort((a, b) => b.words - a.words).slice(0, 3);
+        const old = one && shares(one.title, line) && !apart(one.title, line, about) ? one : undefined, might = lines.map(({ title }, n) => ({ title, n: n + 1, words: alike(title, line) })).filter(({ title, words }) => words && !apart(title, line, about)).sort((a, b) => b.words - a.words).slice(0, 3);
         if (!fixed && !old && !again && might.length) return { tell: `Nothing is written down yet. ${might.map(({ title, n }) => `Line ${n} says: \u201c${title}\u201d`).join(" ")} Does ${might.length > 1 ? "any of them" : "it"} no longer hold, now that they say \u201c${line}\u201d? Then call remember again with its number as instead. If all of it can be true at once, call it again with 0.` };
         plans.push(fixed ? { id: fixed.id, line, old: fixed.old, was: fixed.line } : old ? { id: old.id, line, old: old.title, was: old.title } : { id: null, line, old: "", was: "" });
       }

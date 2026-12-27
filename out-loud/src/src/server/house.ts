@@ -57,7 +57,7 @@ export const dated = (now: number, zone: string, days = 0): string => { const { 
 
 // Square brackets are the prompt's own marks, and a quote mark would end the title.
 const flat = (text: string) => text.replace(/\s+/g, " ").replace(/\[/g, "(").replace(/\]/g, ")").trim(), title = (text: string) => `“${flat(text).replace(/[“”"]/g, "").slice(0, 80)}”`;
-const place = ({ kind, title: name, page }: Passage) => `${{ told: "", note: "the note ", file: "the file ", page: "the web page ", repository: "the document ", about: "" }[kind]}${title(name)}${page ? `, page ${page}` : ""}`;
+const place = ({ kind, title: name, page }: Passage) => `${{ told: "", note: "the note ", file: "the file ", page: "the web page ", repository: "the document ", about: "the page " }[kind]}${title(name)}${page ? `, page ${page}` : ""}`;
 /** Where a passage is from, for whoever looks at the page. */
 export const shown = (passage: Passage, now: number, zone: string) => (passage.kind === "told" ? `You told me ${when(passage.date, now, zone)}` : `From ${place(passage)}`);
 const MOST = 3, LETTERS = 1600;                   // passages that stand with a question, and how long they are together: each word of them is time before the first of the answer
@@ -72,17 +72,17 @@ const COMMON = new Set("the and for with that this from you your they them their
 // The hours are said alike everywhere, so only a whole time counts: "ten past nine", "at eight".
 const TIME = /\b(?:(?:half|quarter|five|ten|twenty(?:-five)?) (?:past|to)|at) (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g;
 /** The words that carry it, without their endings. */
-export const telling = (text: string): Set<string> => new Set((text.toLowerCase().replace(/[’‘]/g, "'").replace(/\b(?:\w+n't|(?:i|you|we|they|he|she|it|that|there|what|who)'\w+)/g, " ").match(/\d+(?:[.:]\d+)*|[\p{L}'-]{3,}/gu) ?? []).filter((word) => !COMMON.has(word)).map((word) => word.replace(/'s$|(?<=[a-z]{3})(?:es|s|ed|ing)$/, "")));
+export const telling = (text: string): Set<string> => new Set((text.toLowerCase().replace(/[’‘]/g, "'").replace(/\b(?:\w+n't|(?:i|you|we|they|he|she|it|that|there|what|who)'\w+)/g, " ").match(/\d+(?:[.:]\d+)*|[\p{L}'-]{3,}/gu) ?? []).filter((word) => !COMMON.has(word)).map((word) => word.replace(/'s$|(?<=[a-z]{3})(?:es|s|ed|ing|e)$/, "")));
 // "That isn't in my notes": there may be a passage beside it all the same.
 const NOWHERE = /\b(?:don['’]t|do not|doesn['’]t|isn['’]t|not|no|nothing)\b[^.?!]{0,30}\b(?:written|notes?|noted|down|record|library)\b/i;
-/** Which of them an answer draws on: the one it shares the most words with that weren't in the question already. The page about this home has a bit of everything, so there it takes more. */
+/** Which of them an answer draws on: the one it shares the most words with that weren't in the question already. */
 export function drawn(answer: string, question: string, passages: Passage[]): Passage | null {
   if (NOWHERE.test(answer)) return null;
   const times = (text: string): string[] => text.toLowerCase().match(TIME) ?? [], asked = telling(question), said = [...telling(answer)].filter((word) => !asked.has(word)), at = times(answer);
   let best: Passage | null = null, most = 0;
   for (const passage of passages) {
     const words = telling(`${passage.title} ${passage.text}`), there = times(passage.text), shared = said.filter((word) => words.has(word)).length + 2 * at.filter((time) => there.includes(time)).length;
-    if (shared > most && shared >= (passage.kind === "about" ? Math.max(2, said.length / 4) : said.length < 5 ? 1 : 2)) { best = passage; most = shared; }
+    if (shared > most && shared >= (said.length < 5 ? 1 : 2)) { best = passage; most = shared; }
   }
   return best;
 }

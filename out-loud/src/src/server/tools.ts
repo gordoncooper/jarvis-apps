@@ -7,6 +7,7 @@ export interface Tool {
   description: string;
   parameters: Record<string, unknown>;
   aside?: "look";                       // a recorded line that fills the wait, if nothing has been said yet
+  asks?: RegExp;                        // what's plainly asked of this tool isn't looked for in the home's library
   run(args: Record<string, unknown>, about: { now: Date; signal: AbortSignal }): Promise<string>;
 }
 
@@ -32,7 +33,7 @@ export function createTools({ cluster }: { cluster: ReturnType<typeof createClus
       name: "look_at_machines",
       description: "How this home's machines, graphics cards and apps are doing right now. Name one to hear more about it.",
       parameters: { type: "object", properties: { about: { type: "string", description: "one machine or app; leave out for all" } } },
-      aside: "look",
+      aside: "look", asks: /\b(?<!washing )(?:machines|nodes|servers|cluster)\b/i,
       run: ({ about }, { signal }) => cluster(typeof about === "string" ? about : "", signal),
     });
   }
@@ -43,5 +44,5 @@ export function createTools({ cluster }: { cluster: ReturnType<typeof createClus
 const itself = async () => "";
 export const WRITES: Tool[] = [
   { name: "remember", description: "Write down what you were asked to remember.", parameters: { type: "object", properties: { line: { type: "string", description: "One whole sentence in their own words, with nothing added, and with the real date for a day like tomorrow. Such as: The bins go out on Wednesday." }, instead: { type: "integer", description: "The number of the written line that no longer holds now, whose place this one takes. 0 if they all still hold." } }, required: ["line", "instead"] }, run: itself },
-  { name: "forget", description: "Take away a line that's written down.", parameters: { type: "object", properties: { number: { type: "integer", description: "The number of the line." } }, required: ["number"] }, run: itself },
+  { name: "forget", description: "Take away a line that's written down.", parameters: { type: "object", properties: { number: { type: "integer", description: "The number of the line. 0 if it's none of them." } }, required: ["number"] }, run: itself },
 ];

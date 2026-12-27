@@ -1,7 +1,7 @@
 // When someone asks to have something written down or forgotten, and whether they asked Jarvis. The model is offered the
 // tools for it only when both are so, however sure it is by itself: a television says "remember" too.
 import { NAME, named } from "./heard.ts";
-import { dated } from "./house.ts";
+import { dated, telling } from "./house.ts";
 
 /**
  * right: another word on what was written down just now. undo: it's to be as it was before that. nothing: they took it
@@ -67,21 +67,25 @@ export const recites = (text: string) => /\bwhat (?:(?:else )?(?:have|has|did) (
 
 const VAGUE = /\b(?:(?:next|this|last|the coming|the following) (?:week|month|year|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (?:a|an|one|two|three|four|five|six|seven|ten|\d+) (?:day|week|month|year)s?(?: time)?|(?:a|one|two|three|\d+) (?:day|week|month)s? ago)\b/i;
 const PART = "(?: (morning|afternoon|evening|night))?", NEAR: [RegExp, number][] = [[new RegExp(`\\bthe day after tomorrow${PART}\\b`, "gi"), 2], [new RegExp(`\\bthe day before yesterday${PART}\\b`, "gi"), -2], [new RegExp(`(?<!day after )\\btomorrow${PART}\\b`, "gi"), 1], [new RegExp(`(?<!day before )\\byesterday${PART}\\b`, "gi"), -1], [/\bthis (morning|afternoon|evening)\b/gi, 0], [/\bto(night)\b/gi, 0], [/\btoday()\b/gi, 0]];
-/** A line that still makes sense in a year: "tomorrow" is that day's date. What only a calendar can tell is `vague`. */
-export function lasting(line: string, now: number, zone: string): { line: string; vague: string } {
-  let out = line.replace(/\s+/g, " ").trim();
+/** Words with "tomorrow" and the like by their dates, which are known for certain. */
+export function byDate(text: string, now: number, zone: string): string {
+  let out = text;
   for (const [word, days] of NEAR) out = out.replace(word, (_, part: string | undefined) => {
     const date = dated(now, zone, days), [, day, month] = date.split(" ");
     // The date may stand beside it already: "tomorrow, Monday 28 December".
     return new RegExp(`\\b${day}(?:st|nd|rd|th)? (?:of )?${month}\\b`, "i").test(out) ? "\u0000" : `on ${date}${!part ? "" : /night/i.test(part) ? " at night" : ` in the ${part.toLowerCase()}`}`;
   });
-  out = out.replace(/\s*\u0000\s*[,(]?\s*/g, " ").replace(/\s+([,.)])/g, "$1").replace(/\b(on|from|until|till|by|since|for) on\b/gi, "$1").trim();
+  return out.replace(/\s*\u0000\s*[,(]?\s*/g, " ").replace(/\s+([,.)])/g, "$1").replace(/\b(on|from|until|till|by|since|for) on\b/gi, "$1").trim();
+}
+/** A line that still makes sense in a year. What only a calendar can tell is `vague`. */
+export function lasting(line: string, now: number, zone: string): { line: string; vague: string } {
+  const out = byDate(line.replace(/\s+/g, " ").trim(), now, zone);
   return { line: out && `${out[0]!.toUpperCase()}${out.slice(1)}${/[.!?]$/.test(out) ? "" : "."}`, vague: VAGUE.exec(out)?.[0] ?? "" };
 }
 /** The days somebody named by how near they are: "tomorrow", "the day after tomorrow". */
 export const near = (words: string, now: number, zone: string) => NEAR.flatMap(([word, days]) => [...words.matchAll(word)].map(([said]) => ({ said: said.toLowerCase(), days, date: dated(now, zone, days) })));
-/** What it takes to make sense of these words: "tomorrow" by its date, and the days ahead for "next Thursday" or "on Friday". */
-export function ahead(words: string, now: number, zone: string): string {
-  const by = VAGUE.test(words) || /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/i.test(words) ? ` The days ahead: ${Array.from({ length: 13 }, (_, n) => dated(now, zone, n + 1)).join(", ")}.` : "";
-  return `Today is ${dated(now, zone)}.${near(words, now, zone).filter(({ days }) => days).map(({ said, date }) => ` \u201c${said[0]!.toUpperCase()}${said.slice(1)}\u201d is ${date}.`).join("")}${by}`;
-}
+/** The days ahead, where that's what it takes: for "next Friday", or "in two weeks". */
+export const ahead = (words: string, now: number, zone: string) => (VAGUE.test(words) ? ` Today is ${dated(now, zone)}. The days ahead: ${Array.from({ length: 20 }, (_, n) => dated(now, zone, n + 1)).join(", ")}.` : "");
+
+/** Nothing to look for in the library: news of their own, or a word or two that go on from an answer that wasn't from there. */
+export const unrelated = (text: string, fresh: boolean) => /^\W*did you know\b|\bit(?:['’]s| is) my\b/i.test(text) || (!fresh && /^\W*(?:and|or|but|what about|how about)\b/i.test(text) && telling(text).size < 2);
