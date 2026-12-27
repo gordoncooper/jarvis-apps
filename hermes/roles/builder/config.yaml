@@ -1,3 +1,39 @@
 model:
   provider: model
   default: local
+# Shorten the tool list so the first request is ~11 600 tokens instead of ~18 600.
+# The listed tools are described to the model only when it asks for one.
+tools:
+  connectors:
+    enabled: false
+  tool_search:
+    defer:
+      - computer_use
+      - session_search
+      - image_generate
+      - todo_list
+      - process_manage
+      - cronjob_manage
+      - browser_vault
+      - text_to_speech
+      - drive_preview
+      - gui_tour
+      - desktop_preview
+      - annotate_preview
+      - manage_catalog
+      - show_tip
+      - desktop_project
+      - close_terminal
+      - set_theme
+      - read_terminal
+      - read_window_below
+      - focus_pane
+      - manage_connections
+      - skill_manage
+      - execute_code
+      - delegate_task
+      - kanban_create
+      - kanban_attach
+      - kanban_attach_url
+      - browser_exec
+      - clarify

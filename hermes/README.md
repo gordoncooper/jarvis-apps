@@ -97,7 +97,7 @@ An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMoun
 
 ## A code factory
 
-A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. Both roles are in [roles/](roles/).
+A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. Both roles ship with a short tool list (deferred tools are described only when asked); an env's own `tools:` setting wins. Both roles are in [roles/](roles/).
 
 **First, on GitHub:**
 
