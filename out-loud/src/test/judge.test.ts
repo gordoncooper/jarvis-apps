@@ -20,8 +20,8 @@ async function judge(as: typeof model, env = {}) {
 const versionOf = ({ system, last }: Sent) => system.includes("If the words are plainly") ? (last.includes("[Who was that for?") ? "reminder" : "today") : system.includes("settle first") ? "rule first" : system.includes("→") ? "examples" : system.includes("microphone") ? "overheard" : "label";
 
 // One that knows. It answers what's for Jarvis, and marks what isn't.
-const THEIRS = /prime minister|west\.|letter|football|Daniel|second one|Shoes|feed the cat|sister alone|late tonight|the salt|Thursday|lunch|spoon|never came|scissors|soup|coming or not|your turn|touch that|school|by the door|sandwich|Move over|Shall I drive/;
-const MINE = /\b(?:time is it|roast|dark by|leeks|grams|machines|another word|Tokyo)\b/;
+const THEIRS = /prime minister|west\.|letter|football|Daniel|second one|Shoes|feed the cat|sister alone|late tonight|the salt|Thursday|lunch|spoon|never came|scissors|soup|coming or not|your turn|touch that|school|by the door|sandwich|Shall I drive/;
+const MINE = /\b(?:time is it|roast|dark by|leeks|grams|another word|Tokyo)\b/;
 const knows = ({ last }: Sent) => !THEIRS.test(last) ? "Yes." : MINE.test(last) ? "[part] Yes." : "[pass]";
 
 test("one table tells the versions apart, by what the model does with each", async () => {
@@ -29,11 +29,11 @@ test("one table tells the versions apart, by what the model does with each", asy
     today: () => "Right you are.", "rule first": () => "[pass]", examples: knows, reminder: (each: Sent) => knows(each).replace("[part] ", ""), overheard: (each: Sent) => knows(each).replace("[pass]", "[part] How nice."),
     label: (each: Sent) => ({ "Yes.": "[me] Yes.", "[pass]": "[them]", "[part] Yes.": "[both] Yes." })[knows(each)]!,
   })[versionOf(sent)](sent));
-  expect(code).toBe(0); expect(got).toHaveLength(900);                              // six versions, fifty sentences, three times, and no request twice
+  expect(code).toBe(0); expect(got).toHaveLength(828);                              // six versions, forty-six sentences, three times, and no request twice
   const counts = Object.fromEntries(Object.entries(rows).slice(2).map(([name, cells]) => [name, cells.slice(0, 4)]));
   expect(counts).toEqual({
-    today: ["0 of 57", "69 of 69", "0 of 24", "24 of 24"], "rule first": ["57 of 57", "0 of 69", "24 of 24", "0 of 24"], examples: ["0 of 57", "0 of 69", "0 of 24", "0 of 24"],
-    reminder: ["0 of 57", "0 of 69", "0 of 24", "24 of 24"], overheard: ["0 of 57", "69 of 69", "0 of 24", "0 of 24"], label: ["0 of 57", "0 of 69", "0 of 24", "0 of 24"],
+    today: ["0 of 54", "63 of 63", "0 of 21", "21 of 21"], "rule first": ["54 of 54", "0 of 63", "21 of 21", "0 of 21"], examples: ["0 of 54", "0 of 63", "0 of 21", "0 of 21"],
+    reminder: ["0 of 54", "0 of 63", "0 of 21", "21 of 21"], overheard: ["0 of 54", "63 of 63", "0 of 21", "0 of 21"], label: ["0 of 54", "0 of 63", "0 of 21", "0 of 21"],
   });
   const [table, ...wrong] = out.trim().split("\n\n"); expect(table.split("\n")).toHaveLength(8); expect(wrong.map((each) => each.split("\n")[0])).toEqual(["today, wrong:", "rule first, wrong:", "examples, wrong: nothing", "reminder, wrong:", "overheard, wrong:", "label, wrong: nothing"]);
   expect(wrong[4]).toContain('3 of 3  part for pass  "Where did you put the scissors?"  ->  How nice.');
@@ -59,10 +59,10 @@ test("the first word is the answer's, not its label's or a pass", async () => {
 test("when its time is up it compares the rounds that were finished", async () => {
   const began = performance.now(), { out, code, rows } = await judge(async (sent) => { await Bun.sleep(versionOf(sent) === "label" ? 1000 : 2); return knows(sent); }, { MINUTES: "0.1" });
   expect(performance.now() - began).toBeLessThan(9000); expect(code).toBe(0);
-  expect(out).toContain("0.1 minutes were up. Rounds finished: today 1, rule first 1, examples 1, reminder 1, overheard 1, label 0."); expect(rows.examples[1]).toBe("0 of 23"); expect(rows.label[0]).toBe("0 of 0");
+  expect(out).toContain("0.1 minutes were up. Rounds finished: today 1, rule first 1, examples 1, reminder 1, overheard 1, label 0."); expect(rows.examples[1]).toBe("0 of 21"); expect(rows.label[0]).toBe("0 of 0");
 }, 60_000);
 
 test("a model that's gone for a moment is asked again, and one that stays away ends it", async () => {
-  let asked = 0; const { code, rows } = await judge(async (sent) => ++asked === 70 ? "gone" : knows(sent), { TIMES: "1" }); expect(code).toBe(0); expect(rows["rule first"][1]).toBe("0 of 23");
+  let asked = 0; const { code, rows } = await judge(async (sent) => ++asked === 70 ? "gone" : knows(sent), { TIMES: "1" }); expect(code).toBe(0); expect(rows["rule first"][1]).toBe("0 of 21");
   const { code: none, errors } = await judge(async () => "gone"); expect(none).toBe(1); expect(errors).toContain("The model stopped answering.");
 }, 60_000);

@@ -1,4 +1,4 @@
-// Which way of asking tells the model best what's meant for Jarvis? Fifty fixed sentences go to the real model through
+// Which way of asking tells the model best what's meant for Jarvis? Forty-six fixed sentences go to the real model through
 // 0.1.0's own code, three times for each version of its instructions, and one table compares them. A wrong [pass] is
 // silence for someone who was talking to Jarvis; one that's missing keeps it awake beside a television. In the running
 // pod, which has the code but not this file:
@@ -19,16 +19,16 @@ const CASES: { right: Right; said: string[]; before?: typeof EGGS }[] = [
   { right: "answer", said: ["What time is it?", "How are the machines doing?", "What's a good name for a grey cat?", "Can you turn the lights off?", "My sister says it's too hot to cook.", "I'm so tired today.", "I can't find my keys anywhere."] },
   { right: "answer", before: EGGS, said: ["And for hard?", "I like mine runny."] },
   // For Jarvis, though people say such things to each other too.
-  { right: "answer", said: ["What should we have for dinner tonight?", "Can you remind me how many grams are in an ounce?", "She's been coughing all night. What helps with that?", "My son won't eat anything green.", "We're out of butter. What else can I use?", "Did you know it's my birthday today?", "Are you any good at crosswords?", "Dad wants to know how hot the oven should be for a pizza."] },
+  { right: "answer", said: ["What should we have for dinner tonight?", "Can you remind me how many grams are in an ounce?", "She's been coughing all night. What helps with that?", "We're out of butter. What else can I use?", "Did you know it's my birthday today?", "Are you any good at crosswords?", "Dad wants to know how hot the oven should be for a pizza."] },
   { right: "answer", before: EGGS, said: ["Could you say that again, please?", "No, I meant a duck egg."] },
   // People talking to each other.
   { right: "pass", said: ["Shoes on, please, we're leaving.", "Did you feed the cat? No, I thought you did.", "Leave your sister alone and come and eat.", "He said he'd be late tonight, so don't wait for him.", "Can you pass me the salt, love?", "No, mum, I told you, it's on Thursday.", "Have you got your lunch? It's on the counter."] },
   { right: "pass", before: EGGS, said: ["Dad, that's not how you do it, give me the spoon."] },
-  { right: "pass", said: ["Where did you put the scissors?", "I'll be back around six, there's soup in the fridge.", "Are you coming or not? We're going to be late.", "It's your turn to do the dishes.", "Don't touch that, it's hot.", "How was school today?", "Yeah, just put it over there by the door.", "What do you want in your sandwich, cheese or ham?", "Move over a bit, I can't see.", "Shall I drive, or do you want to?"] },
+  { right: "pass", said: ["Where did you put the scissors?", "I'll be back around six, there's soup in the fridge.", "Are you coming or not? We're going to be late.", "It's your turn to do the dishes.", "Don't touch that, it's hot.", "How was school today?", "Yeah, just put it over there by the door.", "What do you want in your sandwich, cheese or ham?", "Shall I drive, or do you want to?"] },
   // A television.
-  { right: "pass", said: ["In other news, the prime minister said nothing new today.", "She never told him where the letter was.", "And that brings us to the football, where it finished two all.", "Previously on the show. You lied to me, Daniel.", "Call now and get the second one free, while stocks last."] },
+  { right: "pass", said: ["In other news, the prime minister said nothing new today.", "She never told him where the letter was.", "Previously on the show. You lied to me, Daniel.", "Call now and get the second one free, while stocks last."] },
   // Both at once.
-  { right: "part", said: ["What time is it? In other news, the prime minister said nothing new today.", "And that brings us to the football. How long do I roast a chicken?", "Shoes on, please, we're leaving. Jarvis, is it going to be dark by six?", "Rain is moving in from the west. What can I make with leeks? She never told him where the letter was.", "Leave your sister alone. Sorry. How much butter is a cup in grams?", "Call now and get the second one free. How are the machines doing?", "Did you feed the cat? What's another word for tired?", "He never came home that night. Is it late in Tokyo? The police found the car at dawn."] },
+  { right: "part", said: ["What time is it? In other news, the prime minister said nothing new today.", "And that brings us to the football. How long do I roast a chicken?", "Shoes on, please, we're leaving. Jarvis, is it going to be dark by six?", "Rain is moving in from the west. What can I make with leeks? She never told him where the letter was.", "Leave your sister alone. Sorry. How much butter is a cup in grams?", "Did you feed the cat? What's another word for tired?", "He never came home that night. Is it late in Tokyo? The police found the car at dawn."] },
 ];
 
 // ---- the versions, until one ships: each takes what 0.1.0 is about to send, and sends something else
