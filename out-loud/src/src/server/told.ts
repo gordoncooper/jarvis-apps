@@ -52,7 +52,7 @@ export function wish(text: string, { meant = false, after = false, wrote = false
 }
 
 /** "What have I told you?" */
-export const recites = (text: string) => /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|noted)\b(?! (?:about|of|when|from)))/i.test(text.replace(/[’‘]/g, "'"));
+export const recites = (text: string) => /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b(?! (?:about|of|on|when|where|that))|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|noted)\b(?! (?:about|of|when|from)))/i.test(text.replace(/[’‘]/g, "'"));
 
 // ---- dates
 

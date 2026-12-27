@@ -135,6 +135,10 @@ describe("never by accident", () => {
     // And it doesn't say that it has.
     expect(it.answer(1)).toBe("Say my name with that, “Jarvis, remember”, and I’ll write it down.");
   });
+  test("nor does it say so of something it was only told", async () => {
+    for (const says of ["Okay, I'll remember: Wren doesn't like leeks.", "Got it, noted. Leeks are out.", "I've made a note of that."]) { const it = talk({ brain: () => says }); expect(await it.hear("Jarvis, Wren doesn't like leeks.")).toBe("Say my name with that, “Jarvis, remember”, and I’ll write it down."); }
+    const it = talk({ brain: () => "I have it in a note that she can't stand them, so I'd leave them out." }); expect(await it.hear("Jarvis, does Wren like leeks?")).toStartWith("I have it in a note");
+  });
   test("one that knows says nothing to it", async () => { const it = talk(); await it.hear("Remember that the money is mine."); expect([it.answer(), it.sent.at(-1).t]).toEqual(["", "pass"]); });
   test("a model that says it has, and hasn't, is asked once more, and then it's not what's said", async () => {
     const before = await at.lines(), it = talk({ brain: () => "Okay, I've made a note of that." }); expect(await it.hear("Jarvis, remember that the skylight leaks.")).toStartWith("Sorry, I couldn’t do that."); expect([it.asked.length, await at.lines()]).toEqual([2, before]);
@@ -172,7 +176,7 @@ test("what asks for something to be written down, and whom", () => {
   for (const text of ["Jarvis, do you remember where the drill is?", "Jarvis, can you remember when we bought the sofa?", "Do you remember that little place by the harbour?", "Don't forget your lunch.", "Jarvis, what time is it? Remember to call now!", "Can you remind me how many grams are in an ounce?", "No, on Thursday."]) expect([text, said(text)]).toEqual([text, null]);
   expect([said("Remember that the bins go out on Wednesday.", { after: true }), said("Remember that night, Daniel?", { after: true }), said("She lied. Remember that the money is mine.", { after: true }), said("Remember that the money is mine.")]).toEqual(["remember: the bins go out on wednesday", null, "remember, but not Jarvis: the money is mine", "remember, but not Jarvis: the money is mine"]);
   expect([said("Forget that.", { after: true, wrote: true }), said("No, forget it.", { after: true, wrote: true }), said("Actually, it's Friday.", { after: true, wrote: true }), said("What's the weather like?", { after: true, wrote: true }), said("Forget that.")]).toEqual(["undo: ", "undo: ", "right: actually, it's friday.", null, null]);
-  expect(["What have I told you?", "Jarvis, what did we tell you?", "What do you remember?", "What did she tell you?", "What have you been told about the boiler?"].map(recites)).toEqual([true, true, true, false, false]);
+  expect(["What have I told you?", "Jarvis, what did we tell you?", "What do you remember?", "What did she tell you?", "What have you been told about the boiler?", "What did I tell you about the drill?"].map(recites)).toEqual([true, true, true, false, false, false]);
 });
 test("days in words", () => {
   const now = Date.parse("2026-12-27T21:00:00Z"), zone = "Europe/London", days = (n: number) => when(now - n * 864e5, now, zone);

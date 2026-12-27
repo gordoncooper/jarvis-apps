@@ -3191,7 +3191,7 @@ function wish(text, { meant = false, after = false, wrote = false } = {}) {
     return { what: "right", may: called.includes(true) || after, about: sentences.map(bare2).join(" ") };
   return null;
 }
-var recites = (text) => /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|noted)\b(?! (?:about|of|when|from)))/i.test(text.replace(/[\u2019\u2018]/g, "'"));
+var recites = (text) => /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b(?! (?:about|of|on|when|where|that))|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|noted)\b(?! (?:about|of|when|from)))/i.test(text.replace(/[\u2019\u2018]/g, "'"));
 var VAGUE = /\b(?:(?:next|this|last|the coming|the following) (?:week|month|year|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (?:a|an|one|two|three|four|five|six|seven|ten|\d+) (?:day|week|month|year)s?(?: time)?|(?:the )?day (?:after tomorrow|before yesterday)|(?:a|one|two|three|\d+) (?:day|week|month)s? ago)\b/i;
 var NEAR2 = [[/\btomorrow (morning|afternoon|evening|night)\b/gi, 1, " in the $1"], [/\byesterday (morning|afternoon|evening|night)\b/gi, -1, " in the $1"], [/\bthis (morning|afternoon|evening)\b/gi, 0, " in the $1"], [/\btonight\b/gi, 0, " in the evening"], [/\btomorrow\b/gi, 1, ""], [/\byesterday\b/gi, -1, ""], [/\btoday\b/gi, 0, ""]];
 function lasting(line, now, zone) {
@@ -3274,7 +3274,8 @@ ${lines}
 If it's none of these, tell them so.)`;
 var NOT_YET = "(Nothing is written down yet: that takes a call of the tool. Call it, or ask them what you need to know first.)";
 var UNNAMED = "(Nobody said your name with this, so it can't be written down or forgotten. Most likely it's people talking to each other, or a television: then [pass]. If it's plainly meant for you, tell them to say your name with it.)";
-var CLAIMS = /\b(?:i['\u2019]ll|i will|i['\u2019]ve|i have|i['\u2019]m going to|let me)\b[^.?!]*\b(?:remember|noted?|written|write|saved?|keep|forgotten|forget|removed?|mind)\b|^\W*(?:noted|done|remembered|saved|forgotten)\b|\b(?:it['\u2019]s|that['\u2019]s|all) (?:been )?(?:noted|written|saved|remembered|forgotten)\b/i;
+var HOLLOW = /\bi(?:['\u2019]ll| will)\b[^.?!:]{0,30}\b(?:remember|make a note|note (?:that|it|this)|write (?:that|it|this)|keep (?:that|it|this) in mind)\b|\bi(?:['\u2019]ve| have) (?:made a note|noted|written (?:that|it|this) down|saved (?:that|it|this)|got (?:that|it|this) (?:noted|written))\b|^\W*(?:(?:okay|got it|sure|right),? )?noted\b/i;
+var DONE2 = /^\W*(?:done|remembered|saved|forgotten)\b|\bi(?:['\u2019]ve| have) (?:forgotten|removed|deleted|taken)\b|\b(?:it|that)(?:['\u2019]s| is) (?:written|saved|remembered|forgotten|gone)\b/i;
 var SORRY = "Sorry, I couldn\u2019t do that. Say it to me once more?";
 var NO_LIBRARY = "I can\u2019t get at my notes right now, so nothing has changed there. Tell me again in a bit.";
 var WHICH = "Nothing was written down just now. Tell me which one to forget: \u201CJarvis, forget the one about the bins.\u201D";
@@ -3591,9 +3592,15 @@ function createConversation({ voice, model, tools, house = null, way = "beside",
     const before = exchange.assistant;
     let count = 0, lead = "", copied = "", passed = before ? false : null, late = false, warned = false, looked = false, writing = true;
     const wants = house && !before ? wish(mine.said, { meant, after: mine.after, wrote: Boolean(lately(id)) }) : null, asked = wants && (wants.may || wants.what !== "right") ? wants : null, found = [];
-    let near = null, held = "", nudged = false;
+    let near = null, held = "", nudged = false, hollow = false;
     let still, giveUp;
     const pieces = createPieces((cut) => {
+      if (hollow)
+        return;
+      if (house && !asked && HOLLOW.test(`${exchange.assistant} ${cut}`)) {
+        hollow = true;
+        cut = BY_NAME;
+      }
       const text = plain2(cut).replace(/\[\s*(?:pass|part)\s*\]/gi, "").trim(), spoken = say(text);
       if (!spoken)
         return;
@@ -3715,7 +3722,7 @@ ${stands}`) }];
                 pieces.push(lead);
           }
           if (asked && !passed && !mine.judging) {
-            const text = held.trim(), claims = !text || CLAIMS.test(text);
+            const text = held.trim(), claims = !text || HOLLOW.test(text) || DONE2.test(text);
             held = "";
             if (asked.may && asked.what !== "right" && !nudged && !text.endsWith("?")) {
               nudged = true;

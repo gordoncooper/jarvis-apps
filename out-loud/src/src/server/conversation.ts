@@ -29,8 +29,9 @@ const WRITE = (now: number, zone: string, lines: string) => `(You're asked to wr
 const FORGETS = (lines: string) => `(You're asked to forget something that's written down. Call forget with the number of the line they mean:\n${lines}\nIf it's none of these, tell them so.)`;
 const NOT_YET = "(Nothing is written down yet: that takes a call of the tool. Call it, or ask them what you need to know first.)";
 const UNNAMED = "(Nobody said your name with this, so it can't be written down or forgotten. Most likely it's people talking to each other, or a television: then [pass]. If it's plainly meant for you, tell them to say your name with it.)";
-// It says that it's done, and it isn't.
-const CLAIMS = /\b(?:i['\u2019]ll|i will|i['\u2019]ve|i have|i['\u2019]m going to|let me)\b[^.?!]*\b(?:remember|noted?|written|write|saved?|keep|forgotten|forget|removed?|mind)\b|^\W*(?:noted|done|remembered|saved|forgotten)\b|\b(?:it['\u2019]s|that['\u2019]s|all) (?:been )?(?:noted|written|saved|remembered|forgotten)\b/i;
+// It says that it will remember, or has written it down, and nothing of the kind has happened. With DONE, where it was asked to.
+const HOLLOW = /\bi(?:['\u2019]ll| will)\b[^.?!:]{0,30}\b(?:remember|make a note|note (?:that|it|this)|write (?:that|it|this)|keep (?:that|it|this) in mind)\b|\bi(?:['\u2019]ve| have) (?:made a note|noted|written (?:that|it|this) down|saved (?:that|it|this)|got (?:that|it|this) (?:noted|written))\b|^\W*(?:(?:okay|got it|sure|right),? )?noted\b/i;
+const DONE = /^\W*(?:done|remembered|saved|forgotten)\b|\bi(?:['\u2019]ve| have) (?:forgotten|removed|deleted|taken)\b|\b(?:it|that)(?:['\u2019]s| is) (?:written|saved|remembered|forgotten|gone)\b/i;
 const SORRY = "Sorry, I couldn\u2019t do that. Say it to me once more?", NO_LIBRARY = "I can\u2019t get at my notes right now, so nothing has changed there. Tell me again in a bit.";
 const WHICH = "Nothing was written down just now. Tell me which one to forget: \u201cJarvis, forget the one about the bins.\u201d";
 const BY_NAME = "Say my name with that, \u201cJarvis, remember\u201d, and I\u2019ll write it down.";
@@ -306,11 +307,14 @@ export function createConversation({ voice, model, tools, house = null, way = "b
     let count = 0, lead = "", copied = "", passed: boolean | null = before ? false : null, late = false, warned = false, looked = false, writing = true;
     // Do they want something written down or forgotten? Then what it writes is read before it's said: it may claim what isn't so.
     const wants = house && !before ? wish(mine.said, { meant, after: mine.after, wrote: Boolean(lately(id)) }) : null, asked = wants && (wants.may || wants.what !== "right") ? wants : null, found: Passage[] = [];
-    let near: Near | null = null, held = "", nudged = false;
+    let near: Near | null = null, held = "", nudged = false, hollow = false;
 
     // Whatever it waits for, it doesn't wait in silence, or for ever.
     let still: Timer | undefined, giveUp: Timer | undefined;
     const pieces = createPieces((cut) => {
+      // What it was never asked to write down, it isn't to say that it will.
+      if (hollow) return;
+      if (house && !asked && HOLLOW.test(`${exchange.assistant} ${cut}`)) { hollow = true; cut = BY_NAME; }
       const text = plain(cut).replace(/\[\s*(?:pass|part)\s*\]/gi, "").trim(), spoken = say(text);
       if (!spoken) return;
       const n = count++, piece: Piece = { text, spoken, sent: false };
@@ -375,7 +379,7 @@ export function createConversation({ voice, model, tools, house = null, way = "b
           // A word or two, or nothing but the time.
           if (passed === null && (lead ||= copied.replace(/^\[|\]\s*$/g, ""))) { passed = /^[\W_]*pass[\W_]*$/i.test(lead); if (!passed) if (asked) held = lead; else pieces.push(lead); }
           if (asked && !passed && !mine.judging) {
-            const text = held.trim(), claims = !text || CLAIMS.test(text);
+            const text = held.trim(), claims = !text || HOLLOW.test(text) || DONE.test(text);
             held = "";
             // It has to do it, or ask them something. Once more, then.
             if (asked.may && asked.what !== "right" && !nudged && !text.endsWith("?")) { nudged = true; passed = false; messages.push({ role: "assistant", content: text || "\u2014" }, { role: "user", content: NOT_YET }); continue; }
