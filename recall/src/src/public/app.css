@@ -64,11 +64,33 @@ kbd { font: 400 13px/1 var(--mono); border: 1px solid currentColor; padding: 3px
 .nav a[aria-current] small { color: var(--s4); }
 .nav a:focus-visible { outline-offset: -3px; }
 .home { display: none; font-weight: 650; text-decoration: none; }
-.word { position: fixed; z-index: 30; inset: auto 0 var(--bar); padding: 12px var(--pad); background: var(--i2); color: var(--l3); }
-.drop { position: fixed; z-index: 40; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.word { position: fixed; z-index: 30; inset: auto 0 var(--bar); padding: 6px var(--pad); min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 18px; background: var(--i2); color: var(--l3); }
+.word .t { color: inherit; flex: none; }
+/* Something held over the page: it goes where it's let go. */
+.drop { position: fixed; z-index: 40; inset: 0; display: grid; grid-auto-rows: 1fr; pointer-events: none; }
+.drop > * { display: grid; align-content: center; justify-items: center; gap: 4px; text-align: center; padding: 0 var(--pad); }
+.drop .mark { width: 34px; height: 34px; vertical-align: -5px; }
 .frame { position: relative; }
 body[data-view=doc] .notice { display: none; }
 .notice { padding-block: 12px 4px; }
+
+/* --- Which shelf ---------------------------------------------------------------------------------------------------
+   Three lines and what stands on one of them: the top one is yours alone, and the bottom one everyone can reach. */
+.mark { width: 18px; height: 18px; flex: none; vertical-align: -3px; margin-right: 6px; overflow: visible; }
+.mark path { stroke: currentColor; stroke-width: 1.4; opacity: .4; } .mark .on { stroke-width: 2; opacity: 1; } .mark rect { fill: currentColor; }
+span.on { white-space: nowrap; }
+.shelver { display: grid; grid-template-columns: repeat(3, 1fr); border: 2px solid var(--ink); border-radius: 2px; max-width: 460px; }
+.shelver button { min-height: 44px; padding: 0 8px; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
+.shelver button + button { border-left: 1px solid color-mix(in srgb, var(--ink) 35%, transparent); }
+.shelver [aria-pressed=true] { background: var(--ink); color: var(--bg); font-weight: 600; }
+.shelver:focus-within { outline-offset: 4px; } .shelver button:focus-visible { outline-offset: -4px; outline-color: currentColor; }
+.shelver.small { display: inline-grid; grid-template-columns: repeat(3, 44px); border-width: 1px; flex: none; } .shelver.small .mark { margin: 0; }
+.stood { margin-top: 10px; display: grid; gap: 6px; } .stood p { color: var(--ink); } .stood .can { font-size: 14.5px; color: var(--sub); }
+.shelves { display: grid; gap: 8px; margin-top: 8px; }
+.shelf { display: flex; gap: 12px; align-items: flex-start; padding: 11px 14px 12px; border: 2px solid var(--ink); border-radius: 2px; width: 100%; line-height: 1.35; }
+.shelf .mark { width: 26px; height: 26px; margin: 1px 0 0; } .shelf b { display: block; font-size: 17px; font-weight: 600; } .shelf small { display: block; font-size: 14.5px; color: var(--sub); margin-top: 1px; }
+.shelf.first { background: var(--ink); color: var(--bg); } .shelf.first small { color: inherit; opacity: .82; }
+.shelf:hover { box-shadow: 0 0 0 2px var(--ink); }
 
 /* --- The question -------------------------------------------------------------------------------------------------- */
 .head { padding-top: calc(12px + env(safe-area-inset-top)); }
@@ -205,36 +227,36 @@ body[data-view=doc] :is(.nav, .home) { display: none; }
 /* --- Adding -------------------------------------------------------------------------------------------------------- */
 .what { padding-block: 16px 20px; }
 .what h2 { font-size: 20px; margin-bottom: 4px; }
-.what .row { margin-top: 12px; }
+.what .row { margin-top: 12px; } .what .ask { margin-top: 14px; font-weight: 600; }
 .just { padding-block: 14px; }
 .just h2 { color: var(--sub); font-weight: 500; padding-bottom: 6px; }
 .just li { padding: 10px 0; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 16%, transparent); }
 .just li > a { display: block; text-decoration: none; min-height: 44px; } .just li > a:hover b { text-decoration: underline; text-underline-offset: 3px; }
-.just b, .so h2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 600; }
+.just b, .so h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 600; }
 .eg button { display: block; padding: 10px 0; min-height: 44px; width: 100%; box-shadow: inset 0 1px 0 color-mix(in srgb, var(--ink) 16%, transparent); }
 .eg button:hover { text-decoration: underline 1px; text-underline-offset: 3px; }
 
-/* --- Sources: lit as far as they've been read ---------------------------------------------------------------------- */
+/* --- The shelves: what's on them is lit as far as it's been read ---------------------------------------------------------------------- */
 .shead { padding-block: calc(16px + env(safe-area-inset-top)) 14px; }
-.shead p { margin-top: 4px; max-width: 40em; }
+.shead p { margin-top: 4px; max-width: 40em; } .where .mark { width: 20px; height: 20px; vertical-align: -4px; }
+.shelf-of > header { padding-block: 20px 12px; } .shelf-of h2 { font-size: 22px; letter-spacing: -.01em; } .shelf-of h2 .mark { width: 24px; height: 24px; vertical-align: -4px; margin-right: 9px; } .shelf-of > header p { margin-top: 3px; font-size: 15px; } .shelf-of > header .t { margin-bottom: -8px; }
+.lock label { display: block; margin-top: 10px; font-weight: 600; } .lock input:not([hidden]) { display: block; border: 0; border-bottom: 2px solid var(--ink); background: none; border-radius: 0; min-height: 48px; width: 100%; max-width: 20em; font-size: 20px; outline: 0; } .lock input:focus-visible { box-shadow: 0 2px 0 var(--ink); } #lock .row { margin-top: 8px; }
 .so { padding: 12px var(--pad) 4px; background: linear-gradient(90deg, var(--bg) var(--read, 100%), var(--l0) var(--read, 100%)); box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ink) 14%, transparent); }
-.so h2 { font-size: 17px; }
-.so h2 a { display: inline-block; min-width: 44px; min-height: 44px; padding-top: 10px; margin-block: -6px -12px; text-decoration: none; } .so h2 a:hover { text-decoration: underline 1px; text-underline-offset: 3px; }
-.so .st a { padding-block: 12px; text-underline-offset: 3px; }
+.so h3 { font-size: 17px; }
+.so h3 a { display: inline-block; min-width: 44px; min-height: 44px; padding-top: 10px; margin-block: -6px -12px; text-decoration: none; } .so h3 a:hover { text-decoration: underline 1px; text-underline-offset: 3px; }
+.so .st { padding-bottom: 6px; } .so .st a { padding-block: 12px; text-underline-offset: 3px; }
 .so .ctl { display: flex; justify-content: space-between; align-items: center; gap: 4px 18px; flex-wrap: wrap; }
 .so .acts { display: flex; gap: 18px; } .so .acts :nth-child(2) { min-width: 84px; justify-content: flex-end; }
-.sw { min-height: 48px; display: inline-flex; align-items: center; gap: 12px; font-size: 15px; }
-.sw i { width: 46px; height: 26px; border: 2px solid var(--ink); border-radius: 3px; position: relative; flex: none; }
-.sw i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; background: var(--ink); border-radius: 1px; transition: left var(--fade); }
-.sw[aria-checked=true] i { background: var(--ink); } .sw[aria-checked=true] i::after { left: 22px; background: var(--bg); }
-#docs-row h2 { visibility: hidden; height: 0; }
+#docs-row h3 { visibility: hidden; height: 0; }
 .group { padding: 16px var(--pad) 10px; display: flex; flex-wrap: wrap; gap: 0 20px; align-items: baseline; justify-content: space-between; }
 .find { border: 0; border-bottom: 2px solid var(--sub); background: none; min-height: 44px; width: 100%; max-width: 20em; border-radius: 0; outline: 0; }
 .find:focus-visible { border-color: var(--ink); box-shadow: 0 2px 0 var(--ink); }
 .so.small { padding-block: 4px; } .so.small .top { display: flex; align-items: center; gap: 12px; }
-.so.small .names { flex: 1; min-width: 0; padding-block: 6px; } .so.small h2 { font-size: 16px; } .so.small h2 a { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .so.small .st { font-size: 14.5px; }
+.so.small .names { flex: 1; min-width: 0; padding-block: 6px; } .so.small h3 { font-size: 16px; } .so.small h3 a { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .so.small .st { font-size: 14.5px; }
 .d { display: block; padding: 11px var(--pad); min-height: 44px; text-decoration: none; box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ink) 12%, transparent); }
 .d:hover b { text-decoration: underline 1px; text-underline-offset: 3px; } .d b { font-weight: 600; } .d span { display: block; font-size: 14.5px; }
+.item { display: flex; align-items: center; flex-wrap: wrap; box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ink) 12%, transparent); } .item .d { flex: 1 1 200px; min-width: 0; box-shadow: none; } .item .shelver { margin-right: var(--pad); } .item .acts { display: flex; gap: 18px; padding: 0 var(--pad); } .item.gone .d { opacity: .55; }
+@media (max-width: 1079px) { .item:has(.acts) .d { flex-basis: 100%; padding-bottom: 0; } }
 .out li { padding: 8px 0; } .out .row { margin: 0; }
 
 /* --- A wide desk: where from | edge | words | why. Every view hangs on these four. ---------------------------------- */
@@ -300,13 +322,17 @@ body[data-view=doc] :is(.nav, .home) { display: none; }
   .isnt { padding: 26px var(--pad) 14px var(--x3); } .isnt h2 { font-size: 32px; }
   .shead { padding-block: 20px 24px; }
   .so { padding: 0 var(--pad); display: grid; grid-template-columns: calc(var(--c1) + var(--gap) + var(--edge)) minmax(0, 1fr) auto; column-gap: var(--gap); align-items: center; min-height: 72px; }
-  .so .st { padding-block: 12px; } .so .sw { min-width: 196px; } .so .acts { gap: 20px; min-width: 128px; } .so .ctl { flex-wrap: nowrap; }
+  .so .st { padding-block: 12px; } .so .acts { gap: 20px; min-width: 128px; } .so .ctl { flex-wrap: nowrap; }
   .so.small { min-height: 56px; padding-block: 0; } .so.small .top, .so.small .names { display: contents; } .so.small .fold { display: none; } .so.small .ctl[hidden] { display: flex !important; }
   .group { padding-inline: var(--x3) var(--pad); }
   .d { padding-left: var(--x3); }
+  .shelf-of > header { padding-block: 26px 14px; } .shelf-of h2 { font-size: 26px; } .shelf-of > header .mark { width: 28px; height: 28px; margin-left: calc(-1 * var(--gap) - 22px); margin-right: 20px; } .shelf-of > header > div { grid-column: 3 / 5; display: grid; grid-template-columns: minmax(0, 1fr) auto; } .shelf-of > header .t { grid-row: 1 / 3; grid-column: 2; align-self: center; margin: 0; }
+  .shelves { grid-template-columns: repeat(3, 1fr); } .shelves:has(:only-child) { grid-template-columns: 1fr; }
+  .places .shelver { grid-template-columns: 1fr; width: 200px; } .places .shelver button { justify-content: flex-start; padding: 0 12px; } .places .shelver button + button { border: 0; border-top: 1px solid color-mix(in srgb, var(--i0) 35%, transparent); }
+  .item { padding-right: var(--pad); } .item .shelver { margin: 0; } .item .acts { padding: 0; }
 }
 @media (min-width: 1080px) and (max-width: 1239px) { .kinds .lg { display: none; } .kinds .sm { display: inline; } }
 @media (hover: none) { .res .from h3 a { text-decoration: none; } }
 @media (hover: hover) { .res:hover .from h3 a { text-decoration: underline 1px; text-underline-offset: 3px; } }
-@media (forced-colors: active) { mark { background: Mark; color: MarkText; } .sw i, .sw i::after { forced-color-adjust: none; } }
+@media (forced-colors: active) { mark { background: Mark; color: MarkText; } .shelver [aria-pressed=true], .shelf.first { background: Highlight; color: HighlightText; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }

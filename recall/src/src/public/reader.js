@@ -1,7 +1,8 @@
 // A document, opened at the spot. It arrives lit where the words are and dim around them, and comes up as you read on.
 // Only the part around the reader is loaded; more joins at both ends, and what's far away goes again.
 
-import { $, api, away, chevron, count, draft, edge, form, go, h, here, host, marked, marker, onReturn, onState, put, resend, spot, state, stay, sure, tell, to, touch, past, uuid, when, wide, calm, wrong } from "./core.js";
+import { $, api, away, chevron, count, draft, edge, form, go, h, here, host, last, mark, marked, marker, onReturn, onState, put, resend, shelver, spot, stands, state, stay, sure, tell, to, touch, past, uuid, when, who, calm, wrong } from "./core.js";
+import { moveSource } from "./shelves.js";
 import { blocks } from "./text.js";
 import { excerpt } from "./rank.js";
 
@@ -31,24 +32,43 @@ export async function show(p, swap) {
     if (mine !== showing) return;
     d = null;
     if (!error.said) return wrong(error);
-    view.replaceChildren(h("div.none.band.l0.grid", h("div", h("h2", "It isn't in here"), h("p", error.message), h("div.row", h("a.t", { href: to({ q }) }, "Find something else")))));
+    gone(error.message);
   }
 }
+const gone = (words) => { d = null; view.replaceChildren(h("div.none.band.l0.grid", h("div", h("h2", "It isn't in here"), h("p", words), h("div.row", h("a.t", { href: to({ q }) }, "Find something else"))))); };
 // It reads on by itself when the server is back, and shows a document as soon as it has been read.
 onReturn(() => { if (document.body.dataset.view === "doc") { if (d) watch(); else show(here(), () => {}); } });
 onState(() => { if (d && document.body.dataset.view === "doc" && /waiting|reading/.test(d.state)) { const was = d; d = null; show({ doc: String(was.id), q }, () => {}).then(() => { d ??= was; }); } });
+/** Moved or removed by someone else, or this device signed out: whoever has it open sees that at once. */
+let known = "";
+onState(async (s) => {
+  const now = `${s.moves} ${s.all}`, was = d;
+  if (now === known || !(known = now) || !was || !$("doc") || document.body.dataset.view !== "doc") return;
+  try { const { shelf } = await api.doc(was.id, 0, 0); if (d === was) stood(shelf); } catch (error) { if (d === was && error.said) gone(error.message); }
+});
 
 // --- Around the text ---------------------------------------------------------------------------------------------------
 
 const facts = () => ({
-  notes: `Note, changed ${when(d.changed)}`, files: `${d.type === "pdf" ? "PDF" : "File"}, added ${when(d.added)}`,
+  notes: d.told ? `Told to Jarvis ${when(d.changed)}` : d.about ? (d.pieces ? `Changed ${when(d.changed)}` : "Nothing yet") : `Note, changed ${when(d.changed)}`, files: `${d.type === "pdf" ? "PDF" : "File"}, added ${when(d.added)}`,
   page: `Web page, ${host(d.url)}, read ${when(d.changed)}`, repo: `${d.key}, in ${d.from}`,
 })[d.kind];
 
 function back(name) {
-  const from = past.came, words = from && "ask" in from ? "Back to the answer" : from && "add" in from ? "Add something else" : from && ("docs" in from || "sources" in from) ? "Back to the list" : q ? `Back to “${q}”` : "Find something else";
+  const from = past.came, words = from && "ask" in from ? "Back to the answer" : from && "add" in from ? "Add something else" : from && ("docs" in from || "shelves" in from) ? "Back to the list" : q ? `Back to “${q}”` : "Find something else";
   return h(name, { href: to(from ?? { q }), onclick: (e) => { if (from) { e.preventDefault(); history.back(); } } }, h("span", words));
 }
+
+/** Which shelf it's on and who can read it, and the way to another one. A repository's files stand together, so that's done where they are. */
+const shelfs = [];
+function shelf() {
+  const free = state?.all && !d.told && !d.about && d.kind !== "repo", said = h("p.sub.can");
+  const control = free && shelver(d.title, d.shelf, async (next) => { await (d.kind === "page" ? moveSource(d.source)(next) : api.moveDoc(d.id, next)); stood(next); last.shelf = next; touch(); });
+  const line = !free && h("p"), el = h("div.stood", control?.el ?? line, said, state?.all && d.kind === "repo" && h("a.t", { href: to({ docs: d.source }) }, "Move the whole repository"));
+  shelfs.push((now) => { control?.set?.(now); if (line) put(line, stands(now)); said.textContent = `${who(now)}.`; });
+  return el;
+}
+function stood(now) { d.shelf = now; for (const set of shelfs) set(now); for (const el of view.querySelectorAll(".rtop .mark")) el.replaceWith(mark(now)); }
 
 /** The way to the original, at the passage that's lit. */
 function original() {
@@ -73,8 +93,8 @@ function actions(name) {
   if (out) { out.className = `${name} out`; out.append(outWords()); }
   return [
     out,
-    d.kind === "notes" && h(`a.${name}`, { href: to({ doc: d.id, q, edit: true }) }, "Edit it"),
-    /notes|files/.test(d.kind) && sure("button.t", "Remove it", "Yes, remove it", async () => {
+    d.kind === "notes" && h(`a.${name}`, { href: to({ doc: d.id, q, edit: true }) }, d.told ? "Correct it" : d.about && !d.pieces ? "Write it" : "Edit it"),
+    /notes|files/.test(d.kind) && !d.about && sure("button.t", "Remove it", "Yes, remove it", async () => {
       try { await api.removeDoc(d.id); d = null; touch(); tell("It's removed."); if (past.came) history.back(); else go({ q }); } catch (error) { wrong(error); }
     }),
   ];
@@ -83,15 +103,16 @@ function actions(name) {
 function draw() {
   const out = original(), name = form(d.type);
   if (out) { out.classList.add("out"); out.append("Original"); }
-  const about = [h("p.sub", facts()), d.note && h("p", d.note)];
+  const about = () => [h("p.sub", facts()), d.heard && h("p.sub", `Heard: “${d.heard}”`), d.note && h("p", d.note), shelf()];
+  shelfs.length = 0;
   const empty = d.state === "failed" ? d.problem : /waiting|reading/.test(d.state) && !d.pieces ? "It's being read now. What it says will show here by itself." : d.pieces ? "" : "There's no text in it.";
   view.replaceChildren(
-    h("header.rtop.band.l3", back("a.t"), h("button", { type: "button", onclick: start }, d.title)),
-    h("aside.places", { "aria-label": "This document" }, back("a.t"), h("h1", { title: d.title }, d.title), about.map((el) => el && el.cloneNode(true)), h("ol", { id: "plist" })),
+    h("header.rtop.band.l3", back("a.t"), h("button", { type: "button", onclick: start }, mark(d.shelf), d.title)),
+    h("aside.places.l0", { "aria-label": "This document" }, back("a.t"), h("h1", { title: d.title }, d.title), about(), h("ol", { id: "plist" })),
     h("div.rwrap",
       h("div.rail.l1", { id: "rail", "aria-hidden": "true", onclick: jump }, h("div.edge", h("div"), h("div.you", { id: "you", hidden: true }))),
       h(`article.doc.up.${name}`, { id: "doc" },
-        h("header.front.band.l4", h("h1", d.title), about, h("div.row", actions("t"))),
+        h("header.front.band.l4", h("h1", d.title), about(), h("div.row", actions("t"))),
         empty && h("div.blk", h("p", empty)),
         h("div", { id: "above" }), h("div", { id: "text" }), h("div", { id: "below" }))),
     h("aside.side.l0", actions("line"), h("button.t", { type: "button", id: "whole", onclick: () => $("doc").classList.add("up") }, "Light the whole page"),
@@ -102,6 +123,7 @@ function draw() {
       h("button", { type: "button", "aria-label": "Next place", onclick: () => step(1) }, chevron("next")),
       out ?? (d.kind === "notes" ? h("a", { href: to({ doc: d.id, q, edit: true }) }, "Edit") : null)),
   );
+  stood(d.shelf);
 }
 const start = () => { if (chunks[0]?.from) reopen(0); else scrollTo({ top: 0, behavior: calm.matches ? "instant" : "smooth" }); };
 
@@ -229,8 +251,9 @@ export function key(e) {
 
 // --- Changing a note -----------------------------------------------------------------------------------------------------
 
+const ABOUT = 1500, LINE = 300; // letters, as the server has them
 async function edit(swap) {
-  const note = d, name = `note ${note.id}`;
+  const note = d, name = `note ${note.id}`, most = note.about ? ABOUT : note.told ? LINE : 0;
   let had = null;
   try { had = JSON.parse(draft.get(name) || "null"); } catch { /* nothing that can be read */ }
   let { text = "", was = note.changed } = had ?? {};
@@ -246,13 +269,18 @@ async function edit(swap) {
       wrong(error);
     }
   };
-  const another = async () => { try { const { id } = await api.note(box.value, 0, { key: uuid() }); draft.set(name, ""); touch(); d = null; go({ doc: id }); } catch (error) { wrong(error); } };
+  const another = async () => { try { const { id } = await api.note(box.value, 0, { key: uuid(), shelf: note.shelf }); draft.set(name, ""); touch(); d = null; go({ doc: id }); } catch (error) { wrong(error); } };
   // Two people had it open, or this was written before it was changed: neither is lost without someone saying so.
-  const clash = (words) => { put(other, h("p", { role: "alert" }, h("b", words)), h("div.row", h("button.t", { type: "button", onclick: another }, "Keep mine as a new note"), h("button.t", { type: "button", onclick: () => save(true) }, "Replace it with mine"), h("button.t", { type: "button", onclick: leave }, "See how it is now"))); rest.hidden = true; other.scrollIntoView({ block: "nearest" }); };
-  const box = h("textarea", { id: "note", oninput: () => draft.set(name, JSON.stringify({ text: box.value, was })), onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save(); if (e.key === "Escape") { e.stopPropagation(); leave(); } } }), other = h("div"), rest = h("div.row", h("button.solid", { type: "button", onclick: save }, "Save"), h("button.t", { type: "button", onclick: done }, "Leave it as it was"));
+  const clash = (words) => { put(other, h("p", { role: "alert" }, h("b", words)), h("div.row", !most && h("button.t", { type: "button", onclick: another }, "Keep mine as a new note"), h("button.t", { type: "button", onclick: () => save(true) }, "Replace it with mine"), h("button.t", { type: "button", onclick: leave }, "See how it is now"))); rest.hidden = true; other.scrollIntoView({ block: "nearest" }); };
+  const box = h("textarea", { id: "note", placeholder: note.about ? "Ada and Joe live here with Pip, who is six. Joe likes to be called Captain." : "", oninput: () => { draft.set(name, JSON.stringify({ text: box.value, was })); left(); }, onkeydown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey || note.told)) { e.preventDefault(); if (!keep.disabled) save(); } if (e.key === "Escape") { e.stopPropagation(); leave(); } } }), other = h("div");
+  const keep = h("button.solid", { type: "button", onclick: save }, "Save"), room = h("span.sub", { role: "status" }), rest = h("div.row", keep, h("button.t", { type: "button", onclick: done }, "Leave it as it was"), room);
+  const left = () => { const n = most - box.value.trimEnd().length; keep.disabled = Boolean(most) && n < 0; room.textContent = !most ? "" : n < 0 ? `${count(-n, "letter")} too many` : `Room for ${count(n, "letter")}`; };
   box.value = text;
-  view.replaceChildren(h("div.head.band.l4.grid.sheet", h("label.big", { for: "note" }, "Change this note"), had && h("p", "This is what you wrote and didn't save."), box, other, rest));
+  view.replaceChildren(h("div.head.band.l4.grid.sheet", h("label.big", { for: "note" }, note.about ? note.title : note.told ? "Correct this line" : "Change this note"),
+    h("div.sub", note.about ? h("p", "Who lives here, and what they like to be called. The pets. What matters to you all, and what a guest should know. Jarvis has it in mind in every conversation, so keep it short.") : note.heard && h("p", `Heard: “${note.heard}”`), h("p", stands(note.shelf), `. ${who(note.shelf)}.`)),
+    had && h("p", "This is what you wrote and didn't save."), box, other, rest));
   if (had && was !== note.changed) clash("This note was changed somewhere else since you wrote this.");
+  left();
   swap();
   box.focus();
 }

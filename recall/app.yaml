@@ -8,12 +8,18 @@ spec:
     web:
       - service: recall
         port: 80
-    # What other apps reach through a need of theirs (provide knowledge recall:mcp): three tools that only read, over
-    # the Model Context Protocol, and only the sources someone shares on the page.
+    # Two doors for other apps, over the Model Context Protocol. The env picks an app's door by the one it provides, so no
+    # app says who it is: provide knowledge recall:apps reads the shelves My apps and The house, for an app that works for
+    # its owner alone; provide knowledge recall:house reads The house, for one that speaks to everyone at home, and writes
+    # down what it's told to remember.
     ports:
-      - name: mcp
+      - name: apps
         service: recall
         port: 8081
+        protocol: TCP
+      - name: house
+        service: recall
+        port: 8082
         protocol: TCP
     # Both are extras. Without embeddings it finds by words alone; without model there is no Ask.
     needs: [embeddings, model]

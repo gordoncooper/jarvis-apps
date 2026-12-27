@@ -37,17 +37,17 @@ export function web(at: { pages?: string; repo?: string } = {}) {
 const free = () => { const s = Bun.serve({ port: 0, fetch: () => new Response() }); const { port } = s; s.stop(true); return port!; };
 
 export type Recall = Awaited<ReturnType<typeof start>>;
-/** The server, answering. `env` is added to what it's told. */
-export async function start(env: Record<string, string> = {}, data = mkdtempSync(join(tmpdir(), "recall-data-"))) {
+/** The server, answering. `env` is added to what it's told, and `code` is where it is: another version's, to go there and back. */
+export async function start(env: Record<string, string> = {}, data = mkdtempSync(join(tmpdir(), "recall-data-")), code = join(import.meta.dir, "../src")) {
   // A port that was free a moment ago may have been taken since, and then it ends at once.
-  return (await tried(env, data)) ?? (await tried(env, data)) ?? Promise.reject(new Error("Recall didn't start"));
+  return (await tried(env, data, code)) ?? (await tried(env, data, code)) ?? Promise.reject(new Error("Recall didn't start"));
 }
-async function tried(env: Record<string, string>, data: string) {
+async function tried(env: Record<string, string>, data: string, code: string) {
   const port = free(), appsPort = free(), housePort = free();
   mkdirSync(data, { recursive: true });
-  const child = Bun.spawn([process.execPath, "--no-install", join(import.meta.dir, "../src/server.ts")], {
+  const child = Bun.spawn([process.execPath, "--no-install", join(code, "server.ts")], {
     // RECALL_PORT and the like are what a cluster puts in a pod beside a Service called recall.
-    env: { PATH: process.env.PATH, HOME: "/tmp", RECALL_SERVICE_HOST: "10.0.0.1", RECALL_SERVICE_PORT: "80", RECALL_PORT: "tcp://10.0.0.1:80", RECALL_DATA: data, RECALL_LISTEN: String(port), RECALL_LISTEN_APPS: String(appsPort), RECALL_LISTEN_HOUSE: String(housePort), ...env }, stdout: "ignore", stderr: process.env.QUIET ? "ignore" : "inherit",
+    env: { PATH: process.env.PATH, HOME: "/tmp", RECALL_SERVICE_HOST: "10.0.0.1", RECALL_SERVICE_PORT: "80", RECALL_PORT: "tcp://10.0.0.1:80", RECALL_DATA: data, RECALL_LISTEN: String(port), RECALL_LISTEN_APPS: String(appsPort), RECALL_LISTEN_HOUSE: String(housePort), RECALL_LISTEN_MCP: String(appsPort), ...env }, stdout: "ignore", stderr: process.env.QUIET ? "ignore" : "inherit",
   });
   const url = `http://127.0.0.1:${port}`;
   /** A device on the network, with the cookie it was given, if any. */
@@ -82,7 +82,7 @@ async function tried(env: Record<string, string>, data: string) {
     },
     async stop(signal: NodeJS.Signals = "SIGKILL") { child.kill(signal); await child.exited; },
   };
-  const up = async () => { try { const said = await (await fetch(`${url}/healthz`)).text(); await fetch(recall.apps.at); await fetch(recall.house.at); return said === "ok\n" && child.exitCode === null; } catch { return false; } };
+  const up = async () => { try { const said = await (await fetch(`${url}/healthz`)).text(); await fetch(recall.apps.at); if (!code.includes("0.1.0")) await fetch(recall.house.at); return said === "ok\n" && child.exitCode === null; } catch { return false; } };
   for (let i = 0; i < 400 && child.exitCode === null; i++) { if (await up()) return recall; await Bun.sleep(50); }
   await recall.stop();
   return null;

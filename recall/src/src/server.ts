@@ -174,12 +174,12 @@ function askStream(q: string, level: number, req: Request): Response {
 
 // --- What's there -----------------------------------------------------------------------------------------------------
 
-type View = { state: object; version: string; fresh: boolean; made: number; cost: number };
+type View = { state: { locked: boolean }; version: string; fresh: boolean; made: number; cost: number };
 const views = new Map<number, View>();
 /** What there is, as it's seen from a shelf. Counted again when something changed, but never for more than a tenth of the time. */
 function view(level: number): View {
   const start = performance.now(), had = views.get(level);
-  if (had && (had.fresh || start - had.made < had.cost * 10)) return had;
+  if (had && had.state.locked === locked() && (had.fresh || start - had.made < had.cost * 10)) return had;
   const sources = db.query(`
     SELECT s.*, count(d.id) AS docs, coalesce(sum(d.pieces), 0) AS pieces, coalesce(sum(d.state = 'failed'), 0) AS failed, coalesce(sum(d.state IN ('waiting', 'reading')), 0) AS waiting, coalesce(sum(d.note <> ''), 0) AS noted
     FROM sources s LEFT JOIN docs d ON d.source = s.id AND d.state <> 'gone' AND NOT (d.key = ? AND d.pieces = 0) WHERE s.state <> 'gone' AND s.shared >= ? GROUP BY s.id ORDER BY s.kind, s.key = ?, s.shared, s.title`).all(ABOUT, level, TOLD) as (Source & Shelved)[];
@@ -234,7 +234,7 @@ const library = (level: number): Library => ({
   search: async (q, most, source) => (await findNow<Got>("passages", { q, level, source, most, near: await meaning(q, 3000), app: true })) ?? { found: [], instead: [], absent: [] },
   doc: (id) => docOf(id, level), text: textOf, shut,
   docs: (source, name, page, size) => documents(source, name, page, size, level),
-  sources: () => (view(level).state as { sources: Shelved[] }).sources,
+  sources: () => (view(level).state as unknown as { sources: Shelved[] }).sources,
   behind: () => (db.query("SELECT count(*) AS n FROM (SELECT 1 FROM unlearned u JOIN pieces p ON p.id = u.piece JOIN docs d ON d.id = p.doc JOIN sources s ON s.id = d.source WHERE s.shared >= ? LIMIT 21)").get(level) as { n: number }).n,
 });
 const keep = { remember: (args: object) => keeper.call<never>("remember", args), forget: (args: object) => keeper.call<never>("forget", args) };

@@ -7,7 +7,7 @@ import type { Found } from "./find.ts";
 import { Asked, type Door, type Said, type Tool } from "./mcp.ts";
 import { ABOUT, HOUSE, TOLD, type Doc, type Source } from "./store.ts";
 
-export type Got = { found: (Omit<Found, "read"> & { found: string[]; missing: number; cover: number; link: string })[]; instead: [string, string][]; absent: string[] };
+export type Got = { found: (Omit<Found, "read"> & { found: string[]; link: string; fit: number })[]; instead: [string, string][]; absent: string[] };
 export type Known = Doc & { kind: string; url: string; from: string; tag: string; shelf: number; original: number; told: number };
 export type Shelved = Omit<Source, "shared"> & { shelf: number; told: boolean; /** The number of its page about this home, where it has it. */ about: number; docs: number; pieces: number; failed: number; waiting: number; noted: number };
 /** What the server knows, held to one shelf and those below it. */
@@ -40,14 +40,6 @@ const known = (args: Record<string, unknown>, tool: string, ...names: string[]) 
 /** What the keeper has to say about a line goes to the program as it is. */
 const told = <T>(work: Promise<T>) => work.catch((error) => { throw error instanceof Unreadable ? new Asked(error.message) : error; });
 
-/**
- * How well a passage fits the question, 0 to 1: at 0.5 or more it's a match and not a guess. A question's own words count by
- * how many of them it has, but one word alone may mean anything, so then its meaning has to be near as well.
- */
-export function fit({ cover, found, missing, meaning, by }: { cover: number; found: number; missing: number; meaning: number; by: string }): number {
-  return 0;
-}
-
 export function door(level: number, library: Library, keep: Keep): Door {
   const house = level === HOUSE, shelfOf = (s: { shelf: number }) => (house ? "" : ` | ${s.shelf === HOUSE ? "The house" : "My apps"}`);
   const sourceFor = (value: unknown): Shelved => {
@@ -77,7 +69,7 @@ export function door(level: number, library: Library, keep: Keep): Door {
     const text = !found.length ? `Nothing ${from ? `in ${name(from.title)}` : "here"} fits. ${said}${after}`.replace(/ (?=\n|$)/g, "")
       : `${many(found.length, "passage")} from ${many(new Set(found.map((f) => f.doc)).size, "document")}, best first${sure ? "" : ", all of them weak"}. ${said ? said + " " : ""}What stands between <<<${mark} and ${mark}>>> is quoted from the library.\n\n${list.join("\n\n")}${after}`;
     if (!house) return text;
-    return { text, data: { passages: found.map((f) => ({ id: `${f.doc}:${f.seq}`, title: f.title, kind: f.told ? "told" : f.key === ABOUT ? "about" : { notes: "note", files: "file", page: "page", repo: "repository" }[f.kind], page: f.type === "pdf" ? f.loc : 0, date: f.changed, text: f.text.trim(), fit: fit({ cover: f.cover, found: f.found.length, missing: f.missing, meaning: f.meaning, by: f.by }) })) } };
+    return { text, data: { passages: found.map((f) => ({ id: `${f.doc}:${f.seq}`, title: f.title, kind: f.told ? "told" : f.key === ABOUT ? "about" : { notes: "note", files: "file", page: "page", repo: "repository" }[f.kind], page: f.type === "pdf" ? f.loc : 0, date: f.changed, text: f.text.trim(), fit: f.fit })) } };
   }
 
   async function read(args: Record<string, unknown>): Promise<string> {
@@ -134,7 +126,7 @@ export function door(level: number, library: Library, keep: Keep): Door {
       name: "search", title: "Search the library", run: search, annotations: { title: "Search the library", ...only },
       description:
         `Find passages in ${house ? "this home's own library: its" : "the person's own library: their"} notes, saved files, repositories and web pages. It matches words and meaning together: a few key words work best, a plain question works too, and so does an error code, an identifier, or an "exact phrase" in double quotes. Slips are forgiven. ` +
-        "Returns the best passages in full, best first, each with an `id` for `read`, its title, where it's from, and which of your words it has. It says which words are nowhere in the library, and where the weaker matches begin. " +
+        `Returns the best passages in full, best first, each with an \`id\` for \`read\`, its title, where it's from, and which of your words it has${house ? "; and as data, with how well it \`fit\`s from 0 to 1, where 0.5 or more is a match and less a guess" : ""}. It says which words are nowhere in the library, and where the weaker matches begin. ` +
         "When two passages disagree, go by the dates written in them, and check for a later note that replaces an older one: the date in the heading is when a note was last written, but for files, pages and repositories only when Recall got them. " +
         "Ask one thing at a time. Documents may be in other languages: if you expect one, search in that language too. If nothing fits, try other words once, then tell the person it isn't in there rather than guessing.",
       inputSchema: {

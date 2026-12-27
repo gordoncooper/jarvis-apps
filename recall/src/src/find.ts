@@ -33,6 +33,13 @@ const NEAR = 80;
  */
 export const WEIGHTS = { power: 1.7, meaning: 0.32, alone: 0.9, code: 0.9 };
 
+/**
+ * How well a passage fits a question, 0 to 1, for a program that has to tell a match from a guess: 0.5 or more is one.
+ * Chosen on forty questions to a made-up home, where it keeps every right passage and lets one in eight remarks about
+ * something else through; on the questions of test/ it keeps 19 in 20 of those that are found by any of their words.
+ */
+export const fit = ({ read: { cover }, meaning }: Pick<Found, "read" | "meaning">, learned: boolean): number => Math.round(100 * Math.min(1, learned ? Math.max((cover + meaning / 2) / 1.9, meaning / 3) : cover / 1.25)) / 100;
+
 export class Finder {
   meanings = new Meanings();
   private count = 0;
@@ -226,9 +233,9 @@ export class Finder {
   }
 
   /** Full passages, at most `most`, and at most three of one document. */
-  passages(ask: Ask): { found: Found[]; instead: [string, string][]; absent: string[] } {
-    const per = new Map<number, number>(), { found, instead, absent } = this.find(ask);
-    return { found: found.filter((f) => { const n = (per.get(f.doc) ?? 0) + 1; per.set(f.doc, n); return n <= 3; }).slice(0, ask.most ?? 8), instead, absent };
+  passages(ask: Ask): { found: (Found & { fit: number })[]; instead: [string, string][]; absent: string[] } {
+    const per = new Map<number, number>(), { found, instead, absent, meaning } = this.find(ask);
+    return { found: found.map((f) => ({ ...f, fit: fit(f, meaning) })).filter((f) => { const n = (per.get(f.doc) ?? 0) + 1; per.set(f.doc, n); return n <= 3; }).slice(0, ask.most ?? 8), instead, absent };
   }
 }
 
@@ -277,7 +284,7 @@ if (!Bun.isMainThread) {
     try {
       let answer: unknown = null;
       if (op === "shown") answer = finder.shown(args);
-      else if (op === "passages") { const { found, ...rest } = finder.passages(args); answer = { ...rest, found: found.map(({ read: r, ...f }) => ({ ...f, found: r.found, missing: r.missing.length, cover: r.cover, link: link(f) })) }; }
+      else if (op === "passages") { const { found, ...rest } = finder.passages(args); answer = { ...rest, found: found.map(({ read: r, ...f }) => ({ ...f, found: r.found, link: link(f) })) }; }
       else if (op === "places") answer = finder.places(args);
       else if (op === "learned") for (const [piece, source, v] of args as [number, number, Float16Array][]) finder.meanings.add(piece, source, v);
       else if (op === "moved") { const { pieces, source } = args as { pieces: number[]; source: number }; for (const piece of pieces) finder.meanings.move(piece, source); }
