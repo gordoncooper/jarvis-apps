@@ -296,6 +296,7 @@ test("an hour of anything leaves nothing hanging", () => {
   const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
   for (let round = 0; round < 40; round++) {
     const turns = createTurns(), it = play(turns, Array.from({ length: 400 }, () => pick([null, {}, { wait: 1500 }, { kind: "nod" }, { kind: "hush" }, { kind: "nothing" }, { after: 1200 }, { after: 3000, kind: "nothing" }])));
+    if (round % 3 === 0) it.take(turns.listen("name"));
     for (let i = 0; i < 300; i++) {
       it.run(pick([96, 160, 300, 700, 2000]), random() < 0.05 ? { echo: true } : {});
       const event = random();

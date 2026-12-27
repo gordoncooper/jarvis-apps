@@ -131,13 +131,13 @@ describe("asleep", () => {
 test("no conversation hangs, wastes the model or leaves a question hanging", async () => {
   let seed = 11; const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
   for (let round = 0; round < Number(process.env.ROUNDS ?? 150); round++) {
-    const passes = random() < 0.4, telly = random() < 0.3, trail: string[] = [];
+    const passes = random() < 0.4, telly = random() < 0.3, trail: string[] = [], how = round % 3 ? "open" : "name";
     const it = await room({ doze: pick([3000, 60_000]), reply: () => pick([LONG, "Yes.", "It's ten past nine, and it looks like rain. Shall I go on?", "  ", ...(passes ? ["[pass]"] : [])]), pace: { hear: pick([80, 300, 1400, 4000, 8000]), first: pick([150, 900, 4000, 9000]), words: pick([10, 45]), speak: pick([0.15, 0.5, 1.2]), delay: pick([3, 60, 200]) } });
-    let wasted = 0, longest = 0; setInterval(() => { const { floor, state } = it.talk.now; wasted = floor === "free" && state !== "hearing" && (it.busy.model || it.busy.voice) ? wasted + 50 : 0; longest = Math.max(longest, wasted); }, 50);
+    it.talk.mode(how); let wasted = 0, longest = 0; setInterval(() => { const { floor, state } = it.talk.now; wasted = floor === "free" && state !== "hearing" && (it.busy.model || it.busy.voice) ? wasted + 50 : 0; longest = Math.max(longest, wasted); }, 50);
     const events: Record<string, () => unknown> = {
       hold: async () => { it.talk.press(); await it.say(pick([0, 300]), pick(["Yeah.", "What time is it?"])); it.talk.release(); }, touch: async () => { it.talk.press(); await pass(80); it.talk.release(); },
       type: () => it.talk.type("What's for dinner?"), hush: () => it.talk.hush(), sleep: () => it.talk.sleep(), wake: () => it.talk.wake(),
-      drop: async () => { it.line.drop(); await pass(pick([100, 3000])); it.line.back(); }, mode: async () => { it.talk.mode("hold"); await pass(500); it.talk.mode("open"); }, deaf: async () => { it.talk.deafen(true); await pass(700); it.talk.deafen(false); },
+      drop: async () => { it.line.drop(); await pass(pick([100, 3000])); it.line.back(); }, mode: async () => { it.talk.mode("hold"); await pass(500); it.talk.mode(how); }, deaf: async () => { it.talk.deafen(true); await pass(700); it.talk.deafen(false); },
       ...(telly ? { tv: async () => { it.tv(pick([150, 300, 600, 1500])); await pass(pick([2000, 12_000])); if (random() < 0.5) it.tv(null); } } : {}),
     };
     for (let i = 0; i < 16; i++) {
@@ -147,7 +147,7 @@ test("no conversation hangs, wastes the model or leaves a question hanging", asy
     it.tv(null);
     const rested = (await it.until(() => it.talk.now.online)) && (await it.quiet(180_000)) && (await pass(9000), await it.quiet(180_000));
     const sounds = it.audio.sounds.filter(({ at, until }) => until > at + 0.001).sort((a, b) => a.at - b.at), both = sounds.some(({ at }, n) => n > 0 && at < sounds[n - 1].until - 0.016), hanging = it.log.filter(([, answer]) => !answer);
-    expect({ round, trail, rested, both, hanging, wasted: longest > 2 * it.pace.delay + 150 }).toEqual({ round, trail, rested: true, both: false, hanging: [], wasted: false });
+    expect({ round, how, trail, rested, both, hanging, wasted: longest > 2 * it.pace.delay + 150 }).toEqual({ round, how, trail, rested: true, both: false, hanging: [], wasted: false });
     it.pace.hear = 120; await it.say(400, "Jarvis, what time is it?"); expect([round, trail, passes || (await it.until(() => it.talk.now.floor !== "free"))]).toEqual([round, trail, true]);
   }
 }, 60_000);

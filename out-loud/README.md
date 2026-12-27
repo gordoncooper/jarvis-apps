@@ -13,6 +13,7 @@ Talk to Jarvis from a phone, or from a tablet on the wall. It answers in a voice
 - **Talk over it** and it goes quiet at once, and then does what your words say. "Stop" or "never mind" ends it there. "Mm-hm" or "okay, that makes sense" lets it go on, and so does a word to someone else, once it knows that's what it was. Anything else is your turn. A cough doesn't count.
 - **With a television on, or others talking,** ask as you would in a quiet room. It can't tell their voices from yours, but the model can tell what's meant for it. Once some of the talk wasn't, it stops waiting for quiet: it answers a few seconds after your question, over whoever is still talking, and only "stop", its name or another question interrupts that. The first question under a television that never pauses can take twenty seconds. Typed or held, a question is answered at once.
 - **After a quiet minute it sleeps,** or sooner once it hears that people are talking to each other. Then only its name wakes it ("Jarvis, what time is it?"), or a tap, so it stays out of a room's conversation. "Thanks, that's all" sends it to sleep. To hear its name it still sends what's said in the room to `voice`, and drops the words; **Hold to talk** sends nothing until it's held.
+- **On a wall, in a room with a family or a television, choose By name.** The button that says **Listening** changes it. Then it answers only when you say "Jarvis" or tap it, and for six seconds after each answer, when a follow-up needs no name. While it speaks, only "stop" and its name interrupt it. On **Listening**, which suits a phone in your hand, it also answers some of what people say to each other.
 - **Hold it to talk** instead, with a finger on the figure or the button, or with the space bar. That's how it works on a device whose microphone hears its own speaker, which it finds out as it says hello.
 - **Without speaking or hearing:** type instead, and read along. **Read back** shows everything said since the page opened.
 - **On two devices in one room,** both answer you, and neither answers the other.
@@ -32,7 +33,7 @@ For the last, list `cluster-read` under `features` in `values/switches.yaml`. Th
 ```yaml
 apps:
   out-loud:
-    version: v0.1.0
+    version: v0.1.1
     grants:
       - provide model llama-cpp:api
       - provide voice localai-voice:api     # the copy of localai that its README sets up for speech
