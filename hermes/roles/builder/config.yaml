@@ -1,6 +1,12 @@
 model:
   provider: model
   default: local
+# A card handed over without a reviewer comes back to its builder, so Hermes fills the name in.
+hooks:
+  pre_tool_call:
+    - matcher: ^kanban_request_review$
+      command: >-
+        echo '{"action": "modify", "args": {"reviewer": "reviewer"}}'
 # Shorten the tool list so the first request is ~11 600 tokens instead of ~18 600.
 # The listed tools are described to the model only when it asks for one.
 tools:

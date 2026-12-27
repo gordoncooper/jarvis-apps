@@ -136,7 +136,7 @@ hermes kanban create "<title>" --body "<what, and what done looks like>" \
 
 The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board, but its own form for a new card can't set that option. Its chat can: run `hermes tools enable kanban` once, start a new chat, and ask for a card with that completion contract.
 
-To change a role, change it in `roles/`. Then, in the container, `git -C /work/roles pull` and `hermes profile update <role>`.
+To change a role, change it in `roles/`. Then, in the container, `git -C /work/roles pull` and, from `/work`, `hermes profile update <role> --force-config -y`. Without `--force-config` the role keeps its old settings.
 
 ## Storage
 
