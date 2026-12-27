@@ -129,7 +129,7 @@ def test_unchanged_app_no_problems(repo):
     assert problems == []
 
 
-def test_changed_app_version_at_newest_tag_no_problems(repo):
+def test_changed_app_version_already_tagged_fails(repo):
     """An app that changed but whose VERSION matches its newest tag must fail — forgot to bump."""
     _make_app(repo, "svc", "0.1.0")
     _tag(repo, "svc", "0.1.0")
