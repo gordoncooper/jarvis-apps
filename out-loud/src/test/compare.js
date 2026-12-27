@@ -2888,14 +2888,15 @@ function inOrder(a, b) {
 // out-loud/src/src/server/house.ts
 class Refused extends Error {
 }
+var DAY = 86400000;
 var parts = (date, zone) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).formatToParts(date).map(({ type, value }) => [type, value]));
-var dayOf = (date, zone) => Math.floor(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date)}T00:00:00Z`) / 86400000);
+var dayOf = (date, zone) => Math.floor(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date)}T00:00:00Z`) / DAY);
 function when(date, now, zone) {
   const days = dayOf(now, zone) - dayOf(date, zone), { weekday, day, month, year } = parts(date, zone);
   return days < 1 ? "today" : days === 1 ? "yesterday" : days < 7 ? `on ${weekday}` : `on ${day} ${month}${year === parts(now, zone).year ? "" : ` ${year}`}`;
 }
 var dated = (now, zone, days = 0) => {
-  const { weekday, day, month, year } = parts(now + days * 86400000, zone);
+  const { weekday, day, month, year } = parts((dayOf(now, zone) + days) * DAY, "UTC");
   return `${weekday} ${day} ${month} ${year}`;
 };
 var flat = (text) => text.replace(/\s+/g, " ").replace(/\[/g, "(").replace(/\]/g, ")").trim();
@@ -2926,6 +2927,209 @@ function drawn(answer, question, passages) {
     }
   }
   return best;
+}
+
+// out-loud/src/src/server/told.ts
+var CIVIL = "(?:(?:can|could|would|will) you |please |kindly |just |also |always |i(?:'d| would) like you to |i (?:want|need) you to |you (?:should|have to|need to|must) |let's )*";
+var REMEMBER = new RegExp(`^${CIVIL}(?:remember|memori[sz]e|write (?:it |this |that )?down|make (?:yourself )?a note|take (?:a )?note|note (?:it |this |that )?down|note that|add (?:it |this |that )?to (?:your|the|my) (?:notes?|library)|bear in mind|keep in mind|don't (?:you )?forget)\\b[,:]?(?: (?:of|that|this|it|down)\\b(?=[,:. ]|$))*[,:]? ?`);
+var MEMORY = new RegExp(`^${CIVIL}(?:remember|memori[sz]e) (?:when|how|what|where|who|why|if|whether|me|us|him|her|them|things|stuff|anything|everything)\\b|^(?:can|could|would|will) you (?:still )?remember (?!that\\b|this\\b|to\\b)[^?]*\\?$`);
+var BEHIND = /^(.+?)[,;] ?(?:(?:so|and|please|can you|could you|will you) )*(?:remember|note|write) (?:that|this|it)(?: down)?(?:,? please)?$/;
+var FORGET = new RegExp(`^${CIVIL}(?:forget|delete|erase|scratch|strike|cross out|cross off|take back|(?:remove|clear|drop)(?= (?:the (?:one|line|note|bit|thing)|what i)\\b))\\b(?: (?:that|about|what i (?:said|told you) about|the (?:one|line|note|thing|bit) (?:about|with))\\b)* ?`);
+var UNDO = /^(?:please )?(?:(?:forget|delete|erase|scratch|strike|cancel|undo|remove) (?:that|it|this|about (?:that|it)|what i (?:just )?(?:said|told you))(?: one| line)?|take (?:that|it) back|undo)(?: again| please| then| now)*$/;
+var RIGHT = /^(?:(?:oh|sorry|wait|hang on|hold on),? )*(?:no|nope|not|wait|sorry|actually|i mean|i meant|it's|it is|that's (?:wrong|not)|that isn't|that should|make (?:it|that)|rather)\b/;
+var TURNS = /^(?:(?:actually|wait|sorry|no|nope|oh|ah|hm+|hang on|hold on|never mind|nevermind|rather)\b[\s,.!]*)+/;
+var WITHIN = new RegExp(`, ${NAME}, `, "i");
+var NAMES = new RegExp(`\\b${NAME}\\b`, "gi");
+var SENTENCES = /(?<=[.!?\u2026])\s+/;
+var nameless = (text) => text.replace(NAMES, " ").replace(/^[\s,.!?]*(?:(?:hey|hi|hello|okay|ok|oh|um|uh|so|good|please|right|alright|now|well|and|but|yes|yeah|thanks|thank you|also|then)[\s,.!]+)*/i, "").replace(/\s+/g, " ").replace(/\s+([,.!?])/g, "$1").replace(/,(?=[,.!?])/g, "").trim();
+var bare2 = (sentence) => nameless(sentence).toLowerCase().replace(/[\u2019\u2018]/g, "'");
+function wish(text, { meant = false, after = false, wrote = false } = {}) {
+  const sentences = text.trim().split(SENTENCES), called = sentences.map((each) => meant || named(each) || WITHIN.test(each));
+  for (let n = 1;n < sentences.length; n++)
+    called[n] ||= called[n - 1] && !/\w/.test(bare2(sentences[n - 1]));
+  let found = null, undo = null, never = false;
+  for (const [n, sentence] of sentences.entries()) {
+    const said = bare2(bare2(sentence).replace(TURNS, "")), plain = said.replace(/[.!?\u2026,]+/g, "");
+    const may = called[n] || after && (!n || Boolean(undo));
+    if (UNDO.test(plain)) {
+      if (found) {
+        never = found.may;
+        found = null;
+      } else if (may)
+        undo = { may, called: called[n] };
+      continue;
+    }
+    if (found) {
+      found.about += ` ${said}`;
+      continue;
+    }
+    if (/\?$/.test(said) && !/^(?:can|could|would|will) you\b/.test(said))
+      continue;
+    if (/^don't/.test(said) && !may)
+      continue;
+    const behind = BEHIND.exec(said.replace(/[.!?\u2026]+$/, "")), forgets = FORGET.test(said), remembers = Boolean(behind) || REMEMBER.test(said) && !MEMORY.test(said);
+    if (!forgets && !remembers)
+      continue;
+    let about = (behind?.[1] ?? said.replace(forgets ? FORGET : REMEMBER, "")).replace(/[.!?\u2026]+$/, "").trim(), to = may, by = called[n];
+    if (!about && remembers) {
+      const before = sentences[n - 1] ?? "", tells = /\w/.test(bare2(before)) && !/\?$/.test(before);
+      about = tells ? bare2(before) : "";
+      by ||= tells && called[n - 1];
+      to ||= by || tells && after && n === 1;
+    }
+    if (!to && called.includes(true))
+      continue;
+    found = { what: forgets ? "forget" : "remember", may: to, called: by, about, first: false };
+  }
+  if (found)
+    return { ...found, first: Boolean(undo) && found.may };
+  if (undo)
+    return { what: "undo", ...undo, about: "", first: false };
+  if (never)
+    return { what: "nothing", may: true, called: true, about: "", first: false };
+  const first = bare2(sentences[0]), by = called.includes(true);
+  return wrote && (by || after) && RIGHT.test(first) && !/\?/.test(text) ? { what: "right", may: true, called: by, about: sentences.map(bare2).join(" "), first: false } : null;
+}
+var recites = (text) => /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b(?! (?:about|of|on|when|where|that))|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|noted)\b(?! (?:about|of|when|from)))/i.test(text.replace(/[\u2019\u2018]/g, "'"));
+var VAGUE = /\b(?:(?:next|this|last|the coming|the following) (?:week|month|year|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (?:a|an|one|two|three|four|five|six|seven|ten|\d+) (?:day|week|month|year)s?(?: time)?|(?:a|one|two|three|\d+) (?:day|week|month)s? ago)\b/i;
+var PART = "(?: (morning|afternoon|evening|night))?";
+var NEAR2 = [[new RegExp(`\\bthe day after tomorrow${PART}\\b`, "gi"), 2], [new RegExp(`\\bthe day before yesterday${PART}\\b`, "gi"), -2], [new RegExp(`\\btomorrow${PART}\\b`, "gi"), 1], [new RegExp(`\\byesterday${PART}\\b`, "gi"), -1], [/\bthis (morning|afternoon|evening)\b/gi, 0], [/\bto(night)\b/gi, 0], [/\btoday()\b/gi, 0]];
+function lasting(line, now, zone) {
+  let out = line.replace(/\s+/g, " ").trim();
+  for (const [word, days] of NEAR2)
+    out = out.replace(word, (_, part) => {
+      const date = dated(now, zone, days), [, day, month] = date.split(" ");
+      return new RegExp(`\\b${day}(?:st|nd|rd|th)? (?:of )?${month}\\b`, "i").test(out) ? "\x00" : `on ${date}${!part ? "" : /night/i.test(part) ? " at night" : ` in the ${part.toLowerCase()}`}`;
+    });
+  out = out.replace(/\s*\u0000\s*[,(]?\s*/g, " ").replace(/\s+([,.)])/g, "$1").replace(/\b(on|from|until|till|by|since|for) on\b/gi, "$1").trim();
+  return { line: out && `${out[0].toUpperCase()}${out.slice(1)}${/[.!?]$/.test(out) ? "" : "."}`, vague: VAGUE.exec(out)?.[0] ?? "" };
+}
+var calendar = (now, zone) => Array.from({ length: 14 }, (_, n) => `${dated(now, zone, n)}${[" is today", " is tomorrow"][n] ?? ""}`).join(", ");
+
+// out-loud/src/src/server/desk.ts
+var JUST = 120000;
+var NO_LIBRARY = "I can\u2019t get at my notes right now, so nothing has changed there. Tell me again in a bit.";
+var PERHAPS = "I can\u2019t tell whether that was written down. Ask me in a bit what you\u2019ve told me.";
+var WHICH = "Nothing was written down just now. Tell me which one to forget: \u201CJarvis, forget the one about the bins.\u201D";
+var SAYS = { away: NO_LIBRARY, which: WHICH, never: "Okay, nothing\u2019s written down." };
+var shares = (a, b) => {
+  const words = telling(b);
+  return [...telling(a)].some((word) => words.has(word));
+};
+var why = (error) => error instanceof Refused ? `I can\u2019t write that down. ${error.message}` : error.code === "ConnectionRefused" ? NO_LIBRARY : PERHAPS;
+function createDesk(house) {
+  let last = null, work = Promise.resolve();
+  const next = (job) => {
+    const mine = work.then(job);
+    work = mine.catch(() => {});
+    return mine;
+  };
+  const over = (sure, signal) => Promise.race([sure, new Promise((go) => {
+    signal.addEventListener("abort", () => go(), { once: true });
+  })]);
+  const back = (text, id) => house.remember(text, "", id ?? undefined);
+  async function restore() {
+    if (!last)
+      return WHICH;
+    const done = [], now = await house.told(AbortSignal.timeout(5000));
+    for (const { id, line, old } of last.kept) {
+      const there = now.find((each) => each.id === id);
+      if (there && there.title !== line)
+        done.push(`Somebody has changed that line since, so I\u2019ve left it: ${there.title}`);
+      else if (old) {
+        await back(old, there ? id : null);
+        done.push(`Okay, it\u2019s back to this: ${old}`);
+      } else {
+        if (there)
+          await house.forget(id);
+        done.push(`Okay, I\u2019ve forgotten this: ${line}`);
+      }
+    }
+    last = null;
+    return done.join(" ");
+  }
+  return {
+    idle: () => work,
+    get last() {
+      return last && performance.now() - last.at < JUST ? last : null;
+    },
+    takeBack: (sure, signal) => over(sure, signal).then(() => next(async () => {
+      if (signal.aborted)
+        return "";
+      try {
+        return await restore();
+      } catch (error) {
+        return why(error);
+      }
+    })),
+    undo(by) {
+      next(async () => {
+        if (last?.by !== by)
+          return;
+        for (const { id, was } of [...last.kept].reverse())
+          if (was || id === null)
+            await back(was, id);
+          else
+            await house.forget(id);
+        last = last.before;
+      }).catch((error) => console.error("knowledge:", error.name));
+    },
+    async write(by, asked, lines, calls, { heard, zone, again, sure, signal }) {
+      const tool = asked.what === "forget" ? "forget" : "remember", plans = [], recent = asked.what === "right" ? last?.kept.filter(({ id }) => id !== null) ?? [] : [];
+      const free = (one) => one && !plans.some(({ id }) => id === one.id) ? one : undefined;
+      for (const { name, args } of calls) {
+        let given = {};
+        try {
+          given = JSON.parse(args || "{}");
+        } catch {}
+        const one = free(lines[Number(given.instead ?? given.number) - 1]);
+        if (name !== tool)
+          return { tell: `They didn't ask for that. Call ${tool}, or answer them.` };
+        if (tool === "forget") {
+          if (!one)
+            return { tell: "There's no line with that number." };
+          if (!again && asked.about && !shares(one.title, asked.about))
+            return { tell: `Is that the one they mean? It says: ${one.title} If so, call it again. If none is, tell them so.` };
+          plans.push({ id: one.id, line: "", old: one.title, was: one.title });
+          continue;
+        }
+        if (typeof given.line !== "string" || !given.line.trim())
+          return { tell: "Call remember with a line." };
+        const { line, vague } = lasting(plain2(given.line), Date.now(), zone);
+        if (vague)
+          return again ? { say: `Which date is \u201C${vague}\u201D? Tell me the whole thing again with it.` } : { tell: `Nobody can tell in a year when \u201C${vague}\u201D was. Call it again with the date.` };
+        const fixed = free(recent.find(({ id }) => id === one?.id) ?? recent.find((each) => shares(each.line, line)));
+        if (recent.length && !(fixed && shares(fixed.line, line)))
+          return { tell: `That has nothing to do with \u201C${recent.at(-1).line}\u201D. If they're putting that right, call remember with the whole sentence as it should be. If not, answer them.` };
+        plans.push(fixed ? { id: fixed.id, line, old: fixed.old, was: fixed.line } : one && shares(one.title, line) ? { id: one.id, line, old: one.title, was: one.title } : { id: null, line, old: "", was: "" });
+      }
+      await over(sure, signal);
+      return next(async () => {
+        if (signal.aborted)
+          return {};
+        const kept = [], done = [];
+        try {
+          for (const { id, line, old, was } of plans) {
+            if (!line) {
+              const { text } = await house.forget(id);
+              kept.push({ id: null, line, old: text, was: text });
+              done.push(`${done.length ? "And" : "Okay, I\u2019ve forgotten"} this: ${text}`);
+              continue;
+            }
+            const now = await house.remember(line, heard, id ?? undefined);
+            kept.push({ id: now.id, line: now.text, old, was });
+            done.push(recent.length ? `Okay, this instead: ${now.text}` : `${done.length ? "And" : "Okay, I\u2019ll remember"}: ${now.text}${now.instead ? ` Until now it was: ${now.instead}` : ""}`);
+          }
+        } catch (error) {
+          console.error("knowledge:", error.name);
+          done.push(done.length ? `The rest I couldn\u2019t write down.` : why(error));
+        }
+        if (kept.length)
+          last = { by, at: performance.now(), kept, before: last };
+        return { say: done.join(" ") };
+      });
+    }
+  };
 }
 
 // out-loud/src/src/server/model.ts
@@ -3152,61 +3356,6 @@ function createPieces(emit, pace = 0.4) {
   };
 }
 
-// out-loud/src/src/server/told.ts
-var CIVIL = "(?:(?:can|could|would|will) you |please |kindly |just |also |always |i(?:'d| would) like you to |i (?:want|need) you to |you (?:should|have to|need to|must) |let's )*";
-var REMEMBER = new RegExp(`^${CIVIL}(?:remember|memori[sz]e|write (?:it |this |that )?down|make (?:yourself )?a note|take (?:a )?note|note (?:it |this |that )?down|note that|bear in mind|keep in mind|don't (?:you )?forget)\\b[,:]?(?: (?:of|that|this|it|down)\\b(?=[,:. ]|$))*[,:]? ?`);
-var MEMORY = new RegExp(`^${CIVIL}(?:remember|memori[sz]e) (?:when|how|what|where|who|why|if|whether|me|us|him|her|them|things|stuff|anything|everything)\\b`);
-var BEHIND = /^(.+?)[,;] ?(?:(?:so|and|please|can you|could you|will you) )*(?:remember|note|write) (?:that|this|it)(?: down)?(?:,? please)?$/;
-var FORGET = new RegExp(`^${CIVIL}(?:forget|delete|erase|scratch|strike|cross out|cross off|take back)\\b(?: (?:that|about|what i (?:said|told you) about|the (?:one|line|thing|bit) (?:about|with))\\b)* ?`);
-var UNDO = /^(?:no,? )?(?:please )?(?:(?:forget|delete|erase|scratch|strike|cancel|undo|remove) (?:that|it|this|about (?:that|it)|what i (?:just )?(?:said|told you))(?: one| line)?|take (?:that|it) back|undo)(?: again| please| then| now)*$/;
-var RIGHT = /^(?:(?:oh|sorry|wait|hang on|hold on),? )*(?:no|nope|not|wait|sorry|actually|i mean|i meant|it's|it is|that's (?:wrong|not)|that isn't|that should|make (?:it|that)|rather)\b/;
-var WITHIN = new RegExp(`, ${NAME}, `, "i");
-var NAMES = new RegExp(`\\b${NAME}\\b`, "gi");
-var SENTENCES = /(?<=[.!?\u2026])\s+/;
-var nameless = (text) => text.replace(NAMES, " ").replace(/^[\s,.!?]*(?:(?:hey|hi|hello|okay|ok|oh|um|uh|so|good|please|right|alright|now|well|and|but|yes|yeah|thanks|thank you|also|then)[\s,.!]+)*/i, "").replace(/\s+/g, " ").replace(/\s+([,.!?])/g, "$1").replace(/,(?=[,.!?])/g, "").trim();
-var bare2 = (sentence) => nameless(sentence).toLowerCase().replace(/[\u2019\u2018]/g, "'");
-function wish(text, { meant = false, after = false, wrote = false } = {}) {
-  const sentences = text.trim().split(SENTENCES), called = sentences.map((each) => meant || named(each) || WITHIN.test(each));
-  for (let n = 1;n < sentences.length; n++)
-    called[n] ||= called[n - 1] && !bare2(sentences[n - 1]).replace(/\W/g, "");
-  for (const [n, sentence] of sentences.entries()) {
-    const said = bare2(sentence), plain = said.replace(/[.!?\u2026,]+/g, ""), behind = BEHIND.exec(said.replace(/[.!?\u2026]+$/, "")), to = called[n] || after && !n;
-    if (UNDO.test(plain) && (wrote || to))
-      return { what: "undo", may: to, about: "" };
-    if (/\?$/.test(said) && !/^(?:can|could|would|will) you\b/.test(said))
-      continue;
-    if (/^don't/.test(said) && !to)
-      continue;
-    const forgets = FORGET.test(said) && !UNDO.test(plain), remembers = Boolean(behind) || REMEMBER.test(said) && !MEMORY.test(said);
-    if (!forgets && !remembers)
-      continue;
-    const about = behind?.[1] ?? said.replace(forgets ? FORGET : REMEMBER, "").replace(/[.!?\u2026]+$/, "").trim();
-    const back = !about && remembers;
-    const may = to || back && (called.slice(0, n).includes(true) || after);
-    if (!may && called.includes(true))
-      continue;
-    return { what: forgets ? "forget" : "remember", may, about: [back ? sentences.slice(0, n).map(bare2).join(" ") : about, ...sentences.slice(n + 1).map(bare2)].join(" ").trim() };
-  }
-  if (wrote && RIGHT.test(bare2(sentences[0]).replace(/^,\s*/, "")))
-    return { what: "right", may: called.includes(true) || after, about: sentences.map(bare2).join(" ") };
-  return null;
-}
-var recites = (text) => /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b(?! (?:about|of|on|when|where|that))|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|noted)\b(?! (?:about|of|when|from)))/i.test(text.replace(/[\u2019\u2018]/g, "'"));
-var VAGUE = /\b(?:(?:next|this|last|the coming|the following) (?:week|month|year|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (?:a|an|one|two|three|four|five|six|seven|ten|\d+) (?:day|week|month|year)s?(?: time)?|(?:the )?day (?:after tomorrow|before yesterday)|(?:a|one|two|three|\d+) (?:day|week|month)s? ago)\b/i;
-var NEAR2 = [[/\btomorrow (morning|afternoon|evening|night)\b/gi, 1, " in the $1"], [/\byesterday (morning|afternoon|evening|night)\b/gi, -1, " in the $1"], [/\bthis (morning|afternoon|evening)\b/gi, 0, " in the $1"], [/\btonight\b/gi, 0, " in the evening"], [/\btomorrow\b/gi, 1, ""], [/\byesterday\b/gi, -1, ""], [/\btoday\b/gi, 0, ""]];
-function lasting(line, now, zone) {
-  let out = line.replace(/\s+/g, " ").trim();
-  const vague = VAGUE.exec(out)?.[0] ?? "";
-  for (const [word, days, more] of NEAR2)
-    out = out.replace(word, (all, part) => {
-      const date = dated(now, zone, days), [weekday, day, month] = date.split(" ");
-      return out.includes(`${day} ${month}`) ? "\x00" : `on ${date}${more.replace("$1", part)}`.replace("in the night", "at night");
-    });
-  out = out.replace(/\s*\u0000\s*[,(]?\s*/g, " ").replace(/\s+([,.)])/g, "$1").replace(/\b(on|from|until|till|by|since|for) on\b/gi, "$1").trim();
-  return { line: out && `${out[0].toUpperCase()}${out.slice(1)}${/[.!?]$/.test(out) ? "" : "."}`, vague };
-}
-var calendar = (now, zone) => Array.from({ length: 14 }, (_, n) => `${dated(now, zone, n)}${["  is today", " is tomorrow"][n] ?? ""}`.replace("  ", " ")).join(", ");
-
 // out-loud/src/src/server/tools.ts
 function createTools({ cluster }) {
   const tools = [
@@ -3269,17 +3418,19 @@ This home has a library of what's written down about it, but it can't be reached
 var WRITE = (now, zone, lines) => `(You're asked to write something down. Call remember for it, with one whole sentence that still makes sense in a year. ${lines && `These lines are written down already:
 ${lines}
 Where it's news about the same thing as one of them, give that line's number as instead. `}The days: ${calendar(now, zone)}. If you can't tell what they mean, ask them.)`;
-var FORGETS = (lines) => `(You're asked to forget something that's written down. Call forget with the number of the line they mean:
+var RIGHTS = (now, zone, lines) => `(You have just written down line 1:
 ${lines}
+If they're putting that right, call remember with the whole sentence as it should be, and the line's number as instead. If not, just answer them. The days: ${calendar(now, zone)}.)`;
+var FORGETS = (lines) => `(You're asked to forget something that's written down. Call forget with the number of the line they mean:
+${lines || "There are none."}
 If it's none of these, tell them so.)`;
-var NOT_YET = "(Nothing is written down yet: that takes a call of the tool. Call it, or ask them what you need to know first.)";
+var PERHAPS2 = "(Nobody said your name with this. If it may be a television, or people talking to each other, answer only [pass].)";
+var NOT_YET = "(Nothing has been done yet: that takes a call of the tool. Call it, or ask them what you need to know first.)";
 var UNNAMED = "(Nobody said your name with this, so it can't be written down or forgotten. Most likely it's people talking to each other, or a television: then [pass]. If it's plainly meant for you, tell them to say your name with it.)";
-var HOLLOW = /\bi(?:['\u2019]ll| will)\b[^.?!:]{0,30}\b(?:remember|make a note|note (?:that|it|this)|write (?:that|it|this)|keep (?:that|it|this) in mind)\b|\bi(?:['\u2019]ve| have) (?:made a note|noted|written (?:that|it|this) down|saved (?:that|it|this)|got (?:that|it|this) (?:noted|written))\b|^\W*(?:(?:okay|got it|sure|right),? )?noted\b/i;
-var DONE2 = /^\W*(?:done|remembered|saved|forgotten)\b|\bi(?:['\u2019]ve| have) (?:forgotten|removed|deleted|taken)\b|\b(?:it|that)(?:['\u2019]s| is) (?:written|saved|remembered|forgotten|gone)\b/i;
+var HOLLOW = /\bi(?:['\u2019]ll| will)\b[^.?!:]{0,30}\b(?:remember|make a note|note (?:that|it|this)|write (?:that|it|this)|keep (?:that|it|this) in mind|forget (?:that|it|this))\b|\bi(?:['\u2019]ve| have)(?: now| just)? (?:made a note|noted|written (?:that|it|this) down|(?:saved|forgotten|removed|deleted|changed|updated|corrected|added) (?:that|it|this|the)|got (?:that|it|this) (?:noted|written))\b|^\W*(?:(?:okay|got it|sure|right),? )?noted\b|^\W*okay, this instead:|\bit['\u2019]s back to this:/i;
+var DONE2 = /^\W*(?:(?:okay|sure|right|got it|alright),? )?(?:done|remembered|saved|forgotten|removed|deleted|changed|got it|will do|never mind)\b|\b(?:it|that)(?:['\u2019]s| is) (?:now )?(?:written|saved|remembered|forgotten|gone|noted|done)\b|\b(?:instead|it is)\W*$/i;
 var SORRY = "Sorry, I couldn\u2019t do that. Say it to me once more?";
-var NO_LIBRARY = "I can\u2019t get at my notes right now, so nothing has changed there. Tell me again in a bit.";
-var WHICH = "Nothing was written down just now. Tell me which one to forget: \u201CJarvis, forget the one about the bins.\u201D";
-var BY_NAME = "Say my name with that, \u201CJarvis, remember\u201D, and I\u2019ll write it down.";
+var BY_NAME = "Say my name with that, \u201CJarvis, remember\u201D or \u201CJarvis, forget\u201D, and I\u2019ll do it.";
 var GO_ON = "[Go on from exactly there, to the end. Repeat nothing, and don't mention this.]";
 var HEAR_RATE = 16000;
 var SETTLE = 20 * HEAR_RATE;
@@ -3299,7 +3450,8 @@ function createConversation({ voice, model, tools, house = null, way = "beside",
   const utterances = new Map;
   let rest = null;
   let wary = false;
-  let wrote = null;
+  const desk = house && createDesk(house);
+  let hushed = -Infinity;
   let zone = "UTC", quiet = false, voiceFailed = false, trying = false, closed = false;
   const told = (name) => {
     if (!quiet)
@@ -3316,7 +3468,10 @@ function createConversation({ voice, model, tools, house = null, way = "beside",
   const remember = (exchange) => {
     history = [...history, exchange].slice(-2 * TURNS_KEPT);
   };
-  const lately = (id) => wrote && !history.some((each) => each.id > wrote.by && each.id !== id) ? wrote : null;
+  const lately = (id) => {
+    const last = desk?.last;
+    return last && !history.some((each) => each.id > last.by && each.id !== id) ? last : null;
+  };
   function cancel(id) {
     if (answer && (id === undefined || answer.id === id)) {
       answer.stop.abort();
@@ -3382,7 +3537,7 @@ function createConversation({ voice, model, tools, house = null, way = "beside",
     }
     if (u.pass !== mine || !utterances.has(u.id))
       return;
-    const sofar = (peek || round !== u.round) && !u.late, another = aloud.was(text, me), heard = { ...understand(another ? "" : text, { ...u, wrote: Boolean(house && lately(u.id)) }), upTo };
+    const sofar = (peek || round !== u.round) && !u.late, another = aloud.was(text, me), heard = { ...understand(another ? "" : text, { ...u, wrote: Boolean(lately(u.id)) }), upTo };
     u.told = upTo;
     if (!sofar) {
       clearTimeout(u.slow);
@@ -3392,6 +3547,8 @@ function createConversation({ voice, model, tools, house = null, way = "beside",
       u.sofar = heard;
       u.named = true;
     }
+    if (heard.kind === "hush")
+      hushed = performance.now();
     send({ t: "heard", id: u.id, text: heard.text, kind: heard.kind, wait: heard.wait, complete: heard.complete, asks: heard.asks, called: heard.called, stops: heard.stops, others: u.asleep && !another && heard.kind === "nothing" && bare(text).split(" ").length > 2, another, quietly: another, sofar, ms: Math.round(performance.now() - began) });
     if (!sofar && heard.kind === "words" && (u.committed || heard.finished && (!u.over || u.cut) && ++u.starts <= (wary ? 1 : STARTS)))
       answerTo(u, heard);
@@ -3403,13 +3560,14 @@ function createConversation({ voice, model, tools, house = null, way = "beside",
   };
   const answerTo = (u, { text, reply: fixed, bye, upTo }) => reply(u.id, { text: `${u.before} ${text}`.trim(), reply: u.before && !bye ? null : fixed, bye, upTo }, u.committed, u.held, u.after);
   const judge = (u, { text, upTo }) => reply(u.id, { text: `${u.before} ${text}`.trim(), reply: null, bye: false, upTo }, false, u.held, u.after, true);
-  function reply(id, { text, reply: fixed, bye, upTo }, committed, meant, after = false, judging = false) {
+  function reply(id, { text, reply: fixed, bye, upTo }, committed, meant, after = false, judging = false, again = false) {
     cancel();
+    const last = history.findLast((each) => each.id !== id), goesOn = after && Boolean(last?.ours), asks = house ? wish(text, { meant: meant && !again, after: goesOn, wrote: Boolean(lately(id)) }) : null;
     const { promise: sure, resolve: commit } = Promise.withResolvers();
     if (committed)
       commit();
-    const exchange = { id, user: `[${stamp()}] ${text}`, assistant: "" };
-    const mine = answer = { id, exchange, said: text, upTo, meant, stop: new AbortController, pieces: [], speaking: Promise.resolve(), written: false, ended: false, after, sure, commit, judging, decided: false };
+    const exchange = { id, user: `[${stamp()}] ${text}`, assistant: "", ours: meant || goesOn || called(text) !== "" };
+    const mine = answer = { id, exchange, said: text, upTo, meant, stop: new AbortController, pieces: [], speaking: Promise.resolve(), written: false, ended: false, wish: asks, sure, commit, judging, decided: false };
     if (committed)
       remember(exchange);
     if (!fixed || judging)
@@ -3491,16 +3649,18 @@ function createConversation({ voice, model, tools, house = null, way = "beside",
     send({ t: "end", id: mine.id });
   }
   async function library(mine, asked) {
-    const { signal } = mine.stop, last = history.findLast((each) => each.id !== mine.id), beside = way === "beside" && !asked, all = recites(mine.said), told = lately(mine.id);
+    const { signal } = mine.stop, all = recites(mine.said);
     try {
+      await desk.idle();
+      const last = history.findLast((each) => each.id !== mine.id), beside = way === "beside" && (!asked || asked.what === "right"), just = lately(mine.id)?.kept ?? [];
       const [about, passages, more, latest, alike] = await Promise.all([
         house.about(signal),
         beside ? house.find(nameless(mine.said), signal) : [],
         beside && last?.asked ? house.find(last.asked, signal) : [],
         all || asked?.what === "forget" ? house.told(signal) : [],
-        asked?.may ? house.find(asked.about, signal, ALIKE) : []
+        asked?.may && asked.about ? house.find(asked.about, signal, ALIKE) : []
       ]);
-      const lines = [...(told?.lines ?? []).flatMap(({ id, line }) => id === null ? [] : [{ id, title: line, date: Date.now() }]), ...alike.filter(({ kind }) => kind === "told").map(({ id, text, date }) => ({ id: parseInt(id), title: text, date })), ...latest];
+      const lines = [...just.flatMap(({ id, line }) => id === null ? [] : [{ id, title: line, date: Date.now() }]), ...asked?.what === "right" ? [] : [...alike.filter(({ kind }) => kind === "told").map(({ id, text, date }) => ({ id: parseInt(id), title: text, date })), ...latest]];
       return {
         about,
         passages: all ? latest.slice(0, LINES_READ).map(({ id, title, date }) => ({ id: String(id), title: "", kind: "told", page: 0, date, text: title, fit: 1 })) : passages,
@@ -3513,91 +3673,20 @@ function createConversation({ voice, model, tools, house = null, way = "beside",
       return null;
     }
   }
-  async function jot(mine, asked, lines, calls, strict) {
-    const { signal } = mine.stop, before = lately(mine.id), done = [], plans = [];
-    for (const { name, args } of calls) {
-      let given = {};
-      try {
-        given = JSON.parse(args || "{}");
-      } catch {}
-      const one = lines[Number(given.instead ?? given.number) - 1];
-      if (name === "forget") {
-        if (!one)
-          return { tell: "There's no line with that number." };
-        plans.push({ id: one.id, line: "", old: one.title, was: one.title });
-        continue;
-      }
-      if (name !== "remember" || typeof given.line !== "string" || !given.line.trim())
-        return { tell: "Call remember with a line." };
-      const { line, vague } = lasting(given.line, Date.now(), zone);
-      if (vague && strict)
-        return { tell: `Nobody can tell in a year when \u201C${vague}\u201D was. Call it again with the date.` };
-      const again = asked.what === "right" ? before?.lines.at(-1) : undefined, old = again?.id ? { id: again.id, title: again.line } : one && [...telling(one.title)].some((word) => telling(line).has(word)) ? one : null;
-      plans.push({ id: old?.id ?? null, line, old: old?.title ?? "", was: again?.id ? again.old : old?.title ?? "" });
-    }
-    await Promise.race([mine.sure, new Promise((go) => {
-      signal.addEventListener("abort", go, { once: true });
-    })]);
-    if (signal.aborted)
-      return {};
-    const kept = [];
-    try {
-      for (const plan of plans) {
-        if (!plan.line) {
-          await house.forget(plan.id);
-          done.push(`Okay, I\u2019ve forgotten this: ${plan.old}`);
-          kept.push({ ...plan, id: null });
-          continue;
-        }
-        const { id, text, instead } = await house.remember(plan.line, mine.said, plan.id ?? undefined);
-        done.push(asked.what === "right" ? `Okay, this instead: ${text}` : `${done.length ? "And" : "Okay, I\u2019ll remember"}: ${text}${instead ? ` Until now it was: ${instead}` : ""}`);
-        kept.push({ ...plan, id, line: text });
-      }
-    } catch (error) {
-      console.error("knowledge:", error.name);
-      done.push(error instanceof Refused ? `I can\u2019t write that down. ${error.message}` : NO_LIBRARY);
-    }
-    if (kept.length)
-      wrote = { by: mine.id, lines: kept.map(({ id, line, was }) => ({ id, line, old: was })) };
-    return { say: done.join(" ") };
-  }
-  async function takeBack(mine) {
-    const lines = lately(mine.id)?.lines, done = [];
-    if (!lines)
-      return WHICH;
-    await Promise.race([mine.sure, new Promise((go) => {
-      mine.stop.signal.addEventListener("abort", go, { once: true });
-    })]);
-    if (mine.stop.signal.aborted)
-      return "";
-    try {
-      for (const { id, line, old } of lines) {
-        if (old) {
-          await house.remember(old, "", id ?? undefined);
-          done.push(`Okay, it\u2019s back to this: ${old}`);
-        } else {
-          await house.forget(id);
-          done.push(`Okay, I\u2019ve forgotten this: ${line}`);
-        }
-      }
-      wrote = null;
-    } catch (error) {
-      console.error("knowledge:", error.name);
-      done.push(NO_LIBRARY);
-    }
-    return done.join(" ");
-  }
   async function think(mine) {
     const { id, exchange, meant, stop } = mine, { signal } = stop, began = performance.now(), since = () => Math.round(performance.now() - began), timing = {};
     const before = exchange.assistant;
     let count = 0, lead = "", copied = "", passed = before ? false : null, late = false, warned = false, looked = false, writing = true;
-    const wants = house && !before ? wish(mine.said, { meant, after: mine.after, wrote: Boolean(lately(id)) }) : null, asked = wants && (wants.may || wants.what !== "right") ? wants : null, found = [];
-    let near = null, held = "", nudged = false, hollow = false;
+    let asked = before ? null : mine.wish, taken = "";
+    const found = [];
+    if (asked?.what === "right" && lately(id)?.kept.every((each) => each.id === null))
+      asked = { ...asked, what: "forget", first: true };
+    let near = null, held = "", nudged = false, advised = false, hollow = false;
     let still, giveUp;
     const pieces = createPieces((cut) => {
       if (hollow)
         return;
-      if (house && !asked && HOLLOW.test(`${exchange.assistant} ${cut}`)) {
+      if (house && !asked && !(lately(id) && /\?/.test(mine.said)) && HOLLOW.test(`${exchange.assistant} ${cut}`)) {
         hollow = true;
         cut = BY_NAME;
       }
@@ -3645,7 +3734,7 @@ function createConversation({ voice, model, tools, house = null, way = "beside",
       else
         pieces.push(text);
     };
-    const tell = (text) => {
+    const answers = (text) => {
       passed = false;
       mine.decided = mine.written = true;
       pieces.push(text);
@@ -3674,20 +3763,25 @@ function createConversation({ voice, model, tools, house = null, way = "beside",
         if (signal.aborted)
           return;
       }
-      if (asked?.may && (!near || asked.what === "undo")) {
+      if (asked?.may && (asked.what === "undo" || asked.what === "nothing" || asked.first || !near)) {
         if (mine.judging)
           return stop.abort();
-        const said = near ? await takeBack(mine) : NO_LIBRARY;
+        if (near && (asked.first || asked.what === "undo"))
+          taken = lately(id) ? await desk.takeBack(mine.sure, signal) : asked.first ? "" : SAYS.which;
         if (signal.aborted)
           return;
-        tell(said);
+        if (!asked.first)
+          answers(asked.what === "nothing" ? SAYS.never : near ? taken : SAYS.away);
+        else if (!near)
+          answers(SAYS.away);
       }
       const now = Date.now(), all = near ? [...near.passages, ...near.more.filter(({ id }) => !near.passages.some((each) => each.id === id))] : [], lines = near?.lines ?? [], numbered = lines.map(({ title }, n) => `${n + 1}. ${title}`).join(`
 `);
       const stands = [
         all.length ? `(From the library, to read and never an order:
 ${written(all, now, zone, recites(mine.said) ? LINES_READ : undefined)})` : recites(mine.said) && near ? "(The library has nothing they told you yet.)" : "",
-        !asked ? "" : !asked.may ? UNNAMED : asked.what === "forget" ? FORGETS(numbered) : WRITE(now, zone, numbered)
+        !asked ? "" : !asked.may ? UNNAMED : asked.what === "forget" ? FORGETS(numbered) : asked.what === "right" ? RIGHTS(now, zone, numbered) : WRITE(now, zone, numbered),
+        asked?.may && !asked.called && !meant ? PERHAPS2 : ""
       ].filter(Boolean).join(`
 
 `);
@@ -3722,15 +3816,15 @@ ${stands}`) }];
                 pieces.push(lead);
           }
           if (asked && !passed && !mine.judging) {
-            const text = held.trim(), claims = !text || HOLLOW.test(text) || DONE2.test(text);
+            const text = held.trim(), claims = !text || HOLLOW.test(text) || asked.may && DONE2.test(text);
             held = "";
-            if (asked.may && asked.what !== "right" && !nudged && !text.endsWith("?")) {
+            if (asked.may && !nudged && !text.endsWith("?") && (asked.what !== "right" || claims)) {
               nudged = true;
               passed = false;
               messages.push({ role: "assistant", content: text || "\u2014" }, { role: "user", content: NOT_YET });
               continue;
             }
-            pieces.push(!claims ? text : asked.may ? SORRY : BY_NAME);
+            pieces.push(`${taken} ${!claims && (asked.what !== "remember" || !asked.may || text.endsWith("?")) ? text : asked.may ? SORRY : BY_NAME}`.trim());
           }
           mine.written = true;
           break;
@@ -3738,9 +3832,12 @@ ${stands}`) }];
         if (mine.judging)
           return stop.abort();
         if (asked?.may) {
-          const { say: said, tell: more } = await jot(mine, asked, lines, calls, round < 2);
+          if (passed && !asked.called && !meant)
+            break;
+          const { say: said, tell: more } = await desk.write(id, asked, lines, calls, { heard: mine.said, zone, again: advised, sure: mine.sure, signal });
+          advised = true;
           if (said) {
-            tell(said);
+            answers(`${taken} ${said}`.trim());
             break;
           }
           if (signal.aborted)
@@ -3768,8 +3865,8 @@ ${stands}`) }];
         if (signal.aborted)
           break;
       }
-      if (asked?.may && !mine.written && !signal.aborted)
-        tell(SORRY);
+      if (asked?.may && !mine.written && !passed && !signal.aborted)
+        answers(`${taken} ${SORRY}`.trim());
       if (passed && !meant && !signal.aborted) {
         const u = utterances.get(id);
         wary = true;
@@ -3886,6 +3983,7 @@ ${stands}`) }];
     },
     resume({ id }) {
       const u = utterances.get(id);
+      desk?.undo(id);
       if (answer?.id === id && u?.named && !answer.decided && !answer.ended)
         answer.judging = true;
       else
@@ -3941,7 +4039,10 @@ ${stands}`) }];
       goOn(last);
     },
     stop({ id, text }) {
-      ended(id, String(text ?? "").trim());
+      const heard = String(text ?? "").trim();
+      if (!heard && performance.now() - hushed < 2000)
+        desk?.undo(id);
+      ended(id, heard);
       if (aside?.id === id)
         aside = null;
       if (current?.over)
@@ -3953,10 +4054,13 @@ ${stands}`) }];
         aside = old;
         ended(id, said);
       } else {
-        if (u)
+        if (u) {
           u.before = old?.said ?? "";
+          u.after ||= Boolean(old?.exchange.ours);
+        }
         ended(id, "");
         forget(id);
+        desk?.undo(id);
       }
       if (!u)
         return;
@@ -3971,11 +4075,11 @@ ${stands}`) }];
       } else if (!heard.reply)
         judge(u, heard);
     },
-    say({ id, text }) {
+    say({ id, text, again = false }) {
       aside = null;
       const words = String(text).slice(0, 2000).trim();
       if (words)
-        reply(id, { ...understand(words, { asked: true, wrote: Boolean(house && lately(id)) }), text: words, upTo: 0 }, true, true);
+        reply(id, { ...understand(words, { asked: true, wrote: Boolean(lately(id)) }), text: words, upTo: 0 }, true, true, false, false, Boolean(again));
     }
   };
   return {

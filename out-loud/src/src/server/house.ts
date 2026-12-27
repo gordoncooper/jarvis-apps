@@ -6,24 +6,28 @@ export interface Line { id: number; title: string; date: number }
 /** It answered, and said no, in words a person can be told. */
 export class Refused extends Error {}
 
-const SOON = 900, AWAY = 5000;                    // how long someone who asked is kept waiting for it, and how long it's then left alone
+const SOON = 900;                                 // how long someone who asked is kept waiting for it
 const MATCH = 0.5;                                // from here on a passage is a match, and less a guess: Recall's own line
 
 export function createHouse(address: string) {
-  let awayUntil = -Infinity;
+  let away = false, trying = false;
   async function call<T>(name: string, given: object, ms: number, signal?: AbortSignal): Promise<T> {
     const late = AbortSignal.timeout(ms);
     let answer: any;
     try {
       const response = await fetch(address, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: given } }), signal: signal ? AbortSignal.any([signal, late]) : late });
       answer = await response.json();
-    } catch (error) { if (late.aborted) awayUntil = performance.now() + AWAY; throw error; }
+    } catch (error) { if (late.aborted) away = true; throw error; }
     const { result } = answer;
     if (!result?.structuredContent || result.isError) throw new Refused(result?.content?.[0]?.text ?? "It said nothing.");
     return result.structuredContent;
   }
-  // One that doesn't answer would hold up every question by as long.
-  const ask = <T>(name: string, given: object, signal: AbortSignal): Promise<T> => (performance.now() < awayUntil ? Promise.reject(new Error("away")) : call<T>(name, given, SOON, signal));
+  // One that takes a question and says nothing would hold up every one by as long. It's tried where nobody waits for it.
+  function ask<T>(name: string, given: object, signal: AbortSignal): Promise<T> {
+    if (!away) return call<T>(name, given, SOON, signal);
+    if (!trying) { trying = true; call("about", {}, 5000).then(() => { away = false; }, () => {}).finally(() => { trying = false; }); }
+    return Promise.reject(new Error("away"));
+  }
   return {
     async about(signal: AbortSignal): Promise<string> { return (await ask<{ text: string }>("about", {}, signal)).text; },
     /** The passages that fit, best first. The page about this home isn't among them: that's in mind already. */
@@ -41,15 +45,15 @@ export type House = ReturnType<typeof createHouse>;
 
 // ---- in words
 
-const parts = (date: number, zone: string) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).formatToParts(date).map(({ type, value }) => [type, value]));
-const dayOf = (date: number, zone: string) => Math.floor(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date)}T00:00:00Z`) / 864e5);
+const DAY = 864e5, parts = (date: number, zone: string) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).formatToParts(date).map(({ type, value }) => [type, value]));
+const dayOf = (date: number, zone: string) => Math.floor(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date)}T00:00:00Z`) / DAY);
 /** "today", "on Tuesday", "on 14 November": as one says it. */
 export function when(date: number, now: number, zone: string): string {
   const days = dayOf(now, zone) - dayOf(date, zone), { weekday, day, month, year } = parts(date, zone);
   return days < 1 ? "today" : days === 1 ? "yesterday" : days < 7 ? `on ${weekday}` : `on ${day} ${month}${year === parts(now, zone).year ? "" : ` ${year}`}`;
 }
-/** "Monday 28 December 2026", so many days from now. */
-export const dated = (now: number, zone: string, days = 0): string => { const { weekday, day, month, year } = parts(now + days * 864e5, zone); return `${weekday} ${day} ${month} ${year}`; };
+/** "Monday 28 December 2026", so many days from now: by the calendar, since a day can have 23 hours or 25. */
+export const dated = (now: number, zone: string, days = 0): string => { const { weekday, day, month, year } = parts((dayOf(now, zone) + days) * DAY, "UTC"); return `${weekday} ${day} ${month} ${year}`; };
 
 // Square brackets are the prompt's own marks, and a quote mark would end the title.
 const flat = (text: string) => text.replace(/\s+/g, " ").replace(/\[/g, "(").replace(/\]/g, ")").trim(), title = (text: string) => `“${flat(text).replace(/[“”"]/g, "").slice(0, 80)}”`;
