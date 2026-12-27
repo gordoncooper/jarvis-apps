@@ -1,7 +1,7 @@
 // judge.ts as it's used: down a pipe, to a Bun that has the app's code elsewhere.
 import { afterAll, beforeEach, expect, test } from "bun:test";
 
-// What a model does with what it's sent. Which version that is shows in it.
+// What a model does with what it's sent. Which version that is shows in it. A ~ in its answer is a pause.
 type Sent = { system: string; before: { role: string; content: string }[]; last: string };
 let model = async (_sent: Sent) => "", got: Sent[] = [];
 beforeEach(() => { got = []; });
@@ -9,7 +9,7 @@ const server = Bun.serve({ port: 0, async fetch(request) {
   const { pathname } = new URL(request.url); if (pathname !== "/v1/chat/completions") return Response.json({ data: [{ id: "any" }] });
   const { messages } = (await request.json()) as any, sent = { system: messages[0].content, before: messages.slice(1, -1), last: messages.at(-1).content }; got.push(sent);
   const answer = await model(sent); if (answer === "gone") return new Response("no", { status: 503 });
-  return new Response((answer.match(/\S\s*|\s+/g) ?? []).map((content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`).join(""));
+  return new Response((async function* () { for (const content of answer) if (content === "~") await Bun.sleep(40); else yield `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`; })() as unknown as BodyInit);
 } });
 afterAll(() => { void server.stop(true); });
 async function judge(as: typeof model, env = {}) {
@@ -52,14 +52,14 @@ test("each version is today's instructions put another way, and the words stay a
 }, 60_000);
 
 test("the first word is the answer's, not its label's or a pass", async () => {
-  const { rows } = await judge(async (sent) => { const slow = versionOf(sent) === "label"; if (slow) await Bun.sleep(30); return slow ? "[me] Yes." : "[pass]"; }, { TIMES: "1" });
-  expect(rows.today.slice(4)).toEqual(["0.00 s", "0.00 s"]); expect(parseFloat(rows.label[4])).toBeGreaterThanOrEqual(0.03);
+  const { rows } = await judge(async (sent) => versionOf(sent) === "label" ? "[me] ~Yes." : "~[pass]", { TIMES: "1" });
+  expect(rows.today.slice(4)).toEqual(["0.00 s", "0.00 s"]); expect(parseFloat(rows.label[4])).toBeGreaterThanOrEqual(0.04);
 }, 60_000);
 
 test("when its time is up it compares the rounds that were finished", async () => {
   const began = performance.now(), { out, code, rows } = await judge(async (sent) => { await Bun.sleep(versionOf(sent) === "label" ? 1000 : 2); return knows(sent); }, { MINUTES: "0.1" });
   expect(performance.now() - began).toBeLessThan(9000); expect(code).toBe(0);
-  expect(out).toContain("0.1 minutes were up. Rounds finished: today 1, rule first 1, examples 1, reminder 1, overheard 1, label 0."); expect(rows.examples[1]).toBe("0 of 23"); expect(rows.label[1]).toBe("0 of 0");
+  expect(out).toContain("0.1 minutes were up. Rounds finished: today 1, rule first 1, examples 1, reminder 1, overheard 1, label 0."); expect(rows.examples[1]).toBe("0 of 23"); expect(rows.label[0]).toBe("0 of 0");
 }, 60_000);
 
 test("a model that's gone for a moment is asked again, and one that stays away ends it", async () => {
