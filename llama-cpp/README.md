@@ -23,6 +23,7 @@ apps:
           containers:
             llama:
               env:
-                LLAMA_ARG_HF_REPO: <owner>/<model-gguf>:<quant>
+                # A small model to start with, 2.5 GB. Any GGUF on Hugging Face goes here, as <owner>/<repo>:<quant>.
+                LLAMA_ARG_HF_REPO: unsloth/Qwen3-4B-GGUF:Q4_K_M
                 LLAMA_ARG_CTX_SIZE: "32768"
 ```
