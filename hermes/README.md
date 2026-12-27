@@ -51,7 +51,7 @@ A model server that answers one request at a time serves a chat better with `con
 
 ## Behind a queue
 
-Hermes also works when nobody is waiting: it reviews the conversation every ten turns, runs its schedules, and hands jobs to helpers. On a model server with one slot, whoever is chatting waits behind that. With the `switchboard` app in front of the model, give Hermes both of its lanes, and this work moves to the one that gives way:
+Hermes also works when nobody is waiting: it reviews the conversation every ten turns, runs its schedules, and hands jobs to helpers. On a model server with one slot, whoever is chatting waits behind that. With [Switchboard](../switchboard/) in front of the model, give Hermes both of its lanes, and this work moves to the one that gives way:
 
 ```yaml
     grants:
@@ -89,7 +89,7 @@ apps:
         plugins: {auto_apply: false}
 ```
 
-With the `switchboard` app, a factory's one line is `provide model switchboard:background`: nobody waits for it, so all of it gives way. Add `agent: {local_stream_stale_timeout: 14400}` to its `config`. That lane is silent until an answer is whole, and Hermes gives up on a model that says nothing for 900 seconds.
+Behind [Switchboard](../switchboard/), a factory's one line is `provide model switchboard:background`: nobody waits for it, so all of it gives way. Add `agent: {local_stream_stale_timeout: 14400}` to its `config`. That lane is silent until an answer is whole, and Hermes gives up on a model that says nothing for 900 seconds.
 
 `kanban.max_in_progress` is how many tasks run at once. Set it for a copy that works a board: left out, Hermes sizes it from the node's memory, not the pod's.
 
