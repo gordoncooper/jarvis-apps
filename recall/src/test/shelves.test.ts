@@ -290,6 +290,12 @@ describe("nothing on the way gives it away either", () => {
     expect((await recall.device().find("divorce lawyer")).ms).toBe(0);
   });
 
+  test("someone who waits for it aloud gets the words' answer when the meaning is slow, and the whole one the next time", async () => {
+    const meaning = also(embeddings({ dims: 64, groups: [["car", "van"]] })), recall = also(await start({ RECALL_EMBEDDINGS: meaning.host })); await recall.ask("/api/note", { text: "The van is at the garage.", shelf: HOUSE }); await recall.settle(true); meaning.delay = 1200;
+    const ask = async () => { const from = performance.now(), { passages } = (await recall.house.call("search", { query: "where's the car at" })).structuredContent; return [performance.now() - from < 700, passages.length]; };
+    expect(await ask()).toEqual([true, 0]); await Bun.sleep(1500); expect(await ask()).toEqual([true, 1]);
+  });
+
   test("a voice that writes and forgets without end holds up nobody's search", async () => {
     const recall = also(await start()); await feed(recall, also(web())); let on = true;
     const busy = (async () => { while (on) { const { id } = (await recall.house.call("remember", { text: `The bins go out on day ${Math.random()}.` })).structuredContent; await recall.house.call("forget", { id }); } })();

@@ -238,8 +238,10 @@ function documents(source: number, text: string, page: number, size: number, lev
   };
 }
 
+/** Someone at The house waits for what's said aloud, so there the words don't wait long for the meaning. It's known the next time. */
+const inTime = (q: string, level: number) => (level === HOUSE ? Promise.race([meaning(q, level, 3000), Bun.sleep(400).then(() => null)]) : meaning(q, level, 3000));
 const library = (level: number): Library => ({
-  search: async (q, most, source) => (await findNow<Got>("passages", { q, level, source, most, near: await meaning(q, level, 3000), app: true })) ?? { found: [], instead: [], absent: [] },
+  search: async (q, most, source) => (await findNow<Got>("passages", { q, level, source, most, near: await inTime(q, level), app: true })) ?? { found: [], instead: [], absent: [] },
   doc: (id) => docOf(id, level), text: textOf, shut,
   docs: (source, name, page, size) => documents(source, name, page, size, level),
   sources: () => (view(level).state as unknown as { sources: Shelved[] }).sources,
