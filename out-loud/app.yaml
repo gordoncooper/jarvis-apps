@@ -10,6 +10,7 @@ spec:
         port: 80
     # model: an OpenAI-compatible chat server. voice: speech to text and text to speech, under the model names
     # `transcribe` and `speak`. cluster: core's cluster-read, an extra: with it, Jarvis can say how the machines are.
-    needs: [model, voice, cluster]
-  # Nothing said is kept.
+    # knowledge: Recall's door for the house, an extra: with it, Jarvis knows the home, and can be told things.
+    needs: [model, voice, cluster, knowledge]
+  # Nothing said is kept here. What it's asked to remember goes to Recall.
   volumes: []

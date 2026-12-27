@@ -101,6 +101,8 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
       const { pathname } = new URL(request.url), { signal } = request, off = (what: string) => paces.off.includes(what);
       if (pathname === "/pace") { Object.assign(paces, PACES, { off: [] }, await request.json()); return new Response("ok"); }
       if (pathname === "/knows") { const names = (await request.json()) as string[]; known = all.filter(({ name }) => names.includes(name)); return new Response("ok"); }
+      // Those recordings are heard as other words: some that nobody has recorded yet.
+      if (pathname === "/hears") { const other = (await request.json()) as Record<string, string>; known = known.map((clip) => ({ ...clip, text: other[clip.name] ?? clip.text })); return new Response("ok"); }
       if (pathname === "/say") { answers = (await request.json()) as typeof answers; return new Response("ok"); }
       if (pathname === "/log") return Response.json(log.splice(0));
       if (pathname === "/health") return off("waking") ? new Response("loading", { status: 503 }) : new Response("ok");
@@ -130,7 +132,7 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
           if (off("waking")) return Response.json({ error: { message: "Loading model" } }, { status: 503 });
           const { messages, tools } = (await request.json()) as { messages: { role: string; content: string }[]; tools?: unknown[] };
           const last = messages.at(-1)!, id = log.length;
-          note("think", { id, messages, letters: JSON.stringify({ messages, tools }).length });
+          note("think", { id, messages, tools: tools?.map((tool: any) => tool.function.name) ?? [], letters: JSON.stringify({ messages, tools }).length });
           const answer = last.role === "tool" ? (/keeps crashing/.test(last.content) ? "Four of five are up. One app keeps crashing." : "All five machines are up, and nothing's failing. The busiest is node3, at 61%, mostly from last night's backups.") : reply(last.content);
           const encoder = new TextEncoder(), event = (delta: object) => encoder.encode(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\n`);
           return new Response(new ReadableStream({

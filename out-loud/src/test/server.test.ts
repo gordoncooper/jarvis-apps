@@ -30,7 +30,7 @@ test("a page is told what's missing, and when it's back", async () => {
   const socket = new WebSocket(`ws://127.0.0.1:${PORT}/talk`), said: any[] = [];
   socket.onmessage = ({ data }) => said.push(JSON.parse(data));
   const next = async (n: number) => { for (let i = 0; i < 400 && said.length < n; i++) await Bun.sleep(40); return said[n - 1]?.needs; };
-  expect(await next(1)).toEqual({ model: "ok", voice: "ok", cluster: false });
+  expect(await next(1)).toEqual({ model: "ok", voice: "ok", cluster: false, knowledge: false });
   // It's told which page the server has now, and knows which one it is.
   expect(said[0].edition).toMatch(/^\w{6,}$/); expect(await (await fetch(at)).text()).toContain(`data-edition="${said[0].edition}"`);
   paces.off = ["waking"]; expect(await next(2)).toMatchObject({ model: "waking" });

@@ -40,17 +40,19 @@ const FILLER = /^(?:u+m+|u+h+|e+r+m*|a+h+|mm+|hmm*|so|well|like|and|but|oh)$/;
 // ---- its name
 
 // What a recogniser makes of it. "Travis" may be somebody's name, so only after a "hey".
-const NAME = "(?:jarvis|jervis|jarvus|jarvas|jarves|garvis|jarvin|charvis)";
+export const NAME = "(?:jarvis|jervis|jarvus|jarvas|jarves|garvis|jarvin|charvis)";
 const OPENERS = "(?:hey|hi|hello|okay|ok|oh|um|uh|so|good|morning|evening|afternoon|yo|excuse me|please|right|alright|now|well|actually|sorry|there|and|but|yes|no|yeah|thanks|thank you)";
 const CALLED_FIRST = new RegExp(`^(?:${OPENERS}[ ,]+){0,4}(?:${NAME}|(?<=hey[ ,]+)travis)(?!'s| (?:is|was|said|says|told|can't|doesn't|didn't|won't|has|had|will|heard|knows)\\b(?!.*\\?$))(?=\\W|$)`, "i");
 const CALLED_LAST = new RegExp(`, ${NAME}(?:,? please)?[.!?]*$|^(?!who\\b).*(?<!\\b(?:what's|what is|that|ask|told|tell)) ${NAME}\\?$`, "i");
 const NAMED = new RegExp(`^(?:(?:hey|hi|hello|okay|ok) )?(?:${NAME}|travis)\\b ?|(?:^| )${NAME}(?= please$|$)`, "g");
 
+// Whether one sentence calls it.
+export const named = (sentence: string) => { const said = sentence.trim().replace(/[’‘]/g, "'"); return CALLED_FIRST.test(said) || CALLED_LAST.test(said); };
 // The part of it that's said to Jarvis, from the sentence that calls it by name on; empty if none does. Talk about
 // Jarvis isn't a call.
 export function called(text: string): string {
   const sentences = text.trim().replace(/[’‘]/g, "'").split(/(?<=[.!?…])\s+/);
-  const at = sentences.findIndex((sentence) => CALLED_FIRST.test(sentence) || CALLED_LAST.test(sentence));
+  const at = sentences.findIndex(named);
   return at < 0 ? "" : sentences.slice(at).join(" ");
 }
 
@@ -63,7 +65,8 @@ const PREPOSITION = list("of|to|for|with|from|by|into|about|like");
 // Some do, and some are left in the air: "Tell me more." but "Can you."
 const HALF = /^(?:(?:okay|right|so|and|well) )?(?:can|could|would|will|do|did|are|is|if|when|what if|how do) (?:you|i|we|it|this|that)$|^(?:tell|give|show) me$/;
 
-export function understand(raw: string, { over = false, asleep = false, asked = false } = {}): Heard {
+// wrote: what it said last was that something is written down, so "forget it" may be about that.
+export function understand(raw: string, { over = false, asleep = false, asked = false, wrote = false } = {}): Heard {
   const text = asleep ? called(raw) : raw.trim();
   const nothing: Heard = { text: "", kind: "nothing", wait: 0, finished: true, reply: null, bye: false, asks: false, called: false, stops: false, complete: false };
   const words = (more: Partial<Heard>): Heard => ({ text, kind: "words", wait: 480, finished: true, reply: null, bye: false, complete: more.finished !== false || /[.!?…]["”’)]*\s/.test(called(raw) || text), asks: /\?(?=\s|$)/.test(text), called: called(raw) !== "", stops: text.split(/(?<=[.!?…])\s+/).some((each) => madeOf(bare(each), STOP)), ...more });
@@ -73,7 +76,7 @@ export function understand(raw: string, { over = false, asleep = false, asked = 
   if (said.split(" ").every((word) => FILLER.test(word)) && !nods(said, NOD)) return nothing;
 
   // "How long do I boil an egg? Never mind." is a stop as well.
-  if (madeOf(said, HUSH) || madeOf(bare(text.split(/[.!?…]\s+/).at(-1)!), list("stop|never mind|nevermind|forget it|cancel that"))) return { ...nothing, kind: "hush" };
+  if (!(wrote && /\b(?:forget it|cancel that)$/.test(said)) && (madeOf(said, HUSH) || madeOf(bare(text.split(/[.!?…]\s+/).at(-1)!), list("stop|never mind|nevermind|forget it|cancel that")))) return { ...nothing, kind: "hush" };
   // "Yeah, that's it." may be the answer to what it asked.
   if (!asks && madeOf(said, BYE) && !(asked && !/^no\b/.test(said) && /\b(?:that's it|i'm (?:good|fine)|we're good)\b/.test(said))) return words({ reply: "anytime", bye: true });
   if (madeOf(said, NIGHT)) return words({ reply: "night", bye: true });

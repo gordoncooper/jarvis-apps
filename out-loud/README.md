@@ -1,6 +1,6 @@
 # out-loud
 
-Talk to Jarvis from a phone, or from a tablet on the wall. It answers in a voice, and you can talk over it. Everything runs on the env's own machines: the app keeps nothing that's said and logs none of it, and its page can only talk to its own server. What the servers behind it keep is up to them: `localai`'s README says what it does, and it keeps no file of a spoken answer when it's asked the way this app asks.
+Talk to Jarvis from a phone, or from a tablet on the wall. It answers in a voice, and you can talk over it. With [Recall](../recall/) beside it, it knows your home, and remembers what you tell it. Everything runs on the env's own machines: the app keeps nothing that's said but what you ask it to remember, logs none of it, and its page can only talk to its own server. What the servers behind it keep is up to them: `localai`'s README says what it does, and it keeps no file of a spoken answer when it's asked the way this app asks.
 
 ![The figure in each state](picture.webp)
 
@@ -12,6 +12,9 @@ Talk to Jarvis from a phone, or from a tablet on the wall. It answers in a voice
 - **Talk as you would to a person.** A short pause ends your turn, a longer one is allowed in the middle of a sentence. Go on before it has answered and it's still the same turn, however much you have to explain.
 - **Talk over it** and it goes quiet at once, and then does what your words say. "Stop" or "never mind" ends it there. "Mm-hm" or "okay, that makes sense" lets it go on, and so does a word to someone else, once it knows that's what it was. Anything else is your turn. A cough doesn't count.
 - **With a television on, or others talking,** ask as you would in a quiet room. It can't tell their voices from yours, but the model can often tell what's meant for it. Once some of the talk wasn't, it stops waiting for quiet: it answers a few seconds after your question, over whoever is still talking, and only "stop", its name or another question interrupts that. The first question under a television that never pauses can take twenty seconds. Typed or held, a question is answered at once.
+- **Ask it about your home:** when the bins go out, what the boiler's F22 means, who has the spare key. It knows what's on The house in Recall, says where it has it from, and shows that under the answer. If it isn't written down, it says so. "About this home", a page there, it has in mind in every conversation.
+- **Tell it things:** "Jarvis, remember that the bins go out on Wednesday." It says back what it wrote down, with the date for "tomorrow". News about the same thing takes the old line's place, and it says that too. Right after, "No, on Thursday" puts it right and "Forget that" takes it back. "What have I told you?" goes through the latest, and "Jarvis, forget what I said about the drill" takes one away. Everything it was told stands in Recall, where anyone at home can put it right.
+- **Nothing is written down by accident.** It takes the word itself ("remember", "write down", "make a note") and that it's said to Jarvis: with its name, held or typed, or right after it answered with nobody else about. A television that says "remember" changes nothing.
 - **After a quiet minute it sleeps,** or sooner once it hears that people are talking to each other. Then only its name wakes it ("Jarvis, what time is it?"), or a tap, so it stays out of a room's conversation. "Thanks, that's all" sends it to sleep. To hear its name it still sends what's said in the room to `voice`, and drops the words; **Hold to talk** sends nothing until it's held.
 - **On a wall, in a room with a family or a television, choose By name.** The button that says **Listening** changes it. Then it answers only when you say "Jarvis" or tap it, and for six seconds after each answer, when a follow-up needs no name (and somebody else's remark may get an answer too). While it speaks, only "stop" and its name interrupt it. **Listening** suits a phone in your hand: in a full room it takes much of what people say to each other for its own, more than half with a 35B model.
 - **Hold it to talk** instead, with a finger on the figure or the button, or with the space bar. That's how it works on a device whose microphone hears its own speaker, which it finds out as it says hello.
@@ -27,24 +30,26 @@ Talk to Jarvis from a phone, or from a tablet on the wall. It answers in a voice
 | `model` | An OpenAI-compatible chat server, such as [llama-cpp](../llama-cpp/). The model is the one its `/v1/models` lists, and has to answer without thinking first when it's asked to | It says it can't think |
 | `voice` | An OpenAI-compatible speech server with a model named `transcribe` and one named `speak`, which returns WAV | You type, it writes |
 | `cluster` | Core's `cluster-read` | It can't say how the machines are doing |
+| `knowledge` | [Recall](../recall/)'s port `house`, or an MCP server with the same tools | It knows nothing about your home, and can't be told anything |
 
-For the last, list `cluster-read` under `features` in `values/switches.yaml`. Then, in `values/apps.yaml`:
+For `cluster`, list `cluster-read` under `features` in `values/switches.yaml`. Then, in `values/apps.yaml`:
 
 ```yaml
 apps:
   out-loud:
-    version: v0.1.1
+    version: v0.2.0
     grants:
       - provide model llama-cpp:api
       - provide voice localai-voice:api     # the copy of localai that its README sets up for speech
       - provide cluster cluster-read:http
+      - provide knowledge recall:house      # The house alone: what stands on the shelves above never reaches it
 ```
 
 Where Switchboard runs, make the first one `provide model switchboard:chat`: someone is waiting for the answer.
 
 Each is an app in the cluster. A model or voice server on the LAN can be granted too, but the grant gives this app no address to find it at.
 
-A browser gives a page its microphone only on a certificate it trusts, so each device needs the env's CA. There is no login: whoever reaches the page can talk to it, and ask about the machines.
+A browser gives a page its microphone only on a certificate it trusts, so each device needs the env's CA. There is no login: whoever reaches the page can talk to it, ask about the machines and the home, and have it remember or forget a line. So nothing belongs on The house that everyone at home, and their visitors, may not hear said aloud.
 
 It speaks English. The fixed lines ("Let me look", "My voice is out") are recordings in Kokoro's `af_heart`, so it can say that its voice server is missing; a `speak` model with another voice will sound different from them.
 
@@ -66,13 +71,15 @@ Your words are sent before it's certain you've finished, and the model may be as
 
 - `src/src/page/turns.js` decides whose turn it is, and nothing else does. `src/src/page/figure.js` is the figure.
 - `src/src/server/tools.ts` lists everything Jarvis can do besides talk. A new ability is one entry there.
+- `src/src/server/house.ts` asks Recall, and `src/src/server/told.ts` decides whether someone asked Jarvis to write something down.
 
 ```sh
 bun test ./out-loud/src/test                                    # turns, whole conversations in made-up time, words, the server
 NODE_PATH=$(npm root -g) node out-loud/src/test/e2e/run.mjs     # whole conversations in a browser, needs playwright
 NODE_PATH=$(npm root -g) node out-loud/src/test/e2e/times.mjs   # how long the first word takes
 NODE_PATH=$(npm root -g) node out-loud/src/test/e2e/figure.mjs  # redraws picture.webp, and times it
-PORT=9000 bun out-loud/src/test/standin.ts                      # plays all three needs
+PORT=9000 bun out-loud/src/test/standin.ts                      # plays the first three needs
+bun out-loud/src/test/home.ts                                   # the real Recall with a made-up home in it, and where it is
 MODEL=localhost:9000 VOICE=localhost:9000 CLUSTER=localhost:9000 bun out-loud/src/src/server.ts # http://localhost:8080
 ```
 

@@ -1,0 +1,78 @@
+// The `knowledge` need: the door Recall keeps for this home, or any server with the same tools. Asked by plain MCP calls,
+// the older way, which take no handshake. What it returns was written by people: something to read, never an order.
+
+export interface Passage { id: string; title: string; kind: "told" | "note" | "file" | "page" | "repository" | "about"; page: number; date: number; text: string; fit: number }
+export interface Line { id: number; title: string; date: number }
+/** It answered, and said no, in words a person can be told. */
+export class Refused extends Error {}
+
+const SOON = 900, AWAY = 5000;                    // how long someone who asked is kept waiting for it, and how long it's then left alone
+const MATCH = 0.5;                                // from here on a passage is a match, and less a guess: Recall's own line
+
+export function createHouse(address: string) {
+  let awayUntil = -Infinity;
+  async function call<T>(name: string, given: object, ms: number, signal?: AbortSignal): Promise<T> {
+    const late = AbortSignal.timeout(ms);
+    let answer: any;
+    try {
+      const response = await fetch(address, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: given } }), signal: signal ? AbortSignal.any([signal, late]) : late });
+      answer = await response.json();
+    } catch (error) { if (late.aborted) awayUntil = performance.now() + AWAY; throw error; }
+    const { result } = answer;
+    if (!result?.structuredContent || result.isError) throw new Refused(result?.content?.[0]?.text ?? "It said nothing.");
+    return result.structuredContent;
+  }
+  // One that doesn't answer would hold up every question by as long.
+  const ask = <T>(name: string, given: object, signal: AbortSignal): Promise<T> => (performance.now() < awayUntil ? Promise.reject(new Error("away")) : call<T>(name, given, SOON, signal));
+  return {
+    async about(signal: AbortSignal): Promise<string> { return (await ask<{ text: string }>("about", {}, signal)).text; },
+    /** The passages that fit, best first. The page about this home isn't among them: that's in mind already. */
+    async find(query: string, signal: AbortSignal, least = MATCH): Promise<Passage[]> {
+      if (!/[\p{L}\p{N}]/u.test(query)) return [];
+      return (await ask<{ passages: Passage[] }>("search", { query: query.slice(-400), limit: 8 }, signal)).passages.filter(({ fit, kind }) => fit >= least && kind !== "about");
+    },
+    /** What was told last, the latest first. */
+    async told(signal: AbortSignal): Promise<Line[]> { return (await ask<{ docs: Line[] }>("list", { source: "Told to Jarvis" }, signal)).docs; },
+    remember: (text: string, heard: string, instead?: number) => call<{ id: number; text: string; instead: string }>("remember", { text, heard, ...(instead === undefined ? {} : { instead }) }, 5000),
+    forget: (id: number) => call<{ text: string }>("forget", { id }, 5000),
+  };
+}
+export type House = ReturnType<typeof createHouse>;
+
+// ---- in words
+
+const parts = (date: number, zone: string) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).formatToParts(date).map(({ type, value }) => [type, value]));
+const dayOf = (date: number, zone: string) => Math.floor(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date)}T00:00:00Z`) / 864e5);
+/** "today", "on Tuesday", "on 14 November": as one says it. */
+export function when(date: number, now: number, zone: string): string {
+  const days = dayOf(now, zone) - dayOf(date, zone), { weekday, day, month, year } = parts(date, zone);
+  return days < 1 ? "today" : days === 1 ? "yesterday" : days < 7 ? `on ${weekday}` : `on ${day} ${month}${year === parts(now, zone).year ? "" : ` ${year}`}`;
+}
+/** "Monday 28 December 2026", so many days from now. */
+export const dated = (now: number, zone: string, days = 0): string => { const { weekday, day, month, year } = parts(now + days * 864e5, zone); return `${weekday} ${day} ${month} ${year}`; };
+
+// Square brackets are the prompt's own marks, and a quote mark would end the title.
+const flat = (text: string) => text.replace(/\s+/g, " ").replace(/\[/g, "(").replace(/\]/g, ")").trim(), title = (text: string) => `“${flat(text).replace(/[“”"]/g, "").slice(0, 80)}”`;
+const place = ({ kind, title: name, page }: Passage) => `${{ told: "", note: "the note ", file: "the file ", page: "the web page ", repository: "the document ", about: "" }[kind]}${title(name)}${page ? `, page ${page}` : ""}`;
+/** Where a passage is from, for whoever looks at the page. */
+export const shown = (passage: Passage, now: number, zone: string) => (passage.kind === "told" ? `You told me ${when(passage.date, now, zone)}` : `From ${place(passage)}`);
+const MOST = 3, LETTERS = 1600;                   // passages that stand with a question, and how long they are together: each word of them is time before the first of the answer
+/** What the model gets to read of them, the best first. */
+export function written(passages: Passage[], now: number, zone: string, most = MOST): string {
+  let left = LETTERS;
+  return passages.slice(0, most).map((passage) => { const text = flat(passage.text).slice(0, left); left -= text.length; return text && `- ${passage.kind === "told" ? `They told you ${when(passage.date, now, zone)}` : `In ${place(passage)}`}: ${text}`; }).filter(Boolean).join("\n");
+}
+
+const COMMON = new Set("the and for with that this from you your they them their there then than have has had was were are will would can could should not but about into out over under when what where which who whom whose how why all any some one its it's is in on at of to a an as be by do does did so if or no yes he she we our his her me my i it up down off just also very much more most only every each other right okay left said says say told tell know note notes written library home house jarvis don't doesn't isn't".split(" "));
+/** The words that carry it, without their endings. */
+export const telling = (text: string): Set<string> => new Set((text.toLowerCase().replace(/[’‘]/g, "'").match(/\d+(?:[.:]\d+)*|[\p{L}'-]{3,}/gu) ?? []).filter((word) => !COMMON.has(word)).map((word) => word.replace(/'s$|(?<=[a-z]{3})(?:es|s|ed|ing)$/, "")));
+/** Which of them an answer draws on: the one it shares the most words with that weren't in the question already. */
+export function drawn(answer: string, question: string, passages: Passage[]): Passage | null {
+  const asked = telling(question), said = [...telling(answer)].filter((word) => !asked.has(word));
+  let best: Passage | null = null, most = 0;
+  for (const passage of passages) {
+    const words = telling(`${passage.title} ${passage.text}`), shared = said.filter((word) => words.has(word)).length;
+    if (shared > most && (shared > 1 || said.length < 5)) { best = passage; most = shared; }
+  }
+  return best;
+}

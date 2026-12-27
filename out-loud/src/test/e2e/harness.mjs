@@ -11,15 +11,19 @@ export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function home({ needs = ['MODEL', 'VOICE', 'CLUSTER'], port = 8100 } = {}) {
   const run = (file, env) => spawn(BUN, [APP + file], { env: { ...process.env, ...env }, stdio: ['ignore', 'inherit', 'inherit'] });
   const at = port + 1, standin = run('test/standin.ts', { PORT: at });
-  const where = { MODEL: `model.localhost:${at}`, VOICE: `voice.localhost:${at}`, CLUSTER: `127.0.0.1:${at}` };
+  // The real Recall, with the made-up house in it.
+  const recall = needs.includes('KNOWLEDGE') ? spawn(BUN, [`${APP}test/home.ts`], { stdio: ['ignore', 'pipe', 'inherit'] }) : null, shelf = recall && JSON.parse(await new Promise(done => { let said = ''; recall.stdout.on('data', part => { said += part; const line = said.split('\n').find(each => each.startsWith('{') && each.endsWith('}')); if (line) done(line); }); }));
+  const where = { MODEL: `model.localhost:${at}`, VOICE: `voice.localhost:${at}`, CLUSTER: `127.0.0.1:${at}`, ...(shelf ? { KNOWLEDGE: new URL(shelf.house).host } : {}) };
   let app;
   const up = async url => { for (let i = 0; i < 100; i++) { try { if ((await fetch(url)).ok) return; } catch { /* not yet */ } await sleep(50); } throw new Error(`${url} never came up`); };
   const start = async () => { app = run('src/server.ts', { PORT: port, ...Object.fromEntries(Object.entries(where).map(([name, value]) => [name, needs.includes(name) ? value : `${name.toLowerCase()}.invalid`])) }); await up(`http://127.0.0.1:${port}/healthz`); };
   await up(`http://127.0.0.1:${at}/health`); await start();
   const ask = async (path, body) => { const answer = await fetch(`http://127.0.0.1:${at}${path}`, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }); return path === '/log' ? answer.json() : null; };
   return {
-    url: `http://localhost:${port}/`, pace: paces => ask('/pace', paces), says: (...list) => ask('/say', list), knows: names => ask('/knows', names), log: () => ask('/log'),
-    stop: () => { app.kill(); }, start, close() { app.kill(); standin.kill(); },
+    url: `http://localhost:${port}/`, pace: paces => ask('/pace', paces), says: (...list) => ask('/say', list), knows: names => ask('/knows', names), hears: words => ask('/hears', words), log: () => ask('/log'),
+    // What it was told, as it stands in Recall; and Recall going away.
+    told: async () => (await (await fetch(shelf.house, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list', arguments: { source: 'told to jarvis' } } }) })).json()).result.structuredContent.docs.map(({ title }) => title), shut: () => { recall.kill(); },
+    stop: () => { app.kill(); }, start, close() { app.kill(); standin.kill(); recall?.kill(); },
   };
 }
 

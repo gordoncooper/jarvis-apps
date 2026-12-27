@@ -180,7 +180,8 @@ export function createTurns(tuning = {}) {
 
   return {
     // speech: someone is making a sound, whether or not it's a turn yet.
-    get state() { return { floor, mode, asleep, speech: Boolean(turn || run), turn: turn && { ...turn } }; },
+    // alone: nothing has shown for a while that others are there.
+    get state() { return { floor, mode, asleep, alone: !notAlone() && !maybe(), speech: Boolean(turn || run), turn: turn && { ...turn } }; },
 
     // One frame: how likely it is speech, and whether it's only Jarvis's own voice coming back.
     frame({ p, echo = false }) {

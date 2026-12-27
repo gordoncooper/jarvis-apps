@@ -1,15 +1,19 @@
 // Jarvis out loud: serves the page, and holds one conversation per open page over a WebSocket.
 import { createAloud } from "./server/aloud.ts";
 import { createCluster } from "./server/cluster.ts";
-import { createConversation } from "./server/conversation.ts";
+import { createConversation, type Way } from "./server/conversation.ts";
+import { createHouse } from "./server/house.ts";
 import { createModel } from "./server/model.ts";
 import { createTools } from "./server/tools.ts";
 import { createVoice, type Sound } from "./server/voice.ts";
 
 // Where a need is, as host:port; one the env doesn't provide is a name in .invalid, or empty.
 const need = (name: string) => { const at = process.env[name]; return at && !/\.invalid(:|$)/.test(at) ? `http://${at}` : null; };
-const at = { model: need("MODEL"), voice: need("VOICE"), cluster: need("CLUSTER") };
+const at = { model: need("MODEL"), voice: need("VOICE"), cluster: need("CLUSTER"), knowledge: need("KNOWLEDGE") };
 const voice = at.voice ? createVoice(at.voice) : null, model = at.model ? createModel(at.model) : null;
+const house = at.knowledge ? createHouse(at.knowledge) : null;
+// Both ways are here until the real model has been asked which is better (test/compare.ts).
+const way: Way = process.env.WAY === "tool" ? "tool" : "beside";
 const aloud = createAloud();
 const tools = createTools({ cluster: at.cluster ? createCluster(at.cluster) : null });
 
@@ -45,7 +49,7 @@ function page(request: Request, path: string): Response {
 // ---- is everything it needs there?
 
 type State = "ok" | "waking" | "down" | "none";
-const needs: Record<"model" | "voice", State> & { cluster: boolean } = { model: model ? "ok" : "none", voice: voice ? "ok" : "none", cluster: Boolean(at.cluster) };
+const needs: Record<"model" | "voice", State> & { cluster: boolean; knowledge: boolean } = { model: model ? "ok" : "none", voice: voice ? "ok" : "none", cluster: Boolean(at.cluster), knowledge: Boolean(at.knowledge) };
 const misses = { model: 0, voice: 0 };
 const check = async () => {
   const [m, v] = await Promise.all([model?.up(), voice?.up()]);
@@ -80,7 +84,7 @@ const server = Bun.serve<Socket>({
         if (sound) socket.sendBinary(new Uint8Array(sound.pcm.buffer, sound.pcm.byteOffset, sound.pcm.byteLength));
       };
       open.add(socket);
-      socket.data.talk = createConversation({ voice, model, tools, send, aloud });
+      socket.data.talk = createConversation({ voice, model, tools, house, way, send, aloud });
       socket.subscribe("needs");
       await check();
       if (socket.readyState === WebSocket.OPEN) send({ t: "needs", needs, edition });
@@ -101,4 +105,4 @@ setInterval(async () => {
   await check(); server.publish("needs", JSON.stringify({ t: "needs", needs, edition }));
 }, 10_000);
 process.on("SIGTERM", () => { void server.stop(true); process.exit(0); });
-console.log(`listening on ${server.port}: model ${at.model ?? "none"}, voice ${at.voice ?? "none"}, cluster ${at.cluster ?? "none"}`);
+console.log(`listening on ${server.port}: model ${at.model ?? "none"}, voice ${at.voice ?? "none"}, cluster ${at.cluster ?? "none"}, knowledge ${at.knowledge ?? "none"}`);
