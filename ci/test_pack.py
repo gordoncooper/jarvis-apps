@@ -107,12 +107,21 @@ def test_check_names_what_stands_beside_src_and_its_place(tmp_path, monkeypatch,
     """For every app with a src/: one ci/pack packs, one with a script of its own, and one that ships upstream's software."""
     monkeypatch.setattr(pack, "ROOT", tmp_path)
     write(tmp_path / name, {"app.yaml": b"", "deploy/web.yaml": b"kind: Deployment\n", "src/test/a.test.ts": b"", **({} if name == "tests-alone" else {"src/src/index.html": b""})})
+    write(tmp_path / name, {script: b"" for app, script in pack.OWN_SCRIPT.items() if app == name})
     assert pack.main([name]) == (0 if name == "page" else 1)
     write(tmp_path / "no-code", {"app.yaml": b"", "roles/a.yaml": b""})
     assert (pack.main(["--check"]), capsys.readouterr().out.count("the layout holds")) == (0, 1)
     write(tmp_path / name, {path: b""})
     assert pack.main(["--check"]) == 1
     assert capsys.readouterr().err.startswith(f"{name}: {says}. Beside src/ stand only README.md, ")
+
+
+@pytest.mark.parametrize(("script", "status"), [('test "$1" = --check\n', 0), ("false\n", 1)], ids=["passes", "fails"])
+def test_an_app_with_a_script_of_its_own_is_checked_by_it(tmp_path, monkeypatch, capsys, script, status):
+    monkeypatch.setattr(pack, "ROOT", tmp_path)
+    write(tmp_path / "atlas", {"src/src/index.html": b"", pack.OWN_SCRIPT["atlas"]: script.encode()})
+    assert pack.main(["--check"]) == status
+    assert ("pack-jarvis-app.sh --check failed" in capsys.readouterr().err) == bool(status)
 
 
 def test_a_bundle_whose_code_is_gone_is_refused(app, capsys):

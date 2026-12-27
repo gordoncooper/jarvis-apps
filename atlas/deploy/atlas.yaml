@@ -19,6 +19,7 @@ data:
         application/javascript js mjs;
         application/json       json;
         font/woff2             woff2;
+        image/svg+xml          svg;
         model/gltf-binary      glb;
       }
 
@@ -86,7 +87,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: prepare-web
-          image: docker.io/nginxinc/nginx-unprivileged@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
           command:
             - sh
             - -c
@@ -143,8 +144,8 @@ spec:
               mountPath: /www
       containers:
         - name: web
-          # nginxinc/nginx-unprivileged 1.31.7-alpine-slim: listens on 8080 as a non-root user.
-          image: docker.io/nginxinc/nginx-unprivileged@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          # Listens on 8080 as a non-root user.
+          image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
           ports:
             - name: http
               containerPort: 8080

@@ -1,6 +1,8 @@
 # atlas
 
-3D k3s network and cluster visualizer (**Jarvis Atlas**) running on `nginxinc/nginx-unprivileged` under Pod Security `restricted` (`readOnlyRootFilesystem: true`, non-root, no `risky` grants, no `internet` egress, no Kubernetes API rights).
+**Jarvis Atlas** draws your k3s cluster as one 3D world: its machines, the apps on them, what passes between them, and what needs attention.
+
+![Atlas on its sample cluster: the machines below, the apps on their decks, and what passes between them up to the internet](picture.webp)
 
 ## Behaviour
 
@@ -20,6 +22,7 @@
 - **Cluster data:** Declares `needs: [cluster]` and reverse-proxies `/api/*` (`GET /api/cluster`, `GET /api/stats`, `GET /api/stats/history`) to `${need_cluster}`, provided by Jarvis core's opt-in `cluster-read` feature (`provide cluster cluster-read:http`). All rate calculations, 5-minute history, alerts, and port readings run client-side in the browser. Opening `/?source=sample` runs on built-in sample data even without a backend.
 - **Works out of the box (all 3 elevations, zero layout config):** Without a physical layout, `/lab.json` returns `404` and Atlas dynamically synthesizes a logical **Hardware** shelf directly from Kubernetes `Node`s and DRA `ResourceSlice` GPUs (with one stand-in switch, named as inferred, whose ports show what the machine on each sends and receives), alongside the **Floor** and **Network** elevations. Nodes render as `minipc-1` by default, or use any registered model named by an optional `atlas.jarvis.io/model` Node label.
 - **Optional physical layout override (`lab.json`):** If an env wants exact physical rack/port cabling instead of the inferred shelf, seal an optional Secret named `atlas-lab` (key `lab.json`, schema `jarvis.lab/1`) in `secrets/app-atlas/atlas-lab.sops.yaml` with `jarvis encrypt --folder app-atlas`. Mounted read-only at `/lab-config` (`optional: true`), it serves at `/lab.json` and overrides the inferred layout without rebuilding `atlas`.
+- **What it runs as:** `nginxinc/nginx-unprivileged` under Pod Security `restricted` (`readOnlyRootFilesystem: true`, non-root, no `risky` grants, no `internet` egress, no Kubernetes API rights).
 - **Stateless:** Declares `volumes: []` and needs no backups.
 
 ## Example env entry
@@ -29,7 +32,7 @@ Enable `cluster-read` under `features` in `values/switches.yaml`, then add `atla
 ```yaml
 apps:
   atlas:
-    version: v0.6.1
+    version: v0.6.2
     grants:
       - provide cluster cluster-read:http
 ```
