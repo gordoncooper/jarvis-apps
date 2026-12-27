@@ -4,6 +4,9 @@
 #
 # Usage:
 #   ./tools/pack-jarvis-app.sh [--rebuild-models] [target-bundle-dir]
+#   ./tools/pack-jarvis-app.sh --check    write nothing; fail where the shipped UI isn't what src/ builds
+#                                         (ci/pack --check runs this; the 3D models aren't compared)
+#                                         It builds with this machine's Node and npm, not in Docker.
 #
 # Tools & versions:
 #   - Node 22 (docker image node:22-alpine) + pinned npm devDependencies in package-lock.json
@@ -12,10 +15,11 @@
 set -euo pipefail
 
 REBUILD_MODELS=0
-if [ "${1:-}" = "--rebuild-models" ]; then
-  REBUILD_MODELS=1
-  shift
-fi
+CHECK=0
+case "${1:-}" in
+  --rebuild-models) REBUILD_MODELS=1; shift ;;
+  --check) CHECK=1; shift ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SRC_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -27,7 +31,8 @@ else
 fi
 BUNDLE_DIR="${1:-$DEFAULT_BUNDLE}"
 
-trap 'rm -rf "$SRC_DIR/node_modules" "$SRC_DIR/dist"' EXIT
+WORK="$(mktemp -d)"
+trap 'rm -rf "$SRC_DIR/node_modules" "$SRC_DIR/dist" "$WORK"' EXIT
 
 if [ "$REBUILD_MODELS" -eq 1 ]; then
   echo "Rebuilding 3D models from models/*.py in python:3.13-slim..."
@@ -45,27 +50,41 @@ for d in "$SRC_DIR"/src/drop-ins/*/; do
 done
 
 BUILD_FLAGS="--jarvis-app"
-if [ "$HAS_GLBS" -eq 0 ]; then
+if [ "$CHECK" -eq 1 ]; then
+  BUILD_FLAGS="--jarvis-app --app-only"
+elif [ "$HAS_GLBS" -eq 0 ]; then
   echo "Note: uncompressed src/drop-ins/*/model.glb not present; rebuilding app.tar.gz only (pass --rebuild-models to regenerate models.tar.gz from models/*.py)."
   BUILD_FLAGS="--jarvis-app --app-only"
 fi
 
-echo "Building & testing Atlas in node:22-alpine..."
-docker run --rm -e HOME=/tmp -u "$(id -u):$(id -g)" \
-  -v "$SRC_DIR:/work" -w /work node:22-alpine \
-  sh -c "npm ci --silent && npm test && node tools/build.mjs $BUILD_FLAGS"
+if [ "$CHECK" -eq 1 ]; then
+  # No Docker: the repository's checks run where there is none. A check only builds; the tests run on their own.
+  { command -v node && command -v npm; } >/dev/null || { echo "pack-jarvis-app.sh --check needs node and npm, and found none" >&2; exit 1; }
+  # Not --silent, which would hide why an install failed.
+  (cd "$SRC_DIR" && npm ci --loglevel=error --no-audit --no-fund >/dev/null && node tools/build.mjs $BUILD_FLAGS)
+  # By what's in the files: an archive's own bytes hold the time of each build.
+  mkdir "$WORK/shipped" "$WORK/built"
+  cat "$BUNDLE_DIR"/app.part.* | tar -xz -C "$WORK/shipped"
+  tar -xzf "$SRC_DIR/dist/jarvis-app/app.tar.gz" -C "$WORK/built"
+  (cd "$WORK" && diff -rq shipped built) || { echo "deploy/bundle/app.part.* isn't what src/ builds: run src/tools/pack-jarvis-app.sh and commit what it writes" >&2; exit 1; }
+else
+  echo "Building & testing Atlas in node:22-alpine..."
+  docker run --rm -e HOME=/tmp -u "$(id -u):$(id -g)" \
+    -v "$SRC_DIR:/work" -w /work node:22-alpine \
+    sh -c "npm ci --silent && npm test && node tools/build.mjs $BUILD_FLAGS"
 
-mkdir -p "$BUNDLE_DIR"
-rm -f "$BUNDLE_DIR"/app.part.*
-split -b 170k -d -a 1 "$SRC_DIR/dist/jarvis-app/app.tar.gz" "$BUNDLE_DIR/app.part."
+  mkdir -p "$BUNDLE_DIR"
+  rm -f "$BUNDLE_DIR"/app.part.*
+  split -b 170k -d -a 1 "$SRC_DIR/dist/jarvis-app/app.tar.gz" "$BUNDLE_DIR/app.part."
 
-if [ -f "$SRC_DIR/dist/jarvis-app/models.tar.gz" ]; then
-  rm -f "$BUNDLE_DIR"/models.part.*
-  split -b 150k -d -a 1 "$SRC_DIR/dist/jarvis-app/models.tar.gz" "$BUNDLE_DIR/models.part."
+  if [ -f "$SRC_DIR/dist/jarvis-app/models.tar.gz" ]; then
+    rm -f "$BUNDLE_DIR"/models.part.*
+    split -b 150k -d -a 1 "$SRC_DIR/dist/jarvis-app/models.tar.gz" "$BUNDLE_DIR/models.part."
+  fi
+
+  echo "Updated $BUNDLE_DIR:"
+  ls -lh "$BUNDLE_DIR"
 fi
-
-echo "Updated $BUNDLE_DIR:"
-ls -lh "$BUNDLE_DIR"
 
 # A part the Deployment does not load leaves half an archive, and Atlas does not start.
 DEPLOY="$(cd "$BUNDLE_DIR/.." && pwd)"

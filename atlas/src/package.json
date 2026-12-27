@@ -1,10 +1,10 @@
 {
   "name": "@jarvis/atlas",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "private": true,
   "type": "module",
   "description": "Jarvis Atlas: the lab and its k3s network as one 3D world at three elevations, ready to mount in an app",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "main": "./dist/lib/atlas.js",
   "module": "./dist/lib/atlas.js",
   "types": "./dist/lib/atlas.d.ts",
@@ -20,9 +20,7 @@
   },
   "files": [
     "dist/lib",
-    "README.md",
-    "CHANGELOG.md",
-    "docs"
+    "README.md"
   ],
   "sideEffects": [
     "*.css"
