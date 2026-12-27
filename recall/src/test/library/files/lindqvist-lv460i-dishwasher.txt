@@ -1,0 +1,98 @@
+LINDQVIST LV 460i DISHWASHER
+User guide, article 460-GB-04
+
+Model LV 460i, freestanding or built under, 60 cm, 14 place settings, with colour
+display and wireless module. If your machine has only lights and no display you have
+the LV 450, which has its own guide.
+
+
+BEFORE FIRST USE
+
+Remove the two red transport bolts at the back. All four feet can be turned from the
+front. The drain hose must rise to at least 50 cm above the floor at some point.
+Connect to cold water only. The valve in the hose of this model is damaged above 35 °C.
+
+Switch on and choose the language. The machine then asks for the hardness of your
+water. If you do not know it, use the strip in the bag: dip for one second, wait a
+minute, count the pink squares and enter that number.
+
+
+SALT
+
+The softener takes about 1.0 kg of coarse dishwasher salt. The display tells you when.
+Between fillings expect five weeks at medium hardness. Tablets that promise to be
+"all in one" are enough only up to 180 ppm.
+
+
+RINSE AID
+
+The machine doses by itself and there is no dial. Fill when the display asks, about
+every two months. If you use tablets with rinse aid inside, tell the machine so under
+Settings > Tablets, or it will add its own on top and leave rainbows on the glass.
+
+
+PROGRAMMES
+
+  Eco            50 °C      3 h 40    8.4 l    0.74 kWh
+  Auto        45-65 °C      1 h 35 to 2 h 50
+  Pots           70 °C      2 h 30   13 l      1.45 kWh
+  Glass          40 °C      1 h 25    9 l      0.62 kWh
+  Quick          45 °C      0 h 29    9 l      0.68 kWh
+  Night          50 °C      4 h 05    9 l      0.90 kWh   (39 dB)
+  Machine care   75 °C      2 h 05   12 l      1.60 kWh
+
+In Auto the machine looks through the water to see how dirty it is. A cloudy sensor
+makes it think that everything is filthy, so run Machine care when it asks.
+
+At the end the door opens by itself by about 10 cm to let the steam out. Do not push
+it shut while it is moving. A worktop of solid wood needs the steam guard, part SG-46018.
+
+
+LOOKING AFTER IT
+
+Filter. Every two weeks. Turn, lift, rinse. The arrows must meet.
+
+Machine care. The display asks every 40 programmes. Use a bottle of cleaner upside down
+in the lower basket, not vinegar: acid clouds the sensor of this model.
+
+Spray arms. The lower one has a second small arm that turns against it. Check that both
+move freely.
+
+
+FAULT CODES
+
+  E11   No water, or not enough in five minutes. Open the tap. Clean the sieve.
+  E13   Water is not getting warm. Service.
+  E15   The lid of the salt container is loose and brine is getting into the wash.
+        Tighten the lid by hand and run Rinse.
+  E18   The door opened by itself and could not close its latch again. Switch off for
+        a minute.
+  E22   Cannot pump the water out. Clean the filter. Look at the hose under the sink.
+  E25   The sensor that looks through the water is cloudy. Run Machine care.
+  E31   Water in the tray under the machine. Close the tap. Call service.
+  E40   No wireless connection for seven days. The machine washes as usual.
+
+
+APP
+
+The app shows what is left of a programme and can start one if you have pressed Remote
+on the machine after loading. For safety the permission ends when the door is opened.
+The machine needs a 2.4 GHz network. If it cannot be found, hold Remote for ten seconds
+until the symbol pulses, then add it again within two minutes.
+
+
+SPARE PARTS
+
+  Drain pump            DP-90155
+  Wash motor            WM-46001
+  Door seal, bottom     DS-46120
+  Water sensor          TS-46030
+  Door opener           DO-46052
+  Steam guard           SG-46018
+
+
+WARRANTY
+
+Three years on the machine, parts and labour, five if it is registered in the app within
+90 days. Ten years on the wash motor, part only. Ten years against the tub rusting
+through. In let property the machine is covered for one year.

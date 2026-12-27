@@ -1,0 +1,704 @@
+[
+ {
+  "q": "draught proof loft hatch",
+  "kind": "words",
+  "doc": "notes/insulation-day.md",
+  "needle": "hatch lid: glued 50 mm foam on the back, draught strip round the frame"
+ },
+ {
+  "q": "back door planing",
+  "kind": "words",
+  "doc": "notes/house-diary-2025.md",
+  "needle": "Planed the back door, 2 mm off the top, sealed the bare edge."
+ },
+ {
+  "q": "trailer parking",
+  "kind": "words",
+  "doc": "notes/agm-2026.md",
+  "needle": "Trailers now go by the wall, NOT the grass side, the grass is ruined"
+ },
+ {
+  "q": "seahor",
+  "kind": "words",
+  "doc": "files/eelgrass-moorings-paper.txt",
+  "needle": "Seahorses are reported from the harbour every few years. We saw one, on 2 August 2023, holding on to"
+ },
+ {
+  "q": "toboggan",
+  "kind": "words",
+  "doc": "files/oral-history-boatshed.txt",
+  "needle": "So they made toboggans. They sold every one."
+ },
+ {
+  "q": "kilns midges",
+  "kind": "words",
+  "doc": "notes/varrin-trip-2024.md",
+  "needle": "Lay in the heather. Midges found us at nine exactly."
+ },
+ {
+  "q": "swim thurs",
+  "kind": "words",
+  "doc": "notes/pip-school.md",
+  "needle": "Swimming is Thursdays until half term, then it's recorder"
+ },
+ {
+  "q": "pi gerald",
+  "kind": "words",
+  "doc": "repo/.ci/workflow.yml",
+  "needle": "There is a Pi in a drawer and it is called Gerald."
+ },
+ {
+  "q": "mud brickworks",
+  "kind": "words",
+  "doc": "pages/news-harbour-dredging.html",
+  "needle": "once it has drained for a winter behind the old brickworks"
+ },
+ {
+  "q": "piano insured",
+  "kind": "words",
+  "doc": "files/home-insurance-policy-2025.txt",
+  "needle": "A piano is furniture and is covered as such."
+ },
+ {
+  "q": "fahrrad schloss",
+  "kind": "words",
+  "doc": "files/hausordnung-ferienwohnung.txt",
+  "needle": "Das Schloss liegt in der Schublade unter dem"
+ },
+ {
+  "q": "poubelle jaune",
+  "kind": "words",
+  "doc": "files/consignes-gite-des-roseaux.md",
+  "needle": "Le bac jaune sort le mercredi soir, le noir le dimanche soir."
+ },
+ {
+  "q": "最終バス",
+  "kind": "words",
+  "doc": "files/minshuku-annai.txt",
+  "needle": "港行きのバスは、一日四本しかありません。最終は午後五時十分です。"
+ },
+ {
+  "q": "gritty glasses",
+  "kind": "words",
+  "doc": "files/lindqvist-lv450-dishwasher.md",
+  "needle": "A filter put back crooked sends grit round and round and leaves it on your glasses.",
+  "also": [
+   {
+    "doc": "notes/house-diary-2025.md",
+    "needle": "Dishwasher leaving grit on glasses. Filter was in the wrong way round."
+   }
+  ]
+ },
+ {
+  "q": "van flat battery",
+  "kind": "words",
+  "doc": "notes/varrin-trip-2024.md",
+  "needle": "Van battery flat. Left the cool box plugged in all night at the dance."
+ },
+ {
+  "q": "kiosk",
+  "kind": "words",
+  "doc": "repo/docs/dashboard.md",
+  "needle": "Add `?kiosk=1` to the address. The menu goes away, the text gets larger"
+ },
+ {
+  "q": "smoke alarm chirps",
+  "kind": "words",
+  "doc": "notes/house-diary-2025.md",
+  "needle": "Not the battery, it's ten years old, it's telling you it's dead."
+ },
+ {
+  "q": "inhibitor cost",
+  "kind": "words",
+  "doc": "pages/howto-bleed-radiators.html",
+  "needle": "A litre does ten radiators and costs about £18, and it lasts for five years."
+ },
+ {
+  "q": "leafmould",
+  "kind": "words",
+  "doc": "notes/garden.md",
+  "needle": "Leaf mould: chicken wire cage behind the shed, two years, don't fuss with it."
+ },
+ {
+  "q": "club shortbread",
+  "kind": "words",
+  "doc": "notes/oskar-handover.md",
+  "needle": "Books go to Mrs Pell to be looked over, she likes shortbread."
+ },
+ {
+  "q": "How do I free a seized stopcock?",
+  "kind": "asked",
+  "doc": "notes/house-diary-2025.md",
+  "needle": "Freed it, WD on the spindle, quarter turn back from fully open so it never sticks again."
+ },
+ {
+  "q": "How do I stop the tap dripping?",
+  "kind": "asked",
+  "doc": "notes/leaky-tap.md",
+  "needle": "ceramic cartridge, 35 mm, quarter turn. NOT a washer, there is no washer."
+ },
+ {
+  "q": "The bilge pump runs but no water comes out, what's wrong with it?",
+  "kind": "asked",
+  "doc": "files/marlowe-bp12-bilge-pump.txt",
+  "needle": "spinning but moving no water. Air lock. Lift the hose off, let it",
+  "also": [
+   {
+    "doc": "files/marlowe-bp12-bilge-pump.txt",
+    "needle": "A dip holds water, and the pump cannot push air past it."
+   }
+  ]
+ },
+ {
+  "q": "Does the council know about our wood stove, or do we have to register it?",
+  "kind": "asked",
+  "doc": "files/wood-stove-certificate.txt",
+  "needle": "The local council has been told and will send its own letter within thirty days."
+ },
+ {
+  "q": "How do I sterilise the jars before I pot the marmalade?",
+  "kind": "asked",
+  "doc": "pages/recipe-seville-marmalade.html",
+  "needle": "Jars should be hot from the oven, ten minutes at 120."
+ },
+ {
+  "q": "Where should we be keeping the flood boards?",
+  "kind": "asked",
+  "doc": "files/home-insurance-policy-2025.txt",
+  "needle": "Keep them where you can reach them without going outside."
+ },
+ {
+  "q": "right so I'm in the flat over the boathouse with a torch between my teeth, there's no braided hose anywhere and the screen says 0.4, can somebody just tell me how you get water back into this one",
+  "kind": "asked",
+  "doc": "files/calder-aquila-30-plus-manual.txt",
+  "needle": "press the single blue lever of the filling link down and hold it until the display reads 1.2 bar"
+ },
+ {
+  "q": "somebody told me in the bar, and this was a while ago so I may have it wrong, that if you join the boat club late in the year they don't make you pay the whole subscription, is that right and what's the date",
+  "kind": "asked",
+  "doc": "files/club-constitution.md",
+  "needle": "A member who joins after 1 October pays half."
+ },
+ {
+  "q": "What pressure should our boiler at home be at when it's cold?",
+  "kind": "asked",
+  "doc": "notes/thermika-top-up.md",
+  "needle": "wants 1.3 bar cold, not 1.5.",
+  "also": [
+   {
+    "doc": "files/brennhof-thermika-24-manual.html",
+    "needle": "The number with the little drop beside it should read 1.3 bar when everything is cold"
+   }
+  ]
+ },
+ {
+  "q": "The prop shaft seal is weeping, can we run the launch for another season like that?",
+  "kind": "asked",
+  "doc": "notes/launch-engine-service.md",
+  "needle": "so prop shaft seal is on its way out. Del says it'll do a season. It did."
+ },
+ {
+  "q": "What was the last boat the Sleeman brothers' yard finished, and is she still about?",
+  "kind": "asked",
+  "doc": "files/oral-history-boatshed.txt",
+  "needle": "You've still got her. That's her. He'd tell you she's a plank too narrow"
+ },
+ {
+  "q": "What does it cost now to take the car and the two of us to Tresk and back?",
+  "kind": "asked",
+  "doc": "pages/news-varrin-ferry-winter.html",
+  "needle": "A car with two passengers goes up from £48 to £52 return."
+ },
+ {
+  "q": "Whereabouts on Holm of Venn do you see the puffins, and at what time of day?",
+  "kind": "asked",
+  "doc": "notes/varrin-trip-2024.md",
+  "needle": "Go to the grass slope past the second stile after six in the evening, lie down, stop talking."
+ },
+ {
+  "q": "If we put an LV 450 in the flat we let out, how long is it under warranty?",
+  "kind": "asked",
+  "doc": "files/lindqvist-lv450-dishwasher.md",
+  "needle": "use in a café, club or let property shortens it to six months."
+ },
+ {
+  "q": "so the tide gauge got unplugged in October and nobody noticed till about last week, typical, and now that it's back on the server won't accept most of what it saved up over the winter, which setting do I need to change",
+  "kind": "asked",
+  "doc": "repo/docs/troubleshooting.md",
+  "needle": "The agent was away for longer than `ingest.accept_backfill_days`.",
+  "also": [
+   {
+    "doc": "repo/docs/configuration-v3.md",
+    "needle": "Raise it before you bring back an agent that has been offline all winter"
+   }
+  ]
+ },
+ {
+  "q": "If I put 0 for the number of days in tidepool 3, does it keep everything or wipe everything?",
+  "kind": "asked",
+  "doc": "repo/docs/configuration-v3.md",
+  "needle": "Setting `raw_days: 0` keeps every sample for ever.",
+  "also": [
+   {
+    "doc": "repo/server/test/retentionCheck.ts",
+    "needle": "keeps everything when raw_days is 0, unlike version 2"
+   }
+  ]
+ },
+ {
+  "q": "Was kostet es, wenn wir den Hund mitbringen?",
+  "kind": "asked",
+  "doc": "files/hausordnung-ferienwohnung.txt",
+  "needle": "Hunde sind nach Absprache willkommen und kosten 8 Euro pro Nacht."
+ },
+ {
+  "q": "À quelle heure passe la boulangère et quel jour ne vient-elle pas ?",
+  "kind": "asked",
+  "doc": "files/consignes-gite-des-roseaux.md",
+  "needle": "La camionnette de la boulangère passe devant l'église à 9 h 15, sauf le lundi."
+ },
+ {
+  "q": "地震が来たらどこへ逃げればいいですか",
+  "kind": "asked",
+  "doc": "files/minshuku-annai.txt",
+  "needle": "館内放送に従い、裏の石段を上がって神社の境内へ避難してください。"
+ },
+ {
+  "q": "How long after something happens have we got to put in a claim on the house insurance?",
+  "kind": "asked",
+  "doc": "files/home-insurance-policy-2025.txt",
+  "needle": "Do this within thirty days, or within seven if it"
+ },
+ {
+  "q": "a friend who sails was going on at me again about seagrass and how the chains ruin it, fair enough, but if you do take a mooring out how many years is it before the bare patch grows over",
+  "kind": "asked",
+  "doc": "files/eelgrass-moorings-paper.txt",
+  "needle": "Half of the bare area had closed after 4.1 years (3.3 to 5.2)."
+ },
+ {
+  "q": "Why does our boiler fire up at three in the morning when nobody has turned anything on?",
+  "kind": "asked",
+  "doc": "files/brennhof-thermika-24-manual.html",
+  "needle": "Once a week, at three in the morning, the boiler heats the water in its plate to 65 degrees"
+ },
+ {
+  "q": "The light on the heating pump keeps blinking red three times, what do I do?",
+  "kind": "asked",
+  "doc": "files/marlowe-cp20-circulation-pump.md",
+  "needle": "shaft stuck, usually after a summer. Turn off, unscrew the chrome plug"
+ },
+ {
+  "q": "How much can the club put Marek's rent up by at a time?",
+  "kind": "asked",
+  "doc": "files/boathouse-flat-tenancy.md",
+  "needle": "A review shall not raise the Rent by more than the general rise in prices over the year before, plus one per cent."
+ },
+ {
+  "q": "how big was Marek's deposit",
+  "kind": "meaning",
+  "doc": "files/boathouse-flat-tenancy.md",
+  "needle": "On signing, the Tenant pays £720."
+ },
+ {
+  "q": "getting rid of an old sofa",
+  "kind": "meaning",
+  "doc": "pages/council-bin-collections.html",
+  "needle": "We'll take away up to five items for £32."
+ },
+ {
+  "q": "when does the MOT run out",
+  "kind": "meaning",
+  "doc": "notes/van.md",
+  "needle": "test due 22 November every year"
+ },
+ {
+  "q": "our teenager had her laptop nicked from her halls of residence",
+  "kind": "meaning",
+  "doc": "files/home-insurance-policy-2025.txt",
+  "needle": "The belongings of a member of your household who is away at college are covered"
+ },
+ {
+  "q": "giving up caffeine in the afternoons",
+  "kind": "meaning",
+  "doc": "notes/sleep.md",
+  "needle": "Coffee before noon only. This was the big one. Took about ten days."
+ },
+ {
+  "q": "who was to blame for the Constance going down",
+  "kind": "meaning",
+  "doc": "files/lamplighters-ledger-ch7.txt",
+  "needle": "He was a man in a hurry who put out a light."
+ },
+ {
+  "q": "how many family photos vanished when the drives died",
+  "kind": "meaning",
+  "doc": "pages/blog-raid-is-not-a-backup.html",
+  "needle": "We lost about fourteen months. A lot of them were pictures of a wall we were building."
+ },
+ {
+  "q": "how late can the guy upstairs play his stereo",
+  "kind": "meaning",
+  "doc": "files/boathouse-flat-tenancy.md",
+  "needle": "Music that can be heard on the slipway between eleven at night and eight in the morning is a nuisance."
+ },
+ {
+  "q": "hypothermia first aid",
+  "kind": "meaning",
+  "doc": "files/club-handbook-2026.html",
+  "needle": "Wet things off, dry things on, a hat, a warm drink if they can hold the cup."
+ },
+ {
+  "q": "bogus highs and lows in hot weather",
+  "kind": "meaning",
+  "doc": "repo/docs/sensors.md",
+  "needle": "a pipe in the sun will show you a very convincing small tide every afternoon.",
+  "also": [
+   {
+    "doc": "notes/tidepool-setup.md",
+    "needle": "the sensor drifts when the sun's on the pipe. Wrap it?"
+   }
+  ]
+ },
+ {
+  "q": "someone has nicked the Pi off the jetty, what should I revoke",
+  "kind": "meaning",
+  "doc": "repo/docs/security.md",
+  "needle": "Its token stops working at once. It could only send readings under its own name"
+ },
+ {
+  "q": "quel bois brûler quand il fait froid",
+  "kind": "meaning",
+  "doc": "files/consignes-gite-des-roseaux.md",
+  "needle": "Les bûches sèches sont à gauche, les vertes à droite."
+ },
+ {
+  "q": "ab wann muss man abends leise sein",
+  "kind": "meaning",
+  "doc": "files/hausordnung-ferienwohnung.txt",
+  "needle": "Von 22 bis 7 Uhr und mittags von 13 bis 15 Uhr."
+ },
+ {
+  "q": "門限はありますか",
+  "kind": "meaning",
+  "doc": "files/minshuku-annai.txt",
+  "needle": "玄関は夜十一時半に閉めます。遅くなる方は、受付で小さな鍵をお借りください。"
+ },
+ {
+  "q": "is it normal for the skiff to seep when she's first launched in spring",
+  "kind": "meaning",
+  "doc": "files/club-handbook-2026.html",
+  "needle": "that is only the planks taking up after the winter, and it stops within three days."
+ },
+ {
+  "q": "does the maker's cover survive if we skip the annual engineer's check",
+  "kind": "meaning",
+  "doc": "files/brennhof-thermika-24-manual.html",
+  "needle": "One missed year ends the long guarantee and it cannot be bought back.",
+  "also": [
+   {
+    "doc": "notes/new-boiler-decision.md",
+    "needle": "guarantee dies if a service is missed. First one due by 17 Sept 2026."
+   }
+  ]
+ },
+ {
+  "q": "kicking out a troublemaker",
+  "kind": "meaning",
+  "doc": "files/club-constitution.md",
+  "needle": "or bring to an end the membership of, any person whose behaviour is seriously harmful"
+ },
+ {
+  "q": "treating seasonal depression",
+  "kind": "meaning",
+  "doc": "pages/article-light-and-sleep.html",
+  "needle": "A lamp of 10,000 lux at breakfast, for half an hour, at arm's length"
+ },
+ {
+  "q": "too many notifications, how do I calm it down",
+  "kind": "meaning",
+  "doc": "repo/docs/alerts.md",
+  "needle": "A wider gap between `when` and `clear`."
+ },
+ {
+  "q": "birthday present ideas for my mother",
+  "kind": "meaning",
+  "doc": "notes/mums-70th.md",
+  "needle": "the blue enamel colander like the one she had in the first house"
+ },
+ {
+  "q": "how long should a nap be",
+  "kind": "heading",
+  "doc": "pages/article-light-and-sleep.html",
+  "needle": "Before three o'clock and for no more than twenty minutes."
+ },
+ {
+  "q": "rowing blisters",
+  "kind": "heading",
+  "doc": "files/club-handbook-2026.html",
+  "needle": "Leave the roof on. Tape before you row and not after."
+ },
+ {
+  "q": "height under the stairs",
+  "kind": "heading",
+  "doc": "notes/measurements-house.md",
+  "needle": "Tallest end 1620. Curlew's shelf is at 900."
+ },
+ {
+  "q": "can you go ashore at Brae Sound",
+  "kind": "heading",
+  "doc": "pages/travel-varrin-isles.html",
+  "needle": "You may walk below the high-water mark."
+ },
+ {
+  "q": "moving tidepool to another machine",
+  "kind": "heading",
+  "doc": "repo/docs/backup-and-restore.md",
+  "needle": "Same two steps. Then change the address on each agent, or better, give the server a name in DNS"
+ },
+ {
+  "q": "quarrel with the landlord",
+  "kind": "heading",
+  "doc": "files/boathouse-flat-tenancy.md",
+  "needle": "then ask a mediator chosen by the Harbour Trust, whose fee they share equally"
+ },
+ {
+  "q": "Aquila 24 frost protection",
+  "kind": "heading",
+  "doc": "files/calder-aquila-24-manual.md",
+  "needle": "at 3 °C the burner lights until the water reaches 15 °C"
+ },
+ {
+  "q": "buying a second hand lifejacket",
+  "kind": "heading",
+  "doc": "pages/compare-lifejackets.html",
+  "needle": "Foam, perhaps, if it still springs back when you squeeze it. Inflatable, no."
+ },
+ {
+  "q": "how to top up the thermica with the wite key",
+  "kind": "typo",
+  "doc": "notes/thermika-top-up.md",
+  "needle": "There's a white plastic key clipped inside the drop-down flap",
+  "also": [
+   {
+    "doc": "files/brennhof-thermika-24-manual.html",
+    "needle": "open the flap, take the white key from its clip, push it into the slot marked with a drop"
+   }
+  ]
+ },
+ {
+  "q": "when is bisciut due wormming",
+  "kind": "typo",
+  "doc": "notes/biscuit-vet.md",
+  "needle": "worming: every 3 months, 1st of Jan/Apr/Jul/Oct"
+ },
+ {
+  "q": "regata 2026 hanidcap winer",
+  "kind": "typo",
+  "doc": "notes/regatta-2026.md",
+  "needle": "winner of the handicap: Dr Anand, first time, unbearable"
+ },
+ {
+  "q": "lobstres under the morings",
+  "kind": "typo",
+  "doc": "files/eelgrass-moorings-paper.txt",
+  "needle": "deepest hollows, lobsters, which had moved in beneath the block and seemed very content."
+ },
+ {
+  "q": "postgress colation warning",
+  "kind": "typo",
+  "doc": "pages/blog-postgres-major-upgrade.html",
+  "needle": "There had been a warning in the log, once per connection, for four days:"
+ },
+ {
+  "q": "brodband contarct end date",
+  "kind": "typo",
+  "doc": "notes/broadband-switch.md",
+  "needle": "£31/month, 24 month deal, so it ends 6 May 2027."
+ },
+ {
+  "q": "set raw_days with an environment variable",
+  "kind": "code",
+  "doc": "repo/docs/configuration-v3.md",
+  "needle": "`retention.raw_days` becomes `TIDEPOOL_RETENTION__RAW_DAYS`.",
+  "also": [
+   {
+    "doc": "repo/server/src/config.ts",
+    "needle": "/** TIDEPOOL_RETENTION__RAW_DAYS=30 -> retention.raw_days */"
+   }
+  ]
+ },
+ {
+  "q": "HandleLidSwitch",
+  "kind": "code",
+  "doc": "notes/whimbrel-reinstall.md",
+  "needle": "`HandleLidSwitch=ignore` in logind.conf, restart logind"
+ },
+ {
+  "q": "splitAtGaps",
+  "kind": "code",
+  "doc": "repo/dashboard/src/chart.ts",
+  "needle": "export function splitAtGaps(points: Point[]): Point[][] {"
+ },
+ {
+  "q": "which rows does _make_room delete",
+  "kind": "code",
+  "doc": "repo/agent/tidepool_agent/buffer.py",
+  "needle": "# Every second one from the older half. A coarse history beats a short one."
+ },
+ {
+  "q": "celsius to fahrenheit function",
+  "kind": "code",
+  "doc": "repo/server/src/util/units.ts",
+  "needle": "export const celsiusToFahrenheit = (c: number) => c * 1.8 + 32;"
+ },
+ {
+  "q": "test for protected channels",
+  "kind": "code",
+  "doc": "repo/server/test/retentionCheck.ts",
+  "needle": "never touches a protected channel"
+ },
+ {
+  "q": "level jumped to 3.41 m, waiting for a second opinion",
+  "kind": "code",
+  "doc": "repo/agent/tidepool_agent/sensors/pressure_tide.py",
+  "needle": "raise SensorError(f\"level jumped to {level:.2f} m, waiting for a second opinion\")"
+ },
+ {
+  "q": "backup.sh exit 5",
+  "kind": "code",
+  "doc": "repo/scripts/backup.sh",
+  "needle": "backup.sh: the copy has no readings in it, that can't be right"
+ },
+ {
+  "q": "keep alive timeout",
+  "kind": "code",
+  "doc": "repo/server/src/index.ts",
+  "needle": "server.keepAliveTimeout = 65_000;"
+ },
+ {
+  "q": "stop grace period",
+  "kind": "code",
+  "doc": "repo/deploy/docker-compose.yml",
+  "needle": "stop_grace_period: 20s"
+ },
+ {
+  "q": "LP-0010",
+  "kind": "exact",
+  "doc": "files/chandlery-prices-2025.txt",
+  "needle": "LP-0010,\"Lamp, paraffin, brass, gimballed\",each,61.00,few",
+  "also": [
+   {
+    "doc": "files/chandlery-prices-2025.txt",
+    "needle": "# LP-0010: last ones, the maker has retired."
+   }
+  ]
+ },
+ {
+  "q": "192.0.2.31",
+  "kind": "exact",
+  "doc": "repo/docs/configuration-v2.md",
+  "needle": "- http://192.0.2.31:8701"
+ },
+ {
+  "q": "CA-2450",
+  "kind": "exact",
+  "doc": "files/calder-aquila-24-manual.md",
+  "needle": "| Circuit board | CA-2450-R4 |"
+ },
+ {
+  "q": "01632 960130",
+  "kind": "exact",
+  "doc": "files/calder-aquila-30-plus-manual.txt",
+  "needle": "call the helpline on 01632 960 130 with the serial number"
+ },
+ {
+  "q": "27093",
+  "kind": "exact",
+  "doc": "files/boathouse-flat-tenancy.md",
+  "needle": "Meter readings on that day: gas 04418, electricity 27093."
+ },
+ {
+  "q": "Aquila 24 E07",
+  "kind": "exact",
+  "doc": "files/calder-aquila-24-manual.md",
+  "needle": "| E07 | Exhaust hotter than 105 °C |"
+ },
+ {
+  "q": "9 November 1871",
+  "kind": "exact",
+  "doc": "files/lamplighters-ledger-ch7.txt",
+  "needle": "There was a lamp there until the ninth of November, 1871."
+ },
+ {
+  "q": "0x1021",
+  "kind": "exact",
+  "doc": "pages/spec-open-buoy-message-format-1-1.html",
+  "needle": "CRC-16, polynomial 0x1021, start value 0xFFFF, over all the bytes before it",
+  "also": [
+   {
+    "doc": "repo/server/src/ingest/parseFrame.ts",
+    "needle": "crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;"
+   }
+  ]
+ },
+ {
+  "q": "What does E06 mean on the Thermika 24?",
+  "kind": "none",
+  "why": "The Thermika's table goes from E05 to E07. E06 is only in the two Aquila manuals, with a different meaning in each."
+ },
+ {
+  "q": "What's the password for the saltbox wifi?",
+  "kind": "none",
+  "why": "Only the word for saltbox-visitors is written down, not the one for the main network."
+ },
+ {
+  "q": "Which washing machine is the quietest?",
+  "kind": "none",
+  "why": "Only a link title in the side column. The page itself compares dishwashers."
+ },
+ {
+  "q": "engine won't stop when I pull the kill cord",
+  "kind": "none",
+  "why": "Only a link title on the question site. The notes say where the spare cord is kept, nothing about a faulty one."
+ },
+ {
+  "q": "Where is the nearest defibrillator?",
+  "kind": "none",
+  "why": "Only a link title on the council pages. No place is given anywhere."
+ },
+ {
+  "q": "Are dogs allowed on the beach in summer?",
+  "kind": "none",
+  "why": "The council's beach dog rules are only a link title. The club's own rules cover the pontoon and the club room."
+ },
+ {
+  "q": "How much is the garden waste bin for 2026?",
+  "kind": "none",
+  "why": "The council page says that you have to have paid, but not how much."
+ },
+ {
+  "q": "Who came second in the handicap at the 2026 regatta?",
+  "kind": "none",
+  "why": "Only the winner is noted."
+ },
+ {
+  "q": "When is Pip's birthday?",
+  "kind": "none",
+  "why": "Never written down, although her school, passport, allergy and shoe size are."
+ },
+ {
+  "q": "How much did the wood stove cost?",
+  "kind": "none",
+  "why": "The certificate, the diary and the insurance note mention the stove, none of them the price."
+ },
+ {
+  "q": "Can I turn on two-factor login in tidepool?",
+  "kind": "none",
+  "why": "Passwords, sessions and tokens are described. A second factor is never mentioned."
+ },
+ {
+  "q": "Gibt es WLAN in der Ferienwohnung?",
+  "kind": "none",
+  "why": "The house rules do not mention a network at all."
+ }
+]

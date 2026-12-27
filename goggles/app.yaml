@@ -1,0 +1,13 @@
+apiVersion: hosting.jarvis.io/v1alpha1
+kind: App
+metadata:
+  name: goggles
+spec:
+  network:
+    # https://goggles.apps.<dns suffix>: core routes it to Service goggles, port 80. The codes it prints hold that address.
+    web:
+      - service: goggles
+        port: 80
+    # The machines, their pods and their readings: core's feature cluster-read (provide cluster cluster-read:http).
+    needs: [cluster]
+  volumes: []
