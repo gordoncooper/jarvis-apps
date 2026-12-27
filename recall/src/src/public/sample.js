@@ -304,7 +304,7 @@ export default {
   },
   async things({ shelf, kind, from = 0, n = 60 }) {
     const whole = sources.filter((s) => s.kind === "repo" || s.kind === "page" && !docs.some((d) => d.source === s.id)).map((s) => ({ id: 0, source: s.id, kind: s.kind, shelf: s.shelf, title: s.title, type: "", state: s.state, problem: s.problem, note: s.note, url: s.key, time: s.added, text: null }));
-    const each = docs.map((d) => [d, sourceOf(d)]).filter(([d, s]) => s.kind !== "repo" && !s.told && d !== about).map(([d, s]) => ({ id: d.id, source: s.id, kind: s.kind, shelf: s.shelf, title: d.title, type: d.type, state: d.state, problem: d.problem, note: d.note, url: s.kind === "page" ? s.key : "", time: s.kind === "page" ? s.added : d.changed, text: d.all[0]?.text ?? null }));
+    const each = docs.map((d) => [d, sourceOf(d)]).filter(([d, s]) => s.kind !== "repo" && !s.told && d !== about).map(([d, s]) => ({ id: d.id, source: s.id, kind: s.kind, shelf: s.shelf, title: d.title, type: d.type, state: d.state, problem: d.problem, note: d.note, url: s.kind === "page" ? s.key : "", time: s.kind === "page" ? s.added : s.kind === "files" ? d.added : d.changed, text: d.all[0]?.text ?? null }));
     return { things: [...each, ...whole].filter((t) => (all || t.shelf === HOUSE) && (shelf === "" || t.shelf === Number(shelf)) && (!kind || t.kind === kind)).sort((a, b) => b.time - a.time || b.id - a.id || b.source - a.source).slice(from, from + n) };
   },
   async these(ids) { return { docs: seenDocs().filter((d) => ids.includes(d.id)) }; },

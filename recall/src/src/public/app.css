@@ -66,8 +66,8 @@ nav .open { margin-top: auto; margin-bottom: 8px; padding: 12px; border: 1px sol
 main { flex: 1; padding: 14px var(--pad) calc(72px + var(--tabs)); } main > section { max-width: 720px; margin: 0 auto; } main > .broad { max-width: 1160px; }
 
 /* --- The things themselves -------------------------------------------------------------------------------------------- */
-#list-head { display: grid; gap: 4px; margin-bottom: 8px; } #list-kinds:not(:empty) { position: sticky; top: var(--top); z-index: 10; padding: 8px 0; background: var(--bg); } #house, #things { margin-top: 12px; }
-#house:not([hidden]) + #things { margin-top: 24px; } #things { display: grid; grid-template-columns: repeat(auto-fill, minmax(256px, 1fr)); gap: 16px; }
+#list-head { display: grid; gap: 4px; margin-bottom: 8px; } #list-kinds:not(:empty) { position: sticky; top: var(--top); z-index: 10; padding: 8px 0; background: var(--bg); } #house, #things { margin-top: 12px; } #rest { margin-top: 26px; }
+#things { display: grid; grid-template-columns: repeat(auto-fill, minmax(256px, 1fr)); gap: 16px; }
 .card { position: relative; min-width: 0; } .card > a { display: flex; flex-direction: column; height: 196px; padding: 16px 16px 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--raised); box-shadow: var(--soft); transition: border-color .12s, box-shadow .12s; }
 .card > a:hover { border-color: var(--edge); box-shadow: 0 3px 12px light-dark(#1f1e1b14, #0006); }
 .name { display: flex; gap: 11px; align-items: center; min-width: 0; } .name > div { min-width: 0; } .name h3 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } .card .name { padding-right: 26px; } .card .name { align-items: flex-start; } .card .name:not(:has(.of)) { min-height: 34px; align-items: center; }
@@ -84,7 +84,7 @@ progress { width: 100%; height: 5px; margin-top: 10px; appearance: none; border:
 #more { height: 1px; }
 #house { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .panel { border-radius: 13px; background: var(--side); padding: 16px 18px; min-width: 0; } .panel header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; } .panel h2 { font-size: 16.5px; } .panel .plain { margin-top: 12px; }
-.panel .say { color: inherit; font-size: 16px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; white-space: pre-line; padding: 0; } .panel .say:hover, .panel li a:hover span { text-decoration: underline 1px; text-underline-offset: 3px; }
+.panel .say { color: inherit; font-size: 16px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; white-space: pre-line; padding: 0; } .panel li a:hover span { text-decoration: underline 1px; text-underline-offset: 3px; }
 .panel li a { display: flex; justify-content: space-between; align-items: baseline; gap: 14px; padding: 7px 0; } .panel li + li a { border-top: 1px solid var(--line); } .panel li a > span { flex: 1; } .panel small { flex: none; } .panel li .i { width: 16px; height: 16px; align-self: center; margin-left: -6px; color: var(--sub); }
 
 /* --- A page of its own ------------------------------------------------------------------------------------------------ */
@@ -130,7 +130,7 @@ progress { width: 100%; height: 5px; margin-top: 10px; appearance: none; border:
 .hint { padding: 12px 14px; margin-bottom: 16px; border-radius: 11px; background: var(--lit); } .hint .row { margin-top: 10px; }
 .field { display: grid; gap: 8px; } .field label { font-weight: 600; } .field input:not([hidden]) { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--edge); border-radius: 10px; background: var(--raised); outline: 0; } .field input:focus { border-color: var(--pine); box-shadow: 0 0 0 1px var(--pine); } .field .row { margin-top: 6px; } .with { display: flex; align-items: center; gap: 14px; }
 .drophere { display: grid; justify-items: center; gap: 6px; width: 100%; padding: 40px 24px; border: 1.5px dashed var(--edge); border-radius: 14px; text-align: center; color: var(--sub); } .drophere b { color: var(--pine); font-size: 17px; } .drophere:hover { background: var(--side); } .drophere .i { width: 28px; height: 28px; }
-.queue { margin: 12px 0; } h2:has(+ .queue) { margin-top: 28px; } .queue li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); } .queue li > :first-child { min-width: 0; font-weight: 550; } .queue a:hover { text-decoration: underline 1px; text-underline-offset: 3px; } .queue small { text-align: right; } .queue .bad { color: var(--bad); max-width: 60%; }
+.queue { margin: 12px 0; } h2:has(+ .queue) { margin-top: 28px; } .queue li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); } .queue li > :first-child { min-width: 0; font-weight: 550; margin-right: auto; } .queue .icon { margin: -8px -8px -8px -4px; } .queue a:hover { text-decoration: underline 1px; text-underline-offset: 3px; } .queue small { text-align: right; } .queue .bad { color: var(--bad); max-width: 60%; }
 .block { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--line); display: grid; gap: 12px; } h1 + .block { border: 0; padding: 0; } .facts li { padding: 3px 0; }
 
 /* --- Over the page ------------------------------------------------------------------------------------------------------- */
@@ -144,7 +144,8 @@ dialog { margin: auto; width: min(440px, calc(100vw - 32px)); border: 0; border-
 @media (max-width: 760px) {
   :root { --pad: 16px; --top: calc(60px + env(safe-area-inset-top)); --tabs: calc(60px + env(safe-area-inset-bottom)); }
   body { display: block; }
-  .desk, .past .back span, .mouse, #places p { display: none; }
+  .past .plain { padding: 0 11px; } .past .plain .i { margin: 0; } .passing { white-space: normal; font-size: 14px; line-height: 1.25; max-height: 2.5em; }
+  .desk, .past :is(.back, .plain) > span, .mouse, #places p { display: none; }
   nav { position: fixed; inset: auto 0 0; z-index: 20; height: var(--tabs); padding: 0 4px env(safe-area-inset-bottom); flex-direction: row; gap: 0; overflow: visible; background: var(--bg); border-top: 1px solid var(--line); }
   .brand, nav .open, #places small, body:not(.guest) #to-settings { display: none; }
   #places a, nav .add, .guest #to-settings { flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; min-height: 0; height: 100%; margin: 0; padding: 0; border-radius: 0; font-size: 12px; font-weight: 550; line-height: 1; background: none; color: var(--sub); box-shadow: none; } #places :is([data-shelf=""], [data-shelf="0"]) { order: -1; } .guest #places a { order: -1; }
@@ -158,7 +159,7 @@ dialog { margin: auto; width: min(440px, calc(100vw - 32px)); border: 0; border-
   #list-head { margin-bottom: 0; } #list-kinds, #kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad) !important; }
   #open { display: flex; gap: 10px; align-items: center; padding: 10px 12px; margin-bottom: 14px; border-radius: 11px; background: var(--side); font-size: 14px; line-height: 1.35; }
   #things { display: block; margin-inline: calc(-1 * var(--pad)); } .card > a { height: auto; padding: 14px var(--pad); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none !important; background: none; } .card .name ~ :is(.text, .bad) { margin-top: 6px; -webkit-line-clamp: 2; white-space: normal; } .card > .menu { top: 11px; right: 6px; } .card .name { padding-right: 32px; } .foot { padding-top: 6px; }
-  #house { grid-template-columns: minmax(0, 1fr); gap: 12px; } #things, #house:not([hidden]) + #things { margin-top: 4px; } .pass { -webkit-line-clamp: 4; }
+  #house { grid-template-columns: minmax(0, 1fr); gap: 12px; } #things { margin-top: 4px; } .pass { -webkit-line-clamp: 4; }
   .step { left: 50%; bottom: calc(12px + var(--tabs)); } .from { flex-wrap: wrap; } .from > b { max-width: calc(100% - 40px); }
   .none { padding: 40px 8px; } .none .row { flex-direction: column; width: 220px; } .end { gap: 8px; } .field input:not([hidden]) { font-size: 16px; }
 }

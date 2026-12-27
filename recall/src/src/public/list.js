@@ -1,6 +1,6 @@
 // The things themselves, the newest first: all of them, or a shelf's. And what one repository holds, or what Jarvis was told.
 
-import { $, HOUSE, MARKS, SHELVES, api, count, go, h, icon, menu, onShelf, onState, put, sourceOf, state, tell, to, when, who, wrong } from "./core.js";
+import { $, FOR, HOUSE, SHELVES, api, count, go, h, icon, menu, onShelf, onState, put, sourceOf, state, to, when, wrong } from "./core.js";
 import { KINDS, acts, bar, doingWell, github, tile, what } from "./things.js";
 import { plainly } from "./rank.js";
 
@@ -41,11 +41,13 @@ export function numbers(shelf) {
 
 function draw() {
   const { shelf, kind } = want, n = numbers(shelf), kinds = Object.keys(KINDS).filter((k) => n[k]), all = kinds.reduce((sum, k) => sum + n[k], 0), shut = state.shut && !state.all;
-  put($("list-head"), h("h1", SHELVES[shelf] ?? "Everything"), shelf >= 0 && !shut && h("p.sub", `For ${who(shelf).replace(/^./, (c) => c.toLowerCase())}.`));
+  put($("list-head"), h("h1", SHELVES[shelf] ?? "Everything"), shelf >= 0 && !shut && h("p.sub", FOR[shelf]));
   put($("list-kinds"), kinds.length > 1 && ["", ...kinds].map((k) => h("button.chip", { type: "button", "aria-pressed": String(k === kind), onclick: () => go({ shelf: shelf < 0 ? "" : shelf, kind: k }, true) }, KINDS[k] ?? "All", h("small", (n[k] ?? all).toLocaleString("en-GB")))));
   $("open").hidden = state.locked || shelf === HOUSE;
-  $("house").hidden = !home;
+  $("house").hidden = !home; $("rest").hidden = !home || !got.length;
   if (home) house(home);
+  // The one that's chosen is in sight on a phone too.
+  const on = $("list-kinds").querySelector("[aria-pressed=true]"); if (on) $("list-kinds").scrollLeft = on.offsetLeft - 90;
   const keep = new Set();
   got.forEach((t, i) => {
     const s = sourceOf(t.source), id = `${t.id} ${t.source}`, key = JSON.stringify([t, shelf < 0, when(t.time), state.all, s && [s.state, s.problem, s.docs, s.done, s.total, when(s.checked)]]);
@@ -89,7 +91,7 @@ const add = (words, name, as, shelf) => h(`a.${name}`, { href: to({ add: true, a
 function none(shelf, shut) {
   if (shut) return put($("none"), h("p", "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again."));
   put($("none"), h("h2", shelf < 0 ? "Nothing in here yet" : home ? "Nothing else in here yet" : "Nothing here yet"),
-    h("p", ["For what you keep to yourself.", "For projects, work and things to look up. Apps that work for you alone, such as an assistant of your own, can read them here.", "For what everyone at home may know: the Wi-Fi, recipes, who has the spare key."][shelf] ?? "Put in what you'd like to find again, and later any word you remember brings it back."),
+    h("p", ["A present you're planning, say, or what the doctor said.", "Projects, say, and work, and things to look up.", "The Wi-Fi, say, a recipe, who has the spare key."][shelf] ?? "Put in what you'd like to find again, and later any word you remember brings it back."),
     h("div.row", add("Write a note", "solid", "", shelf), add("Add a web page", "plain", "link", shelf), add("Add files", "plain", "files", shelf)));
 }
 

@@ -37,8 +37,6 @@ export async function show(p, swap = () => {}, again = false) {
     put(view, bar({}, [], ""), h("h1", "It isn't in here"), h("p.sub", error.message));
   }
 }
-/** The shelf of what's open. */
-export const shelf = () => d?.shelf;
 const visible = () => document.body.dataset.view === "doc";
 onReturn(() => { if (visible()) show(here(), undefined, Boolean(d)); });
 /** Read meanwhile, changed, moved or removed by someone else, or this device signed out: whoever has it open sees that at once. */
@@ -78,7 +76,7 @@ function head() {
   follow(title);
   put($("doc-head"), title,
     h("p.meta", h("span", what(d)), onShelf(d.shelf), date && h("span", date), d.kind === "repo" && h("span", d.from)),
-    d.heard && h("p.sub", `What Jarvis heard: “${d.heard}”`), d.state === "failed" && h("p.bad", d.problem), d.note && h("p.sub", d.note));
+    d.heard && h("p.sub", `${d.changed - d.added > 1000 ? "Jarvis goes by the line above. What it heard" : "What Jarvis heard"}: “${d.heard}”`), d.state === "failed" && h("p.bad", d.problem), d.note && h("p.sub", d.note));
 }
 
 // --- The text ----------------------------------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 // The frame: the way around, which view the address asks for, the keys, and what has to be said at the top.
 
-import { $, HOUSE, MARKS, SHELVES, api, h, here, icon, onState, poke, put, state, steps, to, wrong } from "./core.js";
+import { $, HOUSE, MARKS, SHELVES, api, h, here, hush, icon, onState, poke, put, state, steps, to, wrong } from "./core.js";
 import * as list from "./list.js";
 import * as find from "./find.js";
 import * as thing from "./thing.js";
@@ -29,7 +29,8 @@ async function route(e) {
     if (at !== was || steps.over || document.body.dataset.at === was) return;
     Object.assign(document.body.dataset, { view, at: was });
     for (const v in VIEWS) $(`v-${v}`).hidden = v !== view;
-    if (view !== "find" && !p.q) $("q").value = "";
+    if (view !== "find") $("q").value = p.q ?? "";
+    if (view === "write") hush();
     around(p, view);
     if (!back) scrollTo(0, 0);
   }, slow = setTimeout(swap, 300);
@@ -48,9 +49,9 @@ async function route(e) {
 addEventListener("hashchange", route);
 history.scrollRestoration = "manual";
 
-/** Everything and the shelves, with the one they're on or that what's open stands on, and Add, which puts it on the shelf they're looking at. */
+/** Everything and the shelves, with the one they're on, and Add, which puts it there. */
 function around(p = here(), view = viewOf(p)) {
-  const place = view === "list" ? (state.all ? p.shelf ?? "" : HOUSE) : view === "doc" ? thing.shelf() : view === "docs" ? state.sources.find((s) => s.id === Number(p.docs))?.shelf : null;
+  const place = view === "list" ? (state.all ? p.shelf ?? "" : HOUSE) : null;
   for (const a of $("nav").querySelectorAll("a")) {
     const { shelf } = a.dataset, mine = shelf === undefined ? a.id === "to-settings" && view === "settings" || a.id === "to-add" && "add" in p : shelf === String(place);
     mine ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");

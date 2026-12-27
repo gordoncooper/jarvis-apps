@@ -93,8 +93,8 @@ function lines(r) {
 }
 /** Where in it a passage stands: a page, a line, or the heading it's under. */
 const spot = (r, x = r) => (r.type === "pdf" ? `Page ${x.loc}` : r.type === "code" ? `Line ${x.loc}` : x.trail.split(" › ").pop().replace(r.title, ""));
-/** What a match lacks, where it isn't all of what was typed. */
-const lacks = (r) => (r.by === "meaning" ? "In other words" : r.missing.length && r.missing.length < 4 ? `Without ${r.missing.map((w) => `“${w}”`).join(", ")}` : "");
+/** What a match lacks, where it isn't all of what was typed and no other place in it may have the rest. */
+const lacks = (r) => (r.by === "meaning" ? "Found by its meaning" : !r.more.length && r.missing.length && r.missing.length < 4 ? `Without ${r.missing.map((w) => `“${w}”`).join(", ")}` : "");
 export const about = (r) => [h("span", r.type === "pdf" ? `PDF, page ${r.loc}` : what(r)), state?.all && onShelf(r.shelf), /notes|files/.test(r.kind) && h("span", when(r.changed).replace(/^on /, ""))];
 
 function row(r) {
@@ -103,7 +103,7 @@ function row(r) {
   // The title stands over it, marked like the rest, so it isn't said twice.
   const cut = r.type !== "code" && r.text.startsWith(`${r.title} `) ? r.title.length + 1 : 0, part = (from, to) => r.marks.filter(([s, e]) => s >= from && e <= to).map(([s, e]) => [s - from, e - from]);
   return h(`li.hit${r.type === "code" ? ".mono" : ""}`, h("a", { href: open(r.seq) }, h("div.name", tile(r.kind), h("h3", marked(r.title, part(0, cut)))), h("p.pass", r.type === "code" ? lines(r) : near({ text: r.text.slice(cut), marks: part(cut, Infinity) }, innerWidth < 760 ? 60 : 150)), h("div.meta", about(r), lacks(r) && h("span", lacks(r)))),
-    more && [h("button.link", { type: "button", "aria-expanded": "false", onclick: (e) => { more.hidden = !more.hidden; choosing = true; e.currentTarget.setAttribute("aria-expanded", String(!more.hidden)); } }, `${count(r.more.length, "more place")} in it`, icon("down")), more]);
+    more && [h("button.link", { type: "button", "aria-expanded": "false", onclick: (e) => { more.hidden = !more.hidden; choosing = true; e.currentTarget.setAttribute("aria-expanded", String(!more.hidden)); } }, "More places in it", icon("down")), more]);
 }
 
 // --- An answer -----------------------------------------------------------------------------------------------------------

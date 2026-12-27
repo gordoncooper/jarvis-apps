@@ -240,12 +240,13 @@ function documents(source: number, text: string, page: number, size: number, lev
 
 /**
  * Each note, file, page and repository, the newest first and with how it begins, for one shelf or all of them. A repository
- * is one thing, and so is a page that isn't read yet: both go by their source. What the house has two pages for isn't among them.
+ * is one thing, and so is a page that isn't read yet: both go by their source. A note is as new as its last change, and
+ * anything else as the day it came, however often it's read again. What the house has two pages for isn't among them.
  */
 function things(level: number, shelf: number, kind: string, from: number, most: number): unknown[] {
   return db.query(`
     SELECT *, (SELECT substr(text, 1, 700) FROM pieces WHERE doc = t.id AND seq = 0) AS text FROM (
-      SELECT d.id, s.id AS source, s.kind, s.shared AS shelf, d.title, d.type, d.state, d.problem, d.note, CASE s.kind WHEN 'page' THEN s.key ELSE '' END AS url, CASE s.kind WHEN 'page' THEN s.added ELSE d.changed END AS time
+      SELECT d.id, s.id AS source, s.kind, s.shared AS shelf, d.title, d.type, d.state, d.problem, d.note, CASE s.kind WHEN 'page' THEN s.key ELSE '' END AS url, CASE s.kind WHEN 'page' THEN s.added WHEN 'files' THEN d.added ELSE d.changed END AS time
       FROM docs d JOIN sources s ON s.id = d.source WHERE s.kind <> 'repo' AND s.key <> '${TOLD}' AND d.key <> '${ABOUT}' AND d.state <> 'gone' AND s.state <> 'gone' AND s.shared >= ?1
       UNION ALL SELECT 0, id, kind, shared, title, '', state, problem, note, key, added
       FROM sources s WHERE state <> 'gone' AND shared >= ?1 AND (kind = 'repo' OR kind = 'page' AND NOT EXISTS (SELECT 1 FROM docs WHERE source = s.id AND state <> 'gone'))

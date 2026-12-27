@@ -57,7 +57,7 @@ await step("the first minute: a note, on a shelf that says who reads it, and it'
   await phone.locator("#note").fill("Spare key\nThe spare key for the boathouse is under the second cleat on the slipway.");
   // One is chosen already, the one only they read, and each says whose it is.
   const shelves = await phone.locator("#shelf option").allInnerTexts();
-  if ((await phone.locator("#shelf").inputValue()) !== "0" || !/^Mine \(only you, once there's a password\)$/.test(shelves[0]) || !/^The house \(everyone at home, and Jarvis\)$/.test(shelves[2])) wrong(shelves);
+  if ((await phone.locator("#shelf").inputValue()) !== "0" || !/^Mine \(only you, but there's no password yet\)$/.test(shelves[0]) || !/^The house \(everyone at home, and Jarvis\)$/.test(shelves[2])) wrong(shelves);
   await onto(phone, 2);
   await shot(phone, "a-new-note");
   await press(phone, "Save");
@@ -90,14 +90,14 @@ await step("files: one that's read, and one that says why it can't be", async ()
   await phone.goto(`${empty.url}/#add&as=files`);
   await phone.locator("#pick").setInputFiles([{ name: "quokka.md", mimeType: "text/markdown", buffer: Buffer.from("# Quokkas\n\nThey smile a great deal.") }, { name: "scan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\nnot really") }]);
   await shot(phone, "files-to-add");
-  await press(phone, "Add 2 files");
+  await press(phone, "Save 2 files");
   await sees(phone, "It's damaged, and nothing in it can be read.");
-  await phone.locator("#added li", { hasText: "Quokkas" }).getByText("Added to Mine").waitFor();
+  await phone.locator("#added li", { hasText: "Quokkas" }).getByText("Saved to Mine").waitFor();
   await shot(phone, "added");
 });
 await step("one more file, and it opens", async () => {
   await phone.locator("#pick").setInputFiles([{ name: "wallaby.txt", mimeType: "text/plain", buffer: Buffer.from("The wallaby is by the fence.") }]);
-  await press(phone, "Add", { exact: true });
+  await press(phone, "Save", { exact: true });
   await phone.locator("#v-doc #text", { hasText: "by the fence" }).waitFor();
 });
 await step("a folder: every file in it, whatever folder it's in, but not what's hidden", async () => {
@@ -110,10 +110,10 @@ await step("a folder: every file in it, whatever folder it's in, but not what's 
   await page.locator("#things .card").first().waitFor();
   await drop("Papers");
   // Let go over a shelf, that's the one that's chosen.
-  await page.locator("#v-write .solid", { hasText: "Add 242 files" }).waitFor();
+  await page.locator("#v-write .solid", { hasText: "Save 242 files" }).waitFor();
   if ((await page.locator("#shelf").inputValue()) !== "1") wrong("another shelf is chosen");
   await page.keyboard.press("Control+Enter");
-  await page.locator("#added li", { hasText: "Added to My apps" }).nth(59).waitFor({ timeout: 30_000 });
+  await page.locator("#added li", { hasText: "Saved to My apps" }).nth(59).waitFor({ timeout: 30_000 });
   await shot(page, "folder");
   for (let i = 0; i < 50 && (await docs()) !== before + 242; i++) await page.waitForTimeout(100);
   if ((await docs()) !== before + 242) wrong(`${(await docs()) - before} files came in`);
@@ -226,7 +226,7 @@ await step("a long document is as long as its scrollbar says, and its end is one
   if (!(middle > 2000 && middle < 4000)) wrong(`halfway down stands line ${middle}`);
 });
 await step("by meaning, with none of the words; and nothing found says so", async () => {
-  await wide.goto(`${full.url}/#q=daughter`); await wide.locator(".hit", { hasText: "Pip" }).getByText("In other words").first().waitFor();
+  await wide.goto(`${full.url}/#q=daughter`); await wide.locator(".hit", { hasText: "Pip" }).getByText("Found by its meaning").first().waitFor();
   await wide.goto(`${full.url}/#q=zymurgy`); await sees(wide, "Nothing about “zymurgy”"); await shot(wide, "nothing");
   await follow(wide, "Write a note about it"); if ((await wide.locator("#note").inputValue()) !== "zymurgy") wrong("the word is lost"); await wide.locator("#note").fill("");
 });
@@ -289,12 +289,12 @@ for (const [name, shelf, text] of [["bins", 2, "Bins\n\nThe bins go out on Tuesd
 expected.push(/403/); // from here on some things aren't there for everyone
 await step("with no password it says who can read it all, and one tap leads to setting one", async () => {
   await sees(desk, "No password yet"); await sees(hand, "No password yet, so anyone on your network can read this.");
-  await follow(desk, /^Mine/); await sees(desk, "For only you, once there's a password.");
+  await follow(desk, /^Mine/); await sees(desk, "For what only you should read.");
   await hand.goto(`${home.url}/#doc=${notes.pay}`); await sees(hand, "The salary went up");
   await follow(desk, /^No password yet/);
   await desk.locator("#password").fill("eucalyptus"); await desk.keyboard.press("Enter");
   await sees(desk, /^This device is signed in, so it shows everything/); await shot(desk, "signed-in");
-  await follow(desk, /^Mine/); await desk.getByText("For only you.", { exact: true }).waitFor();
+  await follow(desk, /^Mine/); await desk.locator(".card", { hasText: "Payslip" }).waitFor();
   if (await desk.locator("#no-password").isVisible()) wrong("it still says there's none");
 });
 await step("the other device is shut out at once, from what it was looking at too", async () => {
