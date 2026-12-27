@@ -32,7 +32,7 @@ for (const embeddings of address ? ["", address] : [""]) {
       const missed: string[] = [];
       for (const q of questions) {
         const right = new Set((await Promise.all([q, ...(q.also ?? [])].map((r) => passage(r.doc, r.needle)))).flat());
-        const ids = [...(await recall.tool("search", { query: q.q, limit: 10 })).matchAll(/^\[\d+\] id (\d+:\d+)/gm)].map((m) => m[1]);
+        const ids = [...(await recall.apps.tool("search", { query: q.q, limit: 10 })).matchAll(/^\[\d+\] id (\d+:\d+)/gm)].map((m) => m[1]);
         const rank = ids.findIndex((id) => right.has(id)) + 1;
         const docs = new Set([...right].map((id) => Number(id.split(":")[0])));
         const page = (await recall.find(q.q)).results.slice(0, 3).some((r: { doc: number }) => docs.has(r.doc));

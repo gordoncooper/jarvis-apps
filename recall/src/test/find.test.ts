@@ -73,7 +73,7 @@ test("meaning has a say in the order, and where in a document the words are", as
 test("another app's search gets its turn, however much the page asks", async () => {
   const order: string[] = [], page = Array.from({ length: 40 }, (_, i) => recall.find(`boiler ${i}`).then(() => order.push("page")));
   await Bun.sleep(5);
-  await Promise.all([...page, recall.tool("search", { query: "boiler" }).then(() => order.push("app"))]);
+  await Promise.all([...page, recall.apps.tool("search", { query: "boiler" }).then(() => order.push("app"))]);
   expect(order.indexOf("app")).toBeLessThan(30);
 });
 

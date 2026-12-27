@@ -6,17 +6,25 @@ import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, renameSync,
 import { join } from "node:path";
 import { DATA } from "./config.ts";
 
+/**
+ * The three shelves, by the number a source has in the column that 0.1.0 calls `shared`. So a library goes there and back
+ * as it is: what wasn't shared stands on Mine, what was on My apps.
+ * Who reads at a shelf reads it and the ones below: sources whose number is theirs or more. NOBODY reads nothing.
+ */
+export const MINE = 0, APPS = 1, HOUSE = 2, NOBODY = 3;
 export type SourceKind = "notes" | "files" | "repo" | "page";
+/** The source that holds what Jarvis was asked to remember, a note to a line, and the note that says who lives here. No file can be called the second. */
+export const TOLD = "told", ABOUT = "/about";
 /** `tries` counts the times Recall stopped while reading it, `fails` the times it couldn't be read since it last could. */
 /** `waiting` is to be read, `ready` was, `failed` couldn't be, `gone` is being removed. */
 export type State = "waiting" | "reading" | "ready" | "failed" | "gone";
 export type Source = {
-  id: number; kind: SourceKind; key: string; title: string; shared: number; state: State; problem: string; note: string; tag: string;
+  id: number; kind: SourceKind; key: string; title: string; /** Its shelf. */ shared: number; state: State; problem: string; note: string; tag: string;
   added: number; checked: number; changed: number; next: number; tries: number; fails: number; total: number; done: number; skipped: string;
 };
 export type Doc = {
   id: number; source: number; key: string; title: string; type: string; file: string; bytes: number; hash: string; state: State; problem: string; note: string;
-  pieces: number; lines: number; outline: string; added: number; changed: number; tries: number;
+  pieces: number; lines: number; outline: string; added: number; changed: number; tries: number; /** Told to Jarvis, the words it's from. */ heard: string;
 };
 
 const SCHEMA = `
@@ -25,11 +33,12 @@ CREATE TABLE IF NOT EXISTS sources (
   id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0,
   state TEXT NOT NULL DEFAULT 'ready', problem TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', tag TEXT NOT NULL DEFAULT '',
   added INTEGER NOT NULL, checked INTEGER NOT NULL DEFAULT 0, changed INTEGER NOT NULL DEFAULT 0, next INTEGER NOT NULL DEFAULT 0, tries INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0,
-  total INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, skipped TEXT NOT NULL DEFAULT '', UNIQUE (kind, key));
+  total INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, skipped TEXT NOT NULL DEFAULT '', UNIQUE (kind, key, shared));
+CREATE UNIQUE INDEX IF NOT EXISTS sources_own ON sources (kind, key) WHERE kind IN ('notes', 'files');
 CREATE TABLE IF NOT EXISTS docs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, source INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL DEFAULT '', file TEXT NOT NULL DEFAULT '',
   bytes INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, problem TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
-  pieces INTEGER NOT NULL DEFAULT 0, lines INTEGER NOT NULL DEFAULT 0, outline TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, changed INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0);
+  pieces INTEGER NOT NULL DEFAULT 0, lines INTEGER NOT NULL DEFAULT 0, outline TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, changed INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, heard TEXT NOT NULL DEFAULT '');
 CREATE UNIQUE INDEX IF NOT EXISTS docs_key ON docs (source, key) WHERE state <> 'gone';
 CREATE INDEX IF NOT EXISTS docs_todo ON docs (state) WHERE state IN ('waiting', 'reading', 'gone');
 CREATE INDEX IF NOT EXISTS docs_file ON docs (file) WHERE file <> '';
@@ -95,9 +104,9 @@ export function prepare(): void {
       const back = join(PARTS, "back");
       copyFileSync(join(COPIED, copy), back);
       const db = new Database(back, { readwrite: true });
-      set(db, "said", `The library was ${there ? "damaged" : "gone"}, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. What you added since then has to be added again, and what you removed or changed is as it was. Notes and files aren't shared with other apps until you switch that on again.${kept}`);
-      // Sharing may have been switched off since, and that must not come undone.
-      db.run("UPDATE sources SET shared = 0 WHERE kind IN ('notes', 'files')");
+      set(db, "said", `The library was ${there ? "damaged" : "gone"}, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. What you added since then has to be added again, and what you removed, changed or moved is as it was. Look over what's on My apps and The house. Until you open them again, no app reads anything here, and nor does Jarvis.${kept}`);
+      // Something may have been moved to Mine since, and that must not come undone.
+      set(db, "shut", 1);
       db.close();
       if (kept) try { linkSync(LIVE, join(DATA, aside)); } catch { renameSync(LIVE, join(DATA, aside)); } // not every disk has links
       for (const end of ["-wal", "-shm"]) if (existsSync(LIVE + end)) renameSync(LIVE + end, join(DATA, aside + end));
@@ -108,16 +117,35 @@ export function prepare(): void {
     }
   }
   const db = open(16);
-  // Written once and not at every start, so a full disk doesn't keep Recall from starting.
-  if (said || (db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== 2) db.transaction(() => {
+  // Written once and not at every start, so a full disk doesn't keep Recall from starting. 0.1.0 makes it 2 again.
+  if (said || (db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== 3) db.transaction(() => {
+    // 0.1.0 held an address once. Now each shelf may have it, so that nobody learns from "it's here already" what's on another.
+    const once = /UNIQUE \(kind, key\)/.test((db.query("SELECT sql FROM sqlite_master WHERE name = 'sources'").get() as { sql: string } | null)?.sql ?? "");
+    if (once) db.run("ALTER TABLE sources RENAME TO before");
     db.run(SCHEMA);
-    const add = db.query("INSERT OR IGNORE INTO sources (kind, key, title, added) VALUES (?, '', ?, ?)");
-    add.run("notes", "Notes", Date.now());
-    add.run("files", "Files", Date.now());
+    if (once) { db.run("INSERT INTO sources SELECT * FROM before"); db.run("DROP TABLE before"); }
+    if (!(db.query("PRAGMA table_info(docs)").all() as { name: string }[]).some((c) => c.name === "heard")) db.run("ALTER TABLE docs ADD COLUMN heard TEXT NOT NULL DEFAULT ''");
+    furnish(db);
     if (said) set(db, "said", said);
-    db.run("PRAGMA user_version = 2");
+    db.run("PRAGMA user_version = 3");
   })();
   db.close();
+}
+
+/** Every shelf has a place for notes and one for files, and The house its two pages. The first of each kind has no key, which is how 0.1.0 knows its own. */
+function furnish(db: Database): void {
+  const now = Date.now(), one = <T>(sql: string, ...args: (string | number)[]) => db.query(sql).get(...args) as T | null;
+  const add = (kind: string, key: string, title: string, shelf: number) => db.query("INSERT INTO sources (id, kind, key, title, shared, added) VALUES (?, ?, ?, ?, ?, ?)").run(newId(db, "sources"), kind, key, title, shelf, now);
+  for (const [kind, title] of [["notes", "Notes"], ["files", "Files"]]) for (const shelf of [MINE, APPS, HOUSE])
+    if (!one("SELECT 1 FROM sources WHERE kind = ? AND shared = ? AND key <> ?", kind, shelf, TOLD)) add(kind, one("SELECT 1 FROM sources WHERE kind = ? AND key = ''", kind) ? crypto.randomUUID() : "", title, shelf);
+  if (!one("SELECT 1 FROM sources WHERE key = ?", TOLD)) add("notes", TOLD, "Told to Jarvis", HOUSE);
+  if (!one("SELECT 1 FROM docs WHERE key = ? AND state <> 'gone'", ABOUT)) db.query("INSERT INTO docs (id, source, key, title, type, state, added, changed) VALUES (?, (SELECT id FROM sources WHERE kind = 'notes' AND shared = ? AND key <> ?), ?, 'About this home', 'markdown', 'ready', ?, ?)").run(newId(db, "docs"), HOUSE, TOLD, ABOUT, now, now);
+}
+
+/** A number that isn't taken, and says nothing about how many others there are. */
+export function newId(db: Database, table: "sources" | "docs"): number {
+  const taken = db.query(`SELECT 1 FROM ${table} WHERE id = ?`);
+  for (;;) { const id = 100_000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9_900_000); if (!taken.get(id)) return id; }
 }
 
 /** When a copy was begun, which its name says, or 0 where that's still to come: the clock was wrong then. */

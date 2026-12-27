@@ -1,8 +1,26 @@
 # recall
 
-One private place to find anything you've written, saved or pointed it at, for you and for your other apps. A small server of our own on the stock `oven/bun` image: no library fetched, no image built, nothing sent anywhere but to the needs your env provides and the sites you add.
+One place to find anything you've written, saved or pointed it at. Each thing stands on one of three shelves, named for who may read it: you alone, your own apps too, or everyone at home. A small server of our own on the stock `oven/bun` image: no library fetched, no image built, nothing sent anywhere but to the needs your env provides and the sites you add.
 
-![A search for "boiler pressure" in the sample library: a note, a page of a manual, a web page and a line of code, each with the words marked and where it's from](picture.webp)
+![The three shelves of the sample library, and what stands on each: notes, files, a web page and two repositories, with who can read them](picture.webp)
+
+## The three shelves
+
+| Shelf | Who reads it | For |
+| --- | --- | --- |
+| **Mine** | You | What you keep to yourself |
+| **My apps** | You, and the apps that work for you alone | Projects, work, things to look up |
+| **The house** | Everyone at home, and Jarvis out loud, which says it aloud | Bins, the Wi-Fi, recipes, who's who |
+
+- **You choose the shelf as you add something,** and moving is one tap. Whoever has it open sees that at once.
+- **Set a password, under Shelves.** Until you do, anyone on your network can read all three, and the page says so. With one, a device that's signed in shows all three and stays signed in. Every other one shows The house, where everyone at home can add things and put them right.
+- **The house has two pages of its own.** "About this home" says who lives here and what matters, in at most 1,500 letters, because [Jarvis out loud](../out-loud/) has it in mind in every conversation. "Told to Jarvis" is what it was asked to remember, a line each, with when and the words it heard.
+
+If you forget the password, this takes it away. Then anyone on your network can read everything until you set another, so do that at once:
+
+```sh
+kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-recall exec deploy/recall -- rm /data/password
+```
 
 ## What it does
 
@@ -22,7 +40,7 @@ One private place to find anything you've written, saved or pointed it at, for y
 ```yaml
 apps:
   recall:
-    version: v0.1.0
+    version: v0.2.0
     resources:          # more than the default, so the env says so too
       cpu: "2"
       memory: 1Gi
@@ -38,18 +56,25 @@ Recall asks a new model a few questions it knows the answers to, to learn how it
 
 ## For your other apps
 
-Named port `mcp`: the Model Context Protocol at any path, with three tools that only read, `search`, `read` and `list`. An app reaches it through a need of its own, such as `provide knowledge recall:mcp`.
+Two doors, each a named port that speaks the Model Context Protocol at any path. An app comes in by the one the env provides for a need of its own. It never says who it is, and can't ask for more.
 
-Each source has a switch under **Sources**. Repositories and pages, which are public anyway, start shared; your notes and files start private. An app is told that there's more it can't see, never what.
+| Grant, for a need called `knowledge` | Reads | Tools |
+| --- | --- | --- |
+| `provide knowledge recall:apps`, for an app that works for you alone | My apps and The house | `search`, `read`, `list` |
+| `provide knowledge recall:house`, for one that talks to everyone at home | The house | The same, and `about`, `remember`, `forget` |
+
+- **Nothing from a shelf above comes out of a door,** nor of the page of someone who isn't signed in: no passage, no count, no hint. At `house` nothing even says that there are other shelves.
+- **`house` writes to "Told to Jarvis" and nowhere else.** `apps` only reads.
+- **At `house` a search also comes as data:** each passage with its kind, its date and `fit`, from 0 to 1. At 0.5 or more it's a match and less a guess.
 
 ## Good to know
 
-- **There's no login.** Whoever can open the page on your network can read and change what's in it.
 - **It holds 200,000 pieces** of about 200 words, and says so when it's full. 100,000 fit in the 1Gi it asks for.
 - **What it's fed is only text.** A child process with its own memory and time limit reads each file, so a broken one costs itself. Nothing in a text is run or followed. A paragraph that plainly gives orders to an AI is found like any other, but Ask leaves it out, and says so.
 - **In Ask the model only picks sentences;** none of its own words are shown. So it can't make anything up, but it can pick one that doesn't answer the question, and it doesn't add up or compare for you.
-- **Backups:** `data` holds the database, the files as you dropped them, and an hourly copy of the database, three kept. A database that comes back damaged is set aside, never deleted, for the newest whole copy, and the page says so; notes and files are then private until you share them again. What you remove is out of the copies after three more of them.
+- **Backups:** `data` holds the database, the files as you dropped them, and an hourly copy of the database, three kept. A database that comes back damaged is set aside, never deleted, for the newest whole copy, and the page says so. Something may have been moved to Mine since that copy, so both doors, and the page of anyone who isn't signed in, stay shut until you've looked the shelves over and opened them again with one tap. What you remove is out of the copies after three more of them.
 - **When its disk is nearly full** it stops taking in, keeps fewer copies, and says so. Finding goes on.
+- **From 0.1.0:** what was shared with other apps comes to My apps, and the rest to Mine. The port `mcp` is now `apps`. You can go back: 0.1.0 then shares what stood on My apps and The house, and asks for no password.
 - **Not read:** other office files (save them as PDF), pictures of text, pages that only a script fills, private repositories, PDF and Word files inside a repository.
 - On storage that's a network share SQLite's write-ahead log may not work; Recall then runs without it, and a search can wait for a write.
 
@@ -59,7 +84,7 @@ Each source has a switch under **Sources**. Repositories and pages, which are pu
 
 ```bash
 RECALL_DATA=/tmp/recall bun recall/src/src/server.ts     # http://127.0.0.1:8080
-bun test ./recall/src/test/                              # its tests, about a minute
+bun test ./recall/src/test/                              # its tests, about two minutes
 bun recall/src/test/score.ts [host:port of embeddings]   # how well it finds, on the made-up library
 bun recall/src/test/hostile-run.ts                       # every broken and hostile file, while someone searches
 bun recall/src/test/scale.ts <folder>                    # 100,000 pieces: time and memory; fetches 210 MB into the folder once

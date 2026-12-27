@@ -22,7 +22,7 @@ try {
   check("what fits is found", (await recall.find("alpha19999")).results.length === 1);
   for (let i = 0; i < 4; i++) await recall.ask(`/api/file?name=more${i}.txt`, text(60_000, `beta${i}x`));
   await recall.settle();
-  const { docs } = await recall.ask("/api/docs?source=2"), out = docs.filter((d: any) => /room/.test(d.problem + d.note));
+  const { docs } = await recall.ask(`/api/docs?source=${(await recall.source("files")).id}`), out = docs.filter((d: any) => /room/.test(d.problem + d.note));
   check("what doesn't fit says that there's no room", out.length > 0, docs.map((d: any) => [d.key, d.state, d.problem, d.note]));
   check("and leaves some free", free() > 0, free());
   await Bun.sleep(5000);

@@ -1,10 +1,10 @@
 // Fetching from the internet: http and https, public addresses only, checked again at every redirect.
 
 import { open } from "node:fs/promises";
-import { NO_ROOM, TEST_HOSTS, Unreadable, free, noRoom, spare } from "./config.ts";
+import { NO_ROOM, TEST_HOSTS, Unreadable, VERSION, free, noRoom, spare } from "./config.ts";
 
 const PROXY = process.env.HTTPS_PROXY || process.env.https_proxy;
-const AGENT = "Recall/0.1 (a private search app; reads a page once a day)";
+const AGENT = `Recall/${VERSION} (a private search app; reads a page once a day)`;
 
 /** An address nobody outside could reach: this machine, the cluster, a private network. */
 export function isPrivate(ip: string): boolean {

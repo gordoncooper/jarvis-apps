@@ -5,11 +5,11 @@ import * as find from "./find.js";
 import * as ask from "./ask.js";
 import * as add from "./add.js";
 import * as reader from "./reader.js";
-import * as sources from "./sources.js";
+import * as shelves from "./shelves.js";
 
-const VIEWS = { find, ask, add, doc: reader, sources, docs: sources };
-const TITLES = { find: "Recall", ask: "Ask", add: "Add", doc: "Reading", sources: "Sources", docs: "Sources" };
-const viewOf = (p) => ["doc", "ask", "add", "docs", "sources"].find((v) => v in p) ?? "find";
+const VIEWS = { find, ask, add, doc: reader, shelves, docs: shelves };
+const TITLES = { find: "Recall", ask: "Ask", add: "Add", doc: "Reading", shelves: "Shelves", docs: "Shelves" };
+const viewOf = (p) => ["doc", "ask", "add", "docs", "shelves"].find((v) => v in p) ?? "find";
 const left = new Map(); // where each step of the history was scrolled to
 let step = 0, steps = 0, at = null, now = "", opened = null;
 
@@ -43,7 +43,7 @@ async function route() {
 function settle(view, back, was) {
   if (back && view === "find" && opened?.isConnected && was === "doc") return opened.focus({ preventScroll: true });
   if (!matchMedia("(hover: hover)").matches || /doc/.test(view)) return;
-  if (view !== "sources") VIEWS[view].focus?.();
+  if (view !== "shelves") VIEWS[view].focus?.();
 }
 
 addEventListener("hashchange", route);
@@ -75,18 +75,19 @@ let wheel = 0, frame = 0;
 for (const ev of ["wheel", "touchmove", "keydown"]) addEventListener(ev, () => { wheel = Date.now(); }, { passive: true });
 addEventListener("scroll", () => { if (now === "doc") { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => reader.moved(Date.now() - wheel < 1500)); } }, { passive: true });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poke(); });
-addEventListener("online", poke);
+addEventListener("online", () => poke());
 
 onState((s) => {
   const n = (x) => x.toLocaleString("en-GB"), repo = s.sources.find((x) => x.state === "reading" && x.total), waiting = s.sources.reduce((sum, x) => sum + (x.waiting || Number(x.state === "waiting" || x.state === "reading")), 0);
   $("doing").textContent = repo ? `reading ${n(repo.done)} of ${n(repo.total)}` : waiting ? `reading ${n(waiting)} more` : s.unlearned > 20 && s.learning ? `learning, ${n(s.unlearned)} to go` : "";
   $("notice").hidden = !s.said;
   $("said").textContent = s.said;
+  $("notice").querySelector("button").textContent = s.shut ? "I've looked them over. Open them again" : "I've read it";
 });
 
-$("notice").querySelector("button").onclick = () => api.seen().then(poke, wrong);
+$("notice").querySelector("button").onclick = () => api.seen().then(() => poke(), wrong);
 
 await poke();
 // The first minute: nothing is in here, so the first thing to see is where to put it.
-if (state && !state.docs && !location.hash && !state.sources.some((s) => s.waiting || !/notes|files/.test(s.kind))) stay({ add: true });
+if (state?.all && !state.docs && !location.hash && !state.sources.some((s) => s.waiting || !/notes|files/.test(s.kind))) stay({ add: true });
 route();

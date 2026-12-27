@@ -65,6 +65,35 @@ export function edge(outline, rows, spots) {
   return s;
 }
 
+// --- The shelves -----------------------------------------------------------------------------------------------------
+
+/** From the top down, by their numbers. The house is at the bottom, where everyone can reach it. */
+export const SHELVES = ["Mine", "My apps", "The house"], HOUSE = 2;
+/** Three shelves with something standing on one of them. */
+export const mark = (shelf) => svg("svg", { viewBox: "0 0 20 20", class: "mark", "aria-hidden": "true" }, ...[0, 1, 2].flatMap((i) => [svg("path", { d: `M1 ${6.5 + i * 6}h18`, class: i === shelf ? "on" : "" }), ...(i === shelf ? [svg("rect", { x: 5, y: 1.7 + i * 6, width: 10, height: 4.1 })] : [])]));
+/** Who can read what stands there. Until there's a password that's more people than its name says, and that's said too. */
+export const who = (shelf) => (state?.locked ? ["Only you can read it", "You can read it, and so can the apps that work for you alone", null] : ["No app can read it, but anyone on your network can, until you set a password", "The apps that work for you alone can read it, and so can anyone on your network, until you set a password", null])[shelf] ?? "Everyone at home can read it, and Jarvis can say it aloud";
+/** What belongs there, for someone who hasn't put anything on one yet. */
+export const FOR = ["What you keep to yourself", "Projects, work, things to look up", "Bins, the Wi-Fi, recipes, who's who"];
+/** The mark and the name, with who can read it for whoever points at it or can't see it. */
+export const stands = (shelf) => h("span.on", { title: `${SHELVES[shelf]}. ${who(shelf)}.` }, mark(shelf), SHELVES[shelf]);
+
+/** The three of them side by side, with the one it stands on pressed. A tap on another moves it there, and says who can read it now. */
+export function shelver(name, shelf, move, small = false) {
+  const buttons = SHELVES.map((words, i) => h("button", { type: "button", "aria-pressed": "false", "aria-label": `${words}: ${name}`, title: `${words}. ${who(i)}.`, onclick: () => to_(i) }, mark(i), !small && h("span", words)));
+  const el = h(`div.shelver${small ? ".small" : ""}`, { role: "group", "aria-label": `Which shelf ${name} stands on` }, buttons);
+  let at = shelf, busy = false;
+  const set = (now) => { at = now; buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === now))); };
+  async function to_(next, undoing = false) {
+    if (busy || next === at) return;
+    const was = at;
+    busy = true; set(next);
+    try { await move(next); tell(`It's ${undoing ? "back " : ""}on ${SHELVES[next]}. ${who(next)}.`, 9000, !undoing && ["Undo", () => to_(was, true)]); } catch (error) { set(was); wrong(error); } finally { busy = false; }
+  }
+  set(shelf);
+  return { el, set: (now) => { if (!busy) set(now); } };
+}
+
 /** A button that asks once more before it acts. */
 export function sure(name, words, again, act) {
   let timer;
@@ -91,7 +120,7 @@ export const host = (url) => { try { return new URL(url).host; } catch { return 
 /** Where a passage is from: short for a phone, long for a desk. */
 export function where(r) {
   const line = r.loc + (r.type === "code" ? r.line ?? 0 : 0);
-  const what = { pdf: "PDF", word: "Word file", code: "Code" }[r.type] ?? { notes: "Note", files: "File", repo: "Docs", page: "Web page" }[r.kind];
+  const what = r.told ? "Told to Jarvis" : { pdf: "PDF", word: "Word file", code: "Code" }[r.type] ?? { notes: "Note", files: "File", repo: "Docs", page: "Web page" }[r.kind];
   const spot = r.type === "pdf" ? `, page ${line}` : r.type === "code" ? `, line ${line}` : "";
   return [what + spot, r.kind === "repo" ? `${r.key}${spot}` : r.kind === "page" ? `${what}, ${host(r.url || r.link || "") || "saved"}` : `${what}${spot || `, ${date(r.changed)}`}`];
 }
@@ -137,6 +166,11 @@ export function marker(q, instead = [], half = false) {
 
 /** A name nobody else has. crypto.randomUUID is only there over https. */
 export const uuid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+/** The shelf something was last put on, on this device. */
+export const last = {
+  get shelf() { try { const kept = localStorage.getItem("shelf"); return kept === null || state && !state.all ? null : Number(kept); } catch { return null; } },
+  set shelf(shelf) { try { localStorage.setItem("shelf", shelf); } catch { /* a browser that keeps nothing */ } },
+};
 /** Words written and not yet sent, kept over a reload of this tab. */
 export const draft = {
   get(name) { try { return sessionStorage.getItem(name) ?? ""; } catch { return ""; } },
@@ -158,26 +192,26 @@ const listeners = new Set(), returned = new Set();
 export const onState = (fn) => { listeners.add(fn); if (state) fn(state); };
 /** Called when the server answers again after it didn't. */
 export const onReturn = (fn) => returned.add(fn);
-export const busy = (s) => s.sources.some((x) => x.waiting || x.state === "waiting" || x.state === "reading");
 
 /** The view this one was reached from, and the words the last search used instead of ones it didn't have. */
 export const past = { came: null, instead: [], changed: 0 };
 /** Something was added, changed or removed here, so what's on screen may be out of date. */
 export const touch = () => { past.changed++; return poke(); };
 
-let timer, turn = 0, lost = false;
-export async function poke() {
-  clearTimeout(timer);
-  const mine = ++turn;
+let timer, turn = 0, lost = false, hold;
+/** Asks how things are, and then to be told when they're another way: the server keeps the question till then, or for half a minute. */
+export async function poke(since = "") {
+  clearTimeout(timer); hold?.abort();
+  const mine = ++turn, { signal } = (hold = new AbortController());
   try {
-    const s = await api.state();
+    const s = await api.state(since, signal);
     if (mine !== turn) return;
     state = s;
     if (lost) { lost = false; tell(""); for (const fn of returned) fn(); }
     for (const fn of listeners) fn(s);
   } catch { if (mine !== turn) return; gone(); }
   clearTimeout(timer);
-  timer = setTimeout(poke, lost ? 2500 : busy(state) || (state.unlearned && state.learning) ? 1500 : 30_000);
+  timer = lost ? setTimeout(poke, 2500) : setTimeout(poke, document.hidden ? 60_000 : 50, state.version);
 }
 function gone() { if (!lost) { lost = true; waiting(); } }
 const waiting = () => tell(unsent.size ? "Recall isn't answering. What you wrote is kept here, and is sent when it's back." : "Recall isn't answering. It'll carry on by itself.", 0);
@@ -188,10 +222,10 @@ export function resend(name, send) { if (send) unsent.set(name, send); else unse
 onReturn(() => { for (const [name, send] of [...unsent]) { unsent.delete(name); send(); } });
 
 let quiet;
-/** One quiet line at the foot. `ms` 0 keeps it. */
-export function tell(text, ms = 5000) {
+/** One quiet line at the foot. `ms` 0 keeps it. `then` is a button's words and what it does. */
+export function tell(text, ms = 5000, then = null) {
   clearTimeout(quiet);
-  $("word").textContent = text;
+  put($("word"), h("span", text), then && h("button.t", { type: "button", onclick: () => { tell(""); then[1](); } }, then[0]));
   $("word").hidden = !text;
   if (text && ms) quiet = setTimeout(() => tell(""), ms);
 }

@@ -1,7 +1,7 @@
 // Asking: the library's own sentences that answer it, each in its place, or it says that it isn't in here.
 
 import { $, api, count, edge, form, h, marker, onReturn, put, state, stay, to, two, where, wrong } from "./core.js";
-import { row } from "./find.js";
+import { row, standing } from "./find.js";
 import { excerpt } from "./rank.js";
 
 const box = $("a"), out = $("answer");
@@ -72,7 +72,7 @@ const said = ({ lead, under, before, quote, after }, p, q) => h("li.ans.band.l4"
   h(`p.say.${form(p.type)}`, lead && h("mark", lead.startsWith(`${p.title}\n`) ? lead.slice(p.title.length + 1) : lead), before && h("span", before), h("mark", quote), after && h("span", after)),
   h("div.edge", edge(p.outline, 22, [{ at: p.at / Math.max(1, p.lines), now: true }])),
   h("p.at", under.split(" › ").filter((head, i) => i || head !== p.title).join(" › ")),
-  h("div.src", h("a", { href: to({ doc: `${p.doc}:${p.seq}`, q }) }, h("b", p.title), h("span", two(where(p))))));
+  h("div.src", h("a", { href: to({ doc: `${p.doc}:${p.seq}`, q }) }, h("b", p.title), h("span", standing(p), two(where(p))))));
 
 function near(passages, mk) {
   const docs = new Set();

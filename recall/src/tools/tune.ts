@@ -32,7 +32,7 @@ function report(name: string, change: Partial<typeof WEIGHTS>): void {
   Object.assign(WEIGHTS, used, change);
   const places = questions.map(({ q, near, right }) => {
     const from = new Map<number, number>(); // three of one document at most, as other apps get them
-    return finder.find({ q, near }).found.filter((f) => { const n = (from.get(f.doc) ?? 0) + 1; from.set(f.doc, n); return n <= 3; }).slice(0, 10).findIndex((f) => right.has(f.piece)) + 1;
+    return finder.find({ q, near, level: 0 }).found.filter((f) => { const n = (from.get(f.doc) ?? 0) + 1; from.set(f.doc, n); return n <= 3; }).slice(0, 10).findIndex((f) => right.has(f.piece)) + 1;
   });
   const within = (n: number) => String(places.filter((p) => p && p <= n).length).padStart(5);
   console.log(`${name.padEnd(28)}${within(1)}${within(3)}${within(10)} of ${questions.length}   ${(places.reduce((sum, p) => sum + (p && 1 / p), 0) / questions.length).toFixed(3)}`);

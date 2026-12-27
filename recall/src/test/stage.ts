@@ -37,32 +37,41 @@ export function web(at: { pages?: string; repo?: string } = {}) {
 const free = () => { const s = Bun.serve({ port: 0, fetch: () => new Response() }); const { port } = s; s.stop(true); return port!; };
 
 export type Recall = Awaited<ReturnType<typeof start>>;
-/** The server, answering. `env` is added to what it's told. */
-export async function start(env: Record<string, string> = {}, data = mkdtempSync(join(tmpdir(), "recall-data-"))) {
+/** The server, answering. `env` is added to what it's told, and `code` is where it is: another version's, to go there and back. */
+export async function start(env: Record<string, string> = {}, data = mkdtempSync(join(tmpdir(), "recall-data-")), code = join(import.meta.dir, "../src")) {
   // A port that was free a moment ago may have been taken since, and then it ends at once.
-  return (await tried(env, data)) ?? (await tried(env, data)) ?? Promise.reject(new Error("Recall didn't start"));
+  return (await tried(env, data, code)) ?? (await tried(env, data, code)) ?? Promise.reject(new Error("Recall didn't start"));
 }
-async function tried(env: Record<string, string>, data: string) {
-  const port = free(), mcpPort = free();
+async function tried(env: Record<string, string>, data: string, code: string) {
+  const port = free(), appsPort = free(), housePort = free();
   mkdirSync(data, { recursive: true });
-  const child = Bun.spawn([process.execPath, "--no-install", join(import.meta.dir, "../src/server.ts")], {
+  const child = Bun.spawn([process.execPath, "--no-install", join(code, "server.ts")], {
     // RECALL_PORT and the like are what a cluster puts in a pod beside a Service called recall.
-    env: { PATH: process.env.PATH, HOME: "/tmp", RECALL_SERVICE_HOST: "10.0.0.1", RECALL_SERVICE_PORT: "80", RECALL_PORT: "tcp://10.0.0.1:80", RECALL_DATA: data, RECALL_LISTEN: String(port), RECALL_LISTEN_MCP: String(mcpPort), ...env }, stdout: "ignore", stderr: process.env.QUIET ? "ignore" : "inherit",
+    env: { PATH: process.env.PATH, HOME: "/tmp", RECALL_SERVICE_HOST: "10.0.0.1", RECALL_SERVICE_PORT: "80", RECALL_PORT: "tcp://10.0.0.1:80", RECALL_DATA: data, RECALL_LISTEN: String(port), RECALL_LISTEN_APPS: String(appsPort), RECALL_LISTEN_HOUSE: String(housePort), RECALL_LISTEN_MCP: String(appsPort), ...env }, stdout: "ignore", stderr: process.env.QUIET ? "ignore" : "inherit",
   });
   const url = `http://127.0.0.1:${port}`;
-  const ask = async <T = any>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> => {
-    const res = await fetch(url + path, { method, body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body) });
-    return (await res.json()) as T;
+  /** A device on the network, with the cookie it was given, if any. */
+  const device = (name = "") => {
+    let cookie = name;
+    const send = async (path: string, init: RequestInit = {}): Promise<Response> => { const res = await fetch(url + path, { ...init, headers: { ...(cookie && { cookie }), ...(init.headers as Record<string, string>) } }); const set = res.headers.get("set-cookie"); if (set) cookie = set.split(";")[0]!; return res; };
+    const it = {
+      send, get cookie() { return cookie; },
+      ask: async <T = any>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> => (await (await send(path, { method, body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body) })).json()) as T,
+      /** The last word on a query: after its meaning, where there is one. */
+      async find(q: string, more = ""): Promise<any> { const text = await (await send(`/api/find?q=${encodeURIComponent(q)}${more}`)).text(); return JSON.parse(text.trim().split("\n").at(-1)!); },
+      /** Where a shelf (0 to 2) has its notes or files. */
+      async source(kind: string, shelf = 0): Promise<any> { return (await it.ask("/api/state")).sources.find((s: any) => s.kind === kind && s.shelf === shelf && !s.told); },
+    };
+    return it;
   };
+  /** One of the doors for other apps. */
+  const way = (port: number) => {
+    const at = `http://127.0.0.1:${port}`, call = async (name: string, args: object = {}): Promise<any> => { const { result, error } = (await (await fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json()) as any; return error ? { content: [{ text: `ERROR ${error.message}` }], isError: true } : result; };
+    return { at, call, tool: async (name: string, args: object = {}): Promise<string> => (await call(name, args)).content[0].text };
+  };
+  const me = device(), { ask } = me;
   const recall = {
-    url, mcp: `http://127.0.0.1:${mcpPort}`, data, child, ask,
-    /** The last word on a query: after its meaning, where there is one. */
-    async find(q: string, more = ""): Promise<any> { const text = await (await fetch(`${url}/api/find?q=${encodeURIComponent(q)}${more}`)).text(); return JSON.parse(text.trim().split("\n").at(-1)!); },
-    async tool(name: string, args: object): Promise<string> {
-      const res = await fetch(recall.mcp, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
-      const { result, error } = (await res.json()) as any;
-      return error ? `ERROR ${error.message}` : result.content[0].text;
-    },
+    url, data, child, ...me, get cookie() { return me.cookie; }, device, apps: way(appsPort), house: way(housePort),
     /** Until everything is read, and learned if `learned`. */
     async settle(learned = false, ms = 600_000): Promise<any> {
       for (const until = Date.now() + ms; Date.now() < until; await Bun.sleep(100)) {
@@ -73,24 +82,22 @@ async function tried(env: Record<string, string>, data: string) {
     },
     async stop(signal: NodeJS.Signals = "SIGKILL") { child.kill(signal); await child.exited; },
   };
-  const up = async () => { try { const said = await (await fetch(`${url}/healthz`)).text(); await fetch(recall.mcp); return said === "ok\n" && child.exitCode === null; } catch { return false; } };
+  const up = async () => { try { const said = await (await fetch(`${url}/healthz`)).text(); await fetch(recall.apps.at); if (!code.includes("0.1.0")) await fetch(recall.house.at); return said === "ok\n" && child.exitCode === null; } catch { return false; } };
   for (let i = 0; i < 400 && child.exitCode === null; i++) { if (await up()) return recall; await Bun.sleep(50); }
   await recall.stop();
   return null;
 }
 
-/** Puts the library in and waits until it's read. Returns where each file of it went. */
-export async function feed(recall: Recall, stand: ReturnType<typeof web>, learned = false): Promise<Map<string, number>> {
+/** Puts the library in, on My apps, so that the page and the door find the same, and waits until it's read. Returns where each file of it went. */
+export async function feed(recall: Recall, stand: ReturnType<typeof web>, learned = false, shelf = 1): Promise<Map<string, number>> {
   const where = new Map<string, number>();
-  for (const path of walk(join(LIBRARY, "notes"))) where.set(relative(LIBRARY, path), (await recall.ask("/api/note", { text: await Bun.file(path).text() })).id);
-  for (const path of walk(join(LIBRARY, "files"))) where.set(relative(LIBRARY, path), (await recall.ask(`/api/file?name=${encodeURIComponent(relative(join(LIBRARY, "files"), path))}`, Bun.file(path))).id);
-  const repo = (await recall.ask("/api/add", { address: "https://github.com/example/tidepool" })).id;
+  for (const path of walk(join(LIBRARY, "notes"))) where.set(relative(LIBRARY, path), (await recall.ask("/api/note", { text: await Bun.file(path).text(), shelf })).id);
+  for (const path of walk(join(LIBRARY, "files"))) where.set(relative(LIBRARY, path), (await recall.ask(`/api/file?name=${encodeURIComponent(relative(join(LIBRARY, "files"), path))}&shelf=${shelf}`, Bun.file(path))).id);
+  const repo = (await recall.ask("/api/add", { address: "https://github.com/example/tidepool", shelf })).id;
   const pages = new Map<number, string>();
-  for (const path of walk(join(LIBRARY, "pages"))) { const name = relative(join(LIBRARY, "pages"), path); pages.set((await recall.ask("/api/add", { address: `${stand.url}/${encodeURIComponent(name)}` })).id, `pages/${name}`); }
+  for (const path of walk(join(LIBRARY, "pages"))) { const name = relative(join(LIBRARY, "pages"), path); pages.set((await recall.ask("/api/add", { address: `${stand.url}/${encodeURIComponent(name)}`, shelf })).id, `pages/${name}`); }
   await recall.settle(learned);
   for (const [source, name] of pages) { const { docs } = await recall.ask(`/api/docs?source=${source}`); if (docs[0]) where.set(name, docs[0].id); }
   for (let page = 1; ; page++) { const { docs } = await recall.ask(`/api/docs?source=${repo}&page=${page}`); if (!docs.length) break; for (const d of docs) where.set(`repo/${d.key}`, d.id); }
-  // Everything shared, so the tools for other apps see what the page sees.
-  for (const s of (await recall.ask("/api/state")).sources) await recall.ask(`/api/source/${s.id}`, { shared: true });
   return where;
 }

@@ -29,7 +29,7 @@ async function lines(path, params, heard, signal) {
 }
 
 export default {
-  state: () => get("state"),
+  state: (since, signal) => get("state", { since }, signal),
   find: ({ q, typing, kind, source }, heard, signal) => lines("find", { q, typing: typing ? 1 : "", kind, source }, heard, signal),
   ask: (q, heard, signal) => lines("ask", { q }, heard, signal),
   doc: (id, from = 0, n = 60) => get(`doc/${id}`, { from, n }),
@@ -37,18 +37,23 @@ export default {
   original: (id) => `api/doc/${id}/original`,
   docs: (source, name = "", page = 1) => get("docs", { source, name, page }),
   these: (ids) => get("docs", { ids: ids.join() }),
-  /** `more` is { key } for a new one, or { was } for a changed one. */
+  /** `more` is { key, shelf } for a new one, or { was } for a changed one. */
   note: (text, id, more) => send("POST", id ? `note/${id}` : "note", { text, ...more }),
-  add: (given) => send("POST", "add", { address: given }),
-  share: (id, shared) => send("POST", `source/${id}`, { shared }),
+  add: (given, shelf) => send("POST", "add", { address: given, shelf }),
+  /** To another shelf: a note or a file, or a whole repository or page. */
+  moveDoc: (id, shelf) => send("POST", `doc/${id}`, { shelf }),
+  moveSource: (id, shelf) => send("POST", `source/${id}`, { shelf }),
   refresh: (id) => send("POST", `source/${id}`, { refresh: true }),
   removeSource: (id) => send("DELETE", `source/${id}`),
   removeDoc: (id) => send("DELETE", `doc/${id}`),
   seen: () => send("DELETE", "said"),
+  setPassword: (password) => send("POST", "password", { password }),
+  signIn: (password) => send("POST", "session", { password }),
+  signOut: () => send("DELETE", "session"),
   /** fetch can't say how far an upload is, so this one is the old way. */
-  file: (file, progress) => new Promise((done, fail) => {
+  file: (file, shelf, progress) => new Promise((done, fail) => {
     const req = new XMLHttpRequest();
-    req.open("POST", address("file", { name: file.name }));
+    req.open("POST", address("file", { name: file.name, shelf }));
     req.upload.onprogress = (e) => e.lengthComputable && progress(e.loaded / e.total);
     req.onerror = () => fail(new Error("away"));
     req.onload = () => got(new Response(req.response, { status: req.status })).then(done, fail);

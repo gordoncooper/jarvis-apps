@@ -16,6 +16,6 @@ const mind = model((prompt) => {
 meaning.never = "numbat";
 const recall = await start({ RECALL_TEST_HOSTS: stand.host, RECALL_TEST_GITHUB: stand.url, RECALL_EMBEDDINGS: meaning.host, RECALL_MODEL: mind.host });
 if (process.argv[2] !== "empty") await feed(recall, stand, true);
-console.log(JSON.stringify({ url: recall.url, mcp: recall.mcp, web: stand.url }));
+console.log(JSON.stringify({ url: recall.url, apps: recall.apps.at, house: recall.house.at, web: stand.url }));
 const stop = async () => { await recall.stop(); process.exit(0); };
 process.on("SIGTERM", stop); process.on("SIGINT", stop);

@@ -3,23 +3,24 @@
 
 import { existsSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { CHILD_KIB, CHILD_MS, COPIES, COPY_MS, EMBEDDINGS, GITHUB, MAX_NOTE, MAX_PAGE, MAX_PIECES, MAX_REPO, NO_ROOM, REFRESH_MS, Unreadable, free, noRoom, spare } from "./config.ts";
+import { CHILD_KIB, CHILD_MS, COPIES, COPY_MS, EMBEDDINGS, GITHUB, MAX_ABOUT, MAX_LINE, MAX_NOTE, MAX_PAGE, MAX_PIECES, MAX_REPO, NO_ROOM, REFRESH_MS, Unreadable, free, noRoom, spare } from "./config.ts";
 import { NoAnswer, embed, meet } from "./embed.ts";
 import type { Line, Row } from "./extract.ts";
 import { dot } from "./meaning.ts";
 import { address, decoded, fetchTo, refused } from "./net.ts";
 import { Outline, clean, split } from "./pieces.ts";
 import { indexed } from "./public/words.js";
-import { COPIED, FILES, LIVE, PARTS, begun, copies, get, ofKey, open, set, type Database, type Doc, type Source } from "./store.ts";
+import { ABOUT, COPIED, FILES, HOUSE, LIVE, PARTS, TOLD, begun, copies, get, newId, ofKey, open, set, type Database, type Doc, type Source } from "./store.ts";
 
 const BATCH = 200;
 const PROBE = "The spare key hangs on the second hook behind the pantry door.";
 /** Text any model can read, as long as the pieces are. */
 const PLAIN = Array.from({ length: 40 }, (_, i) => `Shelf ${i + 1} holds jars of nails, a tin of paint and a ball of string.`).join(" ");
-const FULL = `Recall is full: it holds ${MAX_PIECES.toLocaleString("en")} pieces at most. Remove something to make room.`;
+/** 0.1.0 said it in other words that begin the same, and they may still stand in the library. */
+const FULL = "Recall is full. Remove something to make room.", WAS_FULL = "Recall is full%";
 
 class Full extends Error {}
-export type Event = { event: "learned"; rows: [number, number, Float16Array][] } | { event: "dropped"; pieces: number[] } | { event: "forget"; style: number } | { event: "learning"; on: boolean } | { event: "changed" } | { event: "trouble"; said: string };
+export type Event = { event: "learned"; rows: [number, number, Float16Array][] } | { event: "dropped"; pieces: number[] } | { event: "moved"; shelf: number; to?: number; pieces: number[]; source: number } | { event: "forget"; style: number } | { event: "learning"; on: boolean } | { event: "changed" } | { event: "trouble"; said: string };
 
 const now = () => Date.now();
 const later = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -27,6 +28,9 @@ const later = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const tomorrow = (id: number) => { const soonest = now() + REFRESH_MS / 2, at = Math.floor(soonest / REFRESH_MS) * REFRESH_MS + ((id * 7919) % 1440) * 60_000; return at < soonest ? at + REFRESH_MS : at; };
 /** What went wrong, for the person. */
 const plain = (error: unknown) => (error instanceof Unreadable || error instanceof Full ? error.message : noRoom(error) ? NO_ROOM : "");
+
+/** A file's name without the number it got where its name was taken. */
+const single = (key: string) => key.replace(/ \(\d+\)(\.[^.]{1,8})?$/, "$1");
 
 export class Keeper {
   private pieces: number;
@@ -57,90 +61,164 @@ export class Keeper {
     void this.copying();
   }
 
-  // --- What the page asks -------------------------------------------------------------------------------------------
+  // --- What the page and the house's door ask -------------------------------------------------------------------------
+  // `by` is the shelf at which whoever asks reads. What stands above it isn't there for them, to change or to be told of.
+  // `shelf` is where they want it, which the server has checked.
+
+  /** A note or a file, with the shelf it's on and its source's name for itself. */
+  private own(id: number, by: number): (Doc & { shelf: number; home: string; kind: string }) | null {
+    return this.db.query("SELECT d.*, s.shared AS shelf, s.key AS home, s.kind FROM docs d JOIN sources s ON s.id = d.source WHERE d.id = ? AND d.state <> 'gone' AND s.kind IN ('notes', 'files') AND s.shared >= ?").get(id, by) as never;
+  }
 
   /**
-   * `key` is the page's own name for a new note, so one sent twice, because the first answer never came, is one note.
+   * `key` is the page's own name for a new note, so one sent twice, because the first answer never came, is one note, on
+   * the shelf that was asked for last.
    * `was` is when the note that's changed was last changed as far as the page knows: if that's not so, someone else did.
    */
-  note({ text, id, key, was }: { text: string; id?: number; key?: string; was?: number }): { id: number; title: string } | { conflict: true } {
+  note({ text, id, key, was, shelf, by }: { text: string; id?: number; key?: string; was?: number; shelf: number; by: number }): { id: number; title: string } | { conflict: true } {
     text = clean(String(text ?? "")).replace(/\s+$/, "");
-    if (!/\S/.test(text)) throw new Unreadable("There's nothing written yet.");
-    if (text.length > MAX_NOTE) throw new Unreadable("That's too long for a note. Save it as a file and drop it in.");
-    const { db } = this, source = this.source("notes");
-    const title = (/^\s*(?:#{1,6}\s+)?(.+)$/m.exec(text)?.[1] ?? "").replace(/[*_`]+/g, "").trim().slice(0, 120) || "Note";
-    const rows = split(text, "markdown").map((p): Row => [p.text, p.trail, p.loc, p.at]);
-    const outline = new Outline();
-    outline.add(text);
     key = /^[0-9a-f]{32}$/.test(String(key)) ? key! : crypto.randomUUID();
-    const old = (id ? db.query("SELECT * FROM docs WHERE id = ? AND source = ? AND state <> 'gone'").get(id, source.id) : db.query("SELECT * FROM docs WHERE key = ? AND source = ? AND state <> 'gone'").get(key, source.id)) as Doc | null;
-    if (id && !old) throw new Unreadable("That note isn't here any more.");
-    if (old) {
-      const now = (db.query("SELECT text FROM pieces WHERE doc = ? ORDER BY seq").all(old.id) as { text: string }[]).map((p) => p.text).join("");
-      if (now === text) return { id: old.id, title: old.title };
-      if (id && was !== undefined && was !== old.changed) return { conflict: true };
-    }
+    const { db } = this, sent = id ? null : (db.query("SELECT d.id FROM docs d JOIN sources s ON s.id = d.source WHERE d.key = ? AND s.kind = 'notes' AND s.shared >= ? AND d.state <> 'gone'").get(key, by) as Doc | null);
+    if (sent) this.move({ id: sent.id, shelf, by });
+    const old = id || sent ? this.own(id ?? sent!.id, by) : null, about = old?.key === ABOUT;
+    if (id && old?.kind !== "notes") throw new Unreadable("That note isn't here any more.");
+    if (old && this.textOf(old.id) === text) return { id: old.id, title: old.title };
+    if (id && was !== undefined && was !== old!.changed) return { conflict: true };
+    if (old?.home === TOLD) return { id: this.remember({ text, instead: old.id, heard: old.heard }).id, title: text };
+    if (about && text.length > MAX_ABOUT) throw new Unreadable(`Jarvis has this in mind in every conversation, so it's at most ${MAX_ABOUT.toLocaleString("en")} letters. This is ${text.length.toLocaleString("en")}.`);
+    if (!about && !/\S/.test(text)) throw new Unreadable("There's nothing written yet.");
+    if (text.length > MAX_NOTE) throw new Unreadable("That's too long for a note. Save it as a file and drop it in.");
+    const title = about ? old!.title : (/^\s*(?:#{1,6}\s+)?(.+)$/m.exec(text)?.[1] ?? "").replace(/[*_`]+/g, "").trim().slice(0, 120) || "Note";
+    return { id: this.keep(old, old?.source ?? this.source("notes", shelf).id, key, title, text), title };
+  }
+
+  private textOf(doc: number): string { return (this.db.query("SELECT text FROM pieces WHERE doc = ? ORDER BY seq").all(doc) as { text: string }[]).map((p) => p.text).join(""); }
+
+  /** Writes a note, or another text for one that's there. */
+  private keep(old: Doc | null, source: number, key: string, title: string, text: string, heard = ""): number {
+    const { db } = this, rows = split(text, "markdown").map((p): Row => [p.text, p.trail, p.loc, p.at]), outline = new Outline();
+    outline.add(text);
     this.room(rows.length - (old?.pieces ?? 0));
     const kept = old ? this.meaningOf(old.id) : undefined;
     const doc = db.transaction(() => {
-      const at = old?.id ?? Number(db.query("INSERT INTO docs (source, key, title, type, state, added, changed) VALUES (?, ?, ?, 'markdown', 'ready', ?, ?)").run(source.id, key!, title, now(), now()).lastInsertRowid);
-      if (old) this.dropPieces(at);
-      this.write({ id: at, source: source.id, title, key: "" }, rows, 0, kept);
-      db.query("UPDATE docs SET title = ?, pieces = ?, lines = ?, outline = ?, bytes = ?, changed = ? WHERE id = ?").run(title, rows.length, outline.total, outline.toString(), text.length, now(), at);
+      const at = old?.id ?? newId(db, "docs");
+      if (old) this.dropPieces(at); else db.query("INSERT INTO docs (id, source, key, title, type, state, added, changed) VALUES (?, ?, ?, ?, 'markdown', 'ready', ?, ?)").run(at, source, key, title, now(), now());
+      this.write({ id: at, title, key: "" }, rows, 0, kept);
+      db.query("UPDATE docs SET title = ?, pieces = ?, lines = ?, outline = ?, bytes = ?, changed = ?, heard = ? WHERE id = ?").run(title, rows.length, outline.total, outline.toString(), text.length, now(), heard, at);
       return at;
     })();
     this.flush();
     this.changed();
-    return { id: doc, title };
+    return doc;
+  }
+
+  /** A line told to Jarvis, with the words it's from. `instead` is the one whose place it takes, where that's about the same thing. */
+  remember({ text, heard = "", instead }: { text: string; heard?: string; instead?: number }): { id: number; text: string; instead: string } {
+    const line = clean(String(text ?? "")).replace(/\s+/g, " ").trim(), told = this.db.query("SELECT * FROM sources WHERE key = ?").get(TOLD) as Source;
+    if (!/[\p{L}\p{N}]/u.test(line)) throw new Unreadable("There's nothing in it to write down.");
+    if (line.length > MAX_LINE) throw new Unreadable(`A line is at most ${MAX_LINE} letters. Say it shorter, or write it as a note.`);
+    const one = (where: string, ...args: (string | number)[]) => this.db.query(`SELECT * FROM docs WHERE source = ? AND state <> 'gone' AND ${where}`).get(told.id, ...args) as Doc | null;
+    const old = instead === undefined ? null : one("id = ?", instead), same = one("lower(title) = lower(?)", line);
+    if (instead !== undefined && !old) throw new Unreadable("That line isn't here any more.");
+    if (same && old && same.id !== old.id) this.forget({ id: old.id });
+    const id = same && same.title === line ? same.id : this.keep(same ?? old, told.id, crypto.randomUUID(), line, line, clean(String(heard)).replace(/\s+/g, " ").trim().slice(0, 1000));
+    return { id, text: line, instead: old && old.id !== same?.id ? old.title : "" };
+  }
+
+  /** Takes back a line that was told to Jarvis, and says which. */
+  forget({ id }: { id: number }): { text: string } {
+    const old = this.db.query("SELECT d.title FROM docs d JOIN sources s ON s.id = d.source WHERE d.id = ? AND s.key = ? AND d.state <> 'gone'").get(id, TOLD) as Doc | null;
+    if (!old) throw new Unreadable("That line isn't here any more.");
+    this.db.query("UPDATE docs SET state = 'gone' WHERE id = ?").run(id);
+    this.moved(HOUSE);
+    this.changed();
+    return { text: old.title };
   }
 
   /** A file that's already on disk, under the hash of what's in it. Two different files of one name are both kept. */
-  file({ part, hash, name, bytes }: { part: string; hash: string; name: string; bytes: number }): { id: number; title: string; had: boolean } {
-    const { db } = this, source = this.source("files");
+  file({ part, hash, name, bytes, shelf }: { part: string; hash: string; name: string; bytes: number; shelf: number }): { id: number; title: string; had: boolean } {
+    const { db } = this, source = this.source("files", shelf);
     name = clean(name).replace(/[\n\t/\\]+/g, " ").trim().slice(0, 200) || "file";
-    // The same file under the name it was given here, "plan (2).md" included.
-    const plain = (key: string) => key.replace(/ \(\d+\)(\.[^.]{1,8})?$/, "$1");
-    const same = (db.query("SELECT id, key FROM docs WHERE source = ? AND file = ? AND state NOT IN ('gone', 'failed')").all(source.id, hash) as { id: number; key: string }[]).find((d) => d.key === name || plain(d.key) === name);
+    const same = this.sameFile(source.id, hash, name);
     if (same) { rmSync(part, { force: true }); return { id: same.id, title: same.key, had: true }; }
     renameSync(part, join(FILES, hash));
     db.query("UPDATE docs SET state = 'gone' WHERE source = ? AND file = ? AND key = ? AND state = 'failed'").run(source.id, hash, name);
-    let key = name;
-    const taken = db.query("SELECT 1 FROM docs WHERE source = ? AND key = ? AND state <> 'gone'");
-    for (let n = 2; taken.get(source.id, key); n++) key = name.replace(/(\.[^.]{1,8})?$/, ` (${n})$1`);
-    const id = Number(db.query("INSERT INTO docs (source, key, title, file, bytes, state, added, changed) VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?)").run(source.id, key, key, hash, bytes, now(), now()).lastInsertRowid);
+    const key = this.freeName(source.id, name), id = newId(db, "docs");
+    db.query("INSERT INTO docs (id, source, key, title, file, bytes, state, added, changed) VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?)").run(id, source.id, key, key, hash, bytes, now(), now());
     this.changed();
     return { id, title: key, had: false };
   }
+  /** The same file on that shelf, under the name it was given there, "plan (2).md" included. */
+  private sameFile(source: number, hash: string, name: string): { id: number; key: string } | undefined {
+    return (this.db.query("SELECT id, key FROM docs WHERE source = ? AND file = ? AND state NOT IN ('gone', 'failed')").all(source, hash) as { id: number; key: string }[]).find((d) => d.key === name || single(d.key) === single(name));
+  }
+  private freeName(source: number, name: string): string {
+    const taken = this.db.query("SELECT 1 FROM docs WHERE source = ? AND key = ? AND state <> 'gone'");
+    let key = name;
+    for (let n = 2; taken.get(source, key); n++) key = name.replace(/(\.[^.]{1,8})?$/, ` (${n})$1`);
+    return key;
+  }
 
-  /** An address: a public repository, or a page. */
-  add({ address: given }: { address: string }): { id: number; kind: string; title: string; had: boolean } {
-    const { kind, key, title } = whatIs(given);
-    const { db } = this;
-    const had = db.query("SELECT * FROM sources WHERE kind = ? AND (key = ? OR (kind = 'repo' AND lower(key) = lower(?)))").get(kind, key, key) as Source | null;
-    if (had?.state === "gone") throw new Unreadable("It's still being removed. Try again in a moment.");
-    if (had) { this.set({ id: had.id, refresh: true }); return { id: had.id, kind, title: had.title, had: true }; }
-    // Public things may be seen by the env's other apps; what you wrote or dropped in is yours until you say so.
-    const id = Number(db.query("INSERT INTO sources (kind, key, title, shared, state, added) VALUES (?, ?, ?, 1, 'waiting', ?)").run(kind, key, title, now()).lastInsertRowid);
+  /** An address: a public repository, or a page. Another shelf may have it too, and isn't mentioned. */
+  add({ address: given, shelf }: { address: string; shelf: number }): { id: number; kind: string; title: string; had: boolean } {
+    const { kind, key, title } = whatIs(given), { db } = this, had = this.sameSource(kind, key, shelf);
+    if (had) { this.set({ id: had.id, refresh: true, by: shelf }); return { id: had.id, kind, title: had.title, had: true }; }
+    const id = newId(db, "sources");
+    db.query("INSERT INTO sources (id, kind, key, title, shared, state, added) VALUES (?, ?, ?, ?, ?, 'waiting', ?)").run(id, kind, key, title, shelf, now());
     this.changed();
     return { id, kind, title, had: false };
   }
+  private sameSource(kind: string, key: string, shelf: number): Source | null {
+    const had = this.db.query("SELECT * FROM sources WHERE kind = ? AND shared = ? AND (key = ? OR (kind = 'repo' AND lower(key) = lower(?)))").get(kind, shelf, key, key) as Source | null;
+    if (had?.state === "gone") throw new Unreadable("It's still being removed. Try again in a moment.");
+    return had;
+  }
 
-  set({ id, shared, refresh }: { id: number; shared?: boolean; refresh?: boolean }): null {
-    if (shared !== undefined) this.db.query("UPDATE sources SET shared = ? WHERE id = ?").run(shared ? 1 : 0, id);
-    if (refresh) this.db.query("UPDATE sources SET state = 'waiting', tries = 0, fails = 0 WHERE id = ? AND kind IN ('repo', 'page') AND state IN ('ready', 'failed')").run(id);
+  /** Puts a note or a file on another shelf, in one stroke with its words in the index. Returns what it is there: where the same file stood already, that one. */
+  move({ id, shelf, by }: { id: number; shelf: number; by: number }): { id: number } {
+    const { db } = this, doc = this.own(id, by);
+    if (!doc || doc.home === TOLD || doc.key === ABOUT) throw new Unreadable("That isn't in here any more. It may have been removed.");
+    if (doc.shelf === shelf) return { id };
+    const { id: source } = this.source(doc.kind, shelf), same = doc.kind === "files" && this.sameFile(source, doc.file, doc.key);
+    if (same) { this.removeDoc({ id, by }); return { id: same.id }; }
+    const pieces = db.query("SELECT id, trail, text FROM pieces WHERE doc = ?").all(id) as { id: number; trail: string; text: string }[];
+    db.transaction(() => {
+      // The "(2)" it got where it stood says that there's another of that name there.
+      const key = this.freeName(source, single(doc.key)), title = doc.title === doc.key ? key : doc.title;
+      db.query("UPDATE docs SET source = ?, key = ?, title = ? WHERE id = ?").run(source, key, title, id);
+      const out = db.query("DELETE FROM words WHERE rowid = ?"), into = db.query("INSERT INTO words (rowid, src, title, trail, body) VALUES (?, ?, ?, ?, ?)"), named = this.titled({ kind: doc.kind, title, key });
+      for (const p of pieces) { out.run(p.id); into.run(p.id, `s${source}`, named, indexed(p.trail), indexed(p.text)); }
+    })();
+    this.moved(doc.shelf, shelf, pieces.map((p) => p.id), source);
+    this.changed();
+    return { id };
+  }
+
+  /** A repository or a page: another shelf, or another look at it. */
+  set({ id, shelf, refresh, by }: { id: number; shelf?: number; refresh?: boolean; by: number }): { id: number } {
+    const { db } = this, source = db.query("SELECT * FROM sources WHERE id = ? AND kind IN ('repo', 'page') AND state <> 'gone' AND shared >= ?").get(id, by) as Source | null;
+    if (!source) throw new Unreadable("That isn't in here any more. It may have been removed.");
+    if (shelf !== undefined && shelf !== source.shared) {
+      const same = this.sameSource(source.kind, source.key, shelf);
+      if (same) { this.removeSource({ id, by }); return { id: same.id }; }
+      db.query("UPDATE sources SET shared = ? WHERE id = ?").run(shelf, id);
+      this.moved(source.shared, shelf);
+    }
+    if (refresh) db.query("UPDATE sources SET state = 'waiting', tries = 0, fails = 0 WHERE id = ? AND state IN ('ready', 'failed')").run(id);
+    this.changed();
+    return { id };
+  }
+
+  removeSource({ id, by }: { id: number; by: number }): null {
+    const gone = this.db.query("UPDATE sources SET state = 'gone' WHERE id = ? AND kind IN ('repo', 'page') AND shared >= ? RETURNING shared").get(id, by) as Source | null;
+    if (gone) { this.visiting.get(id)?.abort(); this.moved(gone.shared); }
     this.changed();
     return null;
   }
 
-  removeSource({ id }: { id: number }): null {
-    this.db.query("UPDATE sources SET state = 'gone' WHERE id = ? AND kind IN ('repo', 'page')").run(id);
-    if (!this.there(id)) this.visiting.get(id)?.abort();
-    this.changed();
-    return null;
-  }
-
-  removeDoc({ id }: { id: number }): null {
-    if (this.db.query("UPDATE docs SET state = 'gone' WHERE id = ? AND source IN (SELECT id FROM sources WHERE kind IN ('notes', 'files'))").run(id).changes) this.reading.get(id)?.abort();
+  removeDoc({ id, by }: { id: number; by: number }): null {
+    const doc = this.own(id, by);
+    if (doc && doc.key !== ABOUT) { this.db.query("UPDATE docs SET state = 'gone' WHERE id = ?").run(id); this.reading.get(id)?.abort(); this.moved(doc.shelf); }
     this.changed();
     return null;
   }
@@ -153,8 +231,8 @@ export class Keeper {
     return null;
   }
 
-  /** The notice about a restored library was read. */
-  seen(): null { this.db.run("DELETE FROM meta WHERE key = 'said'"); this.changed(); return null; }
+  /** The notice about a restored library was read, and what's on the shelves looked over: the other apps may come in again. */
+  seen(): null { this.db.run("DELETE FROM meta WHERE key IN ('said', 'shut')"); this.moved(HOUSE); this.changed(); return null; }
 
   /** A question is being asked of the embeddings server, so the background gives way. */
   hush(): null { this.hushed = now() + 1200; return null; }
@@ -162,7 +240,10 @@ export class Keeper {
 
   // --- Writing ------------------------------------------------------------------------------------------------------
 
-  private source(kind: string): Source { return this.db.query("SELECT * FROM sources WHERE kind = ? AND key = ''").get(kind) as Source; }
+  /** Where a shelf has its notes, or its files. */
+  private source(kind: string, shelf: number): Source { return this.db.query("SELECT * FROM sources WHERE kind = ? AND shared = ? AND key <> ? ORDER BY added, id LIMIT 1").get(kind, shelf, TOLD) as Source; }
+  /** Something was moved `to` another shelf, or removed. Whoever reads at `shelf` or above it could see it there. */
+  private moved(shelf: number, to?: number, pieces: number[] = [], source = 0): void { this.tell({ event: "moved", shelf, to, pieces, source }); }
   private changed(): void { this.tell({ event: "changed" }); this.kick(); }
   private kick(): void { for (const go of this.wake.splice(0)) go(); }
   private idle(ms: number): Promise<void> { return new Promise((done) => { const timer = setTimeout(done, ms); this.wake.push(() => { clearTimeout(timer); done(); }); }); }
@@ -176,17 +257,21 @@ export class Keeper {
     if (this.learned.length) this.tell({ event: "learned", rows: this.learned.splice(0) });
   }
 
-  private write(doc: { id: number; source: number; title: string; key: string }, rows: Row[], seq: number, kept?: Map<string, Uint8Array>): void {
-    const { db } = this;
+  /** Its title as the index has it, with a file's own name where that's another. */
+  private titled = ({ kind, title, key }: { kind?: string; title: string; key: string }) => indexed(kind !== "notes" && key && key !== title ? `${title} ${key}` : title);
+
+  private write(doc: { id: number; title: string; key: string }, rows: Row[], seq: number, kept?: Map<string, Uint8Array>): void {
+    // Where it stands now: it may have been moved since its reading began.
+    const { db } = this, { source } = db.query("SELECT source FROM docs WHERE id = ?").get(doc.id) as Doc;
     const piece = db.query("INSERT INTO pieces (doc, seq, loc, at, trail, text) VALUES (?, ?, ?, ?, ?, ?)");
     const words = db.query("INSERT INTO words (rowid, src, title, trail, body) VALUES (?, ?, ?, ?, ?)");
     const todo = db.query("INSERT INTO unlearned (piece) VALUES (?)"), known = db.query("INSERT INTO vectors (piece, v) VALUES (?, ?)");
-    const title = indexed(doc.key && doc.key !== doc.title ? `${doc.title} ${doc.key}` : doc.title);
+    const title = this.titled(doc);
     for (const [text, trail, loc, at] of rows) {
       const id = Number(piece.run(doc.id, seq++, loc, at, trail, text).lastInsertRowid);
-      words.run(id, `s${doc.source}`, title, indexed(trail), indexed(text));
+      words.run(id, `s${source}`, title, indexed(trail), indexed(text));
       const v = kept?.get(trail + "\n" + text);
-      if (v) { known.run(id, v); this.learned.push([id, doc.source, new Float16Array(v.slice().buffer)]); } else todo.run(id);
+      if (v) { known.run(id, v); this.learned.push([id, source, new Float16Array(v.slice().buffer)]); } else todo.run(id);
     }
     this.pieces += rows.length;
   }
@@ -235,8 +320,8 @@ export class Keeper {
         if (doc.file && !db.query("SELECT 1 FROM docs WHERE file = ?").get(doc.file)) rmSync(join(FILES, doc.file), { force: true });
         // There's room again, so what was left out for want of it gets another try.
         if (this.pieces < MAX_PIECES * 0.98) {
-          db.query("UPDATE docs SET state = 'waiting', problem = '', note = '', tries = 0 WHERE file <> '' AND (state = 'failed' AND problem = ?1 OR state = 'ready' AND note LIKE '%' || ?1)").run(FULL);
-          db.query("UPDATE sources SET next = 1 WHERE ? IN (problem, note) AND state IN ('ready', 'failed')").run(FULL);
+          db.query("UPDATE docs SET state = 'waiting', problem = '', note = '', tries = 0 WHERE file <> '' AND (state = 'failed' AND problem LIKE ?1 OR state = 'ready' AND note LIKE '%' || ?1)").run(WAS_FULL);
+          db.query("UPDATE sources SET next = 1 WHERE (problem LIKE ?1 OR note LIKE ?1) AND state IN ('ready', 'failed')").run(WAS_FULL);
         }
         this.tell({ event: "changed" });
       }
@@ -263,7 +348,7 @@ export class Keeper {
 
   private nextFile(): Promise<void> | null {
     const { db } = this;
-    const doc = db.query("SELECT * FROM docs WHERE state = 'waiting' ORDER BY tries, bytes > 5000000, id LIMIT 1").get() as Doc | null;
+    const doc = db.query("SELECT * FROM docs WHERE state = 'waiting' ORDER BY tries, bytes > 5000000, added, id LIMIT 1").get() as Doc | null;
     if (!doc) return null;
     const fail = (problem: string) => { db.query("UPDATE docs SET state = 'failed', problem = ? WHERE id = ? AND state <> 'gone'").run(problem, doc.id); this.changed(); };
     if (doc.tries >= 3) return Promise.resolve(fail("Recall broke down three times while reading it, so it's left out."));
@@ -274,7 +359,7 @@ export class Keeper {
     this.tell({ event: "changed" });
     return (async () => {
       try {
-        const { problem } = await this.take(this.source("files"), ["file", join(FILES, doc.file), doc.key], stop.signal, doc);
+        const { problem } = await this.take(db.query("SELECT * FROM sources WHERE id = ?").get(doc.source) as Source, ["file", join(FILES, doc.file), doc.key], stop.signal, doc);
         if (problem) fail(problem); else this.changed();
       } catch (error) {
         if (!plain(error)) console.error("keeper:", error);
@@ -285,7 +370,7 @@ export class Keeper {
 
   private nextSource(kind: "repo" | "page"): Promise<void> | null {
     const { db } = this;
-    const source = db.query("SELECT * FROM sources WHERE kind = ? AND (state = 'waiting' OR (state IN ('ready', 'failed') AND next > 0 AND (next <= ? OR next > ?))) ORDER BY state = 'waiting' DESC, checked, id LIMIT 1").get(kind, now(), now() + 2 * REFRESH_MS) as Source | null;
+    const source = db.query("SELECT * FROM sources WHERE kind = ? AND (state = 'waiting' OR (state IN ('ready', 'failed') AND next > 0 AND (next <= ? OR next > ?))) ORDER BY state = 'waiting' DESC, checked, added, id LIMIT 1").get(kind, now(), now() + 2 * REFRESH_MS) as Source | null;
     if (!source) return null;
     db.query("UPDATE sources SET state = 'reading', done = 0, total = 0, tries = tries + 1 WHERE id = ?").run(source.id);
     const stop = new AbortController();
@@ -389,20 +474,20 @@ export class Keeper {
     signal.addEventListener("abort", stop, { once: true });
     // One that has said nothing for a while won't: a file that hangs mustn't hold up the rest. A repository is counted first, in silence.
     const timer = setInterval(() => { if (now() - began > (source.kind === "repo" ? CHILD_MS * 4 : CHILD_MS) || (source.kind !== "repo" && now() - heard > CHILD_MS / 6)) { late = true; stop(); } }, Math.min(1000, CHILD_MS / 6));
-    type Open = { id: number; source: number; title: string; key: string; hash: string; type: string; bytes: number; old: Doc | null; rows: Row[]; seq: number; kept?: Map<string, Uint8Array>; same: boolean };
+    type Open = { id: number; title: string; key: string; hash: string; type: string; bytes: number; old: Doc | null; rows: Row[]; seq: number; kept?: Map<string, Uint8Array>; same: boolean };
     let doc: Open | null = null;
 
     const begin = (d: { key: string; title: string; type: string; hash: string; bytes: number }): Open => {
       const key = into ? into.key : source.kind === "page" ? "" : d.key;
       const old = into ?? (db.query("SELECT * FROM docs WHERE source = ? AND key = ? AND state <> 'gone'").get(source.id, key) as Doc | null);
       result.seen.add(key);
-      return { id: old?.id ?? 0, source: source.id, title: d.title, key, hash: d.hash, type: d.type, bytes: d.bytes, old, rows: [], seq: 0, same: Boolean(old && old.state === "ready" && d.hash && old.hash === d.hash && old.title === d.title) };
+      return { id: old?.id ?? 0, title: d.title, key, hash: d.hash, type: d.type, bytes: d.bytes, old, rows: [], seq: 0, same: Boolean(old && old.state === "ready" && d.hash && old.hash === d.hash && old.title === d.title) };
     };
     const write = (d: Open, end?: { outline: string; lines: number; note: string }) => {
       this.room(d.rows.length - (d.seq || !d.old ? 0 : d.old.pieces));
       if (free() < spare()) throw new Unreadable(NO_ROOM);
       db.transaction(() => {
-        if (!d.id) d.id = Number(db.query("INSERT INTO docs (source, key, title, type, bytes, state, added, changed) VALUES (?, ?, ?, ?, ?, 'reading', ?, ?)").run(d.source, d.key, d.title, d.type, d.bytes, now(), now()).lastInsertRowid);
+        if (!d.id) db.query("INSERT INTO docs (id, source, key, title, type, bytes, state, added, changed) VALUES (?, ?, ?, ?, ?, ?, 'reading', ?, ?)").run((d.id = newId(db, "docs")), source.id, d.key, d.title, d.type, d.bytes, now(), now());
         else if (!d.seq) {
           if (d.old?.pieces) { d.kept = this.meaningOf(d.id); this.dropPieces(d.id); }
           db.query("UPDATE docs SET title = ?, type = ?, bytes = ?, state = CASE state WHEN 'gone' THEN 'gone' ELSE 'reading' END WHERE id = ?").run(d.title, d.type, d.bytes, d.id);
@@ -488,17 +573,17 @@ export class Keeper {
     while (!this.stopped) {
       try {
         if (!this.model || Math.abs(now() - this.checked) > 900_000) await this.check();
-        const some = db.query("SELECT p.id, p.trail, p.text, d.title, d.source FROM unlearned u JOIN pieces p ON p.id = u.piece JOIN docs d ON d.id = p.doc ORDER BY u.piece DESC LIMIT ?").all(this.batch) as { id: number; trail: string; text: string; title: string; source: number }[];
+        const some = db.query("SELECT p.id, p.trail, p.text, d.title FROM unlearned u JOIN pieces p ON p.id = u.piece JOIN docs d ON d.id = p.doc ORDER BY u.piece DESC LIMIT ?").all(this.batch) as { id: number; trail: string; text: string; title: string }[];
         if (!some.length) { await this.idle(60_000); continue; }
         while (this.hushed > now() && this.hushed < now() + 2000) await later(this.hushed - now());
         const start = now();
         sent = some[0].id;
         const meant = await embed(some.map((p) => `${[p.title, p.trail].filter(Boolean).join("\n")}\n\n${p.text.trim()}`.slice(0, cut)), 120_000);
         if (meant.some((v) => v.length !== this.model!.length)) { this.model = null; await later(1000); continue; }
-        const add = db.query("INSERT INTO vectors (piece, v) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM pieces WHERE id = ?1)"), done = db.query("DELETE FROM unlearned WHERE piece = ?");
+        const add = db.query("INSERT INTO vectors (piece, v) SELECT ?1, ?2 WHERE EXISTS (SELECT 1 FROM pieces WHERE id = ?1)"), done = db.query("DELETE FROM unlearned WHERE piece = ?"), at = db.query("SELECT d.source FROM pieces p JOIN docs d ON d.id = p.doc WHERE p.id = ?");
         db.transaction(() => some.forEach((p, i) => {
           const v = new Float16Array(meant[i]);
-          if (add.run(p.id, new Uint8Array(v.buffer)).changes) this.learned.push([p.id, p.source, v]);
+          if (add.run(p.id, new Uint8Array(v.buffer)).changes) this.learned.push([p.id, (at.get(p.id) as Doc).source, v]);
           done.run(p.id);
         }))();
         this.flush();
@@ -629,7 +714,7 @@ export function whatIs(given: string): { kind: "repo" | "page"; key: string; tit
 if (!Bun.isMainThread) {
   const keeper = new Keeper(open(24), (event) => self.postMessage(event));
   self.onmessage = ({ data }: MessageEvent) => {
-    const { id, op, args } = data as { id: number; op: "note" | "file" | "add" | "set" | "removeSource" | "removeDoc" | "seen" | "leave" | "hush" | "ping"; args: never };
+    const { id, op, args } = data as { id: number; op: "note" | "remember" | "forget" | "file" | "add" | "move" | "set" | "removeSource" | "removeDoc" | "seen" | "leave" | "hush" | "ping"; args: never };
     try {
       const answer = keeper[op](args);
       if (id) self.postMessage({ id, answer });
