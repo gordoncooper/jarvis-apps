@@ -11,7 +11,7 @@ test('an app is read at the release its VERSION names, with one call to GitHub\'
   const hub = github({ 'chess/app.yaml': file('chess'), 'chess/VERSION': '1.2.0\n', 'chess/README.md': '# chess\n\nA game.', 'ci/check': '', 'README.md': '',
     'chess/catalog.yaml': 'title: Chess\ntagline: For two.\ncategory: Play\nextras: [voice]\n', 'chess/icon.svg': '<svg xmlns="x"/>', 'chess/picture.webp': 'RIFF' }, ['chess/v1.2.0', 'chess/v1.1.0']);
   const { apps: [{ hash, ...chess }] } = await readShelf(APPS, hub);
-  assert.match(hash, /^[0-9a-f]{40} $/);
+  assert.match(hash, /^[0-9a-f]{40}$/);
   assert.deepEqual([chess], [{ name: 'chess', version: 'v1.2.0', spec: { volumes: [] }, readme: '# chess\n\nA game.', title: 'Chess', tagline: 'For two.', category: 'Play', extras: ['voice'],
     icon: '<svg xmlns="x"/>', picture: 'https://raw.githubusercontent.com/someone/apps/refs/tags/chess/v1.2.0/chess/picture.webp', url: 'https://github.com/someone/apps/tree/chess/v1.2.0/chess' }]);
   assert.equal(hub.asked.filter((url) => url.startsWith('https://api.github.com/')).length, 1);
@@ -24,10 +24,10 @@ test('a repository with no VERSION files, or one ahead of its tags, gives the ne
   assert.equal(hub.asked.filter((url) => url.endsWith('/matching-refs/tags')).length, 1);
 });
 
-test('an app says of itself first, then the repository\'s cards, and an icon may sit where its page serves it', async () => {
-  const { apps } = await readShelf(APPS, github({ 'library/src/cards.yaml': 'a: {tagline: from the cards}\nb: {tagline: from the cards}\n', 'a/app.yaml': file('a'), 'a/catalog.yaml': 'tagline: its own',
+test('an app says of itself in its catalog.yaml, and an icon may sit where its page serves it', async () => {
+  const { apps } = await readShelf(APPS, github({ 'a/app.yaml': file('a'), 'a/catalog.yaml': 'tagline: its own',
     'a/src/src/icon.svg': '<svg/>', 'b/app.yaml': file('b'), 'c/app.yaml': file('c'), 'c/icon.svg': 'not a picture', 'c/catalog.yaml': ': no yaml' }));
-  assert.deepEqual(apps.map(({ name, tagline, icon }) => [name, tagline, icon]), [['a', 'its own', '<svg/>'], ['b', 'from the cards', ''], ['c', '', '']]);
+  assert.deepEqual(apps.map(({ name, tagline, icon }) => [name, tagline, icon]), [['a', 'its own', '<svg/>'], ['b', '', ''], ['c', '', '']]);
 });
 
 test('an app file nobody can read leaves the rest of the shelf standing', async () => {
@@ -59,7 +59,7 @@ test('GitHub is asked again after ten minutes or when told to, and what it said 
 });
 
 test('an app whose folder hasn\'t changed isn\'t asked for again, unless its release may still be on its way', async () => {
-  const files = { 'a/app.yaml': file('a'), 'a/VERSION': '1.0.0\n', 'a/README.md': 'a', 'b/app.yaml': file('b'), 'b/VERSION': '1.0.0\n', 'b/catalog.yaml': 'title: B', 'library/src/cards.yaml': 'a: {title: A}' };
+  const files = { 'a/app.yaml': file('a'), 'a/VERSION': '1.0.0\n', 'a/README.md': 'a', 'a/catalog.yaml': 'title: A', 'b/app.yaml': file('b'), 'b/VERSION': '1.0.0\n', 'b/catalog.yaml': 'title: B' };
   const kept = store();
   const visit = async (more, tags, options) => {
     const hub = github({ ...files, ...more }, tags, options);
@@ -76,7 +76,6 @@ test('an app whose folder hasn\'t changed isn\'t asked for again, unless its rel
   assert.deepEqual(await visit(next, [...tags, 'b/v1.1.0'], { old: files }), [['A v1.0.0', 'B v1.0.0'], 4]);
   assert.deepEqual(await visit(next, [...tags, 'b/v1.1.0']), [['A v1.0.0', 'B v1.1.0'], 4]);
   assert.deepEqual(await visit(next, [...tags, 'b/v1.1.0']), [['A v1.0.0', 'B v1.1.0'], 1]);
-  assert.deepEqual((await visit({ ...next, 'library/src/cards.yaml': 'a: {title: Ah}' }, [...tags, 'b/v1.1.0']))[0], ['Ah v1.0.0', 'B v1.1.0']);
 });
 
 test('one lost file costs its own app at most, and what an earlier visit read stands in for it', async () => {
