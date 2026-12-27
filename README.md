@@ -53,7 +53,7 @@ ci/               # this repository's own checks (not an app)
   ```
 
   A `deploy/` app reads the address of a need the env provides as `${need_<need>}`, and the LAN number of one of its named ports as `${lan_port_<named port>}`, dashes as underscores, with a default (`${need_database:=db.invalid}`) where an env may provide none. A chart app gets them from the env's `values`.
-- The image and the probes are the app's own concern; the cluster does not check them. This repository's convention is to pin images by digest (`image: <repo>@sha256:...`) and to put probes in the app's own `deploy/` manifests or chart values.
+- The image and the probes are the app's own concern; the cluster does not check them. This repository's convention is to pin images by version and digest (`image: <repo>:<version>@sha256:...`; with a digest alone, Renovate follows `latest`) and to put probes in the app's own `deploy/` manifests or chart values.
 
 **An app with code of its own** runs it on a stock image; no image is built. Its code is `<name>/src/src/`, where every file ships as it is. `ci/pack <name>` puts that folder in ConfigMaps under `deploy/bundle/` and writes `deploy/kustomization.yaml`, which adds them to the Deployment named after the app as volume `bundle`; an init container unpacks it with `cat /bundle/* | tar -x -C <an emptyDir>`. From there `nginxinc/nginx-unprivileged` serves a page alone, with `/api/` proxied to its need, and `oven/bun` runs a page with a server, `server.ts` as it is. Pack again after a change and commit what it writes: CI's `ci/pack --check` fails when the bundle isn't its `src/src/`, so what ships is what was reviewed. Atlas packs itself, with its own script.
 
@@ -63,22 +63,34 @@ What an app is made from stays inside its `src/`: with one, nothing but the file
 
 An env runs an app at a tag, never at `main`: the app's entry in its `values/apps.yaml` pins `version: v<version>`, and Flux reads `refs/tags/<name>/v<version>`. Each app's `VERSION` is its version. When a change to an app reaches `main`, `.github/workflows/tag-apps.yml` tags `<name>/v<VERSION>` if that tag is new; Renovate in the env repository then offers the bump. A change to an app whose `VERSION` is already tagged fails CI (`ci/check-versions`): bump `VERSION` in the same PR, so a tag never moves under an env that pins it.
 
-## Examples
+## Apps
 
-| App | What it proves |
-| --- | --- |
-| [hello-web](hello-web/) | A web app with an init container and ConfigMap config. It needs `files`, which an env provides from [notes](notes/) (`provide files notes:http`), and asks for the internet. Calling lan-demo, which no env line provides, is refused. Nothing risky. |
-| [notes](notes/) | One volume with `backup: true`, backed up with the app's own credential, seeded by an init container, surviving restarts. It names one port, `http`, which an env can provide to another app's need. Nothing risky. |
-| [lan-demo](lan-demo/) | A named port on the LAN and no web address: it is on the LAN only where the env grants `lan-port http <number>`, at that number. Its image runs from a generic upstream chart (bjw-s app-template), with no `deploy/`. |
-| [gpu-demo](gpu-demo/) | A GPU by its memory: `gpu: {memory: 16G}`, with each of its two Deployments asking for `nvidia.com/gpu: 1` as GPU charts do. Under the env's `gpu` grant one gets the card and prints it; the other waits on the quota. It needs the env's `gpu` feature and a card of at least 16 GB. |
-| [llama-cpp](llama-cpp/) | An OpenAI-compatible model server (`ghcr.io/ggml-org/llama.cpp` CUDA image through `bjw-s app-template`) asking for a 16 GB GPU, an unbacked `models` cache PVC, and named port `api` with no `web` entry. Downloads nothing by default (router mode); an env chooses the model and `LLAMA_ARG_*` settings in its `values`. |
-| [model-check](model-check/) | A minimal caller with `needs: [model]` and no web entry or GPU: calls `/v1/models` and one short `/v1/chat/completions` through the env's `provide model` grant and logs the answers. |
-| [hermes](hermes/) | [Hermes Agent](https://github.com/NousResearch/hermes-agent) via the upstream `hermes-agent-helm` chart (no GPU, no risky grants), made to run as several copies. It reaches its model through `needs: [model]`, serves its web app behind a `web` entry with an optional sealed login, pins the settings Git decides, and keeps one backed-up volume and one for scratch work. |
-| [atlas](atlas/) | 3D k3s network and cluster visualizer served on `nginxinc/nginx-unprivileged` (no volumes, no internet egress, no risky grants): reads live cluster topology and kubelet telemetry through `needs: [cluster]`, provided by core's opt-in `cluster-read` feature (`provide cluster cluster-read:http`). |
+| App | What it's for | Needs |
+| --- | --- | --- |
+| [out-loud](out-loud/) | Talk to Jarvis from a phone or a wall tablet, and talk over it | A language model and speech |
+| [hermes](hermes/) | An AI agent with a web app, memory, tools and a task board | A language model |
+| [paperless](paperless/) | Scan each bill and manual once, then find it by any word in it | Nothing; a language model, embeddings and [ntfy](ntfy/) add to it |
+| [recall](recall/) | Find anything you've written or saved, by its words or its meaning | Nothing; embeddings and a language model add to it |
+| [ntfy](ntfy/) | Your apps send a notice, and it reaches your phone | Nothing |
+| [arcade](arcade/) | Describe a game and play it a few minutes later | A language model to make new games; six play without one |
+| [game-night](game-night/) | A game master for the room: the story on the TV, a phone in each hand | Nothing; a language model, speech and pictures add to it |
+| [town](town/) | A small 3D town that lives on without you, with a morning paper | Nothing; a language model adds to it |
+| [atlas](atlas/) | The cluster in 3D, and what in it needs attention | Core's `cluster-read` |
+| [goggles](goggles/) | Point a phone at your machines and see each one's pods on the real box | Core's `cluster-read` |
+| [library](library/) | Find, open and add the apps on your cluster | Core's `cluster-read` |
+| [llama-cpp](llama-cpp/) | Serves a language model to your other apps | A 16 GB card |
+| [localai](localai/) | Speech, pictures, embeddings and small chat models for your other apps | An NVIDIA card or a CPU |
+| [switchboard](switchboard/) | Puts chats ahead of background jobs at the language model | A language model |
+| [bench](bench/) | Says whether another language model is better than the one you run | A language model to measure; a second is optional |
+| [hello-web](hello-web/) | Example: a web page that calls another app and the internet | [notes](notes/) |
+| [notes](notes/) | Example: a file server for notes, on a backed-up volume | Nothing |
+| [lan-demo](lan-demo/) | Example: an echo server on the LAN, with no web address | Nothing |
+| [gpu-demo](gpu-demo/) | Example: asks for a card by its memory, and prints it | A 16 GB card |
+| [model-check](model-check/) | Example: checks that an app can reach your language model | A language model |
 
 All run restricted: non-root, capabilities dropped, read-only root filesystem, `hosted-app` priority, and memory request equal to limit. All but gpu-demo, which only prints its card and sleeps, have probes.
 
-Copy one of these to start a new app.
+Copy an example to start a new app.
 
 ## How an app is turned on
 
