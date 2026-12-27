@@ -2,6 +2,8 @@
 
 3D k3s network and cluster visualizer (**Jarvis Atlas**) running on `nginxinc/nginx-unprivileged` under Pod Security `restricted` (`readOnlyRootFilesystem: true`, non-root, no `risky` grants, no `internet` egress, no Kubernetes API rights).
 
+![Atlas on its sample cluster: the machines below, the apps on their decks, and what passes between them up to the internet](picture.webp)
+
 ## Behaviour
 
 - **Web:** Serves the prebuilt Atlas UI at `https://atlas.apps.<dns suffix>` with self-hosted fonts and meshopt-compressed 3D models (`app.tar.gz` + `models.tar.gz`, including `drop-ins/catalog.json` for extensible drop-in hardware models such as `minipc-1`, `switch-8x2g5`, `switch-8p`, and future contributor models like `minipc-2`).
@@ -29,7 +31,7 @@ Enable `cluster-read` under `features` in `values/switches.yaml`, then add `atla
 ```yaml
 apps:
   atlas:
-    version: v0.6.1
+    version: v0.6.2
     grants:
       - provide cluster cluster-read:http
 ```

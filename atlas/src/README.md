@@ -14,7 +14,7 @@ Single source of truth for **Jarvis Atlas** (`../deploy/bundle/`). Everything ne
 - `models/` — Python scripts that generate every 3D model (`minipc-1`, `switch-8p`, `switch-8x2g5`) in code, with pinned dependencies in `models/requirements.txt`.
 - `schema/` — `jarvis.lab/1` JSON Schema for optional physical lab overrides (`/lab.json`).
 - `test/` — Node unit tests (`node --test test/*.test.mjs`).
-- `tools/` — sample-data preview (`preview.sh`), esbuild bundler (`build.mjs`) and Dockerized pack/split script (`pack-jarvis-app.sh`).
+- `tools/` — sample-data preview (`preview.sh`), esbuild bundler (`build.mjs`), Dockerized pack/split script (`pack-jarvis-app.sh`) and the script that takes `../picture.webp` (`picture.mjs`).
 
 ## Backend API contract (`/api/*`)
 
@@ -56,6 +56,9 @@ From the repository root (or inside `atlas/src/`):
 
 # Regenerate 3D models from models/*.py first, then rebuild both app and models bundles:
 ./atlas/src/tools/pack-jarvis-app.sh --rebuild-models
+
+# Write nothing; fail where the shipped UI isn't what src/ builds (CI runs this, through ci/pack --check):
+./atlas/src/tools/pack-jarvis-app.sh --check
 ```
 
 **Important (`ConfigMap` split parts):** `pack-jarvis-app.sh` splits `app.tar.gz` into 170 KB parts (`app.part.0`, `app.part.1`, `app.part.2`, …) and `models.tar.gz` into 150 KB parts (`models.part.0`, `models.part.1`, `models.part.2`, …) so each generated ConfigMap stays comfortably below Kubernetes's 1 MiB object limit. If a change increases or decreases the number of `app.part.*` or `models.part.*` files, update `atlas/deploy/kustomization.yaml` (`configMapGenerator`) and `atlas/deploy/atlas.yaml` (the `prepare-web` `cat` command, `volumeMounts`, and `volumes`) to match. The script stops with an error until they do.
@@ -84,5 +87,6 @@ Keep hardware models generic and adopter-friendly (`minipc-2`, `rack-1u-1`, `swi
   docker run --rm -v "$PWD/atlas/src:/work:ro" -w /work node:22-alpine node --test test/*.test.mjs
   mise -C <core> exec -- <core>/.venv/bin/python -m jarvis.features.app_hosting.check --repo "$PWD" --exclude ci
   python3 ci/check-versions origin/main
+  python3 ci/pack --check atlas
   pytest ci
   ```

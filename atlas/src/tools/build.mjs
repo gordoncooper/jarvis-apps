@@ -61,6 +61,7 @@ async function app(out) {
     .replace(/<!--importmap-->[\s\S]*?<!--\/importmap-->\n?/, pre + '\n')
     .replace('href="shell/atlas.css"', 'href="atlas.css"');
   fs.writeFileSync(path.join(out, 'index.html'), html);
+  fs.copyFileSync(path.join(src, 'icon.svg'), path.join(out, 'icon.svg'));
   return r;
 }
 
