@@ -16,10 +16,11 @@ const BATCH = 200;
 const PROBE = "The spare key hangs on the second hook behind the pantry door.";
 /** Text any model can read, as long as the pieces are. */
 const PLAIN = Array.from({ length: 40 }, (_, i) => `Shelf ${i + 1} holds jars of nails, a tin of paint and a ball of string.`).join(" ");
-const FULL = `Recall is full: it holds ${MAX_PIECES.toLocaleString("en")} pieces at most. Remove something to make room.`;
+/** 0.1.0 said it in other words that begin the same, and they may still stand in the library. */
+const FULL = "Recall is full. Remove something to make room.", WAS_FULL = "Recall is full%";
 
 class Full extends Error {}
-export type Event = { event: "learned"; rows: [number, number, Float16Array][] } | { event: "dropped"; pieces: number[] } | { event: "moved"; shelf: number; pieces: number[]; source: number } | { event: "forget"; style: number } | { event: "learning"; on: boolean } | { event: "changed" } | { event: "trouble"; said: string };
+export type Event = { event: "learned"; rows: [number, number, Float16Array][] } | { event: "dropped"; pieces: number[] } | { event: "moved"; shelf: number; to?: number; pieces: number[]; source: number } | { event: "forget"; style: number } | { event: "learning"; on: boolean } | { event: "changed" } | { event: "trouble"; said: string };
 
 const now = () => Date.now();
 const later = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -27,6 +28,9 @@ const later = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 const tomorrow = (id: number) => { const soonest = now() + REFRESH_MS / 2, at = Math.floor(soonest / REFRESH_MS) * REFRESH_MS + ((id * 7919) % 1440) * 60_000; return at < soonest ? at + REFRESH_MS : at; };
 /** What went wrong, for the person. */
 const plain = (error: unknown) => (error instanceof Unreadable || error instanceof Full ? error.message : noRoom(error) ? NO_ROOM : "");
+
+/** A file's name without the number it got where its name was taken. */
+const single = (key: string) => key.replace(/ \(\d+\)(\.[^.]{1,8})?$/, "$1");
 
 export class Keeper {
   private pieces: number;
@@ -67,13 +71,15 @@ export class Keeper {
   }
 
   /**
-   * `key` is the page's own name for a new note, so one sent twice, because the first answer never came, is one note.
+   * `key` is the page's own name for a new note, so one sent twice, because the first answer never came, is one note, on
+   * the shelf that was asked for last.
    * `was` is when the note that's changed was last changed as far as the page knows: if that's not so, someone else did.
    */
   note({ text, id, key, was, shelf, by }: { text: string; id?: number; key?: string; was?: number; shelf: number; by: number }): { id: number; title: string } | { conflict: true } {
     text = clean(String(text ?? "")).replace(/\s+$/, "");
     key = /^[0-9a-f]{32}$/.test(String(key)) ? key! : crypto.randomUUID();
     const { db } = this, sent = id ? null : (db.query("SELECT d.id FROM docs d JOIN sources s ON s.id = d.source WHERE d.key = ? AND s.kind = 'notes' AND s.shared >= ? AND d.state <> 'gone'").get(key, by) as Doc | null);
+    if (sent) this.move({ id: sent.id, shelf, by });
     const old = id || sent ? this.own(id ?? sent!.id, by) : null, about = old?.key === ABOUT;
     if (id && old?.kind !== "notes") throw new Unreadable("That note isn't here any more.");
     if (old && this.textOf(old.id) === text) return { id: old.id, title: old.title };
@@ -144,8 +150,7 @@ export class Keeper {
   }
   /** The same file on that shelf, under the name it was given there, "plan (2).md" included. */
   private sameFile(source: number, hash: string, name: string): { id: number; key: string } | undefined {
-    const plain = (key: string) => key.replace(/ \(\d+\)(\.[^.]{1,8})?$/, "$1");
-    return (this.db.query("SELECT id, key FROM docs WHERE source = ? AND file = ? AND state NOT IN ('gone', 'failed')").all(source, hash) as { id: number; key: string }[]).find((d) => d.key === name || plain(d.key) === plain(name));
+    return (this.db.query("SELECT id, key FROM docs WHERE source = ? AND file = ? AND state NOT IN ('gone', 'failed')").all(source, hash) as { id: number; key: string }[]).find((d) => d.key === name || single(d.key) === single(name));
   }
   private freeName(source: number, name: string): string {
     const taken = this.db.query("SELECT 1 FROM docs WHERE source = ? AND key = ? AND state <> 'gone'");
@@ -178,12 +183,13 @@ export class Keeper {
     if (same) { this.removeDoc({ id, by }); return { id: same.id }; }
     const pieces = db.query("SELECT id, trail, text FROM pieces WHERE doc = ?").all(id) as { id: number; trail: string; text: string }[];
     db.transaction(() => {
-      const key = this.freeName(source, doc.key), title = doc.title === doc.key ? key : doc.title;
+      // The "(2)" it got where it stood says that there's another of that name there.
+      const key = this.freeName(source, single(doc.key)), title = doc.title === doc.key ? key : doc.title;
       db.query("UPDATE docs SET source = ?, key = ?, title = ? WHERE id = ?").run(source, key, title, id);
       const out = db.query("DELETE FROM words WHERE rowid = ?"), into = db.query("INSERT INTO words (rowid, src, title, trail, body) VALUES (?, ?, ?, ?, ?)"), named = this.titled({ kind: doc.kind, title, key });
       for (const p of pieces) { out.run(p.id); into.run(p.id, `s${source}`, named, indexed(p.trail), indexed(p.text)); }
     })();
-    this.moved(Math.max(doc.shelf, shelf), pieces.map((p) => p.id), source);
+    this.moved(doc.shelf, shelf, pieces.map((p) => p.id), source);
     this.changed();
     return { id };
   }
@@ -196,7 +202,7 @@ export class Keeper {
       const same = this.sameSource(source.kind, source.key, shelf);
       if (same) { this.removeSource({ id, by }); return { id: same.id }; }
       db.query("UPDATE sources SET shared = ? WHERE id = ?").run(shelf, id);
-      this.moved(Math.max(source.shared, shelf));
+      this.moved(source.shared, shelf);
     }
     if (refresh) db.query("UPDATE sources SET state = 'waiting', tries = 0, fails = 0 WHERE id = ? AND state IN ('ready', 'failed')").run(id);
     this.changed();
@@ -236,8 +242,8 @@ export class Keeper {
 
   /** Where a shelf has its notes, or its files. */
   private source(kind: string, shelf: number): Source { return this.db.query("SELECT * FROM sources WHERE kind = ? AND shared = ? AND key <> ? ORDER BY added, id LIMIT 1").get(kind, shelf, TOLD) as Source; }
-  /** Something was moved or removed: whoever reads at `shelf` or above it could see it before, or can now. */
-  private moved(shelf: number, pieces: number[] = [], source = 0): void { this.tell({ event: "moved", shelf, pieces, source }); }
+  /** Something was moved `to` another shelf, or removed. Whoever reads at `shelf` or above it could see it there. */
+  private moved(shelf: number, to?: number, pieces: number[] = [], source = 0): void { this.tell({ event: "moved", shelf, to, pieces, source }); }
   private changed(): void { this.tell({ event: "changed" }); this.kick(); }
   private kick(): void { for (const go of this.wake.splice(0)) go(); }
   private idle(ms: number): Promise<void> { return new Promise((done) => { const timer = setTimeout(done, ms); this.wake.push(() => { clearTimeout(timer); done(); }); }); }
@@ -314,8 +320,8 @@ export class Keeper {
         if (doc.file && !db.query("SELECT 1 FROM docs WHERE file = ?").get(doc.file)) rmSync(join(FILES, doc.file), { force: true });
         // There's room again, so what was left out for want of it gets another try.
         if (this.pieces < MAX_PIECES * 0.98) {
-          db.query("UPDATE docs SET state = 'waiting', problem = '', note = '', tries = 0 WHERE file <> '' AND (state = 'failed' AND problem = ?1 OR state = 'ready' AND note LIKE '%' || ?1)").run(FULL);
-          db.query("UPDATE sources SET next = 1 WHERE ? IN (problem, note) AND state IN ('ready', 'failed')").run(FULL);
+          db.query("UPDATE docs SET state = 'waiting', problem = '', note = '', tries = 0 WHERE file <> '' AND (state = 'failed' AND problem LIKE ?1 OR state = 'ready' AND note LIKE '%' || ?1)").run(WAS_FULL);
+          db.query("UPDATE sources SET next = 1 WHERE (problem LIKE ?1 OR note LIKE ?1) AND state IN ('ready', 'failed')").run(WAS_FULL);
         }
         this.tell({ event: "changed" });
       }

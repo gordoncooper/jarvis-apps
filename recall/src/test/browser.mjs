@@ -101,6 +101,7 @@ await step("a folder: every file in it, whatever folder it's in, but not what's 
 });
 await step("a file the browser can't open doesn't look like Recall being away", async () => {
   const page = await open(`${empty.url}/#add`, WIDE);
+  await page.locator("#v-add").waitFor();
   await page.evaluate(() => { const data = new DataTransfer(), file = new File(["x"], "gone.md"); Object.defineProperty(file, "slice", { value: () => ({ arrayBuffer: () => Promise.reject(new DOMException("gone", "NotFoundError")) }) }); data.items.add(file); const e = new ClipboardEvent("paste", { clipboardData: data, cancelable: true, bubbles: true }); Object.defineProperty(e, "clipboardData", { value: { files: [file], getData: () => "" } }); document.getElementById("paste").dispatchEvent(e); });
   await onto(page, "Mine");
   await sees(page, "Your browser couldn't open this one, so it isn't in.");

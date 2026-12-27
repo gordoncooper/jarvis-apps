@@ -26,35 +26,39 @@ function password(): Kept | null {
 
 export const locked = (): boolean => password() !== null;
 
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
+/** Over https the cookie has a name that no other app's page on this domain can set, and only that one counts. */
+const safe = (req: Request) => req.headers.get("x-forwarded-proto") === "https" || req.url.startsWith("https:"), named = (req: Request) => `${safe(req) ? "__Host-" : ""}recall=`;
 /** Is this someone who may see every shelf? Everyone is, until there's a password. */
 export function signedIn(req: Request): boolean {
-  const now = password();
-  return !now || Boolean(now.token) && (req.headers.get("cookie") ?? "").split(/;\s*/).some((c) => /^(?:__Host-)?recall=/.test(c) && same(c.slice(c.indexOf("=") + 1), now.token));
+  const now = password(), name = named(req);
+  return !now || Boolean(now.token) && (req.headers.get("cookie") ?? "").split(/;\s*/).some((c) => c.startsWith(name) && same(Buffer.from(c.slice(name.length)), Buffer.from(now.token)));
 }
 
-/** The cookie that keeps a device signed in, or signs it out. Over https no other app's page on this domain can set one of that name. */
-export function cookie(req: Request, out = false): string {
-  const safe = req.headers.get("x-forwarded-proto") === "https" || req.url.startsWith("https:");
-  return `${safe ? "__Host-" : ""}recall=${out ? "" : password()?.token ?? ""}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${out ? 0 : STAYS}${safe ? "; Secure" : ""}`;
-}
+/** The cookie that keeps a device signed in, or without a token signs it out. */
+export const cookie = (req: Request, token = "") => `${named(req)}${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${token ? STAYS : 0}${safe(req) ? "; Secure" : ""}`;
+/** The same cookie again, for a device that's signed in: it lasts from now on. */
+export const stays = (req: Request): Record<string, string> => { const now = password(); return now?.token && signedIn(req) ? { "set-cookie": cookie(req, now.token) } : {}; };
 
-export async function setPassword(text: unknown): Promise<void> {
+/** `may` is asked once more just before it's written: someone else may have set one meanwhile. Returns what signs this device in. */
+export async function setPassword(text: unknown, may: () => boolean): Promise<string> {
   if (typeof text !== "string" || !text.trim()) throw new Unreadable("Type a password first.");
-  const body = JSON.stringify({ hash: await Bun.password.hash(text), token: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url") }), part = `${FILE}.part`;
+  const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url"), body = JSON.stringify({ hash: await Bun.password.hash(text), token }), part = `${FILE}.part`;
+  if (!may()) throw new Unreadable("Someone else set a password just now. Sign in with it first.");
   try {
     const file = openSync(part, "w", 0o600);
     try { writeSync(file, body); fsyncSync(file); } finally { closeSync(file); }
     renameSync(part, FILE);
+    return token;
   } catch (error) { rmSync(part, { force: true }); throw noRoom(error) ? new Unreadable(NO_ROOM) : error; }
 }
 
 let turn: Promise<unknown> = Promise.resolve(), waiting = 0, wrongs = 0;
-/** One try at a time, and each wrong one makes the next wait longer, up to ten seconds. */
-export async function rightPassword(text: unknown): Promise<boolean> {
+/** What signs a device in, if this is the password. One try at a time, and each wrong one makes the next wait longer, up to ten seconds. */
+export async function rightPassword(text: unknown): Promise<string> {
   if (waiting > 8) throw new Unreadable("Someone is trying one password after another. Wait a minute, then try again.");
   waiting++;
-  const mine = turn.then(async () => { const now = password(); return Boolean(now?.hash) && typeof text === "string" && (await Bun.password.verify(text, now!.hash).catch(() => false)); });
+  const mine = turn.then(async () => { const now = password(); return now?.hash && typeof text === "string" && (await Bun.password.verify(text, now.hash).catch(() => false)) ? now.token : ""; });
   turn = mine.then((right) => { waiting--; wrongs = right ? 0 : wrongs + 1; return right ? undefined : Bun.sleep(Math.min(10_000, wrongs * 500)); });
   return mine;
 }

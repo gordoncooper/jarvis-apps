@@ -11,7 +11,7 @@ import { APPS_PORT, EMBEDDINGS, HOUSE_PORT, MAX_FILE, MAX_NOTE, MODEL, PORT, Unr
 import { door, type Got, type Known, type Library, type Shelved } from "./doors.ts";
 import { NoAnswer, STYLES, embed } from "./embed.ts";
 import type { Answer, Ask } from "./find.ts";
-import { cookie, locked, rightPassword, setPassword, signedIn } from "./lock.ts";
+import { cookie, locked, rightPassword, setPassword, signedIn, stays } from "./lock.ts";
 import { mcp } from "./mcp.ts";
 import { save } from "./net.ts";
 import { ABOUT, APPS, FILES, HOUSE, MINE, NOBODY, PARTS, TOLD, get, open, prepare, type Doc, type Source } from "./store.ts";
@@ -42,12 +42,12 @@ function thread(file: string, heard: (event: Reply) => void) {
 }
 
 let learning = false, trouble = "";
-/** By shelf, how often what's read there was moved, removed or shut away. */
-const moves = [0, 0, 0];
+/** By who reads there: how often something of theirs was moved, removed or shut away, and how often it was put out of their sight. */
+const moves = [0, 0, 0], hidden = [0, 0, 0];
 const finder = thread("./find.ts", () => {});
 const keeper = thread("./keeper.ts", (event) => {
   if (event.event === "changed") changed();
-  else if (event.event === "moved") { finder.tell("moved", event); moved((event as { shelf?: number }).shelf ?? HOUSE); }
+  else if (event.event === "moved") { finder.tell("moved", event); const { shelf = HOUSE, to } = event as { shelf?: number; to?: number }; moved(shelf, to); }
   else if (event.event === "learned") finder.tell("learned", (event as { rows?: unknown }).rows);
   else if (event.event === "dropped") finder.tell("dropped", (event as { pieces?: unknown }).pieces);
   else if (event.event === "trouble") { const { said } = event as { said?: string }; if (said !== trouble) { trouble = said ?? ""; changed(); } }
@@ -83,9 +83,9 @@ async function next(): Promise<void> {
   }
   finding = false;
 }
-/** What's found, as things stand when it's found: if something was moved out of sight meanwhile, it's looked for again. */
+/** What's found, as things stand when it's found: if something was put out of sight meanwhile, it's looked for again. */
 async function findNow<T>(op: "shown" | "passages", ask: Asking, signal?: AbortSignal): Promise<T | null> {
-  for (;;) { const at = moves[ask.level], found = await search<T>(op, ask, signal); if (at === moves[ask.level]) return found; }
+  for (;;) { const at = hidden[ask.level], found = await search<T>(op, ask, signal); if (at === hidden[ask.level]) return found; }
 }
 
 const meant = new Map<string, Float32Array>();
@@ -93,11 +93,12 @@ const meant = new Map<string, Float32Array>();
 let style = (JSON.parse(get<string>(db, "scale") ?? "{}") as { style?: number }).style ?? 0;
 let pace = 60, scan = 20, failing = 0, asking: Promise<unknown> = Promise.resolve();
 /** What a query means, or null where that can't be had soon. One is asked at a time while someone types, and only if it's still wanted. */
-async function meaning(q: string, ms = 4000, typing?: AbortSignal): Promise<Float32Array | null> {
+async function meaning(q: string, level: number, ms = 4000, typing?: AbortSignal): Promise<Float32Array | null> {
   q = q.trim().slice(0, 600);
   const away = () => !EMBEDDINGS || !q || (failing > Date.now() && failing < Date.now() + 6000);
   if (away()) return null;
-  const had = meant.get(q);
+  // By shelf too: an answer that's quicker because someone else asked the same would say that they did.
+  const key = Buffer.from(`${level} ${q}`).toString(), had = meant.get(key); // a copy, or it holds on to the whole request it was cut from
   if (had) return had;
   if (typing) { const before = asking; let done = () => {}; asking = new Promise<void>((go) => { done = go; }); await before; if (typing.aborted || away()) { done(); return null; } return one().finally(done); }
   return one();
@@ -108,7 +109,7 @@ async function meaning(q: string, ms = 4000, typing?: AbortSignal): Promise<Floa
       const [v] = await embed([(STYLES[style] ?? STYLES[0])(q)], ms);
       pace = pace * 0.7 + (performance.now() - start) * 0.3;
       if (meant.size > 300) meant.delete(meant.keys().next().value!);
-      meant.set(Buffer.from(q).toString(), v); // a copy, or it holds on to the whole request it was cut from
+      meant.set(key, v);
       return v;
     } catch (error) {
       if (!(error instanceof NoAnswer)) console.error(error);
@@ -123,9 +124,9 @@ function findStream(ask: Ask, req: Request): Response {
   const lines = new TextEncoder(), { signal } = req;
   return new Response(new ReadableStream({
     async start(to) {
-      const say = (answer: Answer | null, last: boolean) => { if (answer && !signal.aborted && levelOf(req) <= ask.level) to.enqueue(lines.encode(JSON.stringify({ ...answer, last }) + "\n")); };
+      const say = (answer: Answer | null, last: boolean) => { if (answer && !signal.aborted && levelOf(req) <= ask.level) to.enqueue(lines.encode(JSON.stringify({ ...answer, ms: ask.level === MINE ? answer.ms : 0, last }) + "\n")); };
       try {
-        const near = meaning(ask.q, 4000, ask.typing ? signal : undefined);
+        const near = meaning(ask.q, ask.level, 4000, ask.typing ? signal : undefined);
         // One answer where the meaning is quick, else the words at once and the rest behind.
         let v: Float32Array | null | undefined = pace + scan < 110 ? await Promise.race([near, Bun.sleep(130).then(() => undefined)]) : undefined;
         if (v === undefined && EMBEDDINGS && Date.now() >= failing) { say(await findNow("shown", ask, signal), false); v = await near; }
@@ -136,8 +137,9 @@ function findStream(ask: Ask, req: Request): Response {
       } catch (error) { console.error("find:", error); }
       try { to.close(); } catch { /* it was closed from the other side */ }
     },
-  }), { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-accel-buffering": "no" } });
+  }), { headers: STREAM });
 }
+const STREAM = { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-accel-buffering": "no", "cross-origin-resource-policy": "same-origin" };
 
 // --- Asking -----------------------------------------------------------------------------------------------------------
 
@@ -146,10 +148,16 @@ function askStream(q: string, level: number, req: Request): Response {
   req.signal.addEventListener("abort", () => stop.abort());
   return new Response(new ReadableStream({
     async start(to) {
-      const say = (part: object) => { if (!stop.signal.aborted) to.enqueue(lines.encode(JSON.stringify(part) + "\n")); };
+      const say = (part: object) => {
+        if (stop.signal.aborted) return;
+        // Shut out meanwhile, by a password that was set, say: that's the end of it.
+        const may = levelOf(req) <= level;
+        to.enqueue(lines.encode(JSON.stringify(may ? part : { end: "failed", left: 0, dropped: 0 }) + "\n"));
+        if (!may) stop.abort();
+      };
       try {
         const name = await model();
-        const found = (await findNow<Got>("passages", { q, level, near: await meaning(q, 8000), most: 10 }, stop.signal))?.found ?? [], at = moves[level];
+        const found = (await findNow<Got>("passages", { q, level, near: await meaning(q, level, 8000), most: 10 }, stop.signal))?.found ?? [], at = hidden[level];
         const passages = found.map((f): Quoted => ({ doc: f.doc, seq: f.seq, loc: f.loc, title: f.title, key: f.key, type: f.type, kind: f.kind, from: f.from, trail: f.trail, text: f.text, changed: f.changed, at: f.at, lines: f.lines, outline: f.outline, link: f.link, shelf: f.shelf, told: f.told }));
         say({ passages, model: Boolean(name) });
         // What a passage hangs on may stand in the ones before it, and what takes it back in the next.
@@ -162,14 +170,14 @@ function askStream(q: string, level: number, req: Request): Response {
         else if (!name) say({ end: "failed", left: 0, dropped: 0 });
         else for await (const part of answer(q, passages, stop.signal)) {
           // Something it was given was moved out of sight meanwhile, so what it makes of it isn't for them.
-          if (at !== moves[level] && passages.some((p) => !docOf(p.doc, Math.max(level, levelOf(req))))) { say({ end: "failed", left: 0, dropped: 0 }); break; }
+          if (at !== hidden[level] && passages.some((p) => !docOf(p.doc, Math.max(level, levelOf(req))))) { say({ end: "failed", left: 0, dropped: 0 }); break; }
           say(part);
         }
       } catch (error) { console.error("ask:", error); say({ end: "failed", left: 0, dropped: 0 }); }
       try { to.close(); } catch { /* it was closed from the other side */ }
     },
     cancel() { stop.abort(); },
-  }), { headers: { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-accel-buffering": "no" } });
+  }), { headers: STREAM });
 }
 
 // --- What's there -----------------------------------------------------------------------------------------------------
@@ -188,7 +196,7 @@ function view(level: number): View {
   const about = db.query("SELECT d.id, d.source, d.bytes, d.changed FROM docs d JOIN sources s ON s.id = d.source WHERE d.key = ? AND d.state <> 'gone' AND s.shared >= ?").get(ABOUT, level) as Doc | null;
   const state = {
     pieces: sources.reduce((sum, s) => sum + s.pieces, 0), docs: sources.reduce((sum, s) => sum + s.docs, 0), unlearned, moves: moves[level],
-    embeddings: Boolean(EMBEDDINGS), learning, model: Boolean(MODEL), said: level === MINE ? get<string>(db, "said") || trouble : "",
+    embeddings: Boolean(EMBEDDINGS), learning: learning && unlearned > 0, model: Boolean(MODEL), said: level === MINE ? get<string>(db, "said") || trouble : "",
     /** Whether there's a password, whether this device may read every shelf, and whether the others wait to be let in again. */
     locked: locked(), all: level === MINE, shut: shut(), about: about && { id: about.id, letters: about.bytes, changed: about.changed },
     sources: sources.map(({ id, kind, key, title, shared, state, problem, note, added, checked, changed, total, done, skipped, docs, pieces, failed, waiting, noted }): Shelved & { refused: number } => ({ id, kind, key: kind === "repo" || kind === "page" ? key : "", title, shelf: shared, told: key === TOLD, about: about?.source === id ? about.id : 0, state, problem, note, added, checked, changed, total, done, skipped: skipped ? JSON.parse(skipped) : null, docs, pieces, failed, waiting, noted, refused: refused.get(id) ?? 0 } as never)),
@@ -202,14 +210,14 @@ let waiting: (() => void)[] = [], soon: Timer | null = null;
 const news = () => { if (soon) clearTimeout(soon); soon = null; for (const go of waiting.splice(0)) go(); };
 /** Something is new. Those who wait for it hear of it in a moment, since more of it often follows. */
 function changed(): void { for (const v of views.values()) v.fresh = false; soon ??= setTimeout(news, 1000); }
-/** Something isn't where it was, for who reads at that shelf or above. That's told at once, and nothing that was counted before counts. */
-function moved(shelf: number): void { for (let level = MINE; level <= shelf; level++) moves[level]++; views.clear(); news(); }
+/** Something isn't where it was, for who could read it there. That's told at once, and nothing that was counted before counts. `to` is where it stands now, if anywhere. */
+function moved(shelf: number, to = shelf): void { for (let level = MINE; level <= shelf; level++) { moves[level]++; if (level > to) hidden[level]++; } views.clear(); news(); }
 
 /** The state, once it's another than the one they have, or after a while all the same. Who asks may be signed out meanwhile. */
 async function newer(req: Request, since: string | null): Promise<Response> {
   for (const until = Date.now() + 25_000; ; ) {
     const { state, version, fresh, cost } = view(levelOf(req));
-    if (version !== since || Date.now() > until || req.signal.aborted) return json({ ...state, version }, 200, since || !locked() || !signedIn(req) ? {} : { "set-cookie": cookie(req) });
+    if (version !== since || Date.now() > until || req.signal.aborted) return json({ ...state, version }, 200, since ? {} : stays(req));
     await new Promise<void>((go) => { const timer = setTimeout(go, fresh ? Math.max(0, until - Date.now()) + 10 : Math.min(2000, cost * 10)); waiting.push(() => { clearTimeout(timer); go(); }); });
   }
 }
@@ -222,7 +230,7 @@ const textOf = (doc: number, from: number, most: number) => db.query("SELECT seq
 
 const LISTED = "d.id, d.key, d.title, d.type, d.bytes, d.state, d.problem, d.note, d.pieces, d.added, d.changed, d.heard, d.source", LISTS = `FROM docs d JOIN sources s ON s.id = d.source WHERE s.state <> 'gone' AND s.shared >= ? AND d.state <> 'gone' AND NOT (d.key = '${ABOUT}' AND d.pieces = 0)`;
 function documents(source: number, text: string, page: number, size: number, level: number): { docs: Doc[]; total: number } {
-  const like = `%${text.replace(/[\\%_]/g, "\\$&")}%`, where = `${LISTS} AND s.id = ? AND (d.title LIKE ? ESCAPE '\\' OR d.key LIKE ? ESCAPE '\\')`;
+  const like = `%${text.replace(/[\\%_]/g, "\\$&")}%`, where = `${LISTS} AND s.id = ? AND (d.title LIKE ? ESCAPE '\\' OR s.kind <> 'notes' AND d.key LIKE ? ESCAPE '\\')`; // a note's key is only for Recall
   const { kind } = (db.query("SELECT kind FROM sources WHERE id = ?").get(source) as { kind: string } | null) ?? { kind: "" };
   return {
     total: (db.query(`SELECT count(*) AS n ${where}`).get(level, source, like, like) as { n: number }).n,
@@ -231,7 +239,7 @@ function documents(source: number, text: string, page: number, size: number, lev
 }
 
 const library = (level: number): Library => ({
-  search: async (q, most, source) => (await findNow<Got>("passages", { q, level, source, most, near: await meaning(q, 3000), app: true })) ?? { found: [], instead: [], absent: [] },
+  search: async (q, most, source) => (await findNow<Got>("passages", { q, level, source, most, near: await meaning(q, level, 3000), app: true })) ?? { found: [], instead: [], absent: [] },
   doc: (id) => docOf(id, level), text: textOf, shut,
   docs: (source, name, page, size) => documents(source, name, page, size, level),
   sources: () => (view(level).state as unknown as { sources: Shelved[] }).sources,
@@ -275,16 +283,17 @@ function shelfFor(value: unknown, level: number): number {
   return shelf;
 }
 
-async function upload(req: Request, name: string, shelf: number): Promise<Response> {
+async function upload(req: Request, name: string, to: string | null): Promise<Response> {
   const part = join(PARTS, crypto.randomUUID()), hash = new Bun.CryptoHasher("sha256");
   try {
     const bytes = await save(part, (req.body ?? new Blob([]).stream()) as unknown as AsyncIterable<Uint8Array>, MAX_FILE, (chunk) => { hash.update(chunk); });
-    return json(await keeper.call("file", { part, hash: hash.digest("hex"), name, bytes, shelf }));
+    return json(await keeper.call("file", { part, hash: hash.digest("hex"), name, bytes, shelf: shelfFor(to, levelOf(req)) }));
   } catch (error) { rmSync(part, { force: true }); throw error; }
 }
 
 async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promise<Response> {
   const p = url.searchParams, [, , what, id, more] = url.pathname.split("/"), n = number(id ?? null);
+  // What they may read as the request begins. After waiting for the rest of it that's asked again: a password may have been set.
   const verb = `${req.method} ${what}`, level = levelOf(req), missing = () => json({ error: "That isn't in here any more. It may have been removed." }, 404);
   if (req.method !== "GET") for (const v of views.values()) v.cost = 0; // whoever changes something sees it at once
   // Another site open in the same browser mustn't be able to write here.
@@ -322,37 +331,37 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
         const shown = doc.type === "pdf";
         return new Response(file, { headers: { ...GUARD, "content-security-policy": shown ? "frame-ancestors 'none'" : "sandbox; default-src 'none'", "content-type": shown ? "application/pdf" : "application/octet-stream", "content-disposition": `${shown ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(doc.key.toWellFormed())}`, "cache-control": "no-store", "cross-origin-resource-policy": "same-origin" } });
       }
-      if (more === "places") return json(await finder.call("places", { doc: n, level, q: (p.get("q") ?? "").slice(0, 600) }));
+      if (more === "places") { const places = await finder.call("places", { doc: n, level, q: (p.get("q") ?? "").slice(0, 600) }); return docOf(n, levelOf(req)) ? json(places) : missing(); }
       const from = number(p.get("from")), most = Math.min(200, number(p.get("n"), 60));
       const { tag, ...rest } = doc;
       return json({ ...rest, commit: (JSON.parse(tag || "{}") as { sha?: string }).sha ?? "", text: textOf(n, from, most) });
     }
     case "POST note": {
       if (long > MAX_NOTE * 4) throw new Unreadable("That's too long for a note. Save it as a file and drop it in.");
-      const { text, key, was, shelf } = await body<{ text: string; key?: string; was?: number; shelf?: number }>();
-      const kept = await keeper.call<{ conflict?: boolean }>("note", { text, key, was, id: n || undefined, shelf: n ? HOUSE : shelfFor(shelf, level), by: level });
+      const { text, key, was, shelf } = await body<{ text: string; key?: string; was?: number; shelf?: number }>(), by = levelOf(req);
+      const kept = await keeper.call<{ conflict?: boolean }>("note", { text, key, was, id: n || undefined, shelf: n ? HOUSE : shelfFor(shelf, by), by });
       return kept.conflict ? json({ error: "This note was changed somewhere else since you opened it.", conflict: true }, 409) : json(kept);
     }
-    case "POST add": { const { address, shelf } = await body<{ address: string; shelf?: number }>(); return json(await keeper.call("add", { address, shelf: shelfFor(shelf, level) })); }
+    case "POST add": { const { address, shelf } = await body<{ address: string; shelf?: number }>(); return json(await keeper.call("add", { address, shelf: shelfFor(shelf, levelOf(req)) })); }
     case "POST file": {
-      const shelf = shelfFor(p.get("shelf"), level);
+      shelfFor(p.get("shelf"), level);
       if (long > MAX_FILE) throw new Unreadable(`It's bigger than ${MAX_FILE / 1048576} MB, which is more than Recall takes.`);
-      return upload(req, p.get("name") ?? "file", shelf);
+      return upload(req, p.get("name") ?? "file", p.get("shelf"));
     }
     // Moving one to another shelf.
-    case "POST doc": return json(await keeper.call("move", { id: n, shelf: shelfFor((await body<{ shelf: number }>()).shelf, level), by: level }));
-    case "POST source": { const { shelf, refresh } = await body<{ shelf?: number; refresh?: boolean }>(); return json(await keeper.call("set", { id: n, shelf: shelf === undefined ? undefined : shelfFor(shelf, level), refresh: refresh === true, by: level })); }
+    case "POST doc": { const { shelf } = await body<{ shelf: number }>(), by = levelOf(req); return json(await keeper.call("move", { id: n, shelf: shelfFor(shelf, by), by })); }
+    case "POST source": { const { shelf, refresh } = await body<{ shelf?: number; refresh?: boolean }>(), by = levelOf(req); return json(await keeper.call("set", { id: n, shelf: shelf === undefined ? undefined : shelfFor(shelf, by), refresh: refresh === true, by })); }
     case "DELETE source": return json(await keeper.call("removeSource", { id: n, by: level }));
     case "DELETE doc": return json(await keeper.call("removeDoc", { id: n, by: level }));
     case "DELETE said": if (level > MINE) return json({ error: "Sign in first." }, 403); if (!get<string>(db, "said")) trouble = ""; return json(await keeper.call("seen"));
     case "POST password": {
       if (level > MINE) return json({ error: "Sign in first." }, 403);
-      await setPassword((await body<{ password: string }>()).password);
+      const token = await setPassword((await body<{ password: string }>()).password, () => signedIn(req));
       moved(HOUSE);
-      return json({}, 200, { "set-cookie": cookie(req) });
+      return json({}, 200, { "set-cookie": cookie(req, token) });
     }
-    case "POST session": return (await rightPassword((await body<{ password: string }>()).password)) ? json({}, 200, { "set-cookie": cookie(req) }) : json({ error: "That isn't the password." }, 403);
-    case "DELETE session": return json({}, 200, { "set-cookie": cookie(req, true) });
+    case "POST session": { const token = await rightPassword((await body<{ password: string }>()).password); return token ? json({}, 200, { "set-cookie": cookie(req, token) }) : json({ error: "That isn't the password." }, 403); }
+    case "DELETE session": return json({}, 200, { "set-cookie": cookie(req) });
   }
   return json({ error: "There's nothing here." }, 404);
 }

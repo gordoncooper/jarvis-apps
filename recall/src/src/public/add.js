@@ -93,7 +93,8 @@ async function send(shelf) {
 }
 box.addEventListener("input", draw);
 box.addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey || (guess(box.value) !== "note" && !asNote))) { e.preventDefault(); const to_ = firstShelf(); if (to_?.classList.contains("first")) to_.click(); else to_?.focus(); } });
-$("wipe").onclick = () => { box.value = ""; draw(); focus(); };
+// What's written next is another note, also where the first may have arrived without a word back.
+$("wipe").onclick = () => { box.value = name = ""; draft.set("add key", ""); draw(); focus(); };
 $("eg").firstElementChild.append(...EXAMPLES.map((text) => h("button", { type: "button", onclick: () => { box.value = text; draw(); focus(); } }, text)));
 
 // --- Files ---------------------------------------------------------------------------------------------------------------

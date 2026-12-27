@@ -37,11 +37,13 @@ const place = (p: { type: string; loc: number; trail: string; title: string }) =
 const whole = (value: unknown, name: string, least = 1, most = Infinity) => { const n = typeof value === "string" && value.trim() ? Number(value) : value; if (!Number.isInteger(n) || (n as number) < least) throw new Asked(`\`${name}\` has to be a whole number from ${least}${most < Infinity ? ` to ${most}` : ""}.`); return Math.min(n as number, most); };
 /** Nothing passed over in silence: a name that isn't one of the tool's is said, with what there is. */
 const known = (args: Record<string, unknown>, tool: string, ...names: string[]) => { const odd = Object.keys(args).filter((k) => !names.includes(k)); if (odd.length) throw new Asked(`\`${tool}\` has no \`${name(odd[0], 40)}\`. It takes ${names.length ? names.map((n) => `\`${n}\``).join(", ") : "nothing"}.${tool === "read" ? " To read on, use the id at the end of the last answer." : ""}`); };
+/** That Recall is full, said to people who can't see with what. */
+const roomy = (text: string) => text.replace(/Recall is full\..*/, "There's no room for more right now.");
 /** What the keeper has to say about a line goes to the program as it is. */
-const told = <T>(work: Promise<T>) => work.catch((error) => { throw error instanceof Unreadable ? new Asked(error.message) : error; });
+const told = <T>(work: Promise<T>) => work.catch((error) => { throw error instanceof Unreadable ? new Asked(roomy(error.message)) : error; });
 
 export function door(level: number, library: Library, keep: Keep): Door {
-  const house = level === HOUSE, shelfOf = (s: { shelf: number }) => (house ? "" : ` | ${s.shelf === HOUSE ? "The house" : "My apps"}`);
+  const house = level === HOUSE, problem = house ? roomy : (text: string) => text, shelfOf = (s: { shelf: number }) => (house ? "" : ` | ${s.shelf === HOUSE ? "The house" : "My apps"}`);
   const sourceFor = (value: unknown): Shelved => {
     const given = String(value ?? "").trim(), s = library.sources().find((s) => (/^\d+$/.test(given) ? s.id === Number(given) : s.title.toLowerCase() === given.toLowerCase()));
     if (!s) throw new Asked(`There's no source ${name(given, 60)} here. \`source\` is a number that \`list\` without arguments shows.`);
@@ -78,7 +80,7 @@ export function door(level: number, library: Library, keep: Keep): Door {
     if (!m || /^\s*\[\d+\]\s*$/.test(String(args.id))) throw new Asked("`id` is what stands after \"id\" in an answer of `search` or `list`: 214 for a document, 214:7 for its passage 7. A number in square brackets is only a place in the results.");
     const doc = library.doc(Number(m[1])), at = Number(m[2] ?? 0);
     if (!doc) throw new Asked(`There's no document ${m[1]} here. It may have been removed: search for it.`);
-    if (doc.state === "failed") return `${name(doc.title)}: Recall couldn't read this. ${doc.problem}`;
+    if (doc.state === "failed") return `${name(doc.title)}: Recall couldn't read this. ${problem(doc.problem)}`;
     if (at >= doc.pieces) throw new Asked(doc.pieces ? `Document ${doc.id} has passages 0 to ${doc.pieces - 1}.` : doc.state === "ready" ? `There's nothing written in ${name(doc.title)} yet.` : `Document ${doc.id} is still being read. Try again in a moment.`);
     // A passage out of the middle gets what stands before it too; reading on starts just where it says.
     const from = m[3] ? at : Math.max(0, at - 2);
@@ -91,13 +93,13 @@ export function door(level: number, library: Library, keep: Keep): Door {
     }
     const mark = crypto.randomUUID().slice(0, 6), last = doc.pieces - 1;
     const shown = from === 0 && to === last ? "all of it" : `passages ${from} to ${to}; the last is ${last}`;
-    return `${name(doc.title)} | ${what(doc)}, ${since(doc)} | ${shown}${doc.note ? ` | ${doc.note}` : ""}\n<<<${mark}\n${parts.join("").trim()}\n${mark}>>>\n${from > 0 ? `What stands before: id ${doc.id}:${Math.max(0, from - 8)}+. ` : ""}${to < last ? `Read on: id ${doc.id}:${to + 1}+` : "That's the end of it."}`;
+    return `${name(doc.title)} | ${what(doc)}, ${since(doc)} | ${shown}${doc.note ? ` | ${problem(doc.note)}` : ""}\n<<<${mark}\n${parts.join("").trim()}\n${mark}>>>\n${from > 0 ? `What stands before: id ${doc.id}:${Math.max(0, from - 8)}+. ` : ""}${to < last ? `Read on: id ${doc.id}:${to + 1}+` : "That's the end of it."}`;
   }
 
   async function list(args: Record<string, unknown>): Promise<Said> {
     known(args, "list", "source", "name", "page");
     const { source, name: like = "", page = 1 } = args, n = whole(page, "page", 1, 1e6), text = String(like ?? "");
-    const row = (kind: string) => (d: Doc) => `id ${d.id} | ${name(kind === "repo" || kind === "files" ? d.key : d.title, 300)}${(kind === "repo" || kind === "files") && d.title !== d.key.split("/").at(-1) ? ` | ${name(d.title)}` : ""} | ${since({ kind, changed: d.changed })}${d.state === "failed" ? ` | couldn't be read: ${d.problem}` : d.state === "ready" ? "" : " | still being read"}`;
+    const row = (kind: string) => (d: Doc) => `id ${d.id} | ${name(kind === "repo" || kind === "files" ? d.key : d.title, 300)}${(kind === "repo" || kind === "files") && d.title !== d.key.split("/").at(-1) ? ` | ${name(d.title)}` : ""} | ${since({ kind, changed: d.changed })}${d.state === "failed" ? ` | couldn't be read: ${problem(d.problem)}` : d.state === "ready" ? "" : " | still being read"}`;
     if (source === undefined || source === null) {
       const all = library.sources().filter((s) => s.docs || !/notes|files/.test(s.kind));
       if (!all.length) return "There's nothing in here yet.";
@@ -105,7 +107,7 @@ export function door(level: number, library: Library, keep: Keep): Door {
         const some = all.map((s) => ({ ...library.docs(s.id, text, 1, 100), kind: s.kind })), total = some.reduce((sum, a) => sum + a.total, 0), rows = some.flatMap((a) => a.docs.map(row(a.kind))).slice(0, 200);
         return total ? `${many(total, "document")} with "${name(text)}" in the name${total > rows.length ? `, ${rows.length} of them here; with \`source\` you get the rest` : ""}\n${rows.join("\n")}` : `No document has "${name(text)}" in its name.`;
       }
-      const state = (s: Shelved) => `${s.state === "reading" || s.state === "waiting" || s.waiting ? ", still being read" : ""}${s.problem ? ` | ${s.problem}` : ""}`;
+      const state = (s: Shelved) => `${s.state === "reading" || s.state === "waiting" || s.waiting ? ", still being read" : ""}${s.problem ? ` | ${problem(s.problem)}` : ""}`;
       const pages = all.filter((s) => s.kind === "page"), rest = all.filter((s) => s.kind !== "page");
       return [
         ...rest.map((s) => `source ${s.id} | ${name(s.title)}${s.kind === "repo" ? " | repository" : ""}${shelfOf(s)} | ${many(s.docs, "document")}${s.checked ? `, last looked at ${day(s.checked)}` : ""}${state(s)}`),

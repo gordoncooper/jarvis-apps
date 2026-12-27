@@ -1,10 +1,11 @@
 // Who can read what: three shelves, two doors, and the page with and without its password.
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { embeddings } from "./stand-ins.ts";
-import { start, web, type Recall } from "./stage.ts";
+import { embeddings, model } from "./stand-ins.ts";
+import { feed, start, web, type Recall } from "./stage.ts";
 
 const MINE = 0, APPS = 1, HOUSE = 2;
 const running: { stop(): unknown }[] = [];
@@ -185,7 +186,9 @@ describe("the password", () => {
     const recall = also(await start());
     await recall.ask("/api/note", { text: "The salary.", shelf: MINE }); await recall.ask("/api/password", { password: "eucalyptus" });
     const cookie = recall.cookie, good = await Bun.file(join(recall.data, "password")).text(), docs = async (value: string) => (await recall.device(value).ask("/api/state")).docs;
-    expect([await docs(cookie), await docs(`recall=x; ${cookie}`), await docs(`__Host-${cookie}`), await docs(cookie.slice(0, -1)), await docs("recall="), await docs(`other${cookie}`)]).toEqual([1, 1, 1, 0, 0, 0]);
+    expect([await docs(cookie), await docs(`recall=x; ${cookie}`), await docs(`__Host-${cookie}`), await docs(cookie.slice(0, -1)), await docs("recall="), await docs(`other${cookie}`)]).toEqual([1, 1, 0, 0, 0, 0]);
+    // Over https only the one that no other app's page can set.
+    const safely = async (cookie: string) => (await (await recall.device(cookie).send("/api/state", { headers: { "x-forwarded-proto": "https" } })).json() as any).docs; expect([await safely(cookie), await safely(`__Host-${cookie}`)]).toEqual([0, 1]);
     for (const text of ["", "{}", '{"hash":"","token":""}', "nonsense", good.slice(0, 80)]) { writeFileSync(join(recall.data, "password"), text); expect([text, await docs(cookie), await docs("recall="), (await recall.device().ask("/api/session", { password: "" })).error]).toEqual([text, 0, 0, "That isn't the password."]); }
   });
 
@@ -208,8 +211,8 @@ describe("the password", () => {
     const guest = recall.device(), from = performance.now();
     for (let i = 0; i < 4; i++) await guest.ask("/api/session", { password: `guess ${i}` });
     expect(performance.now() - from).toBeGreaterThan(2500);
-    const many = await Promise.all(Array.from({ length: 30 }, (_, i) => guest.ask("/api/session", { password: `guess ${i}` }).then(({ error }) => /one password after another/.test(error))));
-    expect(many.filter(Boolean).length).toBeGreaterThan(15);
+    let refused = 0; for (let i = 0; i < 30; i++) guest.ask("/api/session", { password: `guess ${i}` }).then(({ error }) => { refused += Number(/one password after another/.test(error)); }, () => {});
+    await Bun.sleep(500); expect(refused).toBeGreaterThan(15);
   }, 60_000);
 
   test("another app's page, on the same domain, can't write here or sign a device in", async () => {
@@ -217,6 +220,89 @@ describe("the password", () => {
     for (const [path, method] of [["note", "POST"], ["session", "POST"], ["session", "DELETE"], ["password", "POST"], ["doc/1", "DELETE"]]) expect([path, (await recall.send(`/api/${path}`, { method, headers: { "sec-fetch-site": "same-site", origin: "https://other.example" }, body: method === "POST" ? "{}" : undefined })).status]).toEqual([path, 403]);
     const secure = await recall.send("/api/session", { method: "POST", headers: { "x-forwarded-proto": "https" }, body: JSON.stringify({ password: "eucalyptus" }) });
     expect(secure.headers.get("set-cookie")).toMatch(/^__Host-recall=.*; Secure$/);
+  });
+});
+
+describe("whoever is shut out is shut out of what they'd begun, too", () => {
+  /** A request whose last bit comes later. */
+  const slow = (url: string, path: string, body: string) => {
+    const { hostname, port } = new URL(url), line = connect(Number(port), hostname); let got = "";
+    line.on("data", (part) => { got += part; });
+    line.write(`POST ${path} HTTP/1.1\r\nhost: ${hostname}:${port}\r\ncontent-length: ${body.length}\r\n\r\n${body.slice(0, 4)}`);
+    return async () => { line.write(body.slice(4)); for (let i = 0; i < 100 && !got.includes("\r\n\r\n"); i++) await Bun.sleep(20); line.destroy(); return got; };
+  };
+
+  test("a request that began before the password was set, and ended after", async () => {
+    const recall = also(await start()), { id } = await recall.ask("/api/note", { text: "Payslip\n\nThe salary went up.", shelf: MINE });
+    const begun = [["/api/password", { password: "mine now" }], [`/api/doc/${id}`, { shelf: HOUSE }], [`/api/note/${id}`, { text: "Nobody wrote this." }], ["/api/note", { text: "Planted.", shelf: MINE }], ["/api/add", { address: "example.org", shelf: MINE }], ["/api/file?shelf=0&name=planted.md", "# Planted"]].map(([path, body]) => slow(recall.url, path as string, typeof body === "string" ? body : JSON.stringify(body)));
+    await Bun.sleep(300); await recall.ask("/api/password", { password: "eucalyptus" });
+    for (const end of begun) expect((await end()).split("\r\n")[0]).toMatch(/ 40[03] /);
+    expect((await recall.device().find("salary planted nobody")).results).toEqual([]);
+    expect([(await recall.ask("/api/state")).docs, (await recall.ask(`/api/doc/${id}`)).shelf, (await recall.device().ask("/api/session", { password: "eucalyptus" })).error]).toEqual([1, MINE, undefined]);
+  }, 30_000);
+
+  test("the old password doesn't open the door to the new one, however well it's timed", async () => {
+    const recall = also(await start()); await recall.ask("/api/password", { password: "old 0" });
+    for (let n = 0; n < 4; n++) {
+      const cookies: string[] = []; let on = true;
+      const tries = [0, 1].map(async () => { while (on) { const device = recall.device(); if ((await device.ask("/api/session", { password: `old ${n}` })).error) return; cookies.push(device.cookie); } });
+      await Bun.sleep(300 + 40 * n); await recall.ask("/api/password", { password: `old ${n + 1}` }); on = false; await Promise.all(tries);
+      expect(cookies.length).toBeGreaterThan(0);
+      for (const cookie of new Set(cookies)) expect((await recall.device(cookie).ask("/api/state")).all).toBe(false);
+      await Bun.sleep(1100); // what a wrong try makes the next one wait
+    }
+  }, 60_000);
+
+  test("a question that was asked while everyone could read it all", async () => {
+    const meaning = also(embeddings({ dims: 64 })), mind = also(model(() => [{ passage: 1, quote: "The salary went up." }])), recall = also(await start({ RECALL_EMBEDDINGS: meaning.host, RECALL_MODEL: mind.host }));
+    await recall.ask("/api/note", { text: "Payslip\n\nThe salary went up.", shelf: MINE }); await recall.settle(true);
+    meaning.delay = 1000;
+    const asked = ["ask?q=salary", "find?q=salary"].map(async (path) => (await recall.device().send(`/api/${path}`)).text());
+    await Bun.sleep(500); await recall.ask("/api/password", { password: "eucalyptus" });
+    expect((await Promise.all(asked)).slice(0, 1)).toEqual([`${JSON.stringify({ end: "failed", left: 0, dropped: 0 })}\n`]);
+  }, 30_000);
+
+  test("where a word stands in a document, asked again and again while it's moved", async () => {
+    const recall = also(await start()), text = `Trip\n\n${"We might go somewhere warm, if the weather holds and the van does too. ".repeat(3000)}`;
+    const { id } = await recall.ask("/api/note", { text, shelf: HOUSE }); await recall.ask("/api/password", { password: "eucalyptus" });
+    const guest = recall.device(), asked = Array.from({ length: 80 }, async () => (await guest.send(`/api/doc/${id}/places?q=zanzibar`)).json() as any);
+    await recall.ask(`/api/doc/${id}`, { shelf: MINE }); await recall.ask(`/api/note/${id}`, { text: `${text}\n\nWe fly to Zanzibar in May.` });
+    expect((await Promise.all(asked)).filter((a) => a.places?.length)).toEqual([]);
+  }, 60_000);
+
+  test("a note sent twice, because nothing came back, is one note, on the shelf that was tapped last", async () => {
+    const recall = also(await start()), key = "a".repeat(32);
+    await recall.ask("/api/note", { text: "Her diagnosis came back.", key, shelf: HOUSE }); await recall.ask("/api/note", { text: "Her diagnosis came back on Friday.", key, shelf: MINE });
+    expect([(await recall.house.call("search", { query: "diagnosis" })).structuredContent.passages, (await recall.find("diagnosis")).results.map((r: any) => [r.shelf, r.text])]).toEqual([[], [[MINE, "Her diagnosis came back on Friday."]]]);
+  });
+});
+
+describe("nothing on the way gives it away either", () => {
+  test("a name that was taken upstairs, and a question that someone else asked", async () => {
+    const meaning = also(embeddings({ dims: 64 })), recall = also(await start({ RECALL_EMBEDDINGS: meaning.host }));
+    for (const text of ["# One", "# Two"]) await recall.ask(`/api/file?name=divorce plan.md&shelf=${MINE}`, blob(text));
+    await recall.settle(true); await recall.ask("/api/password", { password: "eucalyptus" });
+    const { docs } = await recall.ask(`/api/docs?source=${(await recall.source("files", MINE)).id}`); await recall.ask(`/api/doc/${docs.find((d: any) => / \(2\)/.test(d.key)).id}`, { shelf: HOUSE });
+    expect(await recall.house.tool("list", { name: "divorce" })).not.toContain("(2)");
+    await recall.find("divorce lawyer"); const asked = meaning.texts;
+    await recall.device().find("divorce lawyer"); await recall.house.call("search", { query: "divorce lawyer" });
+    expect(meaning.texts - asked).toBe(1); // both read The house, so there it's asked once
+    expect((await recall.device().find("divorce lawyer")).ms).toBe(0);
+  });
+
+  test("a voice that writes and forgets without end holds up nobody's search", async () => {
+    const recall = also(await start()); await feed(recall, also(web())); let on = true;
+    const busy = (async () => { while (on) { const { id } = (await recall.house.call("remember", { text: `The bins go out on day ${Math.random()}.` })).structuredContent; await recall.house.call("forget", { id }); } })();
+    const from = performance.now(); for (let i = 0; i < 20; i++) await Promise.all([recall.find("boat varnish"), recall.apps.tool("search", { query: "bilge pump" })]);
+    on = false; await busy; expect(performance.now() - from).toBeLessThan(5000);
+  }, 60_000);
+
+  test("a cookie that isn't text is only a cookie that doesn't count", async () => {
+    const recall = also(await start()); await recall.ask("/api/password", { password: "eucalyptus" });
+    const { hostname, port } = new URL(recall.url), line = connect(Number(port), hostname); let got = ""; line.on("data", (part) => { got += part; });
+    line.write(Buffer.concat([Buffer.from(`GET /api/state HTTP/1.1\r\nhost: x\r\ncookie: recall=`), Buffer.alloc(43, 0xe9), Buffer.from("\r\nconnection: close\r\n\r\n")]));
+    for (let i = 0; i < 100 && !got.includes("}"); i++) await Bun.sleep(20); line.destroy();
+    expect(got).toMatch(/^HTTP\/1\.1 200[^]*"all":false/);
   });
 });
 
