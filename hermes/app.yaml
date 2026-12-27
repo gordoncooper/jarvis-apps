@@ -177,7 +177,7 @@ spec:
               except Exception as exc:
                   print("[refresh-deps] skipped:", exc)
               # Hermes frees a stopped worker's card only on the host it ran on, and every pod is a new
-              # host. Nothing runs before the first start, so free every card a restart cut off.
+              # host. Hermes hasn't started yet here, so free every card the restart cut off.
               try:
                   from hermes_cli.kanban_db import kanban_db_path, list_tasks, reclaim_task
                   from hermes_cli.kanban_db_boards import list_boards
