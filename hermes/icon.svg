@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" rx="14" fill="#3b2a5e"/>
+  <!-- A message with a wing. -->
+  <path d="M29 41C18 41 8 32 5 15c6 6 13 9 24 9z" fill="#f4b942"/>
+  <path d="M29 33C21 33 14 29 9 22M29 40.500C22 40.500 16 37 12 31" fill="none" stroke="#3b2a5e" stroke-width="2.500" stroke-linecap="round"/>
+  <path d="M32 18h20a7 7 0 0 1 7 7v15a7 7 0 0 1-7 7h-5l-9 8v-8h-6a7 7 0 0 1-7-7V25a7 7 0 0 1 7-7z" fill="#fbf4e6"/>
+  <path d="M33 28h18M33 36h11" stroke="#3b2a5e" stroke-width="4" stroke-linecap="round"/>
+</svg>

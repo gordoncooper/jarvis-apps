@@ -8,9 +8,11 @@ spec:
     web:
       - service: hermes
         port: 9120
-    # An OpenAI-compatible model server, such as llama-cpp:api.
     needs:
+      # An OpenAI-compatible model server, such as llama-cpp:api.
       - model
+      # Optional: the same model again, for work nobody waits for, such as switchboard:background.
+      - background
     egress:
       # Web search, chat platforms and plugins; the env decides.
       internet: true
@@ -28,13 +30,13 @@ spec:
   # Upstream's community chart, pinned by digest. The chart and the image move together.
   chart:
     url: oci://ghcr.io/jyje/hermes-agent-helm/hermes-agent
-    version: 1.36.0
-    digest: sha256:3091c342b9680129492da90cc109bb34f07ce6b87d338be39c20769e865ccf8b
+    version: 1.37.1
+    digest: sha256:2d5a736b1daaf0bb8c8cedf3f62821f756e3f4590c7746ef45b9c0786c814887
     values:
       fullnameOverride: hermes
       image:
         repository: nousresearch/hermes-agent
-        tag: v1.1.0@sha256:33935c28e77a282086c6e976adb9887221b846fa7f8ef775a93b8b5d47f0c84e
+        tag: v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
       # What Git decides. The chart alone copies this into the volume once, on its first start; the
       # hermes-managed ConfigMap below lays it over the volume's own settings at every start, and
       # Hermes refuses to change it. All but `model`, which is only a new volume's first choice.
@@ -77,14 +79,27 @@ spec:
         - name: npm_config_cache
           value: /work/.cache/npm
       extraResources:
+        # Where the env provides the need background, the review after a chat, schedules and helpers go
+        # there. The review needs the model by name, or it stays with the chat, and a queue can be silent
+        # for longer than Hermes's own 900 seconds. The env's settings win over these.
         - |
+          {{- $config := omit (include "hermes-agent.effectiveConfig" . | fromYaml) "model" }}
+          {{- with "${need_background:=}" }}
+          {{- $model := $.Values.config.model.default }}
+          {{- $config = merge $config (dict
+                "providers" (dict "background" (dict "base_url" (printf "http://%s/v1" .) "models" (dig "providers" "model" "models" dict $config)))
+                "auxiliary" (dict "background_review" (dict "provider" "background" "model" $model))
+                "cron" (dict "model_provider" "background" "model" $model)
+                "delegation" (dict "provider" "background" "model" $model)
+                "agent" (dict "local_stream_stale_timeout" 14400)) }}
+          {{- end }}
           apiVersion: v1
           kind: ConfigMap
           metadata:
             name: hermes-managed
           data:
             config.yaml: |
-              {{- omit (include "hermes-agent.effectiveConfig" . | fromYaml) "model" | toYaml | nindent 4 }}
+              {{- toYaml $config | nindent 4 }}
         - apiVersion: v1
           kind: PersistentVolumeClaim
           metadata:
@@ -96,6 +111,9 @@ spec:
             resources:
               requests:
                 storage: 20Gi
+      # Hermes reads the pinned settings when it starts, so a need given or taken restarts it.
+      podAnnotations:
+        background: "${need_background:=none}"
       serviceAccount:
         create: false
       persistence:
@@ -141,7 +159,7 @@ spec:
       # without root, so it skips this: matching a plugin's Python packages to a new image.
       extraInitContainers:
         - name: refresh-deps
-          image: nousresearch/hermes-agent:v1.1.0@sha256:33935c28e77a282086c6e976adb9887221b846fa7f8ef775a93b8b5d47f0c84e
+          image: nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
           command:
             - /opt/hermes/.venv/bin/python
             - -c
@@ -185,7 +203,7 @@ spec:
       # copy goes beside them every hour, keeping three; snapshots made by hand are left alone.
       extraContainers:
         - name: state-snapshot
-          image: nousresearch/hermes-agent:v1.1.0@sha256:33935c28e77a282086c6e976adb9887221b846fa7f8ef775a93b8b5d47f0c84e
+          image: nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
           command:
             - /bin/sh
             - -c
