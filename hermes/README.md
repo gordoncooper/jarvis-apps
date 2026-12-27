@@ -109,8 +109,8 @@ A copy can turn cards into pull requests, on Hermes's own [task board](https://h
 
 ```bash
 hermes pm install gh
-mkdir -p /opt/data/.local/bin
-ln -sf /opt/data/tools/gh-*/bin/gh /opt/data/.local/bin/gh   # where Hermes's own CI check finds it
+# Hermes finds a new tool at its next start. Its CI check needs this one now.
+mkdir -p /opt/data/.local/bin && ln -sf /opt/data/tools/gh-*/bin/gh /opt/data/.local/bin/gh
 export GH_CONFIG_DIR=/opt/data/gh PATH="$PATH:/opt/data/.local/bin"
 gh auth login --with-token        # paste the token, Enter, Ctrl-D
 
