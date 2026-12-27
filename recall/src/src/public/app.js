@@ -1,93 +1,95 @@
-// The frame: which view the address asks for, the keys, and the line that says what's going on.
+// The frame: the way around, which view the address asks for, the keys, and what has to be said at the top.
 
-import { $, api, calm, go, here, onState, past, poke, state, stay, tell, wrong } from "./core.js";
+import { $, HOUSE, MARKS, SHELVES, api, h, here, icon, onState, poke, put, state, steps, to, wrong } from "./core.js";
+import * as list from "./list.js";
 import * as find from "./find.js";
-import * as ask from "./ask.js";
-import * as add from "./add.js";
-import * as reader from "./reader.js";
-import * as shelves from "./shelves.js";
+import * as thing from "./thing.js";
+import * as write from "./write.js";
+import * as settings from "./settings.js";
+import { KINDS } from "./things.js";
 
-const VIEWS = { find, ask, add, doc: reader, shelves, docs: shelves };
-const TITLES = { find: "Recall", ask: "Ask", add: "Add", doc: "Reading", shelves: "Shelves", docs: "Shelves" };
-const viewOf = (p) => ["doc", "ask", "add", "docs", "shelves"].find((v) => v in p) ?? "find";
-const left = new Map(); // where each step of the history was scrolled to
-let step = 0, steps = 0, at = null, now = "", opened = null;
+const VIEWS = { list, find, doc: thing, docs: { show: list.holds }, write, settings };
+const TITLES = { find: "Search", settings: "Settings" };
+// What isn't an address of ours, an old one of the shelves among them, shows everything.
+const viewOf = (p) => ("doc" in p ? ("edit" in p ? "write" : "doc") : "add" in p ? "write" : "docs" in p ? "docs" : "q" in p || "ask" in p ? "find" : "settings" in p ? "settings" : "list");
+const left = new Map(); // where each step of the history was scrolled to, and how much of a list there was
+let step = 0, last = 0, at = null, now = "", place = null; // the shelf they're on, also while something from it is open
 
-async function route() {
-  const p = here(), view = viewOf(p), before = at, was = now;
-  if (before) left.set(step, scrollY);
+async function route(e) {
+  const p = here(), view = viewOf(p), was = location.hash, before = e ? new URL(e.oldURL).hash : null;
+  if (now) left.set(step, { y: scrollY, n: list.amount() });
   const back = history.state?.step !== undefined;
-  if (back) steps = Math.max(steps, (step = history.state.step)); else history.replaceState({ step: (step = ++steps) }, "");
-  at = p; now = view;
-  // The view it was reached from: known only going forward, and kept while steps are taken inside a document.
-  if (view !== "doc") past.came = null; else if (!back && was !== "doc") past.came = before;
+  if (!back) history.replaceState(steps.over ?? { step: ++last, from: before }, "");
+  steps.over = null;
+  last = Math.max(last, (step = history.state.step));
+  at = was; now = view;
   // The old view stays until the new one has something to show, but not for long.
   const swap = () => {
-    if (now !== view || document.body.dataset.view === view) return;
-    document.body.dataset.view = view;
+    clearTimeout(slow);
+    if (at !== was || steps.over || document.body.dataset.at === was) return;
+    Object.assign(document.body.dataset, { view, at: was });
     for (const v in VIEWS) $(`v-${v}`).hidden = v !== view;
-    for (const a of document.querySelectorAll(".nav a")) a.dataset.for.split(" ").includes(view) ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
-    if (view !== "doc") scrollTo(0, back ? left.get(step) ?? 0 : 0);
-  };
-  if (view !== "doc") swap();
-  const slow = setTimeout(swap, 300);
-  await VIEWS[view].show(p, swap);
-  clearTimeout(slow);
+    if (view !== "find" && !p.q) $("q").value = "";
+    around(p, view);
+    if (!back) scrollTo(0, 0);
+  }, slow = setTimeout(swap, 300);
+  await VIEWS[view].show(p, view === "list" ? left.get(step)?.n : swap);
   swap();
-  if (now !== view) return;
-  document.title = view === "find" ? (p.q ? `${p.q} | Recall` : "Recall") : view === "doc" ? `${document.querySelector("#v-doc h1")?.textContent ?? "Reading"} | Recall` : `${TITLES[view]} | Recall`;
-  settle(view, back, was);
+  if (at !== was) return;
+  document.title = [view === "find" ? p.q || p.ask : TITLES[view] ?? $(`v-${view}`).querySelector("h1")?.textContent, "Recall"].filter(Boolean).join(" | ");
+  if (back) {
+    scrollTo(0, left.get(step)?.y ?? 0);
+    // The keyboard goes on from what was opened.
+    const [what] = (before ?? "").split(/[:&]/);
+    if (what) $(`v-${view}`).querySelector(`a[href^="${what}"]`)?.focus({ preventScroll: true });
+  } else if (view === "find") { if (document.activeElement !== $("q") && !p.q && !p.ask) $("q").focus(); }
+  else if (!$(`v-${view}`).contains(document.activeElement)) { const h1 = $(`v-${view}`).querySelector("h1"); h1?.setAttribute("tabindex", "-1"); h1?.focus({ preventScroll: true }); }
 }
-
-/** Where the keyboard goes. On a phone that would bring up its own, so there only when asked for. */
-function settle(view, back, was) {
-  if (back && view === "find" && opened?.isConnected && was === "doc") return opened.focus({ preventScroll: true });
-  if (!matchMedia("(hover: hover)").matches || /doc/.test(view)) return;
-  if (view !== "shelves") VIEWS[view].focus?.();
-}
-
 addEventListener("hashchange", route);
 history.scrollRestoration = "manual";
-document.addEventListener("click", (e) => {
-  const a = e.target.closest("a[href^='#']");
-  if (!a) return;
-  if (a.closest("#list")) opened = a;
-  const nav = a.closest(".nav");
-  if (!nav) return;
-  const q = $("q").value.trim();
-  if (a.dataset.for === "ask") ask.prefill(q);
-  // Find goes back to what was found, and from there to the box.
-  if (a.dataset.for === "find") { e.preventDefault(); if (now === "find") { scrollTo({ top: 0, behavior: calm.matches ? "instant" : "smooth" }); find.focus(true); } else { go({ q }); if (!q) setTimeout(find.focus); } }
-});
-document.addEventListener("keydown", (e) => {
-  const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) && document.activeElement !== $("q");
-  if (typing || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-  if (e.key === "/" && document.activeElement !== $("q")) {
-    e.preventDefault();
-    if (now !== "find") go({ q: $("q").value.trim() });
-    return void setTimeout(find.focus, 0, true);
+
+/** Everything and the shelves, with the one they're on, and Add, which puts it there. */
+function around(p = here(), view = viewOf(p)) {
+  if (view === "list") place = state.all ? p.shelf ?? "" : String(HOUSE); else if (/find|settings/.test(view)) place = null;
+  for (const a of $("nav").querySelectorAll("a")) {
+    const { shelf } = a.dataset, mine = shelf === undefined ? a.id === "to-settings" && view === "settings" || a.id === "to-add" && "add" in p : shelf === place && !("add" in p);
+    mine ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   }
-  if (document.activeElement === $("q") && !/^(Arrow(Up|Down)|Escape)$/.test(e.key)) return;
-  VIEWS[now].key?.(e);
-});
-
-let wheel = 0, frame = 0;
-for (const ev of ["wheel", "touchmove", "keydown"]) addEventListener(ev, () => { wheel = Date.now(); }, { passive: true });
-addEventListener("scroll", () => { if (now === "doc") { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => reader.moved(Date.now() - wheel < 1500)); } }, { passive: true });
-document.addEventListener("visibilitychange", () => { if (!document.hidden) poke(); });
-addEventListener("online", () => poke());
-
+  $("to-add").href = to({ add: true, on: SHELVES[place] ? place : null });
+}
 onState((s) => {
-  const n = (x) => x.toLocaleString("en-GB"), repo = s.sources.find((x) => x.state === "reading" && x.total), waiting = s.sources.reduce((sum, x) => sum + (x.waiting || Number(x.state === "waiting" || x.state === "reading")), 0);
-  $("doing").textContent = repo ? `reading ${n(repo.done)} of ${n(repo.total)}` : waiting ? `reading ${n(waiting)} more` : s.unlearned > 20 && s.learning ? `learning, ${n(s.unlearned)} to go` : "";
+  const total = (shelf) => Object.values(list.numbers(shelf)).reduce((a, b) => a + b, 0) || "", signed = `${s.all}${s.locked}`;
+  if ($("places").dataset.for !== signed) {
+    $("places").dataset.for = signed;
+    put($("places"), s.all && h("a", { href: "#", "data-shelf": "" }, icon("all"), h("span", "Everything"), h("small")), SHELVES.map((name, i) => (s.all || i === HOUSE) && h("a", { href: to({ shelf: i }), "data-shelf": i }, icon(MARKS[i]), h("span", name), h("small"))));
+    put($("to-settings"), icon(s.all ? "settings" : "lock"), h("span", s.all ? "Settings" : "Sign in"));
+    document.body.classList.toggle("guest", !s.all);
+    if (now) { around(); if (/list|docs|settings/.test(now)) VIEWS[now].show(here(), () => {}); }
+  }
+  for (const a of $("places").children) a.querySelector("small").textContent = total(a.dataset.shelf === "" ? -1 : Number(a.dataset.shelf)).toLocaleString("en-GB");
+  $("no-password").hidden = s.locked;
   $("notice").hidden = !s.said;
   $("said").textContent = s.said;
-  $("notice").querySelector("button").textContent = s.shut ? "I've looked them over. Open them again" : "I've read it";
+  $("seen").textContent = s.shut ? "I've looked them over. Open them again" : "OK";
+  if (now === "settings") settings.show();
 });
+$("seen").onclick = () => api.seen().then(() => poke(), wrong);
 
-$("notice").querySelector("button").onclick = () => api.seen().then(() => poke(), wrong);
+document.addEventListener("click", (e) => {
+  // The place they're at already: up to its top.
+  const a = e.target.closest("nav a, .gear");
+  if (a && a.getAttribute("href") === (location.hash || "#")) { e.preventDefault(); scrollTo(0, 0); }
+});
+document.addEventListener("keydown", (e) => {
+  const box = $("q"), typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement !== box;
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || document.querySelector("dialog")) return;
+  if (e.key === "/" && document.activeElement !== box) { e.preventDefault(); box.focus(); return box.select(); }
+  if (document.activeElement === box && !/^(Arrow(Up|Down)|Escape)$/.test(e.key)) return;
+  VIEWS[now].key?.(e);
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poke(); });
+addEventListener("online", () => poke());
+for (const el of document.querySelectorAll("[data-icon]")) el.prepend(icon(el.dataset.icon));
 
-await poke();
-// The first minute: nothing is in here, so the first thing to see is where to put it.
-if (state?.all && !state.docs && !location.hash && !state.sources.some((s) => s.waiting || !/notes|files/.test(s.kind))) stay({ add: true });
+for (; !state; ) { await poke(); if (!state) await new Promise((go) => setTimeout(go, 1500)); }
 route();

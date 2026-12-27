@@ -187,12 +187,8 @@ function cut(text, type) {
   }
   return pieces;
 }
-function outline(text) {
-  const rows = text.split("\n").flatMap((l) => (l.trim() ? [/^#{1,6}\s/.test(l) ? "h" : "", ...Array(Math.max(0, Math.ceil(l.length / 90) - 1)).fill("9")].map((c) => c || String(Math.min(9, Math.floor(l.length / 10)))) : [" "]));
-  return { lines: rows.length, outline: Array.from({ length: Math.min(44, rows.length) }, (_, i) => rows[Math.floor((i * rows.length) / Math.min(44, rows.length))]).join("") };
-}
 function keep(s, d, text, pieces = cut(text, d.type)) {
-  const doc = { id: ++ids, source: s.id, key: "", state: "ready", problem: "", note: "", original: 0, bytes: text.length, added: now, changed: now, ...d, ...outline(text), all: pieces.map((p, seq) => ({ ...p, seq })) };
+  const doc = { id: ++ids, source: s.id, key: "", state: "ready", problem: "", note: "", original: 0, bytes: text.length, added: now, changed: now, ...d, all: pieces.map((p, seq) => ({ ...p, seq })) };
   docs.push(doc);
   news();
   return doc;
@@ -210,12 +206,12 @@ for (const [shelf, days, text] of NOTES) keep(notes[shelf], { title: titled(text
   keep(files[HOUSE], { title: "Harland 24i Combi, installation and servicing", key: "harland-24i.pdf", type: "pdf", added: now - 400 * DAY, changed: now - 400 * DAY }, pieces.map((p) => p.text).join(""), pieces);
   keep(files[MINE], { title: "scan_20231107_0003.pdf", key: "scan_20231107_0003.pdf", type: "pdf", state: "failed", problem: "There's no text in it: it's a picture of a page.", added: now - 60 * DAY, changed: now - 60 * DAY }, "", []);
 }
-const watched = source("repo", "example/heating-watch", "example/heating-watch", { shelf: APPS, skipped: { counts: { "pictures, sound and other files without text": 14, "bigger than 1 MB": 1 }, examples: { "pictures, sound and other files without text": ["docs/board.jpg", "docs/wiring.png"], "bigger than 1 MB": ["data/january.csv"] } } });
+const watched = source("repo", "example/heating-watch", "example/heating-watch", { shelf: APPS, added: now - 90 * DAY, skipped: { counts: { "pictures, sound and other files without text": 14, "bigger than 1 MB": 1 }, examples: { "pictures, sound and other files without text": ["docs/board.jpg", "docs/wiring.png"], "bigger than 1 MB": ["data/january.csv"] } } });
 for (const [key, text] of Object.entries(WATCH)) keep(watched, { title: key.endsWith(".md") ? titled(text) : key.split("/").pop(), key, type: key.endsWith(".md") ? "markdown" : "code", changed: now - 9 * DAY }, text);
-const slip = source("repo", "example/slipway", "example/slipway", { shelf: APPS, state: "reading", total: 4120, done: 2310 });
+const slip = source("repo", "example/slipway", "example/slipway", { shelf: APPS, added: now - 5 * 6e4, state: "reading", total: 4120, done: 2310 });
 for (const [key, text] of Object.entries(SLIPWAY)) keep(slip, { title: titled(text), key, type: "markdown" }, text);
-for (const [shelf, key, days, title, text] of PAGES) { const s = source("page", key, title, { shelf, changed: now - days * DAY }); keep(s, { title, type: "html", changed: now - days * DAY }, text); }
-source("page", "https://oldharbour.example/wiki", "Old Harbour wiki", { shelf: APPS, problem: "It hasn't answered since 9 December." });
+for (const [shelf, key, days, title, text] of PAGES) { const s = source("page", key, title, { shelf, added: now - days * DAY, changed: now - days * DAY }); keep(s, { title, type: "html", changed: now - days * DAY }, text); }
+source("page", "https://oldharbour.example/wiki", "Old Harbour wiki", { shelf: APPS, added: now - 120 * DAY, problem: "It hasn't answered since 9 December." });
 
 // --- The same functions as live.js --------------------------------------------------------------------------------------
 
@@ -225,7 +221,7 @@ const sourceOf = (d) => sources.find((s) => s.id === d.source);
 /** What this device may see: all of it, or The house alone. */
 const visible = (s) => all || s.shelf === HOUSE, seenDocs = () => docs.filter((d) => visible(sourceOf(d)));
 const docOf = (id) => { const d = seenDocs().find((d) => d.id === Number(id)); if (!d) throw no("That isn't in here any more. It may have been removed."); return d; };
-const seen = (d) => { const s = sourceOf(d); return { doc: d.id, title: d.title, key: d.key, type: d.type, kind: s.kind, source: s.id, from: s.title, url: s.kind === "page" ? s.key : "", changed: d.changed, lines: d.lines, outline: d.outline, pieces: d.all.length, shelf: s.shelf, told: s.told }; };
+const seen = (d) => { const s = sourceOf(d); return { doc: d.id, title: d.title, key: d.key, type: d.type, kind: s.kind, source: s.id, from: s.title, url: s.kind === "page" ? s.key : "", changed: d.changed, pieces: d.all.length, shelf: s.shelf, told: s.told }; };
 
 function vocabulary() { const all = new Map(); for (const d of seenDocs()) for (const p of d.all) eachWord(p.text, (w) => all.set(w, (all.get(w) ?? 0) + 1)); return all; }
 function near(word, all) {
@@ -306,9 +302,14 @@ export default {
     const mine = seenDocs().filter((d) => d.source === Number(id) && `${d.title} ${d.key}`.toLowerCase().includes(name.toLowerCase())).sort((a, b) => (b.state === "failed") - (a.state === "failed") || b.changed - a.changed);
     return { docs: mine.slice((page - 1) * 100, page * 100).map(({ all, ...d }) => ({ ...d, pieces: all.length })), total: mine.length };
   },
+  async things({ shelf, kind, from = 0, n = 60 }) {
+    const whole = sources.filter((s) => s.kind === "repo" || s.kind === "page" && !docs.some((d) => d.source === s.id)).map((s) => ({ id: 0, source: s.id, kind: s.kind, shelf: s.shelf, title: s.title, type: "", state: s.state, problem: s.problem, note: s.note, url: s.key, time: s.added, text: null }));
+    const each = docs.map((d) => [d, sourceOf(d)]).filter(([d, s]) => s.kind !== "repo" && !s.told && d !== about).map(([d, s]) => ({ id: d.id, source: s.id, kind: s.kind, shelf: s.shelf, title: d.title, type: d.type, state: d.state, problem: d.problem, note: d.note, url: s.kind === "page" ? s.key : "", time: s.kind === "page" ? s.added : d.changed, text: d.all[0]?.text ?? null }));
+    return { things: [...each, ...whole].filter((t) => (all || t.shelf === HOUSE) && (shelf === "" || t.shelf === Number(shelf)) && (!kind || t.kind === kind)).sort((a, b) => b.time - a.time || b.id - a.id || b.source - a.source).slice(from, from + n) };
+  },
   async these(ids) { return { docs: seenDocs().filter((d) => ids.includes(d.id)) }; },
   async note(text, id, { shelf = MINE } = {}) { // nobody else is in here, so nothing can clash
-    if (Number(id) === about.id) { if (text.length > 1500) throw no("Jarvis has this in mind in every conversation, so it's at most 1,500 letters."); Object.assign(about, { all: cut(text, "markdown").filter((p) => p.text).map((p, seq) => ({ ...p, seq })), changed: Date.now(), ...outline(text) }); news(); return { id: about.id, title: about.title }; }
+    if (Number(id) === about.id) { if (text.length > 1500) throw no("Jarvis has this in mind in every conversation, so it's at most 1,500 letters."); Object.assign(about, { all: cut(text, "markdown").filter((p) => p.text).map((p, seq) => ({ ...p, seq })), changed: Date.now() }); news(); return { id: about.id, title: about.title }; }
     if (!text.trim()) throw no("There's nothing written yet.");
     const old = id && docOf(id), s = old ? sourceOf(old) : notes[shelf];
     if (old) docs.splice(docs.indexOf(old), 1);

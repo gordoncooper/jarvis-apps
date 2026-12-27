@@ -1,0 +1,210 @@
+// Putting something in, and changing what's written: a note, an address, or files. The shelf stands beside Save, already chosen.
+
+import { $, HOUSE, MARKS, SHELVES, api, count, draft, go, h, here, icon, leave, onState, put, resend, sourceOf, state, sure, tell, to, touch, uuid, who, wrong } from "./core.js";
+import { moveTo } from "./things.js";
+
+const view = $("v-write"), WAYS = { "": ["Note", "notes"], link: ["Web page", "page"], files: ["Files", "files"] };
+let picked = [], added = []; // files that wait to be put in, and what became of those that were: { name, words, id }
+
+/** The shelf, as any other choice is made: each says who reads it, and the one that's chosen stands there by its name. Whoever isn't signed in has The house. */
+function shelves(on) {
+  if (!state.all) return h("span.shelf", icon(MARKS[HOUSE]), SHELVES[HOUSE]);
+  const now = h("span"), said = () => put(now, icon(MARKS[list.value]), SHELVES[list.value]), list = h("select", { id: "shelf", "aria-label": "Shelf", onchange: said }, SHELVES.map((name, i) => h("option", { value: i, selected: i === on }, `${name} (${who(i).replace(/^./, (c) => c.toLowerCase())})`)));
+  said();
+  return h("label.shelf", now, icon("down"), list);
+}
+const chosen = () => (state.all ? Number($("shelf").value) : HOUSE);
+const top = (cancel, on, save) => h("div.bar", h("button.plain", { type: "button", onclick: cancel }, "Cancel"), h("div.end", on !== null && shelves(on), save));
+export async function show(p, swap) {
+  if ("doc" in p) return edit(p.doc, swap);
+  const as = p.as in WAYS ? p.as : "", on = SHELVES[p.on] ? Number(p.on) : 0;
+  // The words that were looked for in vain, say. What's written there already isn't lost to them.
+  if (p.add && p.add !== draft.get("add for")) { draft.set("add", [draft.get("add").trimEnd(), p.add].filter(Boolean).join("\n\n")); draft.set("add for", p.add); }
+  const tabs = h("div.tabs", { role: "group", "aria-label": "What to add" }, Object.entries(WAYS).map(([k, [words, sign]]) => h("a", { href: to({ add: true, as: k, on: p.on }), "aria-current": k === as && "true", onclick: (e) => { e.preventDefault(); go({ add: true, as: k, on: state.all ? chosen() : null }, true); } }, icon(sign), words)));
+  ({ "": note, link, files: pick })[as](on, tabs);
+  swap();
+  view.querySelector("textarea, input:not([type=file])")?.focus({ preventScroll: true });
+}
+const cancel = () => leave({});
+
+function note(on, tabs) {
+  const box = h("textarea", { id: "note", "aria-label": "Note", placeholder: "Write your note here. Its first line is its title.", oninput: () => { draft.set("add", box.value); look(); } }), hint = h("div");
+  const save = h("button.solid", { type: "button", title: "Ctrl+Enter", onclick: () => send(box, save, chosen()) }, "Save");
+  const look = () => { save.disabled = !box.value.trim(); const url = /^\s*(https?:\/\/\S+)\s*$/i.exec(box.value)?.[1]; put(hint, url && h("p.hint", "That's an address. ", h("button.link", { type: "button", onclick: () => { draft.set("link", url); box.value = ""; draft.set("add", ""); go({ add: true, as: "link", on: state.all ? chosen() : null }, true); } }, "Add the web page itself"))); };
+  box.value = draft.get("add");
+  put(view, top(() => drop(box.value.trim(), () => { draft.set("add", ""); draft.set("add key", ""); cancel(); }), on, save), h("h1.vh", "Add"), tabs, hint, box);
+  keys(save);
+  look();
+}
+async function send(box, save, shelf) {
+  if (save.disabled) return;
+  save.disabled = true;
+  const text = box.value;
+  // One name for this note however often it's sent, so it's never kept twice.
+  if (!draft.get("add key")) draft.set("add key", uuid());
+  try {
+    const { id } = await api.note(text, 0, { key: draft.get("add key"), shelf });
+    for (const name of ["add key", "add for", "add"]) draft.set(name, "");
+    await touch();
+    if (box.isConnected && "add" in here()) go({ doc: id }, true);
+    tell(`Saved on ${SHELVES[shelf]}.`);
+  } catch (error) { save.disabled = false; if (!error.said) resend("add", () => { if (draft.get("add") === text) send(box, save, shelf); }); wrong(error); }
+}
+/** Nothing that was written goes without a word. */
+const drop = async (written, go) => { if (!written || (await sure("Throw away what you wrote?", "Throw away", "It isn't saved yet.", true))) go(); };
+function keys(save) {
+  view.onkeydown = (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); save.click(); }
+    if (e.key === "Escape" && !document.querySelector("dialog")) { e.preventDefault(); view.querySelector(".bar button").click(); }
+  };
+}
+
+function link(on, tabs) {
+  const box = h("input", { id: "link", type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", maxlength: 4000, placeholder: "https://", oninput: () => { draft.set("link", box.value); save.disabled = !box.value.trim(); } });
+  const save = h("button.solid", { type: "button", onclick: async () => {
+    const shelf = chosen();
+    save.disabled = true;
+    try {
+      const { id, had } = await api.add(box.value.trim(), shelf);
+      draft.set("link", "");
+      await touch();
+      if (box.isConnected) go({ docs: id }, true);
+      tell(had ? `It was on ${SHELVES[shelf]} already, so it's being looked at again.` : `Added to ${SHELVES[shelf]}.`);
+    } catch (error) { save.disabled = false; wrong(error); }
+  } }, "Add");
+  box.value = draft.get("link"); save.disabled = !box.value.trim();
+  put(view, top(() => { draft.set("link", ""); cancel(); }, on, save), h("h1.vh", "Add"), tabs, h("form.field", { onsubmit: (e) => { e.preventDefault(); if (!save.disabled) save.click(); } }, h("label", { for: "link" }, "Address"), box, h("p.sub", "A web page, or a public repository on GitHub. Its text is kept here, and Recall looks every day whether it has changed.")));
+  keys(save);
+}
+
+// --- Files ---------------------------------------------------------------------------------------------------------------
+
+const MOST = 256 * 2 ** 20, size = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString("en-GB")} kB` : `${(n / 1e6).toLocaleString("en-GB", { maximumFractionDigits: 1 })} MB`);
+function pick(on, tabs) {
+  const save = h("button.solid", { type: "button", disabled: !picked.length, onclick: () => upload(chosen()) }, picked.length > 1 ? `Add ${picked.length} files` : "Add");
+  put(view, top(() => { picked = []; added = []; cancel(); }, on, save), h("h1.vh", "Add"), tabs,
+    h("button.drophere", { type: "button", onclick: () => $("pick").click() }, icon("files"), h("b", picked.length ? "Choose others" : "Choose files"), h("span", "Or drop them anywhere on this page, whole folders too. It reads PDF, Word, web pages, Markdown and plain text.")),
+    picked.length > 0 && h("ul.queue", picked.slice(0, 100).map((f) => h("li", h("b", f.name), h("small", f.size === undefined ? "" : size(f.size)))), picked.length > 100 && h("li", `And ${picked.length - 100} more`)),
+    added.length > 0 && [h("h2", "Added just now"), h("ul.queue", { id: "added" }, added.map((it) => it.row))]);
+  keys(save);
+}
+/** Files from anywhere: they wait here for their shelf. */
+export function files(all) {
+  if (!all.length) return;
+  picked = [...all];
+  const p = here(), on = "add" in p && state.all && $("shelf") ? chosen() : p.on ?? p.shelf;
+  if ("add" in p && p.as === "files") show({ ...p, on }, () => {}); else go({ add: true, as: "files", on }, "add" in p);
+}
+function line(it, words, bad = false) { put(it.row, it.id ? h("a", { href: to({ doc: it.id }) }, it.name) : h("b", it.name), h(`small${bad ? ".bad" : ""}`, words)); }
+async function upload(shelf) {
+  const some = picked, left = some.map((file) => ({ file, name: file.name, row: h("li") }));
+  picked = []; added = [...left, ...added].slice(0, 300);
+  for (const it of left) line(it, "Waiting");
+  pick(shelf, view.querySelector(".tabs"));
+  // Two at a time: a big one doesn't hold up the rest, and the server isn't swamped.
+  const run = async () => {
+    for (let it; (it = left.shift()); ) try {
+      const { file } = it;
+      // Asked first, since sending one the browser can't open looks just like a server that's away.
+      if (!(await file.slice?.(0, 1).arrayBuffer().catch(() => null))) throw Object.assign(new Error("Your browser couldn't open this one, so it isn't in."), { said: true });
+      if (file.size > MOST) throw Object.assign(new Error("It's bigger than 256 MB, which is more than Recall takes."), { said: true });
+      let last = 0;
+      const { id, title, had } = await api.file(file, shelf, (part) => { const now = Date.now(); if (now - last > 200 || part === 1) { last = now; line(it, part < 1 ? `Sending, ${Math.floor(part * 100)}%` : "Being read"); } });
+      Object.assign(it, { id, name: title, shelf, done: had });
+      line(it, had ? `It was on ${SHELVES[shelf]} already` : "Being read");
+      await touch();
+    } catch (error) { it.done = true; line(it, error.said ? error.message : "Recall didn't answer, so this one isn't in. Add it again.", true); if (!error.said) wrong(error); }
+  };
+  await Promise.all([run(), run()]);
+  // One file opens like anything else that's added.
+  const [one] = added;
+  if (some.length === 1 && one.id && here().as === "files" && !picked.length) { added = added.slice(1); go({ doc: one.id }, true); tell(`Added to ${SHELVES[shelf]}.`); }
+}
+/** What became of them. */
+onState(async () => {
+  const mine = added.filter((it) => it.id && !it.done).slice(0, 100);
+  if (!mine.length) return;
+  try {
+    const { docs } = await api.these(mine.map((it) => it.id));
+    for (const it of mine) { const d = docs.find((x) => x.id === it.id); if (d && !/waiting|reading/.test(d.state)) { it.done = true; it.name = d.title; line(it, d.state === "failed" ? d.problem : d.note || `On ${SHELVES[sourceOf(d.source)?.shelf ?? it.shelf]}`, d.state === "failed"); } }
+  } catch { /* it's asked again with the next state */ }
+});
+$("pick").onchange = (e) => { files([...e.target.files]); e.target.value = ""; };
+// Some programs copy words with a picture of them; then it's the words that are meant.
+view.addEventListener("paste", (e) => { if (e.clipboardData.files.length && !e.clipboardData.getData("text/plain").trim()) { e.preventDefault(); files([...e.clipboardData.files]); } });
+
+/** Every file in what was dropped, whatever folder it's in, but not what's hidden there. One that can't be opened comes back as it is. */
+async function within(entries) {
+  const all = [];
+  for (const entry of entries) {
+    try {
+      if (entry.isFile) { all.push(await new Promise((ok, no) => entry.file(ok, no))); continue; }
+      const reader = entry.createReader(), inside = [];
+      // It gives them a hundred at a time, and none when that was all.
+      for (let some; (some = await new Promise((ok, no) => reader.readEntries(ok, no))).length; ) inside.push(...some);
+      all.push(...(await within(inside.filter(({ name }) => !/^\.|^(?:thumbs\.db|desktop\.ini)$/i.test(name)).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })))));
+    } catch { all.push(entry); }
+  }
+  return all;
+}
+let over = 0, ours = false; // a link dragged within the page isn't something to add
+addEventListener("dragstart", () => { ours = true; });
+addEventListener("dragend", () => { ours = false; });
+const holds = (e) => !ours && [...e.dataTransfer?.types ?? []].some((t) => t === "Files" || t === "text/uri-list"), cover = (yes) => { $("drop").hidden = !yes; if (!yes) over = 0; };
+addEventListener("dragenter", (e) => { if (holds(e)) { over++; cover(true); } });
+addEventListener("dragleave", (e) => { if (holds(e) && --over <= 0) cover(false); });
+addEventListener("dragover", (e) => { if (holds(e)) e.preventDefault(); });
+addEventListener("drop", async (e) => {
+  if (!holds(e)) return;
+  e.preventDefault();
+  cover(false);
+  // They have to be taken now: once this is over, the browser gives nothing more.
+  const entries = [...e.dataTransfer.items].map((item) => (item.kind === "file" ? item.webkitGetAsEntry?.() : null)).filter(Boolean), some = [...e.dataTransfer.files];
+  if (some.length) { const all = entries.length ? await within(entries) : some; return all.length ? files(all) : tell("There's no file in that folder."); }
+  draft.set("link", e.dataTransfer.getData("text/uri-list").split("\n")[0].trim());
+  go({ add: true, as: "link", on: here().shelf });
+});
+
+// --- Changing what's there -------------------------------------------------------------------------------------------------
+
+const ABOUT = 1500, LINE = 300; // letters, as the server has them
+async function edit(id, swap) {
+  let note;
+  try { note = await api.doc(id, 0, 200); } catch (error) { if (error.said) go({ doc: id }, true); return wrong(error); }
+  const name = `note ${note.id}`, most = note.about ? ABOUT : note.told ? LINE : 0, own = !note.about && !note.told;
+  let old = note.text.map((p) => p.text).join(""), had = null;
+  for (let from = 200; from < note.pieces; from += 200) old += (await api.doc(note.id, from, 200)).text.map((p) => p.text).join("");
+  try { had = JSON.parse(draft.get(name) || "null"); } catch { /* nothing that can be read */ }
+  const was = had?.was ?? note.changed, done = () => { draft.set(name, ""); if (box.isConnected) leave({ doc: note.id }); };
+  const save = async (over) => {
+    const text = box.value, shelf = own ? chosen() : note.shelf;
+    keep.disabled = true;
+    try {
+      await api.note(text, note.id, over === true ? {} : { was });
+      await touch(); done();
+      if (shelf !== note.shelf) moveTo({ ...note, title: note.title }, shelf); else tell("Saved.");
+    } catch (error) {
+      keep.disabled = false;
+      if (error.conflict) return clash(error.message);
+      if (!error.said) resend(name, () => { if (box.value === text) save(over); });
+      wrong(error);
+    }
+  };
+  // Two people had it open, or this was written before it was changed: neither is lost without someone saying so.
+  const clash = (words) => put(other, h("div.hint", { role: "alert" }, h("p", h("b", words)), h("div.row", own && h("button.plain", { type: "button", onclick: another }, "Keep mine as a new note"), h("button.plain", { type: "button", onclick: () => save(true) }, "Replace it with mine"), h("button.plain", { type: "button", onclick: done }, "See how it is now"))));
+  const another = async () => { try { const { id } = await api.note(box.value, 0, { key: uuid(), shelf: note.shelf }); draft.set(name, ""); await touch(); go({ doc: id }, true); } catch (error) { wrong(error); } };
+  const box = h("textarea", { id: "note", "aria-label": note.title, placeholder: note.about ? "Ada and Joe live here with Pip, who is six. Joe likes to be called Captain." : "", oninput: () => { draft.set(name, JSON.stringify({ text: box.value, was })); left(); } }), other = h("div"), room = h("p.sub", { role: "status" });
+  const keep = h("button.solid", { type: "button", title: "Ctrl+Enter", onclick: save }, "Save");
+  const left = () => { const n = most - box.value.trimEnd().length; keep.disabled = Boolean(most) && n < 0; room.classList.toggle("bad", n < 0); room.textContent = !most ? "" : n < 0 ? `${count(-n, "letter")} too many` : `Room for ${count(n, "letter")}`; };
+  box.value = had?.text ?? old;
+  put(view, top(() => drop(box.value !== old, done), own ? note.shelf : null, keep), h(own ? "h1.vh" : "h1", note.about ? note.title : note.told ? "Correct this line" : "Edit"),
+    note.about ? h("p.sub", "Who lives here, and what they like to be called. The pets. What matters to you all, and what a guest should know. Jarvis has it in mind in every conversation, so keep it short.") : note.heard && h("p.sub", `Heard as “${note.heard}”`),
+    had && h("p.hint", "This is what you wrote and didn't save."), other, box, room);
+  if (had && was !== note.changed) clash("This note was changed somewhere else since you wrote this.");
+  keys(keep);
+  if (note.told) box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); keep.click(); } });
+  left();
+  swap();
+  box.focus({ preventScroll: true });
+  box.setSelectionRange(box.value.length, box.value.length);
+}

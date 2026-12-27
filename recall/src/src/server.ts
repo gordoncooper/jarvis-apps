@@ -238,6 +238,20 @@ function documents(source: number, text: string, page: number, size: number, lev
   };
 }
 
+/**
+ * Each note, file, page and repository, the newest first and with how it begins, for one shelf or all of them. A repository
+ * is one thing, and so is a page that isn't read yet: both go by their source. What the house has two pages for isn't among them.
+ */
+function things(level: number, shelf: number, kind: string, from: number, most: number): unknown[] {
+  return db.query(`
+    SELECT *, (SELECT substr(text, 1, 700) FROM pieces WHERE doc = t.id AND seq = 0) AS text FROM (
+      SELECT d.id, s.id AS source, s.kind, s.shared AS shelf, d.title, d.type, d.state, d.problem, d.note, CASE s.kind WHEN 'page' THEN s.key ELSE '' END AS url, CASE s.kind WHEN 'page' THEN s.added ELSE d.changed END AS time
+      FROM docs d JOIN sources s ON s.id = d.source WHERE s.kind <> 'repo' AND s.key <> '${TOLD}' AND d.key <> '${ABOUT}' AND d.state <> 'gone' AND s.state <> 'gone' AND s.shared >= ?1
+      UNION ALL SELECT 0, id, kind, shared, title, '', state, problem, note, key, added
+      FROM sources s WHERE state <> 'gone' AND shared >= ?1 AND (kind = 'repo' OR kind = 'page' AND NOT EXISTS (SELECT 1 FROM docs WHERE source = s.id AND state <> 'gone'))
+    ) t WHERE (?2 < 0 OR shelf = ?2) AND (?3 = '' OR kind = ?3) ORDER BY time DESC, id DESC, source DESC LIMIT ?4 OFFSET ?5`).all(level, shelf, kind, most, from);
+}
+
 /** Someone at The house waits for what's said aloud, so there the words don't wait long for the meaning. It's known the next time. */
 const inTime = (q: string, level: number) => (level === HOUSE ? Promise.race([meaning(q, level, 3000), Bun.sleep(400).then(() => null)]) : meaning(q, level, 3000));
 const library = (level: number): Library => ({
@@ -324,6 +338,7 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
     // Those that were just dropped in, wherever they'd stand in the list.
     case "GET docs": if (p.has("ids")) return json({ docs: db.query(`SELECT ${LISTED} ${LISTS} AND d.id IN (SELECT value FROM json_each(?))`).all(level, JSON.stringify(p.get("ids")!.split(",", 100).map(Number))) });
       return json(documents(number(p.get("source")), (p.get("name") ?? "").slice(0, 200), number(p.get("page"), 1) || 1, 100, level));
+    case "GET things": return json({ things: things(level, number(p.get("shelf"), -1), p.get("kind") ?? "", number(p.get("from")), Math.min(600, number(p.get("n"), 60))) });
     case "GET doc": {
       const doc = docOf(n, level);
       if (!doc) return missing();

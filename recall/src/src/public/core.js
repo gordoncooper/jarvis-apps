@@ -1,12 +1,8 @@
 // What every view uses: the API, the state of the library, the address bar, and the few things that are drawn everywhere.
 
-import { eachWord, parse } from "./words.js";
-import { join, matcher, read, whole } from "./rank.js";
-
 const { default: live } = await import(new URLSearchParams(location.search).get("source") === "sample" ? "./sample.js" : "./live.js");
 export const api = live;
 export const $ = (id) => document.getElementById(id);
-export const wide = matchMedia("(min-width: 1080px)");
 export const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 // --- Drawing ---------------------------------------------------------------------------------------------------------
@@ -28,13 +24,22 @@ export function h(name, ...inside) {
 }
 /** Puts other things in an element. */
 export const put = (el, ...inside) => el.replaceChildren(...h("div", inside).childNodes);
-const svg = (name, attrs, ...inside) => {
-  const el = document.createElementNS("http://www.w3.org/2000/svg", name);
-  for (const k in attrs) el.setAttribute(k, attrs[k]);
-  el.append(...inside);
-  return el;
+
+const PATHS = {
+  all: "M12 4l8.5 4.5L12 13 3.5 8.5zM3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5", mine: "M12 12a4 4 0 100-8 4 4 0 000 8zM4.5 20.5c.5-4 3.5-6 7.5-6s7 2 7.5 6",
+  apps: "M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z", house: "M3.5 11.5L12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20",
+  notes: "M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 8.5h7M8.5 12h4", files: "M6 3.5h8l4.5 4.5v12.5H6zM14 3.5V8h4.5", page: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM3.5 12h17M12 3.5c5 5.5 5 11.5 0 17M12 3.5c-5 5.5-5 11.5 0 17", repo: "M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5",
+  add: "M12 5v14M5 12h14", search: "M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L20.5 20.5", back: "M14.5 5.5L8 12l6.5 6.5", down: "M6 9.5l6 6 6-6", up: "M6 14.5l6-6 6 6", x: "M6 6l12 12M18 6L6 18", more: "M5.5 12h.01M12 12h.01M18.5 12h.01",
+  edit: "M4.5 19.5l1-4.5L16 4.5l3.5 3.5L9 18.5zM13.5 7l3.5 3.5", move: "M3.5 18.5v-13h6l2 2.5h9v10.5zM9 13.2h6.5M13 10.5l2.7 2.7L13 16", remove: "M4.5 6.5h15M9.5 6V4h5v2M6.5 6.5l1 13.5h9l1-13.5M10.2 10v6.5M13.8 10v6.5", out: "M13.5 4.5h6v6M19.5 4.5L11 13M17.5 14v5.5h-13v-13H10", save: "M12 4v11M7.5 11l4.5 4.5 4.5-4.5M4.5 19.5h15",
+  again: "M19.5 12a7.5 7.5 0 11-2.2-5.3L19.5 9M19.5 4v5h-5", settings: "M4 7.5h9M18.5 7.5H20M4 16.5h1.5M11 16.5h9M15.7 10a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8.3 19a2.5 2.5 0 100-5 2.5 2.5 0 000 5z", lock: "M6 10.5h12v9.5H6zM8.5 10.5V8a3.5 3.5 0 017 0v2.5", unlock: "M6 10.5h12v9.5H6zM8.5 10.5V8a3.5 3.5 0 016.7-1.5", ask: "M4 5h16v11.5h-8L7.5 20.5v-4H4zM9.8 9a2.2 2.2 0 113 2c-.6.2-.8.6-.8 1M12 14h.01",
 };
-export const chevron = (turn = "") => svg("svg", { viewBox: "0 0 12 12", "aria-hidden": "true", class: turn }, svg("path", { d: "M1.5 3.8L6 8.3l4.5-4.5", fill: "none", stroke: "currentColor", "stroke-width": 1.8 }));
+export function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(svg.namespaceURI, "path");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 24 24", "aria-hidden": "true", class: `i i-${name}` })) svg.setAttribute(k, v);
+  path.setAttribute("d", PATHS[name]);
+  svg.append(path);
+  return svg;
+}
 
 /** A link that leaves, or nothing where the address isn't one of the web. */
 export const away = (name, href, ...inside) => (/^https?:\/\//i.test(href) ? h(name, { href, target: "_blank", rel: "noopener noreferrer" }, inside) : null);
@@ -48,129 +53,59 @@ export function marked(text, marks) {
   return out;
 }
 
-/** The edge of a document: its own outline from first line to last, lit where the passages lie. `spots` are { at: 0 to 1, now, day }. */
-export function edge(outline, rows, spots) {
-  const s = svg("svg", { viewBox: "0 0 100 100", preserveAspectRatio: "none", "aria-hidden": "true" });
-  const n = outline.length, shown = Math.min(n, rows), room = Math.max(1, shown, rows / 2); // a short one is drawn short
-  const line = (cls, y, to = 100, from = 0) => s.append(svg("line", { class: cls, x1: from, x2: to, y1: y.toFixed(1), y2: y.toFixed(1) }));
-  for (let i = 0; i < shown; i++) {
-    const c = outline[Math.floor((i * n) / shown)];
-    if (c !== " ") line(c === "h" ? "h" : "", ((i + 0.5) * 100) / room, c === "h" ? 62 : 14 + Number(c) * 9.4);
-  }
-  for (const spot of spots) {
-    const y = Math.min(98, 2 + (spot.at * 96 * (shown || 1)) / room);
-    line(`${spot.day ? "d" : "m"}${spot.now ? " now" : ""}`, y);
-    if (spot.now) line("pt", y, 150, 100);
-  }
-  return s;
+/** Something to do, as { words, icon, run or href, out, danger }: a button, or a link. */
+export const doing = (name, a) => h(`${a.href ? "a" : "button"}.${name}${a.danger ? ".danger" : ""}`, a.href ? { href: a.href, ...(a.out && { target: "_blank", rel: "noopener noreferrer" }) } : { type: "button", onclick: a.run }, icon(a.icon), h("span", a.words));
+/** The same behind three dots. */
+export function menu(name, acts) {
+  const list = h("div.list", { hidden: true }, acts.map((a) => doing("item", a)));
+  const b = h("button.icon", { type: "button", "aria-label": name, title: "More", "aria-expanded": "false", onclick: () => open(list.hidden) }, icon("more")), el = h("div.menu", b, list);
+  const open = (yes) => { list.hidden = !yes; b.setAttribute("aria-expanded", String(yes)); if (yes) { list.classList.toggle("above", b.getBoundingClientRect().bottom + list.offsetHeight + 80 > innerHeight); list.firstChild.focus({ preventScroll: true }); } };
+  list.addEventListener("click", () => open(false));
+  el.addEventListener("focusout", (e) => { if (!el.contains(e.relatedTarget)) open(false); });
+  el.addEventListener("keydown", (e) => {
+    if (list.hidden) return;
+    const all = [...list.children], way = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (e.key === "Escape") { open(false); b.focus(); } else if (way) all[(all.indexOf(document.activeElement) + way + all.length) % all.length].focus(); else return;
+    e.preventDefault(); e.stopPropagation();
+  });
+  return el;
 }
+
+/** Asks before it goes on: true once they've said `yes`. `inside` can change the button it's given. */
+export const sure = (title, yes, inside, danger = false) => new Promise((done) => {
+  const go = h(`button.solid${danger ? ".danger" : ""}`, { type: "button", onclick: () => { done(true); el.close(); } }, yes);
+  const el = h("dialog", { "aria-label": title, onclose: () => { done(false); el.remove(); }, onclick: (e) => { if (e.target === el) el.close(); } },
+    h("div", h("h2", title), typeof inside === "function" ? inside(go) : h("p", inside), h("div.end", h("button.plain", { type: "button", onclick: () => el.close() }, "Cancel"), go)));
+  document.body.append(el);
+  el.showModal();
+});
 
 // --- The shelves -----------------------------------------------------------------------------------------------------
 
-/** From the top down, by their numbers. The house is at the bottom, where everyone can reach it. */
-export const SHELVES = ["Mine", "My apps", "The house"], HOUSE = 2;
-/** Three shelves with something standing on one of them. */
-export const mark = (shelf) => svg("svg", { viewBox: "0 0 20 20", class: "mark", "aria-hidden": "true" }, ...[0, 1, 2].flatMap((i) => [svg("path", { d: `M1 ${6.5 + i * 6}h18`, class: i === shelf ? "on" : "" }), ...(i === shelf ? [svg("rect", { x: 5, y: 1.7 + i * 6, width: 10, height: 4.1 })] : [])]));
-/** Who can read what stands there. Until there's a password that's more people than its name says, and that's said too. */
-export const who = (shelf) => (state?.locked ? ["Only you can read it", "You can read it, and so can the apps that work for you alone", null] : ["No app can read it, but anyone on your network can, until you set a password", "The apps that work for you alone can read it, and so can anyone on your network, until you set a password", null])[shelf] ?? "Everyone at home can read it, and Jarvis can say it aloud";
-/** What belongs there, for someone who hasn't put anything on one yet. */
-export const FOR = ["What you keep to yourself", "Projects, work, things to look up", "Bins, the Wi-Fi, recipes, who's who"];
-/** The mark and the name, with who can read it for whoever points at it or can't see it. */
-export const stands = (shelf) => h("span.on", { title: `${SHELVES[shelf]}. ${who(shelf)}.` }, mark(shelf), SHELVES[shelf]);
-
-/** The three of them side by side, with the one it stands on pressed. A tap on another moves it there, and says who can read it now. */
-export function shelver(name, shelf, move, small = false) {
-  const buttons = SHELVES.map((words, i) => h("button", { type: "button", "aria-pressed": "false", "aria-label": `${words}: ${name}`, title: `${words}. ${who(i)}.`, onclick: () => to_(i) }, mark(i), !small && h("span", words)));
-  const el = h(`div.shelver${small ? ".small" : ""}`, { role: "group", "aria-label": `Which shelf ${name} stands on` }, buttons);
-  let at = shelf, busy = false;
-  const set = (now) => { at = now; buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(i === now))); };
-  async function to_(next, undoing = false) {
-    if (busy || next === at) return;
-    const was = at;
-    busy = true; set(next);
-    try { await move(next); tell(`It's ${undoing ? "back " : ""}on ${SHELVES[next]}. ${who(next)}.`, 9000, !undoing && ["Undo", () => to_(was, true)]); } catch (error) { set(was); wrong(error); } finally { busy = false; }
-  }
-  set(shelf);
-  return { el, set: (now) => { if (!busy) set(now); } };
-}
-
-/** A button that asks once more before it acts. */
-export function sure(name, words, again, act) {
-  let timer;
-  const calmDown = () => { clearTimeout(timer); b.dataset.sure = ""; b.textContent = words; };
-  const b = h(name, { type: "button", onblur: calmDown, onclick: () => { if (b.dataset.sure) { calmDown(); act(); return; } b.dataset.sure = 1; b.textContent = again; timer = setTimeout(calmDown, 6000); } }, words);
-  return b;
-}
+/** From the one only you read to the one everybody does, by their numbers. */
+export const SHELVES = ["Mine", "My apps", "The house"], MARKS = ["mine", "apps", "house"], HOUSE = 2;
+/** Who reads it, or that they can. Until there's a password that's more people than its name says, and that's said too. */
+export const who = (shelf, can = "") => ["Only you", "You and your own apps", "Everyone at home and Jarvis"][shelf] + can + (shelf < HOUSE && !state?.locked ? ", once there's a password" : "");
+export const onShelf = (shelf) => h("span.on", icon(MARKS[shelf]), SHELVES[shelf]);
 
 // --- Words -----------------------------------------------------------------------------------------------------------
 
 export const count = (n, one, many = one + "s") => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
-const date = (ms, more) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(new Date(ms).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }), ...more });
 /** 20 minutes ago, yesterday, on Sunday, on 14 November. */
 export function when(ms) {
-  const minutes = (Date.now() - ms) / 6e4, days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5);
+  const minutes = (Date.now() - ms) / 6e4, days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5), said = (as) => `on ${new Date(ms).toLocaleDateString("en-GB", as)}`;
   if (minutes < 1.5) return "just now";
   if (minutes < 60) return `${Math.round(minutes)} minutes ago`;
   if (days < 1) return minutes < 90 ? "an hour ago" : `${Math.round(minutes / 60)} hours ago`;
-  if (days < 7) return days === 1 ? "yesterday" : `on ${new Date(ms).toLocaleDateString("en-GB", { weekday: "long" })}`;
-  return `on ${date(ms)}`;
+  if (days < 7) return days === 1 ? "yesterday" : said({ weekday: "long" });
+  return said({ day: "numeric", month: "long", ...(new Date(ms).getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
 }
-export const host = (url) => { try { return new URL(url).host; } catch { return url; } };
-
-/** Where a passage is from: short for a phone, long for a desk. */
-export function where(r) {
-  const line = r.loc + (r.type === "code" ? r.line ?? 0 : 0);
-  const what = r.told ? "Told to Jarvis" : { pdf: "PDF", word: "Word file", code: "Code" }[r.type] ?? { notes: "Note", files: "File", repo: "Docs", page: "Web page" }[r.kind];
-  const spot = r.type === "pdf" ? `, page ${line}` : r.type === "code" ? `, line ${line}` : "";
-  return [what + spot, r.kind === "repo" ? `${r.key}${spot}` : r.kind === "page" ? `${what}, ${host(r.url || r.link || "") || "saved"}` : `${what}${spot || `, ${date(r.changed)}`}`];
-}
-export const two = ([short, long]) => (short === long ? short : [h("span.sm", short), h("span.lg", long)]);
-/** How a passage is set tells what it came from before its label does. */
+export const host = (url) => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
+/** How a text is set tells what it came from before its label does. */
 export const form = (type) => (type === "code" ? "mono" : /pdf|html|word|text/.test(type) ? "serif" : "sans");
-/** The last heading a passage stands under, unless it's only the title again. */
-export const under = (r) => { const last = r.trail.split(" › ").pop(); return last === r.title ? "" : last; };
-export const spot = (r) => (r.type === "pdf" ? `Page ${r.loc}` : r.type === "code" ? `Line ${r.loc}` : under(r) || `Line ${r.loc}`);
-
-/** Why a passage is here, in words. */
-export function why(r) {
-  const n = r.found.length, quoted = (words) => words.slice(0, 3).map((w) => `“${w}”`).join(", ");
-  if (r.by === "meaning") return !n ? "Same meaning, other words" : r.marks?.length ? `Close in meaning, with ${quoted(r.found)}` : "Close in meaning";
-  if (r.missing.length) return n > r.missing.length && r.missing.length < 3 ? `Without ${quoted(r.missing)}` : `Only ${quoted(r.found)}`;
-  if (r.how === "heading") return n < 2 ? "In the title or a heading" : "Partly in the title or a heading";
-  if (n < 2) { const times = r.marks?.length ?? 1; return `${quoted(r.found)}, ${times < 2 ? "once" : times === 2 ? "twice" : `${times} times`} here`; }
-  return `${n === 2 ? "Both" : `All ${n}`} words ${{ together: "together", sentence: "in one sentence" }[r.how] ?? "in one passage"}`;
-}
-
-/**
- * Marks for a query in any text: the same words the search would find. `instead` are the words it used for ones it
- * didn't have; `half` says that the last word was only the beginning of one.
- */
-export function marker(q, instead = [], half = false) {
-  const query = parse(q, half);
-  for (const [typed, near] of instead) for (const t of query.terms) if (t.w === typed) t.alts = [near];
-  const match = matcher(query);
-  return {
-    query, match,
-    /** `strict` where the joined words of the query stand whole somewhere near: their parts alone are then somebody else's. */
-    marks(text, strict = false) {
-      const hits = [];
-      if (query.terms.length) eachWord(text, (w, s, e) => { const m = match(w); if (m) hits.push({ t: m[0], s, e }); });
-      const own = whole(query, hits), parts = strict && new Set(query.terms.flatMap((t) => t.parts));
-      return join(parts ? own.filter((h) => !parts.has(h.t) || own.some((w) => query.terms[w.t].parts.includes(h.t) && w.s <= h.s && h.e <= w.e)) : own);
-    },
-    /** Does a joined word of the query stand whole in a text? */
-    joined(text) { let yes = false; if (query.terms.some((t) => t.parts.length)) eachWord(text, (w) => { const m = match(w); if (m && query.terms[m[0]].parts.length) yes = true; }); return yes; },
-    read: (piece) => read(piece, query, match),
-  };
-}
 
 /** A name nobody else has. crypto.randomUUID is only there over https. */
 export const uuid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-/** The shelf something was last put on, on this device. */
-export const last = {
-  get shelf() { try { const kept = localStorage.getItem("shelf"); return kept === null || state && !state.all ? null : Number(kept); } catch { return null; } },
-  set shelf(shelf) { try { localStorage.setItem("shelf", shelf); } catch { /* a browser that keeps nothing */ } },
-};
 /** Words written and not yet sent, kept over a reload of this tab. */
 export const draft = {
   get(name) { try { return sessionStorage.getItem(name) ?? ""; } catch { return ""; } },
@@ -179,11 +114,16 @@ export const draft = {
 
 // --- The address -----------------------------------------------------------------------------------------------------
 
-export const here = () => Object.fromEntries(new URLSearchParams(location.hash.slice(1)));
-export const to = (params) => "#" + Object.entries(params).filter(([, v]) => v !== "" && v != null).map(([k, v]) => (v === true ? k : `${k}=${encodeURIComponent(String(v).toWellFormed()).replace(/%3A/g, ":").replace(/%20/g, "+")}`)).join("&");
-export const go = (params) => { location.hash = to(params); };
+export const read = (hash) => Object.fromEntries(new URLSearchParams(hash.replace(/^#/, "")));
+export const here = () => read(location.hash);
+export const to = (params) => "#" + Object.entries(params).filter(([k, v]) => v != null && (v !== "" || k === "q")).map(([k, v]) => (v === true ? k : `${k}=${encodeURIComponent(String(v).toWellFormed()).replace(/%3A/g, ":").replace(/%20/g, "+")}`)).join("&");
+/** Each step of the history knows its number and the address it was reached from. `over` puts the next one in this one's place. */
+export const steps = { over: null };
+export const go = (params, over = false) => { if (over && to(params) !== (location.hash || "#")) { steps.over = history.state; location.replace(to(params)); } else if (!over) location.hash = to(params); };
 /** Changes where this is without a new step in the history. */
 export const stay = (params) => history.replaceState(history.state, "", to(params));
+/** Back to where this was reached from, or to `or` where it was opened by its address. */
+export const leave = (or) => { if (history.state?.from != null) history.back(); else go(or, true); };
 
 // --- The library's state -----------------------------------------------------------------------------------------------
 
@@ -192,11 +132,9 @@ const listeners = new Set(), returned = new Set();
 export const onState = (fn) => { listeners.add(fn); if (state) fn(state); };
 /** Called when the server answers again after it didn't. */
 export const onReturn = (fn) => returned.add(fn);
-
-/** The view this one was reached from, and the words the last search used instead of ones it didn't have. */
-export const past = { came: null, instead: [], changed: 0 };
+export const sourceOf = (id) => state.sources.find((s) => s.id === Number(id));
 /** Something was added, changed or removed here, so what's on screen may be out of date. */
-export const touch = () => { past.changed++; return poke(); };
+export const touch = () => poke();
 
 let timer, turn = 0, lost = false, hold;
 /** Asks how things are, and then to be told when they're another way: the server keeps the question till then, or for half a minute. */
@@ -225,7 +163,7 @@ let quiet;
 /** One quiet line at the foot. `ms` 0 keeps it. `then` is a button's words and what it does. */
 export function tell(text, ms = 5000, then = null) {
   clearTimeout(quiet);
-  put($("word"), h("span", text), then && h("button.t", { type: "button", onclick: () => { tell(""); then[1](); } }, then[0]));
+  put($("word"), h("span", text), then && h("button", { type: "button", onclick: () => { tell(""); then[1](); } }, then[0]));
   $("word").hidden = !text;
   if (text && ms) quiet = setTimeout(() => tell(""), ms);
 }

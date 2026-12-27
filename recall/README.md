@@ -40,7 +40,7 @@ kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-recall exec deploy/recall 
 ```yaml
 apps:
   recall:
-    version: v0.2.0
+    version: v0.3.0
     resources:          # more than the default, so the env says so too
       cpu: "2"
       memory: 1Gi
