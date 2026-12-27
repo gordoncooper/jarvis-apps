@@ -6,7 +6,7 @@ Changes come as pull requests against `main`. The repository owner reviews and m
 
 - One folder per app, named after it, holding `app.yaml` and, unless the app is a chart, `deploy/` ([README.md](README.md)). Jarvis's `docs/write-a-hosted-app.md` walks through it, and `core/feature/app-hosting/CONTRACT.md` holds the rules.
 - Ask for nothing the app does not need. An env grants anything risky (root, host paths, LAN, extra hostnames) itself; this repository cannot.
-- Pin images by digest (`image: <repo>@sha256:...`).
+- Pin images by version and digest (`image: <repo>:<version>@sha256:...`).
 - Bump the app's `VERSION` in any PR that changes the app ([README.md](README.md#versions)).
 - No LAN IP, numeric user ID or secret in plaintext.
 

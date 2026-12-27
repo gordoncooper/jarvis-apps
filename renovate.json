@@ -15,6 +15,13 @@
       "/^[^/]+\\/deploy\\/.+\\.ya?ml$/"
     ]
   },
+  "customDatasources": {
+    "localai-backends": {
+      "description": "One LocalAI backend's tags, asked for by name: the docker datasource reads only the newest 2000 tags of a quay.io repository, and this one adds that many in days.",
+      "defaultRegistryUrlTemplate": "https://quay.io/api/v1/repository/go-skynet/local-ai-backends/tag/?onlyActiveTags=true&limit=100&filter_tag_name=like:-{{{packageName}}}",
+      "transformTemplates": ["{\"releases\": [tags.{\"version\": name, \"digest\": manifest_digest}]}"]
+    }
+  },
   "packageRules": [
     {
       "description": "Core's app-check Action follows core releases: read that release's notes in core's CHANGELOG.md before merging.",
@@ -42,6 +49,12 @@
         "nousresearch/hermes-agent"
       ],
       "groupName": "hermes upstream"
+    },
+    {
+      "description": "LocalAI's server images and backends move together, as one release. Backends come hours after the server, so the group waits until every pin has an update: minimumGroupSize is their number.",
+      "matchDepNames": ["quay.io/go-skynet/local-ai", "quay.io/go-skynet/local-ai-backends"],
+      "groupName": "localai",
+      "minimumGroupSize": 9
     }
   ],
   "customManagers": [
@@ -77,6 +90,15 @@
         "image:\\s+\"?(?<depName>[^:\\s\"]+):(?<currentValue>[^@\\s\"]+)@(?<currentDigest>sha256:[a-f0-9]+)\"?"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "LocalAI's backend pins (cpu: or cuda13: <tag>@sha256:...) in localai/app.yaml.",
+      "managerFilePatterns": ["/^localai\\/app\\.yaml$/"],
+      "matchStrings": ["(?:cpu|cuda13):\\s+(?<currentValue>v[^-@\\s]+-(?<packageName>[^@\\s]+))@(?<currentDigest>sha256:[a-f0-9]+)"],
+      "depNameTemplate": "quay.io/go-skynet/local-ai-backends",
+      "datasourceTemplate": "custom.localai-backends",
+      "versioningTemplate": "docker"
     }
   ]
 }
