@@ -84,7 +84,7 @@ Two doors, each a named port that speaks the Model Context Protocol at any path.
 
 ```bash
 RECALL_DATA=/tmp/recall bun recall/src/src/server.ts     # http://127.0.0.1:8080
-bun test ./recall/src/test/                              # its tests, about a minute
+bun test ./recall/src/test/                              # its tests, about two minutes
 bun recall/src/test/score.ts [host:port of embeddings]   # how well it finds, on the made-up library
 bun recall/src/test/hostile-run.ts                       # every broken and hostile file, while someone searches
 bun recall/src/test/scale.ts <folder>                    # 100,000 pieces: time and memory; fetches 210 MB into the folder once

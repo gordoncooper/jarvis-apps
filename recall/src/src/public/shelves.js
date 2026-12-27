@@ -108,7 +108,7 @@ function lock(s, asking = "") {
     put(box, form);
     return input.focus();
   }
-  put(box, !s.locked ? [h("p", h("b", "There's no password yet"), ", so anyone on your network can read all three shelves and change what's on them. With one, they see The house, and nothing says that there's more."), h("div.row", h("button.solid", { type: "button", onclick: () => lock(s, "new") }, "Set a password"))]
+  put(box, !s.locked ? [h("p", h("b", "There's no password yet"), ", so anyone on your network can read all three shelves and change what's on them. With one, they see The house alone."), h("div.row", h("button.solid", { type: "button", onclick: () => lock(s, "new") }, "Set a password"))]
     : s.all ? [h("p", "This device is signed in, so it shows all three. Others on your network see The house alone."), h("div.row", b("Sign out here", () => done(api.signOut, "Signed out. This device shows The house now.")), b("Another password", () => lock(s, "new")))]
     : [h("p", s.shut ? "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again." : "Everyone at home can read this shelf, add to it, and put right what's on it."), h("div.row", b("Sign in", () => lock(s, "in")))]);
 }
