@@ -1,7 +1,7 @@
 // The things themselves, the newest first: all of them, or a shelf's. And what one repository holds, or what Jarvis was told.
 
 import { $, FOR, HOUSE, SHELVES, api, count, go, h, icon, menu, onShelf, onState, put, sourceOf, state, to, when, wrong } from "./core.js";
-import { KINDS, acts, bar, doingWell, github, tile, what } from "./things.js";
+import { KINDS, acts, bar, doingWell, follow, github, tile, what } from "./things.js";
 import { plainly } from "./rank.js";
 
 const SIZE = 60, cards = new Map(), seen = { list: "", docs: "" };
@@ -91,7 +91,7 @@ const add = (words, name, as, shelf) => h(`a.${name}`, { href: to({ add: true, a
 function none(shelf, shut) {
   if (shut) return put($("none"), h("p", "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again."));
   put($("none"), h("h2", shelf < 0 ? "Nothing in here yet" : home ? "Nothing else in here yet" : "Nothing here yet"),
-    h("p", ["A present you're planning, say, or what the doctor said.", "Projects, say, and work, and things to look up.", "The Wi-Fi, say, a recipe, who has the spare key."][shelf] ?? "Put in what you'd like to find again, and later any word you remember brings it back."),
+    h("p", ["A present you're planning, what the doctor said.", "Projects, work, things to look up.", "The Wi-Fi password, a recipe, who has the spare key."][shelf] ?? "Put in what you'd like to find again, and later any word you remember brings it back."),
     h("div.row", add("Write a note", "solid", "", shelf), add("Add a web page", "plain", "link", shelf), add("Add files", "plain", "files", shelf)));
 }
 
@@ -114,7 +114,9 @@ const rest = (hidden) => { for (const id of ["docs-find", "docs", "docs-more"]) 
 function head(s) {
   const [words, bad] = doingWell(s), t = { ...s, id: 0, source: s.id, url: s.kind === "page" ? s.key : github({ url: s.key }), original: s.kind === "repo" && { words: "Open on GitHub", icon: "out", href: github({ url: s.key }), out: true } }, out = Object.entries(s.skipped?.counts ?? {}).sort((a, b) => b[1] - a[1]);
   $("docs-bar").replaceWith(bar({ shelf: s.shelf }, s.told ? [] : acts(t, () => go({ shelf: s.shelf }, true)), s.title, "docs-bar"));
-  put($("docs-head"), h("h1", s.title),
+  const title = h("h1", s.title);
+  follow(title);
+  put($("docs-head"), title,
     s.told ? h("p.sub", "What Jarvis was asked to remember. It says these aloud, so put right what's wrong.")
       : [h("p.meta", h("span", what({ ...s, url: s.key, key: "" })), onShelf(s.shelf), words && h("span", words)), bad && h("p.bad", bad), s.note && h("p.sub", s.note),
         out.length > 0 && h("details", h("summary", `${count(out.reduce((sum, [, n]) => sum + n, 0), "file")} left out`), h("ul", out.map(([why, n]) => h("li", `${n.toLocaleString("en-GB")}: ${why}`, s.skipped.examples?.[why]?.length > 0 && h("small", `Such as ${s.skipped.examples[why].slice(0, 3).join(", ")}`))))),

@@ -1,6 +1,6 @@
 // A thing in the library, wherever it's shown: what it is, what can be done with it, and the way back from it.
 
-import { MARKS, SHELVES, api, count, doing, go, h, host, icon, menu, read, state, sure, tell, to, touch, when, who, wrong } from "./core.js";
+import { MARKS, SHELVES, api, count, doing, go, h, host, icon, menu, read, state, sure, tell, to, touch, web, when, who, wrong } from "./core.js";
 
 export const KINDS = { notes: "Notes", files: "Files", page: "Web pages", repo: "Repositories" };
 /** A thing's own sign, so a note is told from a file at a glance. */
@@ -22,7 +22,7 @@ export function acts(t, gone = () => {}) {
   const inside = t.kind === "repo" && t.id, whole = isWhole(t);
   return [
     t.kind === "notes" && { words: t.about && !t.pieces ? "Write it" : "Edit", icon: "edit", href: to({ doc: t.id, edit: true }) },
-    t.original || t.kind === "page" && { words: "Open the page", icon: "out", href: t.url, out: true },
+    t.original || t.kind === "page" && web(t.url) && { words: "Open the page", icon: "out", href: t.url, out: true },
     state.all && !t.told && !t.about && !inside && { words: "Move", icon: "move", run: () => move(t) },
     whole && !inside && { words: "Check for changes", icon: "again", run: () => api.refresh(t.source).then(touch, wrong) },
     !t.about && !inside && { words: "Remove", icon: "remove", danger: true, run: async () => {

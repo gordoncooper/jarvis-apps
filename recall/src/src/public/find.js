@@ -171,7 +171,7 @@ $("search").addEventListener("submit", (e) => {
   // Enter finishes the last word, which may have been the beginning of one.
   if (typed) { typed = false; address(); run(false); }
 });
-$("clear").addEventListener("click", () => { box.value = ""; if (history.state?.from != null && on()) history.back(); else go({}); });
+$("clear").addEventListener("click", () => { box.value = ""; if (!on()) box.focus(); else if (history.state?.from != null) history.back(); else go({}); });
 list.addEventListener("focusin", () => { choosing = true; });
 list.addEventListener("pointermove", (e) => { if (e.movementX || e.movementY) choosing = true; });
 list.addEventListener("click", (e) => { if (e.target.closest("a")) address(); });

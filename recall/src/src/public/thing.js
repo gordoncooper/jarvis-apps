@@ -1,7 +1,7 @@
 // A thing's own page: what it is, what can be done with it, and its text, opened at the spot that was looked for.
 // Only the part around the reader is loaded. The rest holds its place, so the scrollbar is as long as the whole of it.
 
-import { $, api, calm, count, h, here, icon, leave, marked, onReturn, onShelf, onState, put, state, stay, when, wrong } from "./core.js";
+import { $, api, calm, count, h, here, icon, leave, marked, onReturn, onShelf, onState, put, state, stay, web, when, wrong } from "./core.js";
 import { acts, bar, follow, github, homeOf, what } from "./things.js";
 import { search } from "./find.js";
 import { blocks } from "./text.js";
@@ -52,6 +52,7 @@ onState(async (s) => {
 /** The way to the original, at the passage it was opened at. */
 function original() {
   const p = parts[Math.floor(at / STEP)]?.had?.[at % STEP], out = true;
+  if (d.kind === "page" && !web(d.url)) return null;
   if (d.kind === "page") {
     // The browser finds the passage by its first words, if the page still has them.
     const words = p?.text.split("\n").map((l) => l.replace(/^[#>*\s\d.)-]+|[*_`|]/g, "").trim()).find((l) => l.split(" ").length > 3)?.split(/\s+/).slice(0, 7).join(" ");

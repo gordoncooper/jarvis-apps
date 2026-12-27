@@ -41,8 +41,10 @@ export function icon(name) {
   return svg;
 }
 
+/** An address of the web, and nothing for any other. */
+export const web = (url) => (/^https?:\/\//i.test(url) ? url : "");
 /** A link that leaves, or nothing where the address isn't one of the web. */
-export const away = (name, href, ...inside) => (/^https?:\/\//i.test(href) ? h(name, { href, target: "_blank", rel: "noopener noreferrer" }, inside) : null);
+export const away = (name, href, ...inside) => (web(href) ? h(name, { href, target: "_blank", rel: "noopener noreferrer" }, inside) : null);
 
 /** Text with marks in it, as nodes. */
 export function marked(text, marks) {
