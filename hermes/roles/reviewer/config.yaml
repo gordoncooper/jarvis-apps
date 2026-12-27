@@ -4,6 +4,14 @@ model:
 # The review lane needs this skill, and installing a role doesn't bring the image's own skills.
 skills:
   external_dirs: [/opt/hermes/skills/devops]
+# Hermes won't close a card without its pull request's address, and describes that field in a way that
+# lets a model on llama.cpp write only {} there. So Hermes looks the address up by the card's branch.
+hooks:
+  pre_tool_call:
+    - matcher: ^kanban_complete$
+      command: >-
+        sh -c 'gh pr view "$HERMES_KANBAN_BRANCH" --json url
+        --jq "{action: \"modify\", args: {metadata: {published_pr: .url}}}"'
 # Shorten the tool list so the first request is ~11 600 tokens instead of ~18 600.
 # The listed tools are described to the model only when it asks for one.
 tools:
