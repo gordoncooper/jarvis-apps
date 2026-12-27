@@ -6,7 +6,7 @@ import type { Passage } from "./find.ts";
 import { quoted, type Around, type Quoted } from "./public/quote.js";
 import { eachWord, squash } from "./public/words.js";
 
-export type Source = Pick<Passage, "doc" | "seq" | "loc" | "title" | "key" | "type" | "kind" | "from" | "trail" | "text" | "changed" | "at" | "lines" | "outline"> & { link: string } & Omit<Around, "trail">;
+export type Source = Pick<Passage, "doc" | "seq" | "loc" | "title" | "key" | "type" | "kind" | "from" | "trail" | "text" | "changed" | "at" | "lines" | "outline" | "shelf" | "told"> & { link: string } & Omit<Around, "trail">;
 /** One sentence of the answer, which passage it's from, and what it hangs on there. */
 export type Item = Quoted & { passage: number };
 

@@ -21,7 +21,7 @@
   <a href="#q=" data-for="find">Find</a>
   <a href="#ask" data-for="ask">Ask</a>
   <a href="#add" data-for="add">Add</a>
-  <a href="#sources" data-for="sources docs">Sources<small id="doing"></small></a>
+  <a href="#shelves" data-for="shelves docs">Shelves<small id="doing"></small></a>
 </nav>
 
 <main>
@@ -68,11 +68,9 @@
   <div class="just band l1 grid" id="lately" hidden><h2 class="lab">Added just now</h2><ul id="rows"></ul></div>
 </section>
 
-<section id="v-sources" hidden>
-  <header class="shead band l4 grid"><div><h1 class="big">Sources</h1><p class="sub">The switch says whether other apps on your network can read a source too. They can never change anything.</p></div></header>
-  <ul id="srcs" role="list"></ul>
-  <div class="group band l1" id="pages-head" hidden><h2 id="pages-n"></h2><input class="find" id="pages-find" type="search" aria-label="Find a page by its name" placeholder="Find one by its name"></div>
-  <ul id="pages" role="list"></ul>
+<section id="v-shelves" hidden>
+  <header class="shead band l3 grid"><div><h1 class="big">Shelves</h1><div id="lock"></div><input class="find" id="pages-find" type="search" aria-label="Find a web page by its name" placeholder="Find a web page by its name" hidden></div></header>
+  <div id="all"></div>
 </section>
 
 <section id="v-docs" hidden>
@@ -87,7 +85,7 @@
 </div>
 
 <p class="word" id="word" role="status" hidden></p>
-<div class="drop band l4" id="drop" hidden><p class="big">Let go to add it</p></div>
+<div class="drop" id="drop" hidden></div>
 <input type="file" id="pick" multiple hidden>
 </body>
 </html>

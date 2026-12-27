@@ -8,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const recall = spawn(process.env.BUN ?? "bun", [join(dirname(fileURLToPath(import.meta.url)), "serve.ts")], { stdio: ["ignore", "pipe", "inherit"] });
-const address = new URL(await new Promise((done) => { let out = ""; recall.stdout.on("data", (part) => { out += part; const line = out.split("\n").find((l) => l.endsWith("}")); if (line) done(JSON.parse(line).mcp); }); }));
+const address = new URL(await new Promise((done) => { let out = ""; recall.stdout.on("data", (part) => { out += part; const line = out.split("\n").find((l) => l.endsWith("}")); if (line) done(JSON.parse(line).apps); }); }));
 
 let failed = 0;
 async function reads(name, client, transport) {

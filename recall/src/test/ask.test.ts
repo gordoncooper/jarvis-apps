@@ -3,7 +3,7 @@ import { locate, prove, whole as items, withoutOrders, type Source } from "../sr
 import { model, type Reply } from "./stand-ins.ts";
 import { start } from "./stage.ts";
 
-const passage = (text: string, more: Partial<Source> = {}): Source => ({ doc: 1, seq: 0, loc: 1, at: 0, lines: 1, outline: "", title: "Dishwasher", key: "", type: "text", kind: "files", from: "Files", trail: "Warranty", text, changed: Date.UTC(2026, 2, 1), link: "", ...more });
+const passage = (text: string, more: Partial<Source> = {}): Source => ({ doc: 1, seq: 0, loc: 1, at: 0, lines: 1, outline: "", title: "Dishwasher", key: "", type: "text", kind: "files", from: "Files", trail: "Warranty", text, changed: Date.UTC(2026, 2, 1), link: "", shelf: 0, told: 0, ...more });
 const LV = passage("The LV 450 has a warranty of two years from the day it was bought.\nIt was bought on 3 March 2026 from Hobbs & Daughters.");
 const pick = (quote: string, question = "how long is the warranty?", passages = [LV], n = 1) => prove({ passage: n, quote }, passages, question);
 /** All of an item that's shown lit, and what's dim around it in brackets. */

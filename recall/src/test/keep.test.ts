@@ -184,26 +184,33 @@ test("full means full: it says so and goes on finding", async () => {
 
 test("a damaged library goes back to the newest copy and says so", async () => {
   const recall = also(await start({ RECALL_COPY_MS: "300" }));
-  await recall.ask("/api/note", { text: "The quokka was copied in time." });
-  await recall.ask("/api/source/1", { shared: true });
+  const { id } = await recall.ask("/api/note", { text: "The quokka was copied in time.", shelf: 2 });
+  await recall.ask("/api/password", { password: "eucalyptus" });
   const copies = join(recall.data, "copies");
   for (let i = 0; i < 100 && readdirSync(copies).filter((f) => f.endsWith(".db")).length < 3; i++) { await recall.ask("/api/note", { text: `Note ${i}.` }); await Bun.sleep(100); }
   await Bun.sleep(1500);
   expect(readdirSync(copies).filter((f) => f.endsWith(".db")).length).toBeLessThanOrEqual(3);
-  await recall.ask("/api/source/1", { shared: false });
+  expect(await recall.house.tool("search", { query: "quokka" })).toContain("copied in time");
+  // Moved to Mine after the copy: that must not come undone.
+  await recall.ask(`/api/doc/${id}`, { shelf: 0 });
   await recall.stop();
   writeFileSync(join(copies, "part"), "half a copy");
   for (const end of ["-wal", "-shm"]) rmSync(join(recall.data, `recall.db${end}`), { force: true });
   const db = Bun.file(join(recall.data, "recall.db")), bytes = await db.bytes();
   crypto.getRandomValues(bytes.subarray(8192, 8192 + 40_000));
   await Bun.write(db, bytes);
-  const back = also(await start({}, recall.data));
-  const { said, sources } = await back.ask("/api/state");
-  expect([said.includes("this is the copy made"), said.includes("aren't shared with other apps until"), sources.find((s: any) => s.id === 1).shared, readdirSync(copies).includes("part")]).toEqual([true, true, false, false]);
-  expect((await back.find("quokka")).results).toHaveLength(1);
+  const back = also(await start({}, recall.data)), guest = back.device(), owner = back.device(recall.cookie);
+  const { said, shut, locked, all } = await owner.ask("/api/state");
+  expect([said.includes("this is the copy made"), said.includes("Until you open them again"), shut, locked, all, readdirSync(copies).includes("part")]).toEqual([true, true, true, true, true, false]);
+  expect((await owner.find("quokka")).results[0]).toMatchObject({ doc: id, shelf: 2 });
   expect(readdirSync(recall.data).filter((f) => /^recall\.db\.damaged-[\dT-]+$/.test(f))).toHaveLength(1);
-  await back.ask("/api/said", undefined, "DELETE");
-  expect((await back.ask("/api/state")).said).toBe("");
+  // Till someone signed in has looked it over, nobody else reads or writes anything.
+  const closed = async () => [(await guest.find("quokka")).results.length, (await guest.ask("/api/state")).docs, (await guest.ask("/api/note", { text: "Hello?", shelf: 2 })).error?.includes("look it over first"), (await guest.ask("/api/said", undefined, "DELETE")).error, ...(await Promise.all([back.house, back.apps].map((door) => door.tool("search", { query: "quokka" })))).map((text) => /closed to other apps/.test(text)), (await back.house.tool("remember", { text: "The numbat sleeps." })).includes("closed")];
+  expect(await closed()).toEqual([0, 0, true, "Sign in first.", true, true, true]);
+  await owner.ask(`/api/doc/${id}`, { shelf: 0 });
+  await owner.ask("/api/said", undefined, "DELETE");
+  expect(await owner.ask("/api/state")).toMatchObject({ said: "", shut: false });
+  expect([await back.house.tool("search", { query: "quokka" }), (await guest.find("quokka")).results.length]).toEqual(["Nothing here fits. Nowhere in here: “quokka”.", 0]);
 }, 60_000);
 
 test("a database that's empty where it wasn't, or gone, goes back to a copy too", async () => {
@@ -341,7 +348,7 @@ test("a text the embeddings server won't take is counted where it's from, until 
   const again = also(await start({ RECALL_EMBEDDINGS: meaning.host }, recall.data));
   for (let i = 0; i < 100 && (await again.ask("/api/state")).sources.some((s: any) => s.refused); i++) await Bun.sleep(100);
   const s = await again.settle(true, 20_000);
-  expect([s.unlearned, ...s.sources.map((x: any) => x.refused)]).toEqual([0, 0, 0]);
+  expect([s.unlearned, s.sources.filter((x: any) => x.refused)]).toEqual([0, []]);
 }, 60_000);
 
 test("a page that gives a sign-in form in place of its text keeps the text, until it's back", async () => {

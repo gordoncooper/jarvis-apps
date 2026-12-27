@@ -7,9 +7,9 @@ import { excerpt, light, matcher, read } from "./rank.js";
 
 // --- What's in it ----------------------------------------------------------------------------------------------------
 
-const DAY = 864e5, now = Date.now();
+const DAY = 864e5, now = Date.now(), MINE = 0, APPS = 1, HOUSE = 2;
 const NOTES = [
-[41, `# Boiler, what Marek showed me
+[HOUSE, 41, `# Boiler, what Marek showed me
 
 Boiler pressure wants to be 1.0 to 1.5 bar when it's **cold**. If it drops under 1, open the silver tap under the boiler (LEFT one, quarter turn!!) and stop at 1.3. Close both ends after or it creeps up overnight.
 
@@ -21,7 +21,7 @@ Rang Marek 2 Dec, pressure lost again, third time. He says expansion vessel. £1
 
 - [ ] clear the cupboard so he can get at it
 - [ ] find the 2023 service receipt`],
-[77, `utility room / misc
+[MINE, 77, `utility room / misc
 
 Gauge on the heating was down at 0.7 again this morning. Third time since the clocks changed. Topped it up from the loop, held till Thursday.
 
@@ -29,7 +29,7 @@ Also:
 - descaler
 - new filter for the dryer, the round one
 - the tap by the back door weeps`],
-[230, `# Who has a key
+[HOUSE, 230, `# Who has a key
 
 | Key | Who | Tag |
 | --- | --- | --- |
@@ -38,17 +38,19 @@ Also:
 | Slip gate padlock | everyone with a boat | 4417 |
 
 Change the padlock number when the season ends. Dennis lost his in the harbour in May and has the spare.`],
-[345, `# Mooring fees 2026
+[APPS, 345, `# Mooring fees 2026
 
 Moorings go up 4% from April. Visitors £14 a night, club boats free.
 
 Three still owe for last year, see the list Dennis keeps. Tell them kindly, once, and then in writing.`],
-[12, `# The server in the cupboard
+[APPS, 12, `# The server in the cupboard
 
 It's the small black box on the top shelf. If the house loses power it comes back by itself, but the disk has to be unlocked: the key is on the USB stick in the desk.
 
 Backups run at 3 in the morning. Last time I tried a restore it took 40 minutes for the photos.`],
 ];
+const ABOUT = "Ada and Joe live here with Pip, who is six. Joe likes to be called Captain. The cat is Ottoline, and she has her pill at eight. Pip can't have nuts, not even a trace. Nobody rings the bell before nine.";
+const TOLD = [[2, "The bins go out on Wednesday evening.", "Jarvis remember that the bins go out on Wednesday evening now"], [6, "Ruth has the spare key for the car.", "Jarvis can you remember that Ruth has the spare key for the car"], [19, "The boiler man comes on Tuesday 9 December.", "remember the boiler man comes next Tuesday"]];
 const MANUAL = [[12, "3 Commissioning", `3.2 First fill
 
 Vent every radiator, lowest first, then the pump. Air left in the system shows as a kettling noise and a gauge that wanders.
@@ -83,7 +85,7 @@ Weight, empty                                   34 kg
 Inspect the flue terminal and seals at every annual service. Replace the burner seal whatever it looks like.
 `]];
 const PAGES = [
-["https://coldhouse.example/losing-pressure", 23, "Why is my heating losing pressure? | The Cold House", `# Why is my heating losing pressure?
+[HOUSE, "https://coldhouse.example/losing-pressure", 23, "Why is my heating losing pressure? | The Cold House", `# Why is my heating losing pressure?
 
 When a boiler loses pressure every few days and there isn't a damp patch anywhere, suspect the expansion vessel before you suspect the pipes. Press the pin on its valve: water instead of air means the diaphragm has gone.
 
@@ -98,7 +100,7 @@ A new vessel is £60 to £90 for the part. *Don't* let anyone sell you a new boi
 > Same boiler, same pressure drop, turned out to be the relief valve weeping outside.
 
 141 comments`],
-["https://woodenboats.example/clinker", 258, "Cleaning a clinker hull without wrecking it", `# Cleaning a clinker hull without wrecking it
+[MINE, "https://woodenboats.example/clinker", 258, "Cleaning a clinker hull without wrecking it", `# Cleaning a clinker hull without wrecking it
 
 Keep a pressure washer well away from the lands. It drives water between the planks and lifts the varnish you were trying to save.
 
@@ -167,9 +169,10 @@ const ANSWERS = [
 
 // --- The library -----------------------------------------------------------------------------------------------------
 
-let ids = 0, version = 0;
+let ids = 0, version = 0, moves = 0, locked = true, all = true, heard = () => {};
+const news = () => { version++; heard(); };
 const docs = [], sources = [];
-const source = (kind, key, title, more) => { const s = { id: ++ids, kind, key, title, shared: !/notes|files/.test(kind), state: "ready", problem: "", note: "", added: now, checked: now - 4e6, changed: now, total: 0, done: 0, skipped: null, ...more }; sources.push(s); return s; };
+const source = (kind, key, title, more) => { const s = { id: ++ids, kind, key, title, shelf: MINE, told: false, state: "ready", problem: "", note: "", added: now, checked: now - 4e6, changed: now, total: 0, done: 0, skipped: null, ...more }; sources.push(s); return s; };
 
 /** Pieces the way the server cuts them, near enough: at headings and blank lines, each knowing its line and how deep it lies. */
 function cut(text, type) {
@@ -191,35 +194,40 @@ function outline(text) {
 function keep(s, d, text, pieces = cut(text, d.type)) {
   const doc = { id: ++ids, source: s.id, key: "", state: "ready", problem: "", note: "", original: 0, bytes: text.length, added: now, changed: now, ...d, ...outline(text), all: pieces.map((p, seq) => ({ ...p, seq })) };
   docs.push(doc);
-  version++;
+  news();
   return doc;
 }
 const titled = (text) => (/^\s*(?:#+\s+)?(.+)$/m.exec(text)?.[1] ?? "Note").replace(/[*_`]+/g, "").trim().slice(0, 120);
 
-const notes = source("notes", "", "Notes"), files = source("files", "", "Files");
-for (const [days, text] of NOTES) keep(notes, { title: titled(text), type: "markdown", added: now - days * DAY, changed: now - days * DAY }, text);
+const notes = [MINE, APPS, HOUSE].map((shelf) => source("notes", "", "Notes", { shelf })), files = [MINE, APPS, HOUSE].map((shelf) => source("files", "", "Files", { shelf }));
+const told = source("notes", "", "Told to Jarvis", { shelf: HOUSE, told: true }), about = keep(notes[HOUSE], { title: "About this home", type: "markdown", about: 1, changed: now - 30 * DAY }, ABOUT);
+notes[HOUSE].about = about.id;
+for (const [days, text, heard] of TOLD) keep(told, { title: text, type: "markdown", told: 1, heard, changed: now - days * DAY }, text);
+for (const [shelf, days, text] of NOTES) keep(notes[shelf], { title: titled(text), type: "markdown", added: now - days * DAY, changed: now - days * DAY }, text);
 {
   let at = 0;
   const pieces = MANUAL.map(([loc, trail, text]) => { const p = { text, trail, loc, at }; at += Math.ceil(text.length / 80); return p; });
-  keep(files, { title: "Harland 24i Combi, installation and servicing", key: "harland-24i.pdf", type: "pdf", added: now - 400 * DAY, changed: now - 400 * DAY }, pieces.map((p) => p.text).join(""), pieces);
-  keep(files, { title: "scan_20231107_0003.pdf", key: "scan_20231107_0003.pdf", type: "pdf", state: "failed", problem: "There's no text in it: it's a picture of a page.", added: now - 60 * DAY, changed: now - 60 * DAY }, "", []);
+  keep(files[HOUSE], { title: "Harland 24i Combi, installation and servicing", key: "harland-24i.pdf", type: "pdf", added: now - 400 * DAY, changed: now - 400 * DAY }, pieces.map((p) => p.text).join(""), pieces);
+  keep(files[MINE], { title: "scan_20231107_0003.pdf", key: "scan_20231107_0003.pdf", type: "pdf", state: "failed", problem: "There's no text in it: it's a picture of a page.", added: now - 60 * DAY, changed: now - 60 * DAY }, "", []);
 }
-const watched = source("repo", "example/heating-watch", "example/heating-watch", { skipped: { counts: { "pictures, sound and other files without text": 14, "bigger than 1 MB": 1 }, examples: { "pictures, sound and other files without text": ["docs/board.jpg", "docs/wiring.png"], "bigger than 1 MB": ["data/january.csv"] } } });
+const watched = source("repo", "example/heating-watch", "example/heating-watch", { shelf: APPS, skipped: { counts: { "pictures, sound and other files without text": 14, "bigger than 1 MB": 1 }, examples: { "pictures, sound and other files without text": ["docs/board.jpg", "docs/wiring.png"], "bigger than 1 MB": ["data/january.csv"] } } });
 for (const [key, text] of Object.entries(WATCH)) keep(watched, { title: key.endsWith(".md") ? titled(text) : key.split("/").pop(), key, type: key.endsWith(".md") ? "markdown" : "code", changed: now - 9 * DAY }, text);
-const slip = source("repo", "example/slipway", "example/slipway", { state: "reading", total: 4120, done: 2310 });
+const slip = source("repo", "example/slipway", "example/slipway", { shelf: APPS, state: "reading", total: 4120, done: 2310 });
 for (const [key, text] of Object.entries(SLIPWAY)) keep(slip, { title: titled(text), key, type: "markdown" }, text);
-for (const [key, days, title, text] of PAGES) { const s = source("page", key, title, { changed: now - days * DAY }); keep(s, { title, type: "html", changed: now - days * DAY }, text); }
-source("page", "https://oldharbour.example/wiki", "Old Harbour wiki", { problem: "It hasn't answered since 9 December." });
+for (const [shelf, key, days, title, text] of PAGES) { const s = source("page", key, title, { shelf, changed: now - days * DAY }); keep(s, { title, type: "html", changed: now - days * DAY }, text); }
+source("page", "https://oldharbour.example/wiki", "Old Harbour wiki", { shelf: APPS, problem: "It hasn't answered since 9 December." });
 
 // --- The same functions as live.js --------------------------------------------------------------------------------------
 
 const later = (ms, signal) => new Promise((done, fail) => { setTimeout(done, ms); signal?.addEventListener("abort", () => fail(Object.assign(new Error("stopped"), { name: "AbortError" }))); });
 const no = (words) => Object.assign(new Error(words), { said: true });
 const sourceOf = (d) => sources.find((s) => s.id === d.source);
-const docOf = (id) => { const d = docs.find((d) => d.id === Number(id)); if (!d) throw no("That isn't in here any more. It may have been removed."); return d; };
-const seen = (d) => { const s = sourceOf(d); return { doc: d.id, title: d.title, key: d.key, type: d.type, kind: s.kind, source: s.id, from: s.title, url: s.kind === "page" ? s.key : "", changed: d.changed, lines: d.lines, outline: d.outline, pieces: d.all.length }; };
+/** What this device may see: all of it, or The house alone. */
+const visible = (s) => all || s.shelf === HOUSE, seenDocs = () => docs.filter((d) => visible(sourceOf(d)));
+const docOf = (id) => { const d = seenDocs().find((d) => d.id === Number(id)); if (!d) throw no("That isn't in here any more. It may have been removed."); return d; };
+const seen = (d) => { const s = sourceOf(d); return { doc: d.id, title: d.title, key: d.key, type: d.type, kind: s.kind, source: s.id, from: s.title, url: s.kind === "page" ? s.key : "", changed: d.changed, lines: d.lines, outline: d.outline, pieces: d.all.length, shelf: s.shelf, told: s.told }; };
 
-function vocabulary() { const all = new Map(); for (const d of docs) for (const p of d.all) eachWord(p.text, (w) => all.set(w, (all.get(w) ?? 0) + 1)); return all; }
+function vocabulary() { const all = new Map(); for (const d of seenDocs()) for (const p of d.all) eachWord(p.text, (w) => all.set(w, (all.get(w) ?? 0) + 1)); return all; }
 function near(word, all) {
   const slips = (a, b) => { let row = [...Array(b.length + 1).keys()]; for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); row = next; } return row[b.length]; };
   return word.length < 4 ? undefined : [...all.keys()].filter((w) => w[0] === word[0] && Math.abs(w.length - word.length) < 3 && slips(w, word) <= (word.length > 5 ? 2 : 1)).sort((a, b) => slips(a, word) - slips(b, word))[0];
@@ -235,7 +243,7 @@ function search({ q, typing, kind, source }, meaning) {
   }
   match = matcher(query);
   const found = [];
-  for (const d of docs) {
+  for (const d of seenDocs()) {
     const s = sourceOf(d);
     if (kind && s.kind !== kind || source && s.id !== Number(source)) continue;
     for (const p of d.all) {
@@ -258,10 +266,11 @@ function shown(ask, meaning, last) {
 }
 
 export default {
-  async state() {
-    if (slip.state === "reading") { slip.done = Math.min(slip.total, slip.done + 7); if (slip.done === slip.total) slip.state = "ready"; version++; }
-    const counted = sources.map((s) => { const mine = docs.filter((d) => d.source === s.id); return { ...s, docs: mine.length, pieces: mine.reduce((n, d) => n + d.all.length, 0), failed: mine.filter((d) => d.state === "failed").length, waiting: mine.filter((d) => d.state === "waiting").length, noted: 0 }; });
-    return { version, docs: docs.length, pieces: 99, unlearned: 0, embeddings: true, learning: true, model: true, said: "", sources: counted };
+  /** Heard of at once where something is new, and otherwise after a while, as the server has it. */
+  async state(since, signal) {
+    if (since === String(version)) { await Promise.race([new Promise((go) => { heard = go; }), later(1500, signal)]); if (slip.state === "reading") { slip.done = Math.min(slip.total, slip.done + 7); if (slip.done === slip.total) slip.state = "ready"; version++; } }
+    const counted = sources.filter(visible).map((s) => { const mine = docs.filter((d) => d.source === s.id); return { ...s, docs: mine.length, pieces: mine.reduce((n, d) => n + d.all.length, 0), failed: mine.filter((d) => d.state === "failed").length, waiting: mine.filter((d) => d.state === "waiting").length, noted: 0 }; });
+    return { version: String(version), docs: seenDocs().length, pieces: seenDocs().reduce((n, d) => n + d.all.length, 0), moves, unlearned: 0, embeddings: true, learning: true, model: true, said: "", locked, all, shut: false, about: { id: about.id, letters: about.all.map((p) => p.text).join("").length, changed: about.changed }, sources: counted };
   },
   async find(ask, heard, signal) {
     if (!ask.q.trim()) return heard({ q: "", results: [], kinds: {}, instead: [], absent: [], meaning: false, ms: 0, last: true });
@@ -271,7 +280,7 @@ export default {
   },
   async doc(id, from = 0, n = 60) {
     const { all, ...d } = docOf(id), s = sourceOf(d);
-    return { ...d, pieces: all.length, kind: s.kind, url: s.key, from: s.title, commit: "", shared: s.shared, text: all.slice(from, from + n) };
+    return { ...d, pieces: all.length, kind: s.kind, url: s.key, from: s.title, commit: "", shelf: s.shelf, told: Number(s.told), text: all.slice(from, from + n) };
   },
   async places(id, q) {
     const { found } = search({ q, typing: true }, false), mine = found.filter((f) => f.d.id === Number(id)), best = Math.max(0, ...mine.map((f) => f.score));
@@ -281,7 +290,7 @@ export default {
   async ask(q, heard, signal) {
     const { found } = search({ q }, true), items = ANSWERS.find(([when]) => when.test(q) && !/flue|when was/i.test(q))?.[1] ?? [];
     const passages = found.slice(0, 8);
-    for (const quote of items) if (!passages.some((f) => f.p.text.includes(quote))) for (const d of docs) for (const p of d.all) if (p.text.includes(quote)) passages.push({ d, p });
+    for (const quote of items) if (!passages.some((f) => f.p.text.includes(quote))) for (const d of seenDocs()) for (const p of d.all) if (p.text.includes(quote)) passages.push({ d, p });
     heard({ passages: passages.map(({ d, p }) => ({ ...seen(d), seq: p.seq, loc: p.loc, at: p.at, trail: p.trail, text: p.text, link: "" })), model: true });
     await later(500, signal);
     for (const quote of items) {
@@ -294,34 +303,39 @@ export default {
     heard({ end: items.length ? "answered" : "none", left: 0, dropped: 0 });
   },
   async docs(id, name = "", page = 1) {
-    const mine = docs.filter((d) => d.source === Number(id) && `${d.title} ${d.key}`.toLowerCase().includes(name.toLowerCase())).sort((a, b) => (b.state === "failed") - (a.state === "failed") || b.changed - a.changed);
+    const mine = seenDocs().filter((d) => d.source === Number(id) && `${d.title} ${d.key}`.toLowerCase().includes(name.toLowerCase())).sort((a, b) => (b.state === "failed") - (a.state === "failed") || b.changed - a.changed);
     return { docs: mine.slice((page - 1) * 100, page * 100).map(({ all, ...d }) => ({ ...d, pieces: all.length })), total: mine.length };
   },
-  async these(ids) { return { docs: docs.filter((d) => ids.includes(d.id)) }; },
-  async note(text, id) { // nobody else is in here, so nothing can clash
+  async these(ids) { return { docs: seenDocs().filter((d) => ids.includes(d.id)) }; },
+  async note(text, id, { shelf = MINE } = {}) { // nobody else is in here, so nothing can clash
+    if (Number(id) === about.id) { if (text.length > 1500) throw no("Jarvis has this in mind in every conversation, so it's at most 1,500 letters."); Object.assign(about, { all: cut(text, "markdown").filter((p) => p.text).map((p, seq) => ({ ...p, seq })), changed: Date.now(), ...outline(text) }); news(); return { id: about.id, title: about.title }; }
     if (!text.trim()) throw no("There's nothing written yet.");
-    if (id) docs.splice(docs.indexOf(docOf(id)), 1);
-    const d = keep(notes, { title: titled(text), type: "markdown", changed: Date.now(), added: Date.now() }, text);
+    const old = id && docOf(id), s = old ? sourceOf(old) : notes[shelf];
+    if (old) docs.splice(docs.indexOf(old), 1);
+    const d = keep(s, { ...(old && { told: old.told, heard: old.heard }), title: titled(text), type: "markdown", changed: Date.now(), added: Date.now() }, text.trim());
     if (id) d.id = Number(id);
     return { id: d.id, title: d.title };
   },
-  async add(given) {
-    const had = sources.find((s) => s.key === given), repo = !/^https?:|\.\w+\//.test(given) || /github\.com/.test(given);
+  async add(given, shelf) {
+    const had = sources.find((s) => s.key === given && s.shelf === shelf), repo = !/^https?:|\.\w+\//.test(given) || /github\.com/.test(given);
     if (had) return { id: had.id, kind: had.kind, title: had.title, had: true };
-    const title = given.replace(/^https?:\/\/(?:github\.com\/)?/, ""), s = source(repo ? "repo" : "page", repo ? title : given, title, { state: "reading", total: repo ? 3 : 0, added: Date.now() });
-    version++;
-    setTimeout(() => { keep(s, { title, key: repo ? "README.md" : "", type: "markdown", changed: Date.now() }, `# ${title}\n\nThis is the sample, so nothing was fetched. In your own Recall the text of ${title} would stand here, and you could find any word of it.`); Object.assign(s, { state: "ready", done: 1, checked: Date.now(), changed: Date.now() }); version++; }, 2500);
+    const title = given.replace(/^https?:\/\/(?:github\.com\/)?/, ""), s = source(repo ? "repo" : "page", repo ? title : given, title, { shelf, state: "reading", total: repo ? 3 : 0, added: Date.now() });
+    news();
+    setTimeout(() => { keep(s, { title, key: repo ? "README.md" : "", type: "markdown", changed: Date.now() }, `# ${title}\n\nThis is the sample, so nothing was fetched. In your own Recall the text of ${title} would stand here, and you could find any word of it.`); Object.assign(s, { state: "ready", done: 1, checked: Date.now(), changed: Date.now() }); news(); }, 2500);
     return { id: s.id, kind: s.kind, title, had: false };
   },
-  async file(file, progress) {
+  async file(file, shelf, progress) {
     for (let i = 1; i <= 5; i++) { await later(60); progress(i / 5); }
     const text = /\.(txt|md|markdown|csv|log|js|ts|py|sh|json|ya?ml|html?)$/i.test(file.name) ? await file.text() : null;
-    const d = keep(files, { title: file.name, key: file.name, type: /\.(md|markdown)$/i.test(file.name) ? "markdown" : "text", changed: Date.now(), added: Date.now(), ...(text === null ? { state: "failed", problem: "The sample reads plain text only. Your own Recall reads PDF and Word too." } : {}) }, text ?? "", text === null ? [] : undefined);
+    const d = keep(files[shelf], { title: file.name, key: file.name, type: /\.(md|markdown)$/i.test(file.name) ? "markdown" : "text", changed: Date.now(), added: Date.now(), ...(text === null ? { state: "failed", problem: "The sample reads plain text only. Your own Recall reads PDF and Word too." } : {}) }, text ?? "", text === null ? [] : undefined);
     return { id: d.id, title: d.title, had: false };
   },
-  async share(id, shared) { sources.find((s) => s.id === id).shared = shared; version++; },
+  async moveDoc(id, shelf) { const d = docOf(id); d.source = (sourceOf(d).kind === "files" ? files : notes)[shelf].id; moves++; news(); return { id: d.id }; },
+  async moveSource(id, shelf) { sources.find((s) => s.id === id).shelf = shelf; moves++; news(); return { id }; },
   async seen() {},
-  async refresh(id) { const s = sources.find((s) => s.id === id); Object.assign(s, { state: "waiting" }); setTimeout(() => Object.assign(s, { state: "ready", checked: Date.now() }), 1500); },
-  async removeSource(id) { sources.splice(sources.findIndex((s) => s.id === id), 1); for (let i = docs.length; i--; ) if (docs[i].source === id) docs.splice(i, 1); version++; },
-  async removeDoc(id) { docs.splice(docs.indexOf(docOf(id)), 1); version++; },
+  // Any password will do here: there's nothing to keep.
+  async setPassword() { locked = all = true; moves++; news(); }, async signIn() { all = true; moves++; news(); }, async signOut() { all = false; moves++; news(); },
+  async refresh(id) { const s = sources.find((s) => s.id === id); Object.assign(s, { state: "waiting" }); news(); setTimeout(() => { Object.assign(s, { state: "ready", checked: Date.now() }); news(); }, 1500); },
+  async removeSource(id) { sources.splice(sources.findIndex((s) => s.id === id), 1); for (let i = docs.length; i--; ) if (docs[i].source === id) docs.splice(i, 1); moves++; news(); },
+  async removeDoc(id) { docs.splice(docs.indexOf(docOf(id)), 1); moves++; news(); },
 };

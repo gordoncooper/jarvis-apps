@@ -78,8 +78,8 @@ test("one that takes too long is stopped, and what broke Recall three times isn'
     const { id } = await quick.ask("/api/file?name=again.pdf", Bun.file(book!.path));
     await quick.ask(`/api/doc/${id}`, undefined, "DELETE");
     expect((await put("small.txt", new Blob(["The numbat."]), quick)).state).toBe("ready");
-    for (let i = 0; i < 40 && (await quick.ask("/api/docs?source=2")).total > 2; i++) await Bun.sleep(50);
-    expect((await quick.ask("/api/docs?source=2")).total).toBe(2);
+    for (let i = 0; i < 40 && (await quick.ask(`/api/docs?source=${(await quick.source("files")).id}`)).total > 2; i++) await Bun.sleep(50);
+    expect((await quick.ask(`/api/docs?source=${(await quick.source("files")).id}`)).total).toBe(2);
     await quick.stop();
     const db = new Database(join(quick.data, "recall.db"));
     db.query("UPDATE docs SET state = 'reading', tries = 3, problem = '', note = '' WHERE id = ?").run(doc.id);

@@ -5,11 +5,13 @@ import { statfsSync } from "node:fs";
 const MB = 1024 * 1024;
 const need = (value: string | undefined) => (!value || /\.invalid(:|$)/.test(value) ? "" : `http://${value.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`);
 
-export const VERSION = "0.1.0";
+export const VERSION = "0.2.0";
 export const DATA = process.env.RECALL_DATA || "/data";
 /** Not RECALL_PORT: Kubernetes puts the address of the Service called recall in that one. */
 export const PORT = Number(process.env.RECALL_LISTEN || 8080);
-export const MCP_PORT = Number(process.env.RECALL_LISTEN_MCP || 8081);
+/** The two doors for other apps. Which one an app comes in by is the env's choice, so none has to say who it is. */
+export const APPS_PORT = Number(process.env.RECALL_LISTEN_APPS || 8081);
+export const HOUSE_PORT = Number(process.env.RECALL_LISTEN_HOUSE || 8082);
 /** Where the needs are, or "" where the env provides none. */
 export const EMBEDDINGS = need(process.env.RECALL_EMBEDDINGS);
 export const MODEL = need(process.env.RECALL_MODEL);
@@ -33,6 +35,9 @@ export const MAX_REPO_FILES = 30_000;
 /** Everything an archive may unpack to, read or not. */
 export const MAX_UNPACKED = 2048 * MB;
 export const MAX_NOTE = 1 * MB;
+/** "About this home" is in Jarvis's mind in every conversation, so it stays short. A line told to Jarvis is one sentence. */
+export const MAX_ABOUT = 1500;
+export const MAX_LINE = 300;
 /** The child that reads a file: its memory (as `ulimit -d` counts it, in KiB) and its time. */
 export const CHILD_KIB = 640_000;
 export const CHILD_MS = Number(process.env.RECALL_CHILD_MS || 180_000);
