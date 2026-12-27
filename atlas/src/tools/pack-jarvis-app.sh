@@ -6,6 +6,7 @@
 #   ./tools/pack-jarvis-app.sh [--rebuild-models] [target-bundle-dir]
 #   ./tools/pack-jarvis-app.sh --check    write nothing; fail where the shipped UI isn't what src/ builds
 #                                         (ci/pack --check runs this; the 3D models aren't compared)
+#                                         It builds with this machine's Node and npm, not in Docker.
 #
 # Tools & versions:
 #   - Node 22 (docker image node:22-alpine) + pinned npm devDependencies in package-lock.json
@@ -56,22 +57,22 @@ elif [ "$HAS_GLBS" -eq 0 ]; then
   BUILD_FLAGS="--jarvis-app --app-only"
 fi
 
-# A check only builds: the tests run on their own.
-RUN="npm ci --silent && npm test && node tools/build.mjs $BUILD_FLAGS"
-[ "$CHECK" -eq 0 ] || RUN="npm ci --silent && node tools/build.mjs $BUILD_FLAGS"
-
-echo "Building Atlas in node:22-alpine..."
-docker run --rm -e HOME=/tmp -u "$(id -u):$(id -g)" \
-  -v "$SRC_DIR:/work" -w /work node:22-alpine \
-  sh -c "$RUN"
-
 if [ "$CHECK" -eq 1 ]; then
+  # No Docker: the repository's checks run where there is none. A check only builds; the tests run on their own.
+  { command -v node && command -v npm; } >/dev/null || { echo "pack-jarvis-app.sh --check needs node and npm, and found none" >&2; exit 1; }
+  # Not --silent, which would hide why an install failed.
+  (cd "$SRC_DIR" && npm ci --loglevel=error --no-audit --no-fund >/dev/null && node tools/build.mjs $BUILD_FLAGS)
   # By what's in the files: an archive's own bytes hold the time of each build.
   mkdir "$WORK/shipped" "$WORK/built"
   cat "$BUNDLE_DIR"/app.part.* | tar -xz -C "$WORK/shipped"
   tar -xzf "$SRC_DIR/dist/jarvis-app/app.tar.gz" -C "$WORK/built"
   (cd "$WORK" && diff -rq shipped built) || { echo "deploy/bundle/app.part.* isn't what src/ builds: run src/tools/pack-jarvis-app.sh and commit what it writes" >&2; exit 1; }
 else
+  echo "Building & testing Atlas in node:22-alpine..."
+  docker run --rm -e HOME=/tmp -u "$(id -u):$(id -g)" \
+    -v "$SRC_DIR:/work" -w /work node:22-alpine \
+    sh -c "npm ci --silent && npm test && node tools/build.mjs $BUILD_FLAGS"
+
   mkdir -p "$BUNDLE_DIR"
   rm -f "$BUNDLE_DIR"/app.part.*
   split -b 170k -d -a 1 "$SRC_DIR/dist/jarvis-app/app.tar.gz" "$BUNDLE_DIR/app.part."

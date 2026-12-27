@@ -5,7 +5,8 @@
   ci/pack <app>             write <app>/deploy/bundle/ and <app>/deploy/kustomization.yaml
   ci/pack --check [<app>]   write nothing; fail where they aren't what src/src/ makes, or where an app
                             with a src/ keeps something beside it that belongs inside. For Atlas, which
-                            builds its code before it packs it, this runs its script's --check, in Docker.
+                            builds its code before it packs it, this runs its script's --check, which
+                            needs Node and npm.
 
 Every file in src/src/ ships as it is, but hidden ones. The tar isn't compressed: gzip's bytes differ
 from one zlib to the next, and these are the same on any machine.

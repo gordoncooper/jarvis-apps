@@ -57,7 +57,8 @@ From the repository root (or inside `atlas/src/`):
 # Regenerate 3D models from models/*.py first, then rebuild both app and models bundles:
 ./atlas/src/tools/pack-jarvis-app.sh --rebuild-models
 
-# Write nothing; fail where the shipped UI isn't what src/ builds (CI runs this, through ci/pack --check):
+# Write nothing; fail where the shipped UI isn't what src/ builds (CI runs this, through ci/pack --check).
+# It builds with this machine's Node and npm, not in Docker:
 ./atlas/src/tools/pack-jarvis-app.sh --check
 ```
 
