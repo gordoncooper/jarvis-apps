@@ -97,7 +97,7 @@ An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMoun
 
 ## A code factory
 
-A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. Both roles are in [roles/](roles/).
+A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. Both roles ship with a short tool list (deferred tools are described only when asked); an env's own `tools:` setting wins. Both roles are in [roles/](roles/).
 
 **First, on GitHub:**
 
@@ -109,7 +109,9 @@ A copy can turn cards into pull requests, on Hermes's own [task board](https://h
 
 ```bash
 hermes pm install gh
-export GH_CONFIG_DIR=/opt/data/gh PATH="$PATH:$(echo /opt/data/tools/gh-*/bin)"
+# Hermes finds a new tool at its next start. Its CI check needs this one now.
+mkdir -p /opt/data/.local/bin && ln -sf /opt/data/tools/gh-*/bin/gh /opt/data/.local/bin/gh
+export GH_CONFIG_DIR=/opt/data/gh PATH="$PATH:/opt/data/.local/bin"
 gh auth login --with-token        # paste the token, Enter, Ctrl-D
 
 cd /work
@@ -136,7 +138,7 @@ hermes kanban create "<title>" --body "<what, and what done looks like>" \
 
 The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board, but its own form for a new card can't set that option. Its chat can: run `hermes tools enable kanban` once, start a new chat, and ask for a card with that completion contract.
 
-To change a role, change it in `roles/`. Then, in the container, `git -C /work/roles pull` and `hermes profile update <role>`.
+To change a role, change it in `roles/`. Then, in the container, `git -C /work/roles pull` and, from `/work`, `hermes profile update <role> --force-config -y`. Without `--force-config` the role keeps its old settings.
 
 ## Storage
 

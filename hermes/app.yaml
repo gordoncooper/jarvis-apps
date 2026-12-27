@@ -176,6 +176,20 @@ spec:
                   print("[refresh-deps] collected", len(removed), "unused dependency generations")
               except Exception as exc:
                   print("[refresh-deps] skipped:", exc)
+              # Hermes frees a stopped worker's card only on the host it ran on, and every pod is a new
+              # host. Hermes hasn't started yet here, so free every card the restart cut off.
+              try:
+                  from hermes_cli.kanban_db import kanban_db_path, list_tasks, reclaim_task
+                  from hermes_cli.kanban_db_boards import list_boards
+                  from hermes_cli.kanban_db_connect import connect_closing
+                  for board in list_boards(include_archived=False):
+                      if kanban_db_path(board=board["slug"]).exists():
+                          with connect_closing(board=board["slug"]) as conn:
+                              for card in list_tasks(conn, status="running"):
+                                  reclaim_task(conn, card.id, reason="the pod restarted")
+                                  print("[free-cards] freed", card.id)
+              except Exception as exc:
+                  print("[free-cards] skipped:", exc)
           env:
             - name: HERMES_HOME
               value: /opt/data
