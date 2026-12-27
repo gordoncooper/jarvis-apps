@@ -130,12 +130,13 @@ def test_unchanged_app_no_problems(repo):
 
 
 def test_changed_app_version_at_newest_tag_no_problems(repo):
-    """An app that changed but whose VERSION matches its newest tag is fine."""
+    """An app that changed but whose VERSION matches its newest tag must fail — forgot to bump."""
     _make_app(repo, "svc", "0.1.0")
     _tag(repo, "svc", "0.1.0")
     _change_app(repo, "svc")
     problems = _run_check(repo, "HEAD~1")
-    assert problems == []
+    assert len(problems) == 1
+    assert "svc changed but svc/v0.1.0 is already tagged; bump svc/VERSION" in problems[0]
 
 
 def test_changed_app_version_bumped_no_problems(repo):

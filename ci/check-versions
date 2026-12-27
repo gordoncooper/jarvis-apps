@@ -58,6 +58,14 @@ def problems(base: str | None) -> list[str]:
         changed = _git("diff", "--quiet", f"{base}...HEAD", "--", app.name).returncode != 0
         if not changed:
             continue
+        # If the current version is already tagged, that's a problem (forgotten bump).
+        tagged = _git("rev-parse", "--verify", "--quiet", f"refs/tags/{app.name}/v{version}").returncode == 0
+        if tagged:
+            found.append(
+                f"{app.name} changed but {app.name}/v{version} is already tagged; bump {app.name}/VERSION"
+            )
+            continue
+        # If the version is lower than the newest tag, it went backwards.
         newest = _newest_tag(app)
         if newest and _parse_version(version) < _parse_version(newest):
             found.append(
