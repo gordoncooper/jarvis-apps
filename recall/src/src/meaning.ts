@@ -41,6 +41,8 @@ export class Meanings {
     this.free.push(row);
   }
 
+  move(piece: number, source: number): void { const row = this.rows.get(piece); if (row !== undefined) this.sources[row] = source; }
+
   /** The `k` nearest, best first, from the sources in `allowed`, and how all of them lie, so near can be told from far. */
   search(query: Float32Array, k: number, allowed: Set<number> | null): { top: [piece: number, near: number][]; mean: number; spread: number; count: number; near: (piece: number) => number | undefined } {
     const { dims, pieces, sources, scales } = this;

@@ -4,17 +4,17 @@ import { parse, type Query, type Term } from "./public/words.js";
 import { excerpt, light, matcher, read, type Read } from "./public/rank.js";
 import type { Scale } from "./embed.ts";
 import { Meanings, dot } from "./meaning.ts";
-import { get, ofKey, open, type Database } from "./store.ts";
+import { MINE, get, ofKey, open, type Database } from "./store.ts";
 
-/** `shared` keeps to what other apps may see. */
-export type Ask = { q: string; typing?: boolean; near?: Float32Array | null; kind?: string; source?: number; shared?: boolean; most?: number };
+/** `level` is the shelf at which whoever asks reads: they get what stands there and below, and nothing in the answer comes from what's above. */
+export type Ask = { q: string; level: number; typing?: boolean; near?: Float32Array | null; kind?: string; source?: number; most?: number };
 export type Passage = {
   piece: number; doc: number; seq: number; loc: number; at: number; trail: string; text: string;
-  title: string; key: string; type: string; source: number; kind: string; from: string; url: string; sha: string; changed: number; lines: number; outline: string; pieces: number;
+  title: string; key: string; type: string; source: number; kind: string; from: string; url: string; sha: string; changed: number; lines: number; outline: string; pieces: number; shelf: number; told: number;
 };
 export type Found = Passage & { score: number; read: Read; meaning: number; by: "words" | "meaning" | "both"; light: number };
 export type Shown = {
-  doc: number; seq: number; loc: number; at: number; trail: string; title: string; key: string; type: string; kind: string; source: number; from: string; url: string; changed: number; lines: number; outline: string; pieces: number;
+  doc: number; seq: number; loc: number; at: number; trail: string; title: string; key: string; type: string; kind: string; source: number; from: string; url: string; changed: number; lines: number; outline: string; pieces: number; shelf: number; told: number;
   text: string; marks: [number, number][]; line: number; light: number; by: Found["by"]; found: string[]; missing: string[]; how: Read["how"];
   more: { seq: number; loc: number; at: number; trail: string; text: string; marks: [number, number][]; by: Found["by"] }[];
 };
@@ -39,8 +39,8 @@ export class Finder {
   private counted = 0;
   constructor(private db: Database) {}
 
-  /** What FTS5 finds, best first by its own ranking, with each term's weight worked out on the way. */
-  private words(q: Query, allowed: number[] | null, gone: number[], shared: boolean): number[] {
+  /** What FTS5 finds, best first by its own ranking, with each term's weight worked out on the way. `apart` where there's more than the asker may know of. */
+  private words(q: Query, allowed: number[] | null, gone: number[], apart: boolean): number[] {
     const { db } = this;
     const terms = q.terms.filter((t) => t.weight > 0);
     if (!terms.length) return [];
@@ -49,9 +49,9 @@ export class Finder {
     const looked = rare.length >= 2 || (rare.length && rare[0].w.length > 2) ? rare : terms;
     const ways = (t: Term) => [...new Set([quoted(t.w), quoted("~" + t.s), quoted(t.s), ...t.alts.map(quoted), ...(t.prefix && !/^[a-z0-9]$/.test(t.w) ? [quoted(t.w) + "*"] : [])])].join(" OR ");
     const within = allowed ? ` AND src : (${allowed.map((id) => `"s${id}"`).join(" OR ") || '"none"'})` : "";
-    if (shared) {
-      // FTS5 ranks by how rare a word is in all there is, so its order would tell another app what the rest holds. Here only
-      // the shared passages count: those with the most of the words, a heading's twice, then the newest.
+    if (apart) {
+      // FTS5 ranks by how rare a word is in all there is, so its order would tell what the rest holds. Here only the passages
+      // they may read count: those with the most of the words, a heading's twice, then the newest.
       const worth = new Map<number, number>(), sql = db.query("SELECT rowid FROM words WHERE words MATCH ? ORDER BY rowid DESC LIMIT 20000");
       for (const t of looked) for (const where of ["{title trail body}", "{title trail}"]) for (const [id] of sql.values(`${where} : (${ways(t)})${within}`) as [number][]) worth.set(id, (worth.get(id) ?? 0) + t.idf);
       return [...worth].sort((a, b) => b[1] - a[1] || b[0] - a[0]).slice(0, CANDIDATES * 3).map(([id]) => id);
@@ -63,7 +63,7 @@ export class Finder {
 
   /**
    * Gives each term its weight by how rare it is, and a word that's nowhere the nearest ones that are somewhere. With
-   * `within` only those sources count, so what another app gets tells it nothing about the words in the rest.
+   * `within` only those sources count, so what someone gets tells them nothing about the words in the rest.
    */
   private weigh(q: Query, within: number[] | null): { instead: [string, string][]; absent: string[] } {
     const { db } = this;
@@ -124,22 +124,24 @@ export class Finder {
     }
     for (const slips of [1, 2]) {
       let some = found.filter((f) => f[1] === slips);
-      if (often) some = some.slice(0, 200).map(([term]): [string, number, number] => [term, slips, often(term)]).filter((f) => f[2]);
+      if (often) some = some.map(([term]): [string, number, number] => [term, slips, often(term)]).filter((f) => f[2]);
       if (some.length) return some.sort((a, b) => b[2] - a[2]).slice(0, 3).map((f) => f[0]);
     }
     return [];
   }
 
-  /** The passages for a query, best first, each with why. */
-  find(ask: Ask): { found: Found[]; query: Query; instead: [string, string][]; absent: string[]; meaning: boolean } {
+  /** The passages for a query, best first, each with why. All of it reads the library as it was at one moment, so nothing that's moved meanwhile is half here. */
+  find = (ask: Ask) => this.db.transaction(() => this.look(ask))();
+
+  private look(ask: Ask): { found: Found[]; query: Query; instead: [string, string][]; absent: string[]; meaning: boolean } {
     const { db } = this;
     const q = parse(ask.q, ask.typing);
     const sources = db.query("SELECT id, kind, shared, state FROM sources").all() as { id: number; kind: string; shared: number; state: string }[];
     const gone = sources.filter((s) => s.state === "gone").map((s) => s.id);
-    const some = Boolean(ask.shared || ask.kind || ask.source);
-    const allowed = sources.filter((s) => s.state !== "gone" && (!ask.shared || s.shared) && (!ask.kind || s.kind === ask.kind) && (!ask.source || s.id === ask.source)).map((s) => s.id);
+    const some = Boolean(ask.level > MINE || ask.kind || ask.source);
+    const allowed = sources.filter((s) => s.state !== "gone" && s.shared >= ask.level && (!ask.kind || s.kind === ask.kind) && (!ask.source || s.id === ask.source)).map((s) => s.id);
     const { instead, absent } = this.weigh(q, some ? allowed : null);
-    const ids = new Set(some && !allowed.length ? [] : this.words(q, some ? allowed : null, gone, Boolean(ask.shared)));
+    const ids = new Set(some && !allowed.length ? [] : this.words(q, some ? allowed : null, gone, ask.level > MINE));
     const W = WEIGHTS;
 
     // By meaning: the nearest by the small numbers, put in exact order by the full ones.
@@ -147,6 +149,9 @@ export class Finder {
     let near: ReturnType<Meanings["search"]> | null = null;
     if (ask.near && ask.near.length === this.meanings.dims && this.meanings.size && (!some || allowed.length)) {
       near = this.meanings.search(ask.near, NEAR, some || gone.length ? new Set(allowed) : null);
+      if (!near.count) near = null;
+    }
+    if (near && ask.near) {
       for (const { piece, v } of db.query("SELECT piece, v FROM vectors WHERE piece IN (SELECT value FROM json_each(?))").all(JSON.stringify(near.top.map((t) => t[0]))) as { piece: number; v: Uint8Array }[]) {
         exact.set(piece, dot(new Float16Array(v.buffer, v.byteOffset, v.byteLength / 2), ask.near));
         ids.add(piece);
@@ -166,9 +171,9 @@ export class Finder {
     const words = !/[a-z][A-Z]|_|[A-Z]{3}|[(){};=]|\w\.\w/.test(ask.q);
     const found: Found[] = [];
     for (const p of db.query(`
-      SELECT p.id AS piece, p.doc, p.seq, p.loc, p.at, p.trail, p.text, d.title, d.key, d.type, d.source, d.changed, d.lines, d.outline, d.pieces, s.kind, s.title AS "from", s.key AS url, CASE s.tag WHEN '' THEN '' ELSE coalesce(json_extract(s.tag, '$.sha'), '') END AS sha
+      SELECT p.id AS piece, p.doc, p.seq, p.loc, p.at, p.trail, p.text, d.title, d.key, d.type, d.source, d.changed, d.lines, d.outline, d.pieces, s.kind, s.title AS "from", CASE WHEN s.kind IN ('repo', 'page') THEN s.key ELSE '' END AS url, s.shared AS shelf, s.key = 'told' AS told, CASE s.tag WHEN '' THEN '' ELSE coalesce(json_extract(s.tag, '$.sha'), '') END AS sha
       FROM pieces p JOIN docs d ON d.id = p.doc JOIN sources s ON s.id = d.source
-      WHERE p.id IN (SELECT value FROM json_each(?)) AND d.state <> 'gone' AND s.state <> 'gone'`).all(JSON.stringify([...ids])) as Passage[]) {
+      WHERE p.id IN (SELECT value FROM json_each(?)) AND d.state <> 'gone' AND s.state <> 'gone' AND s.shared >= ?`).all(JSON.stringify([...ids]), ask.level) as Passage[]) {
       const r = read({ title: p.title, trail: p.trail, text: p.text, path: p.kind === "page" ? new URL(p.url).hostname : p.kind === "notes" ? undefined : p.key }, q, match);
       if (q.phrases.length && !r.phrase) continue;
       const meaning = closeness(p.piece);
@@ -195,7 +200,7 @@ export class Finder {
       const cut = excerpt(best.text, best.read.hits, best.type);
       return {
         doc: best.doc, seq: best.seq, loc: best.loc, at: best.at, trail: best.trail, title: best.title, key: best.key, type: best.type, kind: best.kind, source: best.source, from: best.from, url: link(best, cut.line),
-        changed: best.changed, lines: best.lines, outline: best.outline, pieces: best.pieces, text: cut.text, marks: cut.marks, line: cut.line, light: best.light, by: best.by, found: best.read.found, missing: best.read.missing, how: best.read.how,
+        changed: best.changed, lines: best.lines, outline: best.outline, pieces: best.pieces, shelf: best.shelf, told: best.told, text: cut.text, marks: cut.marks, line: cut.line, light: best.light, by: best.by, found: best.read.found, missing: best.read.missing, how: best.read.how,
         more: rest.filter((r) => r.score > best.score * 0.45).slice(0, 6).map((r) => { const c = excerpt(r.text, r.read.hits, r.type === "code" ? "text" : r.type, 110); return { seq: r.seq, loc: r.loc, at: r.at, trail: r.trail, text: c.text, marks: c.marks, by: r.by }; }),
       };
     });
@@ -203,10 +208,10 @@ export class Finder {
   }
 
   /** Where in one document the query is found, from its start to its end, and whether its last word is only half of the one meant. */
-  places({ doc, q: text }: { doc: number; q: string }): { places: { seq: number; at: number; loc: number }[]; half: boolean } {
+  places({ doc, q: text, level }: { doc: number; q: string; level: number }): { places: { seq: number; at: number; loc: number }[]; half: boolean } {
     const { db } = this;
     const q = parse(text), last = q.terms.findLast((t) => !t.whole), typed = parse(text, true).terms.findLast((t) => !t.whole)?.prefix;
-    this.weigh(q, null);
+    this.weigh(q, level > MINE ? (db.query("SELECT id FROM sources WHERE state <> 'gone' AND shared >= ?").all(level) as { id: number }[]).map((s) => s.id) : null);
     const ends = db.query("SELECT min(id) AS a, max(id) AS b FROM pieces WHERE doc = ?").get(doc) as { a: number; b: number };
     if (!ends.a) return { places: [], half: false };
     const within = (what: string, most: number) => db.query("SELECT p.seq, p.at, p.loc, p.trail, p.text FROM words w JOIN pieces p ON p.id = w.rowid WHERE w.words MATCH ? AND w.rowid BETWEEN ? AND ? AND p.doc = ? LIMIT ?").all(what, ends.a, ends.b, doc, most) as { seq: number; at: number; loc: number; trail: string; text: string }[];
@@ -272,9 +277,10 @@ if (!Bun.isMainThread) {
     try {
       let answer: unknown = null;
       if (op === "shown") answer = finder.shown(args);
-      else if (op === "passages") { const { found, ...rest } = finder.passages(args); answer = { ...rest, found: found.map(({ read: r, ...f }) => ({ ...f, found: r.found, link: link(f) })) }; }
+      else if (op === "passages") { const { found, ...rest } = finder.passages(args); answer = { ...rest, found: found.map(({ read: r, ...f }) => ({ ...f, found: r.found, missing: r.missing.length, cover: r.cover, link: link(f) })) }; }
       else if (op === "places") answer = finder.places(args);
       else if (op === "learned") for (const [piece, source, v] of args as [number, number, Float16Array][]) finder.meanings.add(piece, source, v);
+      else if (op === "moved") { const { pieces, source } = args as { pieces: number[]; source: number }; for (const piece of pieces) finder.meanings.move(piece, source); }
       else if (op === "dropped") for (const piece of args as number[]) finder.meanings.drop(piece);
       else if (op === "forget") finder.meanings.clear();
       if (id) self.postMessage({ id, answer });
