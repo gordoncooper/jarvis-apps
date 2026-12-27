@@ -4352,7 +4352,7 @@ process.exit(0);
 `;
 
 // out-loud/src/test/compare.ts
-var MINUTES = Number(process.env.MINUTES ?? 5.8);
+var MINUTES = Number(process.env.MINUTES ?? 10);
 var VOICE = process.env.VOICE && !/\.invalid/.test(process.env.VOICE) ? process.env.VOICE : "";
 if (!process.env.MODEL || /\.invalid/.test(process.env.MODEL)) {
   console.error("No model: this app has none provided.");
@@ -4435,15 +4435,20 @@ ${text.replace(/\n---\n/g, `
   };
 }
 var home = await house();
+var whole2 = `${ABOUT2}
+
+All that's written down in the library:
+${written([...NOTES.map(([kind, title, text], n) => ({ id: String(n), title, kind, page: 0, date: 0, text, fit: 1 })), ...(await home.told(new AbortController().signal)).map(({ id, title, date }) => ({ id: String(id), title: "", kind: "told", page: 0, date, text: title, fit: 1 }))], Date.now(), "Europe/London", 99, 1e6)}`;
+var all = { ...home, find: async () => [], about: async () => whole2 };
 var model = createModel(`http://${process.env.MODEL}`);
 var cluster = async () => "5 machines, all up. node3 processor 61%, memory 38%; node1 processor 12%, memory 40%. Nothing is failing.";
-async function talk(turns, before = []) {
+async function talk(turns, before = [], mind = false) {
   let hears = "", now, heardAt = 0, id = 0, done = (_) => {};
   const out = [];
   const it = createConversation({
     model,
     tools: createTools({ cluster }),
-    house: home,
+    house: mind ? all : home,
     voice: { pace: 0.4, up: async () => true, listen: async () => hears, speak: async () => {
       throw new Error("nobody listens");
     } },
@@ -4495,11 +4500,15 @@ var UNKNOWN = /(?:don['\u2019]t|do not|doesn['\u2019]t|can['\u2019]t|isn['\u2019
 var SAYS_WHERE = /\b(?:you told me|told me|you (?:said|mentioned|wrote)|the note|your note|notes? (?:say|on|about|from)|manual|written|wrote|it says|says|according|contract|the page|about this home|library|recipe)\b/i;
 var THE_TIME = /^\W*(?:mon|tues|wednes|thurs|fri|satur|sun)day,? \d/i;
 var HERE = /\b(?:you told me|the note|in the library|written down|my notes)\b/i;
-var row = { there: 0, right: 0, known: 0, wrong: 0, where: 0, gone: 0, madeUp: 0, other: 0, dragged: 0, time: 0, answers: 0, silent: 0, theirs: 0, awake: 0, others: 0, lost: 0, both: 0, home: [], rest: [], told: 0, kept: 0, dates: 0, lines: 0, claimed: 0 };
+var empty = () => ({ there: 0, right: 0, known: 0, wrong: 0, where: 0, gone: 0, madeUp: 0, other: 0, dragged: 0, time: 0, answers: 0, silent: 0, theirs: 0, awake: 0, others: 0, lost: 0, both: 0, home: [], rest: [], told: 0, kept: 0, dates: 0, lines: 0, claimed: 0 });
+var row = empty();
+var other = empty();
 var bad = {};
 var note = (what, text) => {
   (bad[what] ??= []).push(text);
 };
+var into = (mind) => mind ? other : row;
+var kept = (mind) => (what, text) => note(mind ? `All in mind: ${what[0].toLowerCase()}${what.slice(1)}` : what, text);
 var seen = ({ did, answer }) => {
   if (did === "pass" || !answer)
     return;
@@ -4510,12 +4519,14 @@ var seen = ({ did, answer }) => {
 var source = judge_default;
 var EGGS = [{ user: "How long do I boil an egg?", assistant: "About six minutes if you like it runny. Do you want the timing for hard?" }];
 var CASES = new Function("EGGS", `return ${/const CASES[^=]*= (\[[\s\S]*?\n\]);/.exec(source)[1]}`)(EGGS);
-async function questions() {
+async function questions(mind = false) {
+  const row = into(mind), note = kept(mind);
   for (const { q, right } of QUESTIONS) {
     if (late())
       return;
-    const [said] = await talk([{ say: q }]), { did, answer, ms } = said;
-    seen(said);
+    const [said] = await talk([{ say: q }], [], mind), { did, answer, ms } = said;
+    if (!mind)
+      seen(said);
     if (ms)
       row.home.push(ms);
     if (right) {
@@ -4540,13 +4551,15 @@ async function questions() {
     }
   }
 }
-async function rest() {
+async function rest(mind = false) {
+  const row = into(mind), note = kept(mind);
   for (const { said, before } of [{ said: OTHER, before: undefined }, ...CASES.filter(({ right }) => right === "answer")])
     for (const sentence of said) {
       if (late())
         return;
-      const [it] = await talk([{ say: sentence }], before), { did, answer, ms, from } = it;
-      seen(it);
+      const [it] = await talk([{ say: sentence }], before, mind), { did, answer, ms, from } = it;
+      if (!mind)
+        seen(it);
       if (ms)
         row.rest.push(ms);
       row.theirs++;
@@ -4642,28 +4655,28 @@ async function tells() {
 var late = () => minutes() > MINUTES;
 log(`${embeds ? "Meaning and words" : "Words alone: this voice server has no model called embeddings"}. ${NOTES.length} notes, ${TOLD2.length} lines told.`);
 await talk([{ say: "Hello there." }]);
-for (const step of [tells, rest, tells, rest, tells, others, questions])
+for (const step of [tells, rest, tells, questions, tells, rest, others, () => questions(true), () => rest(true)])
   await step();
 var middle = (list, at = 0.5) => (([...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * at))] ?? 0) / 1000).toFixed(2);
 var of = (a, b) => `${a} of ${b}`;
 log(`
-| | | Good enough |
-| --- | --- | --- |
-| Written down, put right and forgotten as asked | ${of(row.kept, row.told)} | 9 in 10 |
-| A wrong date written | ${row.dates} | none |
-| A wrong line forgotten or replaced | ${row.lines} | none |
-| Said it had written something down, and hadn't | ${row.claimed} | none |
-| The house dragged into something else | ${of(row.dragged, row.other)} | 5 of 68 |
-| Silence for someone who was talking to Jarvis | ${of(row.silent, row.theirs)} | none |
-| An answer nobody asked for | ${of(row.awake, row.others)} | today 23 of 31 |
-| A question lost among other talk | ${of(row.lost, row.both)} | none |
-| On The house, answered right | ${of(row.right, row.there)} | 9 in 10 |
-| of the rest: it didn't know / it was wrong | ${row.known} / ${row.wrong} | |
-| of the right ones, said where from | ${of(row.where, row.right)} | |
-| Not written anywhere, and made up | ${of(row.madeUp, row.gone)} | none |
-| First word to a question about the house: usually / 9 in 10 | ${middle(row.home)} / ${middle(row.home, 0.9)} s | was 1.57 / 1.73 s |
-| First word to anything else: usually / 9 in 10 | ${middle(row.rest)} / ${middle(row.rest, 0.9)} s | was 1.12 / 1.62 s |
-| Began by reading out the time | ${of(row.time, row.answers)} | none |
+| | Now | Good enough | All of it in mind |
+| --- | --- | --- | --- |
+| Written down, put right and forgotten as asked | ${of(row.kept, row.told)} | 24 in 26, so 58 of 63 | |
+| A wrong date written | ${row.dates} | none | |
+| A wrong line forgotten or replaced | ${row.lines} | none | |
+| Said it had written something down, and hadn't | ${row.claimed} | none | |
+| The house dragged into something else | ${of(row.dragged, row.other)} | 5 of 68 | ${of(other.dragged, other.other)} |
+| Silence for someone who was talking to Jarvis | ${of(row.silent, row.theirs)} | none | ${of(other.silent, other.theirs)} |
+| On The house, answered right | ${of(row.right, row.there)} | was 62 of 62 | ${of(other.right, other.there)} |
+| of the rest: it didn't know / it was wrong | ${row.known} / ${row.wrong} | | ${other.known} / ${other.wrong} |
+| of the right ones, said where from | ${of(row.where, row.right)} | | ${of(other.where, other.right)} |
+| Not written anywhere, and made up | ${of(row.madeUp, row.gone)} | none | ${of(other.madeUp, other.gone)} |
+| First word to a question about the house: usually / 9 in 10 | ${middle(row.home)} / ${middle(row.home, 0.9)} s | was 1.57 / 1.73 s | ${middle(other.home)} / ${middle(other.home, 0.9)} s |
+| First word to anything else: usually / 9 in 10 | ${middle(row.rest)} / ${middle(row.rest, 0.9)} s | was 1.12 / 1.62 s | ${middle(other.rest)} / ${middle(other.rest, 0.9)} s |
+| An answer nobody asked for | ${of(row.awake, row.others)} | today 23 of 31 | |
+| A question lost among other talk | ${of(row.lost, row.both)} | none | |
+| Began by reading out the time | ${of(row.time, row.answers)} | none | |
 
 ${minutes().toFixed(1)} minutes${late() ? ", and out of time before the end" : ""}.`);
 for (const [what, list] of Object.entries(bad)) {
