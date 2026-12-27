@@ -30,7 +30,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.1.0
+    version: v0.2.0
     grants:
       - provide model llama-cpp:api
       - internet
@@ -49,6 +49,19 @@ apps:
 
 A model server that answers one request at a time serves a chat better with `config.delegation.max_concurrent_children: 1`. Otherwise Hermes starts up to ten helpers at once, and the chat waits behind them.
 
+## Behind a queue
+
+Hermes also works when nobody is waiting: it reviews the conversation every ten turns, runs its schedules, and hands jobs to helpers. On a model server with one slot, whoever is chatting waits behind that. With [Switchboard](../switchboard/) in front of the model, give Hermes both of its lanes, and this work moves to the one that gives way:
+
+```yaml
+    grants:
+      - provide model switchboard:chat
+      - provide background switchboard:background
+      - internet
+```
+
+That work always asks for the model in `config.model.default`, whatever you pick in Hermes later.
+
 ## Two copies
 
 `app: hermes` makes an entry a copy of this folder. Its name starts with `hermes-`, and it gets that name as its web address and namespace.
@@ -57,11 +70,11 @@ A model server that answers one request at a time serves a chat better with `con
 apps:
   hermes-chat:
     app: hermes
-    version: v0.1.0
+    version: v0.2.0
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.1.0
+    version: v0.2.0
     resources: {cpu: "9", memory: 13Gi}
     grants:
       - provide model llama-cpp:api
@@ -75,6 +88,8 @@ apps:
         kanban: {max_in_progress: 1}
         plugins: {auto_apply: false}
 ```
+
+Behind [Switchboard](../switchboard/), a factory's one line is `provide model switchboard:background`: nobody waits for it, so all of it gives way. Add `agent: {local_stream_stale_timeout: 14400}` to its `config`. That lane is silent until an answer is whole, and Hermes gives up on a model that says nothing for 900 seconds.
 
 `kanban.max_in_progress` is how many tasks run at once. Set it for a copy that works a board: left out, Hermes sizes it from the node's memory, not the pod's.
 
