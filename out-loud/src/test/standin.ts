@@ -84,7 +84,7 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
     if (theirs.length === parts.length) return "[pass]";
     if (theirs.length && !paces.off.includes("part")) { const answer = reply(`${said.match(/^\[.*?\] /)?.[0] ?? ""}${parts.filter((part) => !theirs.includes(part)).join(" ")}`); return typeof answer === "string" ? `[part] ${answer}` : answer; }
     if (/machine/i.test(said)) return { tool: "look_at_machines", args: {} };
-    if (/time is it/i.test(said)) return `It's ${said.match(/, (\d+:\d\d)/)?.[1] ?? "late"}.`;
+    if (/time is it/i.test(said)) return `It's ${said.match(/^\[(\d+:\d\d)/)?.[1] ?? "late"}.`;
     if (/egg/i.test(said)) return "About six minutes, from when the water's properly boiling. Then put it straight into cold water, or it keeps cooking.";
     if (/lights/i.test(said)) return "I can't see the lights from here, only the machines.";
     if (/leaves off\?/i.test(said)) return "Yes, take the yellow ones off, and water them in the morning instead.";

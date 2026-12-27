@@ -66,7 +66,7 @@ export const recites = (text: string) => /\bwhat (?:(?:else )?(?:have|has|did) (
 // ---- dates
 
 const VAGUE = /\b(?:(?:next|this|last|the coming|the following) (?:week|month|year|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (?:a|an|one|two|three|four|five|six|seven|ten|\d+) (?:day|week|month|year)s?(?: time)?|(?:a|one|two|three|\d+) (?:day|week|month)s? ago)\b/i;
-const PART = "(?: (morning|afternoon|evening|night))?", NEAR: [RegExp, number][] = [[new RegExp(`\\bthe day after tomorrow${PART}\\b`, "gi"), 2], [new RegExp(`\\bthe day before yesterday${PART}\\b`, "gi"), -2], [new RegExp(`\\btomorrow${PART}\\b`, "gi"), 1], [new RegExp(`\\byesterday${PART}\\b`, "gi"), -1], [/\bthis (morning|afternoon|evening)\b/gi, 0], [/\bto(night)\b/gi, 0], [/\btoday()\b/gi, 0]];
+const PART = "(?: (morning|afternoon|evening|night))?", NEAR: [RegExp, number][] = [[new RegExp(`\\bthe day after tomorrow${PART}\\b`, "gi"), 2], [new RegExp(`\\bthe day before yesterday${PART}\\b`, "gi"), -2], [new RegExp(`(?<!day after )\\btomorrow${PART}\\b`, "gi"), 1], [new RegExp(`(?<!day before )\\byesterday${PART}\\b`, "gi"), -1], [/\bthis (morning|afternoon|evening)\b/gi, 0], [/\bto(night)\b/gi, 0], [/\btoday()\b/gi, 0]];
 /** A line that still makes sense in a year: "tomorrow" is that day's date. What only a calendar can tell is `vague`. */
 export function lasting(line: string, now: number, zone: string): { line: string; vague: string } {
   let out = line.replace(/\s+/g, " ").trim();
@@ -78,5 +78,10 @@ export function lasting(line: string, now: number, zone: string): { line: string
   out = out.replace(/\s*\u0000\s*[,(]?\s*/g, " ").replace(/\s+([,.)])/g, "$1").replace(/\b(on|from|until|till|by|since|for) on\b/gi, "$1").trim();
   return { line: out && `${out[0]!.toUpperCase()}${out.slice(1)}${/[.!?]$/.test(out) ? "" : "."}`, vague: VAGUE.exec(out)?.[0] ?? "" };
 }
-/** The days ahead, for whoever has to work out "next Thursday". */
-export const calendar = (now: number, zone: string) => Array.from({ length: 14 }, (_, n) => `${dated(now, zone, n)}${[" is today", " is tomorrow"][n] ?? ""}`).join(", ");
+/** The days somebody named by how near they are: "tomorrow", "the day after tomorrow". */
+export const near = (words: string, now: number, zone: string) => NEAR.flatMap(([word, days]) => [...words.matchAll(word)].map(([said]) => ({ said: said.toLowerCase(), days, date: dated(now, zone, days) })));
+/** What it takes to make sense of these words: "tomorrow" by its date, and the days ahead for "next Thursday" or "on Friday". */
+export function ahead(words: string, now: number, zone: string): string {
+  const by = VAGUE.test(words) || /\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b/i.test(words) ? ` The days ahead: ${Array.from({ length: 13 }, (_, n) => dated(now, zone, n + 1)).join(", ")}.` : "";
+  return `Today is ${dated(now, zone)}.${near(words, now, zone).filter(({ days }) => days).map(({ said, date }) => ` \u201c${said[0]!.toUpperCase()}${said.slice(1)}\u201d is ${date}.`).join("")}${by}`;
+}

@@ -1,7 +1,7 @@
 // Jarvis out loud: serves the page, and holds one conversation per open page over a WebSocket.
 import { createAloud } from "./server/aloud.ts";
 import { createCluster } from "./server/cluster.ts";
-import { createConversation, type Way } from "./server/conversation.ts";
+import { createConversation } from "./server/conversation.ts";
 import { createHouse } from "./server/house.ts";
 import { createModel } from "./server/model.ts";
 import { createTools } from "./server/tools.ts";
@@ -12,8 +12,6 @@ const need = (name: string) => { const at = process.env[name]; return at && !/\.
 const at = { model: need("MODEL"), voice: need("VOICE"), cluster: need("CLUSTER"), knowledge: need("KNOWLEDGE") };
 const voice = at.voice ? createVoice(at.voice) : null, model = at.model ? createModel(at.model) : null;
 const house = at.knowledge ? createHouse(at.knowledge) : null;
-// Both ways are here until the real model has been asked which is better (test/compare.ts).
-const way: Way = process.env.WAY === "tool" ? "tool" : "beside";
 const aloud = createAloud();
 const tools = createTools({ cluster: at.cluster ? createCluster(at.cluster) : null });
 
@@ -84,7 +82,7 @@ const server = Bun.serve<Socket>({
         if (sound) socket.sendBinary(new Uint8Array(sound.pcm.buffer, sound.pcm.byteOffset, sound.pcm.byteLength));
       };
       open.add(socket);
-      socket.data.talk = createConversation({ voice, model, tools, house, way, send, aloud });
+      socket.data.talk = createConversation({ voice, model, tools, house, send, aloud });
       socket.subscribe("needs");
       await check();
       if (socket.readyState === WebSocket.OPEN) send({ t: "needs", needs, edition });

@@ -62,21 +62,27 @@ const place = ({ kind, title: name, page }: Passage) => `${{ told: "", note: "th
 export const shown = (passage: Passage, now: number, zone: string) => (passage.kind === "told" ? `You told me ${when(passage.date, now, zone)}` : `From ${place(passage)}`);
 const MOST = 3, LETTERS = 1600;                   // passages that stand with a question, and how long they are together: each word of them is time before the first of the answer
 /** What the model gets to read of them, the best first. */
-export function written(passages: Passage[], now: number, zone: string, most = MOST): string {
-  let left = LETTERS;
-  return passages.slice(0, most).map((passage) => { const text = flat(passage.text).slice(0, left); left -= text.length; return text && `- ${passage.kind === "told" ? `They told you ${when(passage.date, now, zone)}` : `In ${place(passage)}`}: ${text}`; }).filter(Boolean).join("\n");
+export function written(passages: Passage[], now: number, zone: string, most = MOST, left = LETTERS): string {
+  // A note begins with its own name, which has just been said.
+  const rest = ({ title: name, text }: Passage) => { const all = flat(text).replace(/^#+ /, ""), first = flat(name); return name && all.startsWith(`${first} `) ? all.slice(first.length + 1) : all; };
+  return passages.slice(0, most).map((passage) => { const text = rest(passage).slice(0, left); left -= text.length; return text && `- ${passage.kind === "told" ? `They told you ${when(passage.date, now, zone)}` : `In ${place(passage)}`}: ${text}`; }).filter(Boolean).join("\n");
 }
 
-const COMMON = new Set("the and for with that this from you your they them their there then than have has had was were are will would can could should not but about into out over under when what where which who whom whose how why all any some one its it's is in on at of to a an as be by do does did so if or no yes he she we our his her me my i it up down off just also very much more most only every each other right okay left said says say told tell know note notes written library home house jarvis don't doesn't isn't".split(" "));
+const COMMON = new Set("the and for with that this from you your they them their there then than have has had was were are will would can could should not but about into out over under when what where which who whom whose how why all any some one two three four five six seven eight nine ten half past it its is in on at of to a an as be by do does did so if or no yes he she we our his her him me my i it up down off just also very much more most only every each other right okay left said says say told tell know note notes written library home house jarvis here like want need get got let make sure try keep good bit still yet might may today tonight tomorrow day night morning evening time minute hour now always never something anything someone".split(" "));
+// The hours are said alike everywhere, so only a whole time counts: "ten past nine", "at eight".
+const TIME = /\b(?:(?:half|quarter|five|ten|twenty(?:-five)?) (?:past|to)|at) (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g;
 /** The words that carry it, without their endings. */
-export const telling = (text: string): Set<string> => new Set((text.toLowerCase().replace(/[’‘]/g, "'").match(/\d+(?:[.:]\d+)*|[\p{L}'-]{3,}/gu) ?? []).filter((word) => !COMMON.has(word)).map((word) => word.replace(/'s$|(?<=[a-z]{3})(?:es|s|ed|ing)$/, "")));
-/** Which of them an answer draws on: the one it shares the most words with that weren't in the question already. */
+export const telling = (text: string): Set<string> => new Set((text.toLowerCase().replace(/[’‘]/g, "'").replace(/\b(?:\w+n't|(?:i|you|we|they|he|she|it|that|there|what|who)'\w+)/g, " ").match(/\d+(?:[.:]\d+)*|[\p{L}'-]{3,}/gu) ?? []).filter((word) => !COMMON.has(word)).map((word) => word.replace(/'s$|(?<=[a-z]{3})(?:es|s|ed|ing)$/, "")));
+// "That isn't in my notes": there may be a passage beside it all the same.
+const NOWHERE = /\b(?:don['’]t|do not|doesn['’]t|isn['’]t|not|no|nothing)\b[^.?!]{0,30}\b(?:written|notes?|noted|down|record|library)\b/i;
+/** Which of them an answer draws on: the one it shares the most words with that weren't in the question already. The page about this home has a bit of everything, so there it takes more. */
 export function drawn(answer: string, question: string, passages: Passage[]): Passage | null {
-  const asked = telling(question), said = [...telling(answer)].filter((word) => !asked.has(word));
+  if (NOWHERE.test(answer)) return null;
+  const times = (text: string): string[] => text.toLowerCase().match(TIME) ?? [], asked = telling(question), said = [...telling(answer)].filter((word) => !asked.has(word)), at = times(answer);
   let best: Passage | null = null, most = 0;
   for (const passage of passages) {
-    const words = telling(`${passage.title} ${passage.text}`), shared = said.filter((word) => words.has(word)).length;
-    if (shared > most && (shared > 1 || said.length < 5)) { best = passage; most = shared; }
+    const words = telling(`${passage.title} ${passage.text}`), there = times(passage.text), shared = said.filter((word) => words.has(word)).length + 2 * at.filter((time) => there.includes(time)).length;
+    if (shared > most && shared >= (passage.kind === "about" ? Math.max(2, said.length / 4) : said.length < 5 ? 1 : 2)) { best = passage; most = shared; }
   }
   return best;
 }
