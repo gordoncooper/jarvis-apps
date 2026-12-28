@@ -136,37 +136,33 @@ test("a job that gave way starts its counts over", async () => {
   await Promise.all([job, next]);
 });
 
-test("a background job that gave way records lost time", async () => {
-  const job = background({ say: "job", tokens: 60 });
-  await logged("start job");
-  await Bun.sleep(300);
-  const next = chat({ say: "hi", tokens: 20 });
-  await until(async () => (await state()).waiting.background.length === 1);
-  const use = (await state()).use.background;
-  expect(use.gaveWayMs).toBeGreaterThan(200);
-  await Promise.all([job, next]);
+test("the time a job had run when it gave way counts as lost, each time", async () => {
+  await restart({ keep: 50 });
+  const job = background({ say: "job", tokens: 100, every: 20, stream: true }).then((res) => res.text());
+  const ran = async () => {
+    await until(async () => (await state()).running[0]?.lane === "background" && (await state()).running[0].tokens > 20);
+    const { started } = (await state()).running[0], before = Date.now() - started;
+    await chat({ say: "hi", tokens: 5 });
+    return before;
+  };
+  const first = await ran(), lost = (await state()).use.background.lostMs;
+  expect(lost).toBeGreaterThanOrEqual(first);
+  const second = await ran();
+  await job;
+  const { gaveWay, lostMs, busyMs, answered } = (await state()).use.background;
+  expect({ gaveWay, answered }).toEqual({ gaveWay: 2, answered: 1 });
+  expect(lostMs).toBeGreaterThanOrEqual(lost + second);
+  expect(busyMs).toBeGreaterThan(lostMs); // the go that finished is on the line, and not lost
 });
 
-test("a job that gave way twice counts lost time", async () => {
-  // Background job needs 100 tokens (~4s at 40ms/token). Two interruptions
-  // at ~0.2s and ~0.4s into the run leave plenty of time for completion.
-  await restart({ keep: 50 }); // short keep window so the job resumes quickly
-  const job = background({ say: "job", tokens: 100, every: 40, stream: true });
+test("a job that finishes or hangs up loses no time", async () => {
+  await background({ say: "job", tokens: 5 });
+  const stop = new AbortController(), job = background({ say: "job", tokens: 100, every: 20, stream: true }, { signal: stop.signal }).then((res) => res.text()).catch(() => {});
   await until(async () => (await state()).running[0]?.tokens > 5);
-  // Send the first chat. It interrupts the job immediately.
-  const chat1 = chat({ say: "hi", tokens: 20 });
-  // Wait for the job to actually be in the waiting queue (gave way).
-  await until(async () => (await state()).waiting.background.length === 1);
-  // chat1 finishes, keepSlot reserves the slot for KEEP_MS (50ms).
-  // Wait for the keep window to expire so the slot opens for the background job.
-  await Bun.sleep(KEEP_MS + 10);
-  // Wait for the job to actually be processing tokens (not just queued) so it can give way again.
-  await until(async () => (await state()).running[0]?.tokens > 5);
-  // The job is now running; send chat2 to trigger a second giveWay.
-  const chat2 = chat({ say: "how", tokens: 20 });
-  await Promise.all([job, chat1, chat2]);
-  expect((await state()).use.background.gaveWay).toEqual(2);
-  expect((await state()).use.background.gaveWayMs).toBeGreaterThan(0);
+  stop.abort();
+  await job;
+  await until(async () => (await state()).use.background.hungUp === 1);
+  expect((await state()).use.background).toMatchObject({ answered: 1, hungUp: 1, lostMs: 0 });
 });
 
 // Hanging up

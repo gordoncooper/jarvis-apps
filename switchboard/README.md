@@ -34,7 +34,7 @@ Move every app that uses the model. One left on `llama-cpp:api` skips the queue:
 
 To take it out again, an app's one line goes back to `provide model llama-cpp:api`.
 
-`https://switchboard.apps.<dns suffix>` shows who is on the line, who waits and why. A line is one of the model server's slots. The background plate also shows **time gave way**: how long each background job had been running before a chat interrupted it, summed across all interruptions. This is the total time the model spent on work that was lost.
+`https://switchboard.apps.<dns suffix>` shows who is on the line, who waits and why. A line is one of the model server's slots.
 
 ## The rules
 
@@ -58,7 +58,7 @@ Only what takes a slot waits. `/v1/models`, `/props`, `/health` and the rest go 
 
 ## Limits
 
-- A background job needs a gap as long as itself. On a day of constant chats a long one starts over many times; the page counts them and shows the total time lost to those restarts.
+- A background job needs a gap as long as itself. On a day of constant chats a long one starts over many times; the page counts them, and the time the model had put into them as "Time lost".
 - `llama-server` looks for a closed connection once a second and between batches, so a chat that makes a job give way can wait about that long. A job already streaming its tokens stops at once.
 - Calls wait with all they sent. Past 128 MB in all, a new background call gets a 503 and `Retry-After`, and the page counts it. A chat is never turned away.
 - A call counts as one slot, even one that asks for several answers (`n`, or a list of prompts) and takes a slot for each. `llama-server` finishes embeddings and reranking even after their caller has gone, so a chat waits for those.
