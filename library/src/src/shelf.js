@@ -8,7 +8,7 @@ const APP_NAME = /^[a-z0-9]([a-z0-9-]{0,57}[a-z0-9])?$/;
 const FRESH_MS = 10 * 60 * 1000;
 const ICON_CHARS = 100_000;
 // Where a browser keeps what it read. The number goes up when what's kept of an app changes shape.
-const keptAt = (address) => `library.shelf.1 ${address}`;
+const keptAt = (address) => `library.shelf.2 ${address}`;
 
 export class ShelfError extends Error {
   /** kind: elsewhere (not GitHub's), unknown (no address yet), missing, limit (until: when it opens again), silent, or part (some apps came, not all). */
@@ -122,7 +122,7 @@ export async function readShelf(address, fetcher = fetch, last = []) {
       spec: spec && typeof spec === 'object' ? spec : null,
       readme: (readme ?? '').replace(/\r\n?/g, '\n'),
       title: words(card.title, 40),
-      tagline: words(card.tagline, 140),
+      tagline: words(card.tagline),
       category: words(card.category, 28),
       extras: Array.isArray(card.extras) ? card.extras.map(String) : [],
       icon: /<svg\b/.test(icon ?? '') && icon.length < ICON_CHARS ? icon : '',

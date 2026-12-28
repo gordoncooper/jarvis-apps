@@ -149,6 +149,7 @@ function objectsOf(entry) {
     flux(spec.chart ? 'HelmRelease' : 'Kustomization', space),
     { kind: 'Namespace', metadata: { name: space, annotations: { 'hosting.jarvis.io/apps-domain': DOMAIN } } },
     { kind: 'App', metadata: { namespace: space, name }, spec },
+    { kind: 'ResourceQuota', metadata: { namespace: space, name: 'env-quota' }, spec: { hard: { 'limits.memory': spec.resources?.memory ?? '512Mi', 'requests.cpu': spec.resources?.cpu ?? '500m' } } },
     ...(spec.network?.web ?? []).map((web) => ({ kind: 'HTTPRoute', metadata: { namespace: space, name: `app-web${web.name ? `-${web.name}` : ''}` }, spec: { hostnames: [`${name}${web.name ? `-${web.name}` : ''}.${DOMAIN}`] } })),
     ...(entry.internet ? [policy('env-internet')] : []),
     ...Object.entries(needs).map(([need, origin]) => policy(`env-need-${need}`, { annotations: { 'hosting.jarvis.io/copied-from': origin } })),

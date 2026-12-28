@@ -12,6 +12,7 @@ const STATES = { running: 'Running', idle: 'Not running', updating: 'Updating', 
 
 export const count = (number, one, many = `${one}s`) => `${NUMBERS[number] ?? number} ${number === 1 ? one : many}`;
 export const stateMark = (state, words = STATES[state]) => h('span', { class: `state state-${state}` }, words);
+export const updateMark = (copy, app) => app?.version && copy.version && newer(app.version, copy.version) && h('span', { class: 'update' }, `${app.version} is out`);
 
 export function openButton(web, page, words = 'Open', kind = 'button') {
   if (page.isHere(web.host)) return h('span', { class: 'here' }, 'You\'re here');
@@ -23,28 +24,21 @@ function shelfOf(items) {
   return h('ul', { class: 'shelf' }, items);
 }
 
-function book(each, page, below) {
+function book(each, page, ...below) {
   const address = `#/${each.name}`;
   return h('li', { class: 'book' },
     h('a', { class: 'book-cover', href: address, tabindex: -1, 'aria-hidden': 'true' }, cover(each, { copies: each.copies.length })),
     h('div', { class: 'board' }),
     h('div', { class: 'caption' },
       h('h3', {}, h('a', { href: address }, each.title)),
-      each.tagline && h('p', { class: 'tagline' }, each.tagline),
-      below));
+      each.tagline && h('p', { class: 'tagline' }, each.tagline)),
+    below);
 }
 
 function standing(each, page) {
-  if (each.copies.length === 1) {
-    const [copy] = each.copies;
-    const update = each.shelf?.version && copy.version && newer(each.shelf.version, copy.version);
-    return book(each, page, [
-      h('p', { class: 'status' }, stateMark(copy.health.state), update && h('span', { class: 'update' }, `${each.shelf.version} is out`)),
-      copy.webs[0] && openButton(copy.webs[0], page),
-    ]);
-  }
-  return book(each, page, h('ul', { class: 'copies' }, each.copies.map((copy) => h('li', {},
-    h('a', { href: `#/${each.name}/${copy.name}` }, copy.name), stateMark(copy.health.state), copy.webs[0] && openButton(copy.webs[0], page)))));
+  const how = (copy) => [h('p', { class: 'status' }, stateMark(copy.health.state), updateMark(copy, each.shelf)), copy.webs[0] && openButton(copy.webs[0], page)];
+  const [only, another] = each.copies;
+  return book(each, page, another ? h('ul', { class: 'copies' }, each.copies.map((copy) => h('li', {}, h('a', { href: `#/${each.name}/${copy.name}` }, copy.name), how(copy)))) : how(only));
 }
 
 function waiting(each, page) {
@@ -99,13 +93,20 @@ export function home(page) {
     },
   }, kind || 'All')));
   draw();
+  /** With one app left, Enter presses its Open. One without, or with several, shows its page. */
+  const enter = ({ key }) => {
+    const [only, another] = rooms.querySelectorAll('.book');
+    if (key !== 'Enter' || !only || another) return;
+    const [open, more] = only.querySelectorAll('.button');
+    (open && !more ? open : only.querySelector('a')).click();
+  };
 
   return [
     h('div', { class: 'lead' },
       h('h1', { tabindex: -1 }, `${count(here.length, 'app')} here.`,
         look.length > 0 && [' ', h('a', { href: `#/${look[0].folder}/${look[0].name}` }, `${count(look.length, 'needs', 'need')} a look.`)]),
       h('label', { class: 'search' }, h('span', { class: 'unseen' }, 'Search the apps'),
-        h('input', { type: 'search', 'data-key': 'search', placeholder: 'Search', value: page.looked, autocomplete: 'off', spellcheck: 'false', oninput: (event) => { page.looked = event.target.value; draw(); } }))),
+        h('input', { type: 'search', 'data-key': 'search', placeholder: 'Search', value: page.looked, autocomplete: 'off', spellcheck: 'false', onkeydown: enter, oninput: (event) => { page.looked = event.target.value; draw(); } }))),
     chips, rooms,
   ];
 }

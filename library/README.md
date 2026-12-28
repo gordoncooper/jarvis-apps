@@ -23,7 +23,7 @@ It works for any public repository on GitHub that `values/apps.yaml` names. GitH
 An app says so in its own folder, every file optional:
 
 - `catalog.yaml`: `title`, `tagline` (what it's for, in a sentence for someone who has never heard of it), `category`, and `extras`, the needs it works without (`extras: [voice]`).
-- `icon.svg`, square, on a white plate. An app whose page has one at `src/src/icon.svg` needs no second.
+- `icon.svg`, square, on a white plate, with its corners rounded for it. An app whose page has one at `src/src/icon.svg` needs no second.
 - `picture.webp`, wide, for the app's page.
 
 Without them, the title comes from the folder's name, the tagline from the README's first sentence, the category from what the app asks for, and the cover is a print cut from its name, the same one each time.
@@ -41,7 +41,7 @@ Turn on `cluster-read` under `features` in `values/switches.yaml`, then:
 ```yaml
 apps:
   library:
-    version: v0.1.1
+    version: v0.2.0
     grants:
       - provide cluster cluster-read:http
 ```
@@ -50,7 +50,7 @@ apps:
 
 - `cluster-read` hands an app the whole cluster's topology (names, addresses, events, policies), and this one passes it to any browser that can open the page: grant it where the people on your network may see that. There is no login. Up to core v0.14.0 that includes what a manifest sets, such as environment and chart values; later releases leave those out.
 - It shows the cluster as `cluster-read` last read it: every minute, or every five up to core v0.14.0. **Look again** asks for a fresh one, and a page left open reads again by itself.
-- The size an env caps an app at isn't shown yet.
+- The size your env caps an app at shows from core v0.14.1 on.
 - It knows a card from NVIDIA's driver only, as core's `gpu` feature does.
 
 ## Developing

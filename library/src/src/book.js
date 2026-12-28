@@ -3,8 +3,8 @@
 import { ago } from './cluster.js';
 import { cover } from './cover.js';
 import { h } from './dom.js';
-import { arrive, asksFrom, asksOf, candidates, cardsFor, cardSize, choose, deviceSource, entryText, fit, hasGap, inWords, missingProvider, move, nameProblem, numberProblem, offers, starts, staysShut, steps } from './entry.js';
-import { openButton, shelfProblem, stateMark } from './home.js';
+import { arrive, asksFrom, asksOf, candidates, cardsFor, cardSize, choose, deviceSource, entryText, fit, hasGap, holds, inSize, inWords, missingProvider, move, nameProblem, numberProblem, offers, starts, staysShut, steps } from './entry.js';
+import { openButton, shelfProblem, stateMark, updateMark } from './home.js';
 import { markdown } from './readme.js';
 import { newer } from './shelf.js';
 import { dump } from './vendor/js-yaml.mjs';
@@ -31,14 +31,14 @@ export function bookPage(book, chosen, page) {
         h('div', {},
           h('h1', { tabindex: -1 }, book.title),
           h('p', { class: 'tagline' }, book.tagline),
-          book.about && h('p', { class: 'aside' }, book.about),
+          !app?.tagline && book.about && h('p', { class: 'aside' }, book.about),
           book.copies.length > 1 && copies(book, copy),
           copy ? hereNow(copy, book, page) : h('p', { class: 'status' }, stateMark('absent', 'Not on your cluster yet')))),
       h('div', { class: 'reading' },
         copy && trouble(copy, env),
-        copy && granted(copy, book, page),
         copy && release(book, copy, page),
         picture(app?.picture, book.title),
+        copy && granted(copy, book, page),
         app ? adding(book, page) : h('section', {}, h('h2', {}, 'In the apps repository'),
           shelfProblem(shelf, env.repository) ?? h('p', {}, shelf.waiting ? 'Asking GitHub about it…' : 'It isn\'t there any more. What runs here is the release your cluster already has.')),
         app && maker(book, page))),
@@ -55,7 +55,7 @@ function hereNow(copy, book, page) {
   const [first, ...more] = copy.webs;
   return [
     h('p', { class: 'status' }, stateMark(copy.health.state), h('span', { class: 'number' }, copy.version),
-      book.shelf?.version === copy.version && h('span', { class: 'aside' }, 'the newest release')),
+      book.shelf?.version === copy.version ? h('span', { class: 'aside' }, 'the newest release') : updateMark(copy, book.shelf)),
     first ? h('p', { class: 'ways' }, openButton(first, page), more.map((web) => openButton(web, page, `Open ${web.name}`, 'button quiet')))
       : h('p', { class: 'aside' }, 'It has no page of its own.'),
     copy.usedBy.length > 0 && h('p', { class: 'aside' }, 'Used by ', ...copy.usedBy.flatMap((name, index) => [index ? ', ' : '', h('a', { href: page.linkTo(name) }, name)]), '.'),
@@ -127,8 +127,11 @@ function granted(copy, book, page) {
       if (!asks.volumes.find((each) => each.name === name).backup) return null;
       return copy.backups[name] ? yes(`Backed up ${since(copy.backups[name], env.at)}`) : no('No backup seen yet');
     }
-    // Its env's ResourceQuota has it, which cluster-read hands over from the release after v0.14.0 on.
-    if (kind === 'size') return h('span', { class: 'aside' }, 'What your file caps it at isn\'t shown here yet');
+    if (kind === 'size') {
+      if (!copy.size) return null;
+      if (!holds(copy.size, asks.size)) return no(`Only ${inSize(copy.size)}`);
+      return yes(holds(asks.size, copy.size) ? 'Allowed' : `Up to ${inSize(copy.size)}`);
+    }
     return copy.granted.risky.includes(id) ? yes('Allowed') : shut(id);
   };
   const unmet = (need) => {
