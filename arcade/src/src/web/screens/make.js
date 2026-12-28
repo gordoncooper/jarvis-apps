@@ -259,10 +259,19 @@ export const order = {
           return say(when_, 'Write a few words first.');
         }
         if (!maker) {
-          const n = form.newname;
-          n.parentElement.hidden = false;
-          n.focus();
-          return say(when_, 'Whose game is it?');
+          const who = form.querySelector('.who'),
+            name = who.querySelector('.plates input');
+          if (!name || who.querySelector(':checked')) {
+            form.newname.focus();
+            return say(when_, 'Whose game is it?');
+          }
+          // the names of people who've been here: point at those
+          who.classList.remove('asked');
+          void who.offsetWidth;
+          who.classList.add('asked');
+          who.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          name.focus({ preventScroll: true });
+          return say(when_, 'Pick a name first.');
         }
         form.go.disabled = true;
         say(when_, 'Handing it over.');
@@ -283,7 +292,7 @@ export const order = {
       'shelf',
       () => {
         if (!el.querySelector('form')) return lay();
-        say(el.querySelector('.when'), when());
+        say(el.querySelector('.when'), id && !from() ? "That game isn't here any more." : when());
         if (!el.querySelector('.plates') && state.names.length) {
           const w = el.querySelector('textarea').value;
           draft.set(key, w);

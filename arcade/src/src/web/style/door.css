@@ -51,6 +51,11 @@
 .then { grid-area: 4 / 1 / auto / -1; display: flex; gap: .75rem;
   padding: .9rem calc(var(--gut) + var(--r)) calc(1.4rem + var(--b)) calc(var(--gut) + var(--l)); align-items: center; }
 .then .big { flex: 1; }
+/* on the device a game was made on */
+.then .down { flex: 1 0 100%; justify-content: center; margin-top: -.35rem; font-size: 1rem; color: var(--ink-soft); }
+.then:has(.down) { flex-wrap: wrap; padding-bottom: calc(.5rem + var(--b)); }
+.room.door > .sign { position: fixed; } .door > .sign p { text-wrap: balance; } .sign .why { font-weight: 600; } .sign .why:empty { display: none; }
+@media (orientation: portrait) { .room.door:has(.down) { --floor: 40%; } } /* up behind the doorway, whatever stands below it */
 .board .then { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem .75rem; } .board .then .big { grid-column: 1 / -1; }
 .ask-name { grid-area: 3 / 1 / auto / -1; padding: 1rem var(--gut) .2rem; } .ask-name .who { order: 0; }
 
@@ -87,6 +92,7 @@
   .family { grid-area: 2 / 3; padding: 2.2rem 4rem 0 5rem; flex-wrap: wrap; gap: 1rem 2.5rem; } .family h2 { font-size: 1.8rem; }
   .family ul { flex-wrap: wrap; } .family svg { height: 6rem; } .family a { font-size: 1.6rem; max-width: 19rem; min-height: 6.4rem; }
   .then, .board .then { grid-area: 3 / 3; padding: 2.6rem 4rem 0 5rem; gap: 1.6rem 1.4rem; } .then .big { flex: none; padding-inline: 1.6em; }
+  .then .down { flex: none; margin: 0; font-size: 1.44rem; }
   .ask-name { grid-area: 2 / 3; padding: 2rem 4rem 0 5rem; }
   .ask-name legend { font-size: 2.4rem; }
 }
@@ -98,6 +104,8 @@
   .family { grid-area: 2 / 3; padding: .4rem 1rem 0 1.3rem; }
   .then, .board .then { grid-area: 3 / 3; padding: .7rem calc(1.2rem + var(--r)) .8rem 1.3rem; }
   .ask-name { grid-area: 2 / 3; padding: .4rem 1rem 0 1.3rem; } .then .big { min-height: 3.2rem; }
-  .board .then { grid-template-columns: 1.3fr 1fr 1fr; } .board .then .big { grid-column: auto; font-size: 1.6rem; }
-  .board .then .btn { padding-inline: .4em; } .board .then .ply .ico { display: none; }
+  .board .then { grid-template-columns: 1.3fr 1fr 1fr; } .board .then .big { grid-column: auto; }
+  .then .big { font-size: 1.6rem; } .then .btn { padding-inline: .4em; } .board .then .ply .ico { display: none; }
+  .door > .sign > div { width: 30rem; grid-template-columns: 1fr 1fr; gap: .6rem .8rem; margin-top: 2rem; padding: 1.1rem 1.4rem; }
+  .door > .sign :is(h2, p) { grid-column: 1 / -1; } .door > .sign .big { min-height: 3.25rem; margin: 0; font-size: 1.56rem; }
 }

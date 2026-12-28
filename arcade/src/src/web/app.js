@@ -5,7 +5,8 @@ import * as nav from './nav.js';
 import { begin, on } from './state.js';
 import { flush } from './scores.js';
 import { hangTag } from './tag.js';
-import { calm, make, html, say } from './dom.js';
+import { calm, make, html } from './dom.js';
+import { hush, notice, title } from './news.js';
 import { shelf } from './screens/shelf.js';
 import { room } from './screens/room.js';
 import { order } from './screens/make.js';
@@ -31,7 +32,7 @@ function route() {
   el.className = `room ${screen.look}`;
   el.dataset.room = key || 'shelf';
   here = { key, el, ended };
-  document.title = screen.title ? `${screen.title} · Arcade` : 'Arcade';
+  title(screen.title);
   theme.content = screen.wall;
   document.body.dataset.room = key || 'shelf';
   building.append(el);
@@ -67,18 +68,10 @@ addEventListener('hashchange', () => {
 });
 
 /* ---------- when the arcade itself can't be reached ---------- */
-let trouble = 0;
 on('line', ({ lost }) => {
-  const el = document.getElementById('notice');
-  clearTimeout(trouble);
-  if (!lost) {
-    flush();
-    return el.classList.remove('up');
-  }
-  trouble = setTimeout(() => {
-    say(el, "Can't reach the arcade. Trying again.");
-    el.classList.add('up');
-  }, 2500); // a blip isn't news
+  if (lost) return notice("Can't reach the arcade. Trying again.", { after: 2500 }); // a blip isn't news
+  hush();
+  flush();
 });
 
 if (isSample) document.body.append(make(html`<p class="sample">Sample</p>`));

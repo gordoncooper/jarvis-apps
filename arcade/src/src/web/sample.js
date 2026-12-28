@@ -187,6 +187,7 @@ const open = () =>
         house: false,
         reel: null,
         plate: PLATES[f.maker] ?? null,
+        device: f.maker === 'Mia' ? me.shown : '', // here you're Mia
         secs: [312, 244, 188, 356, 201][i % 5],
       });
       if (board)
@@ -340,6 +341,7 @@ ${code}
       controls: plan.controls,
       colors: palettes.night,
       maker: j.maker,
+      device: j.device,
       parent: j.parent,
       request: j.request,
       made: Date.now(),
@@ -405,15 +407,20 @@ export const sample = {
   },
   game: async (id) => {
     await open();
-    const g = at(id);
+    const g = at(id),
+      from = games.find((x) => x.id === g.parent);
     return {
       ...top(g),
       board: copy(boards.get(id) ?? []),
-      from: g.parent ? top(at(g.parent)) : null,
+      from: from ? top(from) : null,
       made_from_it: games.filter((x) => x.parent === id).map(top),
     };
   },
   played: async () => ({}),
+  takeDown: async (id) => {
+    games.splice(games.indexOf(at(id)), 1);
+    tell('shelf', { game: id });
+  },
   score: async (id, name, score) => {
     const all = boards.get(id) ?? [],
       old = all.find((s) => s.name === name);

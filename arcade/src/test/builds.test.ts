@@ -173,6 +173,58 @@ test("a change makes a new game that knows where it came from", async () => {
   expect(last(m)).toContain("Here is the game to change:");
 });
 
+describe("a change goes on as ordered when the game it changes is taken down", () => {
+  const CHANGE = { kind: "change", device: OTHER } as const;
+  const finish = async (m: Mind, a: ReturnType<typeof arcade>, first: Job, id: string) => {
+    const j = await a.tries(a.jobs.get(id)!);
+    expect(j).toMatchObject({ state: "ready", mends: 0, trouble: [] });
+    expect(a.store.games().map((g) => [g.id, g.parent])).toEqual([[j.game!, first.game]]);
+    expect(last(m)).toContain("Here is the game to change:");
+    expect(last(m)).toContain("const goat =");
+  };
+  test("while it waits in line, and the arcade starts again before its turn", async () => {
+    let loading = false;
+    const m = mind({ loading: () => loading }),
+      a = arcade(m),
+      first = await a.tries(a.order("a goat"));
+    loading = true;
+    const j = a.order("make the moons melt", { ...CHANGE, parent: first.game });
+    expect(a.store.takeDown(first.game!, ME)).toBe(true);
+    a.close();
+    loading = false;
+    await finish(m, arcade(m), first, j.id);
+  });
+  test("while it's being built", async () => {
+    const m = mind({ pace: 1 }),
+      a = arcade(m),
+      first = await a.tries(a.order("a goat")),
+      j = a.order("make the moons melt", { ...CHANGE, parent: first.game });
+    await a.until(() => a.jobs.get(j.id)!.state === "thinking");
+    expect(a.store.takeDown(first.game!, ME)).toBe(true);
+    await finish(m, a, first, j.id);
+  });
+  test("and when it was ordered in 0.1.0, which kept no copy of the game", async () => {
+    const m = mind(),
+      a = arcade(m),
+      first = await a.tries(a.order("a goat")),
+      { original, ...old } = {
+        ...first,
+        ...CHANGE,
+        id: "old",
+        state: "queued",
+        parent: first.game,
+        plan: null,
+        code: null,
+        game: null,
+      } as Job;
+    a.store.saveJob(old);
+    a.close();
+    const b = arcade(m);
+    expect(b.store.takeDown(first.game!, ME)).toBe(true);
+    await finish(m, b, first, "old");
+  });
+});
+
 test("a game that broke in someone's hands is mended into a new one", async () => {
   const m = mind(),
     a = arcade(m),

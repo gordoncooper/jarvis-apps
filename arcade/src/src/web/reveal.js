@@ -108,7 +108,7 @@ const again = async (job, button) => {
     onward(`#/build/${j.id}`);
   } catch (e) {
     button.disabled = false;
-    button.textContent = e.status === 429 ? 'The line is full' : 'Try once more';
+    button.textContent = e.status === 429 ? 'The line is full' : e.status === 404 ? 'It was taken down' : 'Try once more';
   }
 };
 const wire = (el, job, signal) => {
