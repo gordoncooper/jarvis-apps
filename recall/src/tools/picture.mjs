@@ -13,9 +13,9 @@ const files = createServer((req, res) => {
   try { res.writeHead(200, { "content-type": TYPES[extname(path)] ?? "text/html" }).end(readFileSync(join(here, "../src", path.endsWith("/") ? `${path}index.html` : path))); } catch { res.writeHead(404).end(); }
 }).listen(0, "127.0.0.1");
 await new Promise((done) => files.once("listening", done));
-const browser = await chromium.launch(), page = await (await browser.newContext({ viewport: { width: 1280, height: 1010 }, deviceScaleFactor: 1.5 })).newPage();
-await page.goto(`http://127.0.0.1:${files.address().port}/public/?source=sample#shelves`);
-await page.locator(".shelf-of").nth(2).waitFor();
+const browser = await chromium.launch(), page = await (await browser.newContext({ viewport: { width: 1440, height: 700 }, deviceScaleFactor: 1.4 })).newPage();
+await page.goto(`http://127.0.0.1:${files.address().port}/public/?source=sample#shelf=2`);
+await page.locator(".card").nth(3).waitFor();
 await page.evaluate(() => document.fonts.ready);
 await page.waitForTimeout(1000);
 // The browser saves PNG; a canvas in it makes the WebP.

@@ -5,87 +5,74 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Recall</title>
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#494441" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#1b1b1a" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="../icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
 <script type="module" src="app.js"></script>
 </head>
-<body data-view="">
+<body>
 
-<div class="notice band l2 grid" id="notice" role="status" hidden><p id="said"></p><button class="t" type="button">I've read it</button></div>
-<div class="frame">
-<a class="home" href="#">Recall</a>
-<nav class="nav" aria-label="Recall">
-  <a href="#q=" data-for="find">Find</a>
-  <a href="#ask" data-for="ask">Ask</a>
-  <a href="#add" data-for="add">Add</a>
-  <a href="#shelves" data-for="shelves docs">Shelves<small id="doing"></small></a>
+<nav id="nav" aria-label="Recall">
+  <a class="brand" href="#all"><img src="../icon.svg" alt="" width="28" height="28">Recall</a>
+  <a class="add" id="to-add" href="#add" data-icon="add"><span>Add</span></a>
+  <div id="places"></div>
+  <a class="open" id="no-password" href="#settings=password" data-icon="unlock" hidden><span><b>No password yet</b> Anyone on your network can read all of this. <u>Set one</u></span></a>
+  <a class="gear" id="to-settings" href="#settings"></a>
 </nav>
 
+<div class="frame">
+<header class="top">
+  <form id="search" role="search" data-icon="search">
+    <label class="vh" for="q">Search or ask a question</label>
+    <input id="q" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="600" placeholder="Search or ask a question">
+    <button class="icon" type="button" id="clear" aria-label="Clear" data-icon="x"></button>
+  </form>
+  <a class="icon gear phone" href="#settings" aria-label="Settings" data-icon="settings"></a>
+</header>
+<div class="notice" id="notice" role="status" hidden><p id="said"></p><button class="plain" type="button" id="seen">OK</button></div>
+
 <main>
+<section id="v-list" class="broad" hidden>
+  <a class="open phone" id="open" href="#settings=password" data-icon="unlock" hidden><span>No password yet, so anyone on your network can read this. <u>Set one</u></span></a>
+  <header id="list-head"></header>
+  <div class="chips" id="list-kinds" role="group" aria-label="Show only"></div>
+  <div id="house" hidden></div>
+  <h2 id="rest" hidden>Saved here</h2>
+  <ul id="things" role="list"></ul>
+  <div id="none" class="none" hidden></div>
+  <div id="more"></div>
+</section>
+
 <section id="v-find" hidden>
-  <h1 class="vh">Find</h1>
-  <header class="head band l4 grid">
-    <form class="q" id="ask-it" role="search">
-      <label class="vh" for="q">Find anything</label>
-      <input id="q" type="text" inputmode="search" enterkeyhint="search" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="600" placeholder="Find anything">
-      <button class="x" type="button" id="clear" aria-label="Clear" hidden><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 3l12 12M15 3L3 15" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
-    </form>
-    <div class="kinds" id="kinds" role="group" aria-label="Show only" hidden></div>
-    <div class="aside grid4" id="aside"></div>
-  </header>
+  <h1 class="vh">Search</h1>
+  <div class="chips" id="kinds" role="group" aria-label="Show only"></div>
+  <button class="ask" type="button" id="ask" data-icon="ask" hidden><span><b>Get an answer</b> from what's saved here</span></button>
+  <div id="answer"></div>
+  <div class="sub" id="aside"></div>
   <p class="vh" id="live" role="status"></p>
-  <ol id="list" role="list" aria-label="Results"></ol>
-  <div class="none band l0 grid" id="none" hidden><div></div></div>
-  <div class="end" id="end"></div>
+  <ol id="found" role="list" aria-label="Results"></ol>
+  <div id="tail"></div>
 </section>
 
 <section id="v-doc" hidden></section>
 
-<section id="v-ask" hidden>
-  <h1 class="vh">Ask</h1>
-  <header class="head ahead band l4 grid">
-    <form class="q" id="ask-form">
-      <label class="vh" for="a">Ask</label>
-      <textarea id="a" rows="1" maxlength="600" enterkeyhint="go" placeholder="Ask a question"></textarea>
-      <button class="x" type="submit" aria-label="Ask"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 9h13M9 3l6 6-6 6" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
-    </form>
-  </header>
-  <div id="answer"></div>
-</section>
-
-<section id="v-add" hidden>
-  <header class="head band l4 grid sheet">
-    <label class="big" for="paste" id="add-title">Add something</label>
-    <p class="sub">Write a note, paste an address, or drop a file or a folder.</p>
-    <textarea id="paste" placeholder="Start here"></textarea>
-    <div class="row"><button class="t pick" type="button">Choose files</button><button class="t" type="button" id="wipe" hidden>Start again</button></div>
-  </header>
-  <div class="what band l3 grid" id="what" hidden><div></div></div>
-  <div class="just band l1 grid eg" id="eg" hidden><div><p class="sub">Nothing to hand? Start with one of these.</p></div></div>
-  <div class="just band l1 grid" id="lately" hidden><h2 class="lab">Added just now</h2><ul id="rows"></ul></div>
-</section>
-
-<section id="v-shelves" hidden>
-  <header class="shead band l3 grid"><div><h1 class="big">Shelves</h1><div id="lock"></div><input class="find" id="pages-find" type="search" aria-label="Find a web page by its name" placeholder="Find a web page by its name" hidden></div></header>
-  <div id="all"></div>
-</section>
-
 <section id="v-docs" hidden>
-  <header class="shead band l4 grid" id="docs-head"></header>
-  <ul id="docs-row"></ul>
-  <div class="just out band l2 grid" id="out" hidden></div>
-  <div class="group band l1" id="docs-tools" hidden><input class="find" id="docs-find" type="search" aria-label="Find a file by its name" placeholder="Find one by its name"></div>
+  <div id="docs-bar"></div>
+  <header id="docs-head"></header>
+  <input class="filter" id="docs-find" type="search" aria-label="Find a file by its name" placeholder="Find a file by its name" hidden>
   <ul id="docs" role="list"></ul>
-  <div class="end"><p id="docs-end"></p><button class="t" type="button" id="docs-more" hidden>Show more</button></div>
+  <button class="plain" type="button" id="docs-more" hidden>Show more</button>
 </section>
+
+<section id="v-write" hidden></section>
+<section id="v-settings" hidden></section>
 </main>
 </div>
 
 <p class="word" id="word" role="status" hidden></p>
-<div class="drop" id="drop" hidden></div>
+<div class="drop" id="drop" hidden><p data-icon="add">Let go to add it</p></div>
 <input type="file" id="pick" multiple hidden>
 </body>
 </html>

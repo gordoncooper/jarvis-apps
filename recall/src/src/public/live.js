@@ -36,6 +36,8 @@ export default {
   places: (id, q) => get(`doc/${id}/places`, { q }),
   original: (id) => `api/doc/${id}/original`,
   docs: (source, name = "", page = 1) => get("docs", { source, name, page }),
+  /** The things themselves, the newest first: { shelf, kind, from, n }. */
+  things: (want) => get("things", want),
   these: (ids) => get("docs", { ids: ids.join() }),
   /** `more` is { key, shelf } for a new one, or { was } for a changed one. */
   note: (text, id, more) => send("POST", id ? `note/${id}` : "note", { text, ...more }),
