@@ -164,16 +164,23 @@ function card(call, place, state) {
     <p>${on ? doing(call, now) : why(call, place, state)}</p><p class="from">${html(who(call))}</p></li>`;
 }
 
-function used({ answered, hungUp, gaveWay, turnedAway, tokens, busyMs }, lane, { running, now }) {
+function used({ answered, hungUp, gaveWay, gaveWayMs, turnedAway, tokens, busyMs }, lane, { running, now }) {
   const ms = running.filter((call) => call.lane === lane).reduce((sum, call) => sum + now - call.started, busyMs);
   const hours = Math.floor(ms / 3600000), minutes = Math.floor(ms / 60000) % 60;
   const reel = (count, places) => [...String(count).padStart(places, "0")].map((digit) => `<i>${digit}</i>`).join("");
   const row = (name, count, reels) => `<div><dt>${name}</dt><dd><b class="spoken">${count}</b><span class="reels" aria-hidden="true">${reels}</span></dd></div>`;
+  const lost = gaveWayMs > 0 ? (() => {
+    const s = Math.round(gaveWayMs / 1000);
+    if (s < 60) return row("Time gave way", `${s} s`, reel(s, 3));
+    const m = Math.floor(s / 60), ss = s % 60;
+    return row("Time gave way", `${m}m ${ss}s`, `${reel(m, 2)}<u>m</u>${reel(ss, 2)}<u>s</u>`);
+  })() : "";
   return [
     row("Answered", answered, reel(answered, 4)),
     row("Tokens", tokens, reel(tokens, 7)),
     row("Time on a line", `${hours} hours ${minutes} minutes`, `${reel(hours, 2)}<u>h</u>${reel(minutes, 2)}<u>m</u>`),
     lane === "background" ? row("Gave way", gaveWay, reel(gaveWay, 4)) : "",
+    lost,
     row("Hung up", hungUp, reel(hungUp, 3)),
     lane === "background" ? row("Turned away", turnedAway, reel(turnedAway, 3)) : "",
   ].join("");
@@ -271,19 +278,19 @@ document.fonts.ready.then(cords);
 
 function sample() {
   const slots = 2, since = Date.now() - 9.4 * 3600000;
-  const use = { chat: { answered: 412, hungUp: 9, gaveWay: 0, turnedAway: 0, tokens: 186240, busyMs: 6420000 }, background: { answered: 1287, hungUp: 3, gaveWay: 64, turnedAway: 2, tokens: 1904416, busyMs: 41250000 } };
+  const use = { chat: { answered: 412, hungUp: 9, gaveWay: 0, turnedAway: 0, tokens: 186240, busyMs: 6420000 }, background: { answered: 1287, hungUp: 3, gaveWay: 64, turnedAway: 2, tokens: 1904416, busyMs: 41250000, gaveWayMs: 7000 } };
   const running = [], waiting = { chat: [], background: [] }, keptUntil = [];
   let id = 1700, nextChat = 0, nextJob = 0;
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
   const add = (lane, now, more = {}) => waiting[lane].push({
-    id: ++id, lane, arrived: now, started: 0, firstToken: 0, tokens: 0, gaveWay: 0, path: "/v1/chat/completions", streams: Math.random() < 0.85,
+    id: ++id, lane, arrived: now, started: 0, firstToken: 0, tokens: 0, gaveWay: 0, lostMs: 0, path: "/v1/chat/completions", streams: Math.random() < 0.85,
     client: pick(lane === "chat" ? ["my-chat/2.1", "OpenAI/JS", "my-kitchen-tablet/1.0"] : ["my-jobs/1.4", "OpenAI/Python", "my-diary/0.9"]),
     address: `10.0.${lane === "chat" ? 1 : 2}.${pick([14, 23, 31])}`, bytes: Math.random() * 90000 + 2000, need: lane === "chat" ? 150 + Math.random() * 450 : 700 + Math.random() * 1500, speed: 34 + Math.random() * 9, ...more,
   });
   const start = Date.now();
   add("background", start - 74000, { client: "my-jobs/1.4", streams: true, bytes: 84200, need: 2600 });
   add("chat", start - 11000, { client: "my-chat/2.1", streams: true, bytes: 18400, need: 800 });
-  add("background", start - 52000, { client: "my-diary/0.9", gaveWay: 2, streams: true });
+  add("background", start - 52000, { client: "my-diary/0.9", gaveWay: 2, lostMs: 7000, streams: true });
   add("background", start - 31000, { client: "OpenAI/Python", path: "/v1/completions", bytes: 2310000 });
   for (const [lane, ago] of [["background", 42000], ["chat", 9500]]) {
     const call = waiting[lane].shift();
@@ -314,8 +321,8 @@ function sample() {
       const job = lane === "chat" && running.findLast((call) => call.lane === "background");
       if (!job) break;
       running.splice(running.indexOf(job), 1);
-      use.background.gaveWay++, (use.background.busyMs += now - job.started);
-      waiting.background.unshift(Object.assign(job, { started: 0, firstToken: 0, tokens: 0, gaveWay: job.gaveWay + 1 }));
+      use.background.gaveWay++, (use.background.gaveWayMs += now - job.started), (use.background.busyMs += now - job.started);
+      waiting.background.unshift(Object.assign(job, { started: 0, firstToken: 0, tokens: 0, gaveWay: job.gaveWay + 1, lostMs: job.lostMs + now - job.started }));
     }
     return structuredClone({ now, since, model: { state: "ready", name: "my-model" }, slots, kept: keptUntil.length, running, waiting, use });
   };

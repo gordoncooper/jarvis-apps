@@ -34,7 +34,7 @@ Move every app that uses the model. One left on `llama-cpp:api` skips the queue:
 
 To take it out again, an app's one line goes back to `provide model llama-cpp:api`.
 
-`https://switchboard.apps.<dns suffix>` shows who is on the line, who waits and why. A line is one of the model server's slots.
+`https://switchboard.apps.<dns suffix>` shows who is on the line, who waits and why. A line is one of the model server's slots. The background plate also shows **time gave way**: how long each background job had been running before a chat interrupted it, summed across all interruptions. This is the total time the model spent on work that was lost.
 
 ## The rules
 

@@ -136,6 +136,26 @@ test("a job that gave way starts its counts over", async () => {
   await Promise.all([job, next]);
 });
 
+test("a job that gave way twice counts lost time", async () => {
+  // Background job needs 100 tokens (~4s at 40ms/token). Two interruptions
+  // at ~0.2s and ~0.4s into the run leave plenty of time for completion.
+  await restart({ keep: 50 }); // short keep window so the job resumes quickly
+  const job = background({ say: "job", tokens: 100, every: 40, stream: true });
+  await until(async () => (await state()).running[0]?.tokens > 5);
+  // Send the first chat. It interrupts the job immediately.
+  const chat1 = chat({ say: "hi", tokens: 20 });
+  // Wait for the job to actually be in the waiting queue (gave way).
+  await until(async () => (await state()).waiting.background.length === 1);
+  // chat1 finishes, keepSlot reserves the slot for KEEP_MS (50ms).
+  // Wait for the keep window to expire and the background job to resume.
+  await Bun.sleep(KEEP_MS + 10);
+  // The job is now running again; send chat2 to trigger a second giveWay.
+  const chat2 = chat({ say: "how", tokens: 20 });
+  await Promise.all([job, chat1, chat2]);
+  expect((await state()).use.background.gaveWay).toEqual(2);
+  expect((await state()).use.background.gaveWayMs).toBeGreaterThan(0);
+});
+
 // Hanging up
 
 for (const lane of ["chat", "background"] as const)
