@@ -59,6 +59,8 @@ const POD_USE = {
 export const podUse = (mode) => POD_USE[mode] ?? POD_USE.cpu;
 /** Placement is what the Floor shows, so it is not a Network lens here. */
 export const NET_LENSES = LENS;
+/** Light adds up: past this many paths each is drawn fainter, so that where many meet stays readable. What is selected keeps its light. */
+const CROWD = 90;
 const WIDTH = { in: 0.075, lb: 0.06, back: 0.035, mesh: 0.03, dnsq: 0.035, pull: 0.035, phys: 0.06 };
 const svcColor = (s) => (s.type === 'LoadBalancer' ? COL.yel : s.type === 'NodePort' ? COL.org : s.headless ? COL.mute : COL.deep);
 const isPod = (t) => t === 'pod' || t === 'gpupod';      // a pod with a GPU claim is drawn as its own kind
@@ -380,20 +382,26 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
       // NodePorts, which every node opens alike, from the rail behind the machines. What is selected is drawn exactly.
       const exact = sel && !/^(seg:|bus:)/.test(sel);
       const edgeList = trace ? [...FL, ...trace.edges.filter((f) => !FL.some((x) => x.key === f.key))] : FL;
+      const open = {};      // the Services a namespace publishes: with one, its paths end there; with several, at the deck
+      FL.forEach((f) => { const s = /^(lb|np)$/.test(f.k) && A.R[f.ids[1]]; if (s) (open[s.ns] ??= new Set()).add(s); });
+      // a path for several things on a deck is one line up to the deck, and branches there to each of them
+      const branch = (f, a, b, from) => { const x = add(f.k, a, b, { edge: f.key, bad: f.meta?.bad, lift: 0.55 }); x.width = 0.045; if (from) { x.pa = from; x.a = from(); } };
       for (const f of edgeList) {
         if (seenKeys.has(f.key)) continue;
         seenKeys.add(f.key);
         let ids = f.ids;
         if (f.k === 'in' && hasLab) ids = wanPath(ids[1]) || ids;      // in through the router and the switches
         if ((f.k === 'lb' || f.k === 'np') && !trace?.edgeKeys.has(f.key)) {
-          const s = A.R[ids[1]], mine = exact && HI.has(f.key), from = f.k === 'np' && !(mine && sel === ids[0]) ? 'bus:np' : ids[0], to = mine || !s ? ids[1] : 'ns:' + s.ns;
+          const s = A.R[ids[1]], mine = exact && HI.has(f.key), from = f.k === 'np' && !(mine && sel === ids[0]) ? 'bus:np' : ids[0], to = mine || !s || open[s.ns].size === 1 ? ids[1] : 'ns:' + s.ns;
           const x = add(f.k, from, to, { edge: f.key, bad: f.meta?.bad });
           if (from === 'bus:np') x.pa = () => { const q = posOf(to), R = L.npRail; return V(clamp(q.x, R.x0, R.x1), R.y, R.z); };
           if (to.startsWith('ns:')) x.pb = () => { const d = things.item(to); return V(d.p.x + (from === 'bus:np' ? 0.9 : -0.9), d.p.y + 0.1, d.p.z + d.d / 2); };      // to the deck's front edge
           x.a = endA(x); x.b = endB(x); x.width = 0.05 + 0.02 * Math.min(4, x.edges.length);
+          if (x.pb) branch(f, to, ids[1], x.pb);
           continue;
         }
         for (let i = 0; i < ids.length - 1; i++) add(f.k, ids[i], ids[i + 1], { edge: f.key, bad: f.meta?.bad, lift: f.k === 'in' && ids.length > 2 ? -0.7 : 0 });
+        f.meta?.who?.forEach((pods, end) => { const d = ids[end]; if (d.startsWith('ns:')) for (const p of pods) if (has(p.id)) end ? branch(f, d, p.id) : branch(f, p.id, d); });
       }
     }
     if (st.alt === 1) for (const x of M.values()) if (x.link) {      // on the Floor cables lie low, front of the machine to back of the switch, and run under what is in between
@@ -427,14 +435,14 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (id?.startsWith('seg:')) arcOf(id)?.edges.forEach((k) => HI.add(k));
   }
   function relit() {
-    const all = !sel || nowhere();
+    const all = !sel || nowhere(), each = clamp(Math.sqrt(CROWD / Math.max(1, arcs.list.length)), 0.5, 1);
     arcs.lit((a) => {
       if (trace) {
         const on = a.edges.some((k) => trace.edgeKeys.has(k)) || (a.link && a.ids.every((i) => trace.ids.has(i)));
         return on ? 2.2 : 0.08;
       }
       if (outage) return a.ids.every((i) => outage.has(i)) ? 2 : 0.08;
-      if (all) return a.bad ? 1.25 : 1;
+      if (all) return a.bad ? 1.25 : each;
       const on = a.edges.some((k) => HI.has(k)) || a.ids.includes(sel) || a.key === sel || 'seg:' + a.key === sel;
       return on ? 2 : st.xray ? 0.1 : 0.3;
     });
@@ -661,7 +669,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     const dvOf = (id) => (id ? hw.byId(id) : null);
     const arc = /^(phys\||seg:|edge:)/.test(sel) ? arcOf(sel) : null;
     if (outage) { /* already the whole answer */ }
-    else if (arc) { arc.ids.forEach((i) => ids.add(i)); arc.edges.forEach((k) => FL.find((f) => f.key === k)?.ids.forEach((i) => ids.add(i))); }
+    else if (arc) { arc.ids.forEach((i) => ids.add(i)); arc.edges.forEach((k) => net.neighbors('edge:' + k).forEach((i) => ids.add(i))); }
     else if (sel === 'bus:np') FL.forEach((f) => { if (f.k === 'np') { ids.add(f.ids[1]); ids.add('ns:' + A.R[f.ids[1]].ns); ids.add(f.ids[0]); } });
     else if (sel === 'lab:router') hw.wanDevices().forEach((dv) => ids.add(dv.id));
     else if (dvOf(sel)) { const n = A.R[sel]; if (st.alt === 1 && n?.kind === 'Node') n.pods.forEach((p) => ids.add(p.id)); }
@@ -682,7 +690,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     if (/^(ext|addr|lab):/.test(sel)) { const g = scenery.reg(sel); return g && fade.net > 0.5 ? { p: g.position.clone(), r: 1.6, beam: false } : null; }
     const r = things.item(sel);
     if (!r || r.s < 0.3) return null;
-    if (r.t === 'deck') return { p: r.p.clone().add(V(0, 0.14, 0)), r: Math.max(r.w, r.d) * 0.58, beam: false };
+    if (r.t === 'deck') return { p: r.p.clone().add(V(0, 0.14, 0)), r: Math.max(r.w, r.d) * 0.58, beam: false, line: 0.05 };
     const base = isPod(r.t) ? r.p.y - 0.36 * r.s : r.t === 'svc' || r.t === 'lbsvc' ? r.p.y - r.h / 2 : r.p.y - 0.1;
     return { p: V(r.p.x, base, r.p.z), r: 0.72, beam: st.alt === 2 };
   }
@@ -753,7 +761,7 @@ export function createAtlas({ stage, store, labelsEl, blockers = () => [], prefs
     scenery.update(dt, T);
     arcs.material.uniforms.uPx.value = 2 * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, stage.canvas.clientHeight);
     alarms.show(st.alt > 0 && INC ? INC.map((x) => { const p = x.id !== sel && anchorOf(x); if (!p) return null; const dv = hw.byId(x.id), r = things.item(x.id); return { p: dv ? p.setY(0.07) : p.setY(r.p.y - 0.34), r: dv ? 3.4 : 0.9, bad: x.sev === 'bad' }; }).filter(Boolean) : [], T);
-    const b = beaconAt(); b ? beacon.show(b.p, b.r, b.beam !== false) : beacon.show(null);
+    const b = beaconAt(); b ? beacon.show(b.p, b.r, b.beam !== false, b.line) : beacon.show(null);
     beacon.update(dt, T);
     if (last.s !== sel || last.h !== hov) { last = { s: sel, h: hov }; }
     labels.place({ sel, hover: hov, dim: XR ? XR.ids : null, blockers: blockers() });
