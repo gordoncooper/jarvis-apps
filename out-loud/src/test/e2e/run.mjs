@@ -199,7 +199,7 @@ await scene('asleep', { query: '?timings&doze=2' }, async (v, h, m) => {
 });
 await scene('by name, in a busy room', { clips: ['time', 'jarvis-time', 'shoes', 'long', 'stop', ...TV] }, async (v, h, m) => {
   await v.page.click('#mic'); assert.deepEqual([(await v.now()).mode, await v.page.textContent('#mic')], ['name', 'By name']);
-  await v.state('asleep', 9000); assert.match(await v.page.textContent('#hint'), /Say .Jarvis./); await v.say('time'); await v.tv(300); await sleep(9000); await v.tvOff(); await sleep(1200);
+  await v.state('asleep', 9000); await v.page.waitForFunction(() => /Say .Jarvis./.test(document.getElementById('hint').textContent), null, { timeout: 1000 }); await v.say('time'); await v.tv(300); await sleep(9000); await v.tvOff(); await sleep(1200);
   assert.deepEqual([(await v.now()).state, (await h.log()).some(({ what }) => what === 'think'), answers(await v.log()).length], ['asleep', false, 0]);
   m.gap = await gapAfter(v, 'jarvis-time'); await v.quiet(); m.followUp = await gapAfter(v, 'long'); await sleep(1500); await v.say('shoes'); assert.equal((await v.now()).state, 'speaking'); await v.quiet(); await sleep(600); await v.say('shoes'); await v.state('asleep', 4000);
   const log = answers(await v.log()); assert.equal(log.length, 2); assert.match(log[1][1], /until it's done\.$/); m.asksOfTheModel = (await h.log()).filter(({ what }) => what === 'think').length; assert.ok(m.asksOfTheModel <= 4);
