@@ -1,6 +1,6 @@
 // The frame: the way around, which view the address asks for, the keys, and what has to be said at the top.
 
-import { $, HOUSE, MARKS, SHELVES, api, h, here, hush, icon, onState, poke, put, state, steps, to, wrong } from "./core.js";
+import { $, HOUSE, MARKS, SHELVES, api, focus, h, here, hush, icon, onState, poke, put, state, steps, to, wrong } from "./core.js";
 import * as list from "./list.js";
 import * as find from "./find.js";
 import * as thing from "./thing.js";
@@ -30,7 +30,7 @@ async function route(e) {
     if (at !== was || steps.over || document.body.dataset.at === was) return;
     Object.assign(document.body.dataset, { view, at: was });
     for (const v in VIEWS) $(`v-${v}`).hidden = v !== view;
-    if (view !== "find") $("q").value = p.q ?? "";
+    if (view !== "find" && location.hash === was) $("q").value = p.q ?? ""; // it's another where they've begun to type meanwhile
     if (view === "write") hush();
     around(p, view);
     if (!back) scrollTo(0, 0);
@@ -45,9 +45,8 @@ async function route(e) {
     const [what] = (before ?? "").split(/[:&]/);
     if (what) $(`v-${view}`).querySelector(`a[href^="${what}"]`)?.focus({ preventScroll: true });
   } else if (view === "find") { if (document.activeElement !== $("q") && !p.q && !p.ask) $("q").focus(); }
-  else if (!$(`v-${view}`).contains(document.activeElement)) { const h1 = $(`v-${view}`).querySelector("h1"); h1?.setAttribute("tabindex", "-1"); h1?.focus({ preventScroll: true }); }
+  else if (!$(`v-${view}`).contains(document.activeElement)) { const h1 = $(`v-${view}`).querySelector("h1"); h1?.setAttribute("tabindex", "-1"); focus(h1); }
 }
-addEventListener("hashchange", route);
 history.scrollRestoration = "manual";
 
 /** Everything and the shelves, with the one they're on, and Add, which puts it there. */
@@ -88,11 +87,14 @@ document.addEventListener("keydown", (e) => {
   if (typing || e.metaKey || e.ctrlKey || e.altKey || e.isComposing || document.querySelector("dialog")) return;
   if (e.key === "/" && document.activeElement !== box) { e.preventDefault(); box.focus(); return box.select(); }
   if (document.activeElement === box && !/^(Arrow(Up|Down)|Escape)$/.test(e.key)) return;
-  VIEWS[now].key?.(e);
+  VIEWS[now]?.key?.(e);
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poke(); });
 addEventListener("online", () => poke());
 for (const el of document.querySelectorAll("[data-icon]")) el.prepend(icon(el.dataset.icon));
 
 while (!state) { await poke(); if (!state) await new Promise((go) => setTimeout(go, 1500)); }
+const early = $("q").value;
+addEventListener("hashchange", route);
 route();
+if (early) find.early(early); // once the page it was typed over is a step of its own

@@ -1,6 +1,6 @@
 // Putting something in, and changing what's written: a note, an address, or files. The shelf stands beside Save, already chosen.
 
-import { $, HOUSE, MARKS, SHELVES, api, count, draft, go, h, here, icon, leave, onReturn, onState, put, resend, sourceOf, state, stay, sure, tell, to, touch, uuid, who, wrong } from "./core.js";
+import { $, HOUSE, MARKS, SHELVES, api, count, draft, focus, go, h, here, icon, leave, onReturn, onState, put, resend, sourceOf, state, stay, sure, tell, to, touch, uuid, who, wrong } from "./core.js";
 import { moveTo } from "./things.js";
 
 const view = $("v-write"), WAYS = { "": ["Note", "notes"], link: ["Web page", "page"], files: ["Files", "files"] };
@@ -11,23 +11,48 @@ function shelves(on) {
   if (!state.all) return h("span.shelf", icon(MARKS[HOUSE]), SHELVES[HOUSE]);
   const now = h("span"), said = () => put(now, icon(MARKS[list.value]), SHELVES[list.value]);
   // It's part of the address, so it's still chosen when they come back to it.
-  const list = h("select", { id: "shelf", "aria-label": "Shelf", onchange: () => { said(); if ("add" in here()) stay({ add: true, as: here().as, on: list.value }); } }, SHELVES.map((name, i) => h("option", { value: i, selected: i === on }, `${name} (${who(i).replace(/^./, (c) => c.toLowerCase())})`)));
+  const list = h("select", { id: "shelf", "aria-label": "Shelf", onchange: () => { said(); if ("add" in here()) { stay({ add: true, as: here().as, on: list.value }); keepShelf(here().as ?? ""); } } }, SHELVES.map((name, i) => h("option", { value: i, selected: i === on }, `${name} (${who(i).replace(/^./, (c) => c.toLowerCase())})`)));
   said();
   return h("label.shelf", now, icon("down"), list);
 }
 const chosen = () => Number($("shelf")?.value ?? HOUSE);
+/** The one that's open, for something new: beside Save, or the shelf they're looking at, or else Mine. */
+const open = () => { const p = here(); return "add" in p && $("shelf") ? chosen() : SHELVES[p.shelf] ? Number(p.shelf) : 0; };
+const NAMES = { "": "add", link: "link", files: "files" }, begun = (as) => (as === "files" ? picked.length > 0 : draft.get(NAMES[as]).trim() !== "");
+/** The shelf belongs to what's begun, and is kept with it. Only an empty form follows the one that's open. */
+const keepShelf = (as, shelf = chosen()) => draft.set(`${NAMES[as]} shelf`, begun(as) ? String(shelf) : "");
+const shelfOf = (as, on) => Number((begun(as) ? draft.get(`${NAMES[as]} shelf`) : SHELVES[on] && on) || 0);
+/** Nothing is left of it here. */
+const forget = (as) => { for (const more of ["", " shelf", " key", " for"]) draft.set(NAMES[as] + more, ""); };
+/** Something was written or chosen here and isn't saved. Signing out throws it away. */
+export const unsaved = () => draft.any() || picked.length > 0 || added.some((it) => !it.id && !it.done);
+export const discard = () => { draft.drop(); picked = []; };
+
+let all = null;
+onState((s) => {
+  if (s.all && !all) draft.adopt();
+  // Signed out, here or from another device: nothing that was begun or added is for whoever comes next.
+  if (all && !s.all) {
+    const had = unsaved(), at = document.body.dataset.view === "write";
+    picked = []; added = [];
+    put(view);
+    if (at) { show(here(), () => {}); if (had) tell("This device was signed out. What you wrote comes back when you sign in again.", 9000); }
+  }
+  all = s.all;
+});
 const top = (cancel, on, save, words = "Cancel") => h("div.bar", h("button.plain", { type: "button", onclick: cancel }, words), h("div.end", on !== null && [state.all && h("span.sub.desk", "Save to"), shelves(on)], save));
 
 export async function show(p, swap) {
   showing++; missed = false;
   if ("doc" in p) return edit(p.doc, swap);
-  const as = p.as in WAYS ? p.as : "", on = SHELVES[p.on] ? Number(p.on) : 0;
+  const as = p.as in WAYS ? p.as : "";
   // The words that were looked for in vain, say. What's written there already isn't lost to them.
   if (p.add && p.add !== draft.get("add for")) { draft.set("add", [draft.get("add").trimEnd(), p.add].filter(Boolean).join("\n\n")); draft.set("add for", p.add); }
+  const on = shelfOf(as, p.on);
   const tabs = h("div.tabs", { role: "group", "aria-label": "What to add" }, Object.entries(WAYS).map(([k, [words, sign]]) => h("a", { href: to({ add: true, as: k, on: p.on }), "aria-current": k === as && "true", onclick: (e) => { e.preventDefault(); go({ add: true, as: k, on: chosen() }, true); } }, icon(sign), words)));
   ({ "": note, link, files: pick })[as](on, tabs);
   swap();
-  view.querySelector("textarea, input:not([type=file])")?.focus({ preventScroll: true });
+  focus(view.querySelector("textarea, input:not([type=file])"));
 }
 const cancel = () => leave({});
 // A note that couldn't be fetched comes when the server is back.
@@ -36,11 +61,11 @@ onReturn(() => { if (missed && document.body.dataset.view === "write") show(here
 const sent = (box, as, then) => { const p = here(); if ("add" in p && (p.as ?? "") === as) { if (box.isConnected) then(); else show(p, () => {}); } };
 
 function note(on, tabs) {
-  const box = h("textarea", { id: "note", "aria-label": "Note", placeholder: "Write your note here. Its first line is its title.", oninput: () => { draft.set("add", box.value); look(); } }), hint = h("div");
+  const box = h("textarea", { id: "note", "aria-label": "Note", placeholder: "Write your note here. Its first line is its title.", oninput: () => { draft.set("add", box.value); keepShelf(""); look(); } }), hint = h("div");
   const save = h("button.solid", { type: "button", title: "Ctrl+Enter", onclick: () => send(box, save, chosen()) }, "Save");
-  const look = () => { save.disabled = !box.value.trim(); const url = /^\s*(https?:\/\/\S+)\s*$/i.exec(box.value)?.[1]; put(hint, url && h("p.hint", "That's an address. ", h("button.link", { type: "button", onclick: () => { draft.set("link", url); box.value = ""; draft.set("add", ""); go({ add: true, as: "link", on: chosen() }, true); } }, "Add the web page itself"))); };
+  const look = () => { save.disabled = !box.value.trim(); const url = /^\s*(https?:\/\/\S+)\s*$/i.exec(box.value)?.[1]; put(hint, url && h("p.hint", "That's an address. ", h("button.link", { type: "button", onclick: () => { draft.set("link", url); keepShelf("link"); forget(""); go({ add: true, as: "link", on: chosen() }, true); } }, "Add the web page itself"))); };
   box.value = draft.get("add");
-  put(view, top(() => drop(box.value.trim(), () => { draft.set("add", ""); draft.set("add key", ""); cancel(); }), on, save), h("h1.vh", "Add"), tabs, hint, box);
+  put(view, top(() => drop(box.value.trim(), () => { forget(""); cancel(); }), on, save), h("h1.vh", "Add"), tabs, hint, box);
   keys(save);
   look();
 }
@@ -52,7 +77,7 @@ async function send(box, save, shelf) {
   if (!draft.get("add key")) draft.set("add key", uuid());
   try {
     const { id } = await api.note(text, 0, { key: draft.get("add key"), shelf });
-    for (const name of ["add key", "add for", "add"]) draft.set(name, "");
+    forget("");
     await touch();
     sent(box, "", () => go({ doc: id }, true));
     tell(`Saved to ${SHELVES[shelf]}.`);
@@ -68,10 +93,10 @@ function keys(save) {
 }
 
 function link(on, tabs) {
-  const box = h("input", { id: "link", type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", maxlength: 4000, placeholder: "https://", oninput: () => { draft.set("link", box.value); save.disabled = !box.value.trim(); } });
+  const box = h("input", { id: "link", type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", maxlength: 4000, placeholder: "https://", oninput: () => { draft.set("link", box.value); keepShelf("link"); save.disabled = !box.value.trim(); } });
   const save = h("button.solid", { type: "button", onclick: () => add(box, save, chosen()) }, "Save");
   box.value = draft.get("link"); save.disabled = !box.value.trim();
-  put(view, top(() => { draft.set("link", ""); cancel(); }, on, save), h("h1.vh", "Add"), tabs, h("form.field", { onsubmit: (e) => { e.preventDefault(); if (!save.disabled) save.click(); } }, h("label", { for: "link" }, "Address"), box, h("p.sub", "The text of the page is kept here, and Recall looks every day whether it has changed. The address of a public GitHub repository works too.")));
+  put(view, top(() => { forget("link"); cancel(); }, on, save), h("h1.vh", "Add"), tabs, h("form.field", { onsubmit: (e) => { e.preventDefault(); if (!save.disabled) save.click(); } }, h("label", { for: "link" }, "Address"), box, h("p.sub", "The text of the page is kept here, and Recall looks every day whether it has changed. The address of a public GitHub repository works too.")));
   keys(save);
 }
 
@@ -80,7 +105,7 @@ async function add(box, save, shelf) {
   save.disabled = box.readOnly = true;
   try {
     const { id, had } = await api.add(text.trim(), shelf);
-    draft.set("link", "");
+    forget("link");
     await touch();
     sent(box, "link", () => go({ docs: id }, true));
     tell(had ? `It was in ${SHELVES[shelf]} already, so it's being looked at again.` : `Saved to ${SHELVES[shelf]}.`);
@@ -101,12 +126,14 @@ function pick(on, tabs) {
 /** Files from anywhere: they wait here, with those that do already, for their shelf. */
 export function files(all) {
   if (!all.length) return;
+  const shelf = begun("files") ? shelfOf("files") : open();
   picked = [...picked, ...all];
+  keepShelf("files", shelf);
   turn("files");
 }
 /** To one of the ways to add something, also where it's the one they're at. */
 function turn(as) {
-  const p = here(), on = "add" in p && $("shelf") ? chosen() : p.shelf;
+  const p = here(), on = open();
   if ("add" in p && p.as === as) show({ ...p, on }, () => {}); else go({ add: true, as, on }, "add" in p);
 }
 function line(it, words, bad = false) { put(it.row, it.id ? h("a", { href: to({ doc: it.id }) }, it.name) : h("b", it.name), h(`small${bad ? ".bad" : ""}`, words)); }
@@ -132,7 +159,7 @@ async function upload(shelf) {
   await Promise.all([run(), run()]);
   // One file opens like anything else that's added.
   const [one] = added;
-  if (some.length === 1 && one.id && here().as === "files" && !picked.length) { added = added.slice(1); go({ doc: one.id }, true); tell(`Saved to ${SHELVES[shelf]}.`); }
+  if (some.length === 1 && one?.id && here().as === "files" && !picked.length) { added = added.slice(1); go({ doc: one.id }, true); tell(`Saved to ${SHELVES[shelf]}.`); }
 }
 /** What became of them. */
 onState(async () => {
@@ -176,6 +203,7 @@ addEventListener("drop", async (e) => {
   const entries = [...e.dataTransfer.items].map((item) => (item.kind === "file" ? item.webkitGetAsEntry?.() : null)).filter(Boolean), some = [...e.dataTransfer.files];
   if (some.length) { const all = entries.length ? await within(entries) : some; return all.length ? files(all) : tell("There's no file in that folder."); }
   draft.set("link", e.dataTransfer.getData("text/uri-list").split("\n")[0].trim());
+  keepShelf("link", open());
   turn("link");
 });
 
@@ -199,7 +227,7 @@ async function edit(id, swap) {
   }
   if (mine !== showing) return;
   const name = `note ${note.id}`, most = note.about ? ABOUT : note.told ? LINE : 0, own = !note.about && !note.told, away = () => leave({ doc: note.id });
-  const written = () => { try { return JSON.parse(draft.get(name) || "null"); } catch { return null; } }, keepDraft = () => draft.set(name, JSON.stringify({ text: box.value, was }));
+  const written = () => { try { return JSON.parse(draft.get(name) || "null"); } catch { return null; } }, keepDraft = (all = box.value !== old) => draft.set(name, all ? JSON.stringify({ text: box.value, was, shelf: own && chosen() !== note.shelf ? chosen() : undefined }) : "");
   had = written();
   const was = had?.was ?? note.changed, still = () => box.isConnected && here().doc === String(id) && "edit" in here();
   /** The shelf is the one that stood there when it was saved, also where it's sent again later. */
@@ -215,7 +243,7 @@ async function edit(id, swap) {
     } catch (error) {
       keep.disabled = box.readOnly = false;
       if (error.conflict) return still() ? clash(error.message) : tell(`“${note.title}” was changed somewhere else, so what you wrote isn't saved yet.`, 0, ["Look at it", () => go({ doc: note.id, edit: true })]);
-      if (!error.said) { keepDraft(); resend(name, () => { if (written()?.text === text) save(over, shelf); }); }
+      if (!error.said) { keepDraft(true); resend(name, () => { if (written()?.text === text) save(over, shelf); }); }
       wrong(error);
     }
   };
@@ -226,13 +254,13 @@ async function edit(id, swap) {
   const keep = h("button.solid", { type: "button", title: "Ctrl+Enter", onclick: save }, "Save");
   const left = () => { const n = most - box.value.trimEnd().length; keep.disabled = most && n < 0 || box.value === old && (!own || chosen() === note.shelf); room.classList.toggle("bad", n < 0); room.textContent = !most || note.told && n > 50 ? "" : n < 0 ? `${count(-n, "character")} too many` : `${count(n, "character")} left`; };
   box.value = had?.text ?? old;
-  put(view, top(() => drop(box.value !== old, () => { draft.set(name, ""); away(); }), own ? note.shelf : null, keep), h("h1", note.about ? note.title : note.told ? "Correct this line" : "Edit note"),
+  put(view, top(() => drop(box.value !== old, () => { draft.set(name, ""); away(); }), own ? had?.shelf ?? note.shelf : null, keep), h("h1", note.about ? note.title : note.told ? "Correct this line" : "Edit note"),
     note.about ? h("p.sub", "Who lives here, and what they like to be called. The pets. What matters to you all, and what a guest should know. Jarvis has it in mind in every conversation, so keep it short.") : note.heard && h("p.sub", `Heard as “${note.heard}”`),
     had && h("p.hint", "This is what you wrote and didn't save."), other, room, box);
   if (had && was !== note.changed) clash("This note was changed somewhere else since you wrote this.");
   keys(keep);
   if (note.told) box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey) { e.preventDefault(); keep.click(); } });
-  $("shelf")?.addEventListener("change", left);
+  $("shelf")?.addEventListener("change", () => { keepDraft(); left(); });
   left();
   swap();
   box.focus({ preventScroll: true });

@@ -6,7 +6,7 @@ import { KINDS, nameOf, tile, what } from "./things.js";
 const box = $("q"), list = $("found"), answer = $("answer");
 /** The words the last search used for ones it didn't have: a document it opens marks those. */
 export const search = { instead: [] };
-let want = { q: "", kind: "", source: "" }, got = null, rows = [], kinds = {}, kindsOf = "", stop, choosing = false, waiting = false, typed = false, held = "", begun = false, later, spoken;
+let want = { q: "", kind: "", source: "" }, got = null, rows = [], kinds = {}, kindsOf = "", stop, choosing = false, waiting = false, typed = false, held = "", begun = false, entered = false, later, spoken;
 let asked = "", asking, again = false;
 
 /** Whether this is where they are. The view follows the address a moment later. */
@@ -14,7 +14,8 @@ const on = () => /^#(q|ask)\b/.test(location.hash);
 const library = () => `${state?.pieces} ${state?.moves} ${state?.all} ${touch.times}`;
 export async function show(p) {
   // More may have been typed while the first letter opened this.
-  if (begun) { begun = false; p = { q: box.value }; later = setTimeout(address, 400); }
+  if (begun && !p.ask) { p = { q: box.value }; later = setTimeout(address, 400); }
+  begun = false;
   const next = { q: p.ask || p.q || "", kind: p.kind ?? "", source: p.source ?? "" };
   const same = got && next.q === want.q && next.kind === want.kind && next.source === want.source;
   want = next;
@@ -41,7 +42,11 @@ async function run(typing) {
 }
 onReturn(() => { if (waiting) run(typed); if (again) ask(asked); });
 // Something was read since: it may hold what's looked for. Rows someone is choosing from stay, and they can ask for more.
-onState(() => {
+let all = null;
+onState((s) => {
+  // Signed out: what was found isn't theirs to see any more.
+  if (all && !s.all) { forget(); got = null; rows = []; kinds = {}; list.replaceChildren(); draw(); if (on()) run(false); }
+  all = s.all;
   if (document.body.dataset.view !== "find" || !got?.last || held === library()) return;
   if (rows.length && choosing) draw(); else run(typed);
 });
@@ -152,7 +157,10 @@ const said = ({ lead, before, quote, after }, p, q) => h("li", h("p.say", lead &
 // --- Hands -------------------------------------------------------------------------------------------------------------
 
 const address = () => { clearTimeout(later); if (on()) { stay({ [asked ? "ask" : "q"]: want.q, kind: want.kind, source: want.source }); document.title = want.q ? `${want.q} | Recall` : "Recall"; } };
+/** What was typed before this was ready is looked for like anything else that's typed. */
+export function early(words) { box.value = words; box.dispatchEvent(new Event("input")); if (entered) $("search").requestSubmit(); }
 box.addEventListener("input", () => {
+  if (!state) return;
   clearTimeout(later);
   // The first letter opens the results. Browsers allow only so many changes of the address, so it follows when the typing rests.
   if (!on()) { begun = true; return go({ q: box.value }); }
@@ -166,6 +174,7 @@ const askIt = () => { clearTimeout(later); const q = box.value.replace(/\s+/g, "
 $("ask").addEventListener("click", askIt);
 $("search").addEventListener("submit", (e) => {
   e.preventDefault();
+  if (!state) return void (entered = true);
   const q = box.value.trim();
   if (!matchMedia("(hover: hover)").matches) box.blur();
   if (!on()) return go({ q });

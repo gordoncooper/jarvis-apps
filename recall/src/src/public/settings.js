@@ -1,6 +1,7 @@
 // The password, who's signed in on this device, and how Recall is getting on.
 
-import { $, SHELVES, api, count, go, h, put, state, tell, to, touch, wrong } from "./core.js";
+import { $, SHELVES, api, count, focus, go, h, put, state, sure, tell, to, touch, wrong } from "./core.js";
+import { discard, unsaved } from "./write.js";
 
 const view = $("v-settings");
 let drawn = "";
@@ -8,7 +9,7 @@ export function show(p, swap) {
   const key = JSON.stringify([state.locked, state.all, state.shut]), first = key !== drawn || p.settings === "password" && !state.locked && !$("password");
   if (first) { drawn = key; draw(!state.all ? "in" : p.settings === "password" && !state.locked ? "new" : ""); }
   going(); swap?.();
-  if (first || swap) $("password")?.focus({ preventScroll: true });
+  if (first || swap) focus($("password"));
 }
 
 function draw(asking) {
@@ -18,7 +19,10 @@ function draw(asking) {
     state.shut && !state.all && h("p.sub", "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again."),
     h("section.block", state.all && h("h2", "Password"),
       asking ? ask(asking, did, button)
-        : state.locked ? [h("p", "This device is signed in, so it shows everything. Everyone else on your network sees only The house, and can add to it and change it."), h("div.row", button("plain", "Change the password", () => open("new")), button("plain", "Sign out", () => did(api.signOut, "Signed out. This device shows The house now.", {})))]
+        : state.locked ? [h("p", "This device is signed in, so it shows everything. Everyone else on your network sees only The house, and can add to it and change it."), h("div.row", button("plain", "Change the password", () => open("new")), button("plain", "Sign out", async () => {
+          if (unsaved() && !(await sure("Throw away what isn't saved?", "Sign out", "Something you wrote or chose here isn't saved yet. Signing out throws it away.", true))) return;
+          did(async () => { await api.signOut(); discard(); }, "Signed out. This device shows The house now.", {});
+        }))]
         : [h("p", "There's no password yet, so anyone on your network can read and change everything here. With one, they see only The house, and can add to it and change it."), h("div.row", button("solid", "Set a password", () => open("new")))]),
     state.all && h("section.block", { id: "going" }));
 }

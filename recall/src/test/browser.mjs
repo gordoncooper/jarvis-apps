@@ -176,6 +176,20 @@ await step("a save that goes through later goes to its own shelf, and leaves peo
   // The shelf that's chosen is still chosen after a reload.
   await onto(page, 1); await page.reload(); await page.locator("#note").waitFor(); if ((await page.locator("#shelf").inputValue()) !== "1") wrong("the shelf is forgotten");
 });
+await step("the shelf belongs to what's begun: a note, an address and files keep theirs, and an empty form follows the one that's open", async () => {
+  const page = await open(`${empty.url}/#shelf=0`, WIDE), add = async (shelf) => { await follow(page, new RegExp(`^${shelf}`)); await page.locator("#v-list h1", { hasText: shelf }).waitFor(); await follow(page, "Add"); await page.locator("#v-write:not([hidden]) .tabs").waitFor(); }, tab = async (name) => { await follow(page, name); await page.locator(".tabs [aria-current]", { hasText: name }).waitFor(); }, on = async (shelf, what) => { if ((await page.locator("#shelf").inputValue()) !== shelf) wrong(`${what} is on ${await page.locator("#shelf").inputValue()}`); };
+  await add("Mine"); await page.locator("#note").fill("The present is behind the boiler.");
+  await add("The house"); if ((await page.locator("#note").inputValue()) !== "The present is behind the boiler.") wrong("the words are gone"); await on("0", "the note");
+  await page.reload(); await page.locator("#note").waitFor(); await on("0", "the note after a reload");
+  await add("My apps"); await tab("Web page"); await on("0", "a page beside it"); await add("My apps"); await page.locator("#note").fill(""); await add("The house"); await on("2", "an empty note");
+  await tab("Web page"); await onto(page, 1); await page.locator("#link").fill("example.org/a-doctor"); await add("The house"); await tab("Web page"); await on("1", "the address"); await page.locator("#link").fill("");
+  await add("Mine"); await tab("Files"); await page.locator("#pick").setInputFiles([{ name: "payslip.txt", mimeType: "text/plain", buffer: Buffer.from("4,120") }]); await add("The house"); await tab("Files"); await sees(page, "payslip.txt"); await on("0", "the file");
+  await page.getByRole("button", { name: "Leave out payslip.txt" }).click(); await add("The house"); await tab("Files"); await on("2", "no file");
+  // And where a note that's there is being changed.
+  const { id } = await ask(empty, "note", { text: "Doctor\n\nTuesday.", shelf: 2 });
+  await page.goto(`${empty.url}/#doc=${id}`); await follow(page, "Edit"); await page.locator("#note").fill("Doctor\n\nTuesday, about the knee."); await onto(page, 0); await follow(page, /^The house/); await page.locator("#v-list:not([hidden])").waitFor();
+  await page.goto(`${empty.url}/#doc=${id}&edit`); await sees(page, "This is what you wrote and didn't save."); await on("0", "the changed note"); await press(page, "Cancel"); await press(page, "Throw away");
+});
 await step("two people change one note, and nobody's words go in silence", async () => {
   const { id } = await ask(empty, "note", { text: "Gate\n\nThe gate code is 4471." }), page = await open(`${empty.url}/#doc=${id}`, WIDE);
   expected.push(/409/);
@@ -230,6 +244,19 @@ await step("results as you type, what a match lacks, and more places in one docu
   await wide.locator("#q").evaluate((box) => { box.focus(); for (const letter of "marmalade") { box.value += letter; box.dispatchEvent(new InputEvent("input")); } });
   await first(wide).getByText("marmalade").first().waitFor(); if ((await wide.locator("#q").inputValue()) !== "marmalade") wrong(await wide.locator("#q").inputValue());
   await wide.goBack(); await wide.locator("#v-list:not([hidden]) .card").first().waitFor(); await wide.goForward(); await first(wide).waitFor();
+});
+await step("typed at once, on a slow machine, before there's anything to see: not a letter is lost", async () => {
+  for (const [hash, text, enter] of [["", "boiler pressure"], ["#shelf=1", "marmalade"], ["#settings", "ferry"], ["", "How many tucks does nylon need?", true]]) {
+    const page = await open("about:blank"), devtools = await page.context().newCDPSession(page);
+    await devtools.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+    // The server is as slow, so some letters come before it said anything, and some while the first list is on its way.
+    await page.route(/api\/(state$|things)/, async (route) => { await new Promise((go) => setTimeout(go, 300)); await route.continue(); });
+    await page.goto(`${full.url}/${hash}`, { waitUntil: "commit" }); await page.locator("#q").focus(); await page.keyboard.type(text, { delay: 40 });
+    if (enter) { await page.keyboard.press("Enter"); await page.locator("#answer mark").waitFor(); await page.context().close(); continue; }
+    await first(page).locator("mark").first().waitFor({ timeout: 30_000 }); await page.waitForTimeout(1200);
+    if ((await page.locator("#q").inputValue()) !== text || (await place(page))[0] !== `#q=${text.replace(" ", "+")}`) wrong([hash, await page.locator("#q").inputValue(), await place(page)]);
+    await page.goBack(); await page.locator(hash === "#settings" ? "#v-settings:not([hidden])" : "#v-list:not([hidden]) .card").first().waitFor(); await page.context().close();
+  }
 });
 await step("arrow keys and Enter, opened at the spot, from place to place, and back to the same result", async () => {
   await wide.locator("#q").focus();
@@ -374,6 +401,26 @@ await step("wrong password, right password, and signing out", async () => {
   await shot(hand, "results-phone");
   await hand.locator(".top .gear").click(); await press(hand, "Sign out"); await sees(hand, "Signed out. This device shows The house now.");
   await hand.locator("#v-list h1", { hasText: "The house" }).waitFor();
+});
+await step("signing out asks about what isn't saved, and then nothing of it is left for whoever comes next", async () => {
+  const add = async () => { await follow(desk, "Add"); await desk.locator("#v-write:not([hidden]) #note").waitFor(); }, begin = async () => { await follow(desk, /^Mine/); await desk.locator("#v-list h1", { hasText: "Mine" }).waitFor(); await add(); await desk.locator("#note").fill("The present is behind the boiler."); }, left = () => desk.evaluate(() => Object.entries(sessionStorage).join());
+  await desk.goto(`${home.url}/#doc=${notes.pay}&edit`); await desk.locator("#note").fill("Payslip\n\nIt went up again."); await begin();
+  await follow(desk, "Settings"); await press(desk, "Sign out"); await sees(desk, "Throw away what isn't saved?"); await shot(desk, "sign-out");
+  await desk.getByRole("dialog").getByRole("button", { name: "Cancel" }).click(); await add(); if (!(await desk.locator("#note").inputValue())) wrong("it's gone without a yes");
+  await follow(desk, "Settings"); await press(desk, "Sign out"); await desk.getByRole("dialog").getByRole("button", { name: "Sign out" }).click(); await sees(desk, "Signed out. This device shows The house now.");
+  await add();
+  if (await desk.locator("#note").inputValue() || await left()) wrong([await desk.locator("#note").inputValue(), await left()]);
+  if (await desk.getByText(/present|Payslip/).count()) wrong("it still stands somewhere in the page");
+  // What's begun as a guest is still there once signed in, and with nothing unsaved it doesn't ask.
+  await desk.locator("#note").fill("The plumber is Priya."); const enter = async () => { await follow(desk, "Sign in"); await desk.locator("#password").fill("eucalyptus"); await desk.keyboard.press("Enter"); await sees(desk, "Signed in."); };
+  await enter(); await add(); if ((await desk.locator("#note").inputValue()) !== "The plumber is Priya." || (await desk.locator("#shelf").inputValue()) !== "2") wrong("the guest's words are gone"); await desk.locator("#note").fill("");
+  await follow(desk, "Settings"); await press(desk, "Sign out"); await desk.locator("#v-list h1", { hasText: "The house" }).waitFor(); await enter();
+  // Signed out from another device, by a new password there: hidden from whoever comes next, and back for the one who wrote it.
+  await begin(); const cookie = (await desk.context().cookies()).map(({ name, value }) => `${name}=${value}`).join("; ");
+  await fetch(`${home.url}/api/password`, { method: "POST", headers: { cookie }, body: JSON.stringify({ password: "banksia" }) });
+  await sees(desk, "What you wrote comes back when you sign in again."); if (await desk.locator("#note").inputValue()) wrong("it shows what was written");
+  await follow(desk, "Sign in"); await desk.locator("#password").fill("banksia"); await desk.keyboard.press("Enter"); await sees(desk, "Signed in."); await add();
+  if ((await desk.locator("#note").inputValue()) !== "The present is behind the boiler." || (await desk.locator("#shelf").inputValue()) !== "0") wrong("the words are gone"); await desk.locator("#note").fill("");
 });
 await step("About this home: written by anyone at home, never too long, at the house's door at once, and read where it stands", async () => {
   await hand.goto(home.url); await follow(hand, "Write it");

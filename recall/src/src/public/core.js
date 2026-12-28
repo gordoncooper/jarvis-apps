@@ -55,6 +55,9 @@ export function marked(text, marks) {
   return out;
 }
 
+/** Puts the keyboard there, but never takes it from someone who's at the search. */
+export const focus = (el) => { if (document.activeElement !== $("q")) el?.focus({ preventScroll: true }); };
+
 /** Something to do, as { words, icon, run or href, out, danger, phone }: a button, or a link. */
 export const doing = (name, a) => h(`${a.href ? "a" : "button"}.${name}${a.danger ? ".danger" : ""}${a.phone ? ".phone" : ""}`, a.href ? { href: a.href, ...(a.out && { target: "_blank", rel: "noopener noreferrer" }) } : { type: "button", onclick: a.run }, icon(a.icon), h("span", a.words));
 /** The same behind three dots. */
@@ -114,10 +117,17 @@ export const host = (url) => { try { return new URL(url).host.replace(/^www\./, 
 
 /** A name nobody else has. crypto.randomUUID is only there over https. */
 export const uuid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-/** Words written and not yet sent, kept over a reload of this tab. */
+const stored = () => { try { return Object.keys(sessionStorage); } catch { return []; } }, GUEST = "guest ", named = (name) => (state?.all === false ? GUEST + name : name);
+/** Words written and not yet sent, kept over a reload of this tab. Whoever isn't signed in has drafts of their own, and sees nothing of the others. */
 export const draft = {
-  get(name) { try { return sessionStorage.getItem(name) ?? ""; } catch { return ""; } },
-  set(name, text) { try { if (text) sessionStorage.setItem(name, text); else sessionStorage.removeItem(name); } catch { /* a browser that keeps nothing */ } },
+  get(name) { try { return sessionStorage.getItem(named(name)) ?? ""; } catch { return ""; } },
+  set(name, text) { try { if (text) sessionStorage.setItem(named(name), text); else sessionStorage.removeItem(named(name)); } catch { /* a browser that keeps nothing */ } },
+  /** Something was written while signed in, and isn't saved. */
+  any: () => stored().some((name) => /^(?:add|link|note \d+)$/.test(name) && sessionStorage.getItem(name).trim()),
+  /** Signing out takes those along. */
+  drop() { for (const name of stored()) if (!name.startsWith(GUEST)) sessionStorage.removeItem(name); },
+  /** Signing in keeps what was begun before it, unless there's something of one's own in that place. */
+  adopt() { for (const name of stored()) if (name.startsWith(GUEST)) { const own = name.slice(GUEST.length); if (sessionStorage.getItem(own) === null) sessionStorage.setItem(own, sessionStorage.getItem(name)); sessionStorage.removeItem(name); } },
 };
 
 // --- The address -----------------------------------------------------------------------------------------------------

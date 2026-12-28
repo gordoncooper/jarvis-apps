@@ -1,7 +1,7 @@
 // A thing's own page: what it is, what can be done with it, and its text, opened at the spot that was looked for.
 // Only the part around the reader is loaded. The rest holds its place, so the scrollbar is as long as the whole of it.
 
-import { $, api, calm, count, h, here, icon, leave, marked, onReturn, onShelf, onState, put, state, stay, web, when, wrong } from "./core.js";
+import { $, HOUSE, api, calm, count, h, here, icon, leave, marked, onReturn, onShelf, onState, put, state, stay, web, when, wrong } from "./core.js";
 import { acts, bar, follow, github, homeOf, what } from "./things.js";
 import { search } from "./find.js";
 import { blocks } from "./text.js";
@@ -34,15 +34,17 @@ export async function show(p, swap = () => {}, again = false) {
     if (mine !== showing) return;
     d = null;
     if (!error.said) return wrong(error);
-    put(view, bar({}, [], ""), h("h1", "It isn't in here"), h("p.sub", error.message));
+    gone(error.message);
   }
 }
+const gone = (words = "It may have been removed, or moved to another shelf.") => put(view, bar({}, [], ""), h("h1", "It isn't in here"), h("p.sub", words));
 const visible = () => document.body.dataset.view === "doc";
 onReturn(() => { if (visible()) { if (d) watch(); else show(here()); } });
 /** Read meanwhile, changed, moved or removed by someone else, or this device signed out: whoever has it open sees that at once. */
 onState(async (s) => {
   const was = d, now = `${s.moves} ${s.all}`;
-  if (!was || !visible()) return;
+  if (was && !s.all && was.shelf !== HOUSE) { d = null; gone(); }
+  if (!was || !d || !visible()) return;
   if (/waiting|reading/.test(was.state)) return show(here(), undefined, true);
   if (now === known) return;
   known = now;
