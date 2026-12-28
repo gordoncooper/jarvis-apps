@@ -12,7 +12,7 @@ export function show(p, swap) {
 }
 
 function draw(asking) {
-  const button = (name, words, act) => h(`button.${name}`, { type: "button", onclick: act }, words), did = async (work, words, to) => { try { await work(); await touch(); if (to) go(to); else go({ settings: true }, true); tell(words); } catch (error) { wrong(error); } };
+  const button = (name, words, act) => h(`button.${name}`, { type: "button", onclick: act }, words), did = async (work, words, to) => { try { await work(); await touch(); if (to) go(to); else { draw(""); going(); go({ settings: true }, true); } tell(words); } catch (error) { wrong(error); } };
   const open = (asking) => { draw(asking); going(); $("password")?.focus({ preventScroll: true }); };
   put(view, h("h1", state.all ? "Settings" : "Sign in"),
     state.shut && !state.all && h("p.sub", "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again."),
@@ -38,7 +38,7 @@ function ask(asking, did, button) {
 function going() {
   if (!$("going")) return;
   const { sources, docs, unlearned, embeddings, model } = state, left = sources.reduce((sum, s) => sum + (s.waiting || Number(s.state === "waiting" || s.state === "reading")), 0), refused = sources.reduce((sum, s) => sum + s.refused, 0), failed = sources.reduce((sum, s) => sum + s.failed, 0);
-  const facts = [left > 0 && `${count(left, "thing")} still to be read.`, failed > 0 && `${count(failed, "file")} couldn't be read. Each says why on its own page.`,
+  const facts = [left > 0 && `${count(left, "thing")} still to be read.`, failed > 0 && `${count(failed, "file")} couldn't be read. ${failed === 1 ? "It says why on its own page" : "Each says why on its own page"}.`,
     unlearned > 0 && embeddings && `The meaning of ${count(unlearned, "passage")} is still being worked out. Their words are found already.`,
     refused > 0 && `The embeddings server couldn't take ${count(refused, "passage")}, so ${refused === 1 ? "it's" : "they're"} found by ${refused === 1 ? "its" : "their"} words only.`,
     !embeddings && "There's no embeddings server here, so it finds by words and not by meaning.", !model && "There's no language model here, so it can't pick out an answer to a question."].filter(Boolean);

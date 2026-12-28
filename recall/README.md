@@ -2,7 +2,7 @@
 
 One place to find anything you've written, saved or pointed it at. Each thing stands on one of three shelves, named for who may read it: you alone, your own apps too, or everyone at home. A small server of our own on the stock `oven/bun` image: no library fetched, no image built, nothing sent anywhere but to the needs your env provides and the sites you add.
 
-![The three shelves of the sample library, and what stands on each: notes, files, a web page and two repositories, with who can read them](picture.webp)
+![The house, one of the three shelves of the sample library: About this home, what Jarvis was told, and a web page, two notes and a PDF](picture.webp)
 
 ## The three shelves
 
@@ -12,9 +12,9 @@ One place to find anything you've written, saved or pointed it at. Each thing st
 | **My apps** | You, and the apps that work for you alone | Projects, work, things to look up |
 | **The house** | Everyone at home, and Jarvis out loud, which says it aloud | Bins, the Wi-Fi, recipes, who's who |
 
-- **You choose the shelf as you add something,** and moving is one tap. Whoever has it open sees that at once.
-- **Set a password, under Shelves.** Until you do, anyone on your network can read all three, and the page says so. With one, a device that's signed in shows all three and stays signed in. Every other one shows The house, where everyone at home can add things and put them right.
-- **The house has two pages of its own.** "About this home" says who lives here and what matters, in at most 1,500 letters, because [Jarvis out loud](../out-loud/) has it in mind in every conversation. "Told to Jarvis" is what it was asked to remember, a line each, with when and the words it heard.
+- **You choose the shelf as you save something,** beside Save. It starts as the one you're looking at, or else as Mine. Move puts it on another, with Undo, and whoever has it open sees that at once.
+- **Set a password, under Settings.** Until you do, anyone on your network can read all three, and the page says so. With one, a device that's signed in shows all three and stays signed in. Every other one shows The house, where everyone at home can add things and put them right.
+- **The house has two pages of its own,** at its top. "About this home" says who lives here and what matters, in at most 1,500 letters, because [Jarvis out loud](../out-loud/) has it in mind in every conversation. "Told to Jarvis" is what it was asked to remember, a line each, with when and the words it heard.
 
 If you forget the password, this takes it away. Then anyone on your network can read everything until you set another, so do that at once:
 
@@ -24,9 +24,10 @@ kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-recall exec deploy/recall 
 
 ## What it does
 
+- **Shows** what you have, the newest first: everything, or one shelf, or one kind of it. The shelves, Add and the search are there wherever you are.
 - **Takes in** notes you write there; files you drop in, one by one or a whole folder (text, Markdown, HTML, PDF, Word); public GitHub repositories, or one folder of one; web pages by address. It looks at each repository and page again once a day, and one that didn't change costs a single request. A page that suddenly gives much less, such as a sign-in form, keeps the text it had.
-- **Finds** as you type. A new text is found by its words at once, and by its meaning soon after, once the env's `embeddings` has read it. Each result shows the passage, where it's from and why it's there, and opens at the spot. How well it matches is how much light it gets, so a weak search looks weak.
-- **Ask** answers with sentences from the library itself, word for word, each with what stands over and around it, or says that it isn't in here.
+- **Finds** as you type. A new text is found by its words at once, and by its meaning soon after, once the env's `embeddings` has read it. Each result shows the passage and where it's from, says what it lacks of what you typed, and opens at the spot.
+- **Answers:** ask a question in the same box and it picks the sentences that answer it, word for word, each with what stands over and around it, or says that it isn't in here.
 - **Says what it couldn't read:** a scan with no text, a locked PDF, a file cut short because it's huge.
 
 ## What an env provides
@@ -34,7 +35,7 @@ kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-recall exec deploy/recall 
 | Ask | Without it |
 | --- | --- |
 | `embeddings`: an OpenAI-compatible server with a model named `embeddings` | It finds by words alone, and forgives slips |
-| `model`: an OpenAI-compatible server; the model's name is read from it | No Ask; everything else works |
+| `model`: an OpenAI-compatible server; the model's name is read from it | No answers to questions; everything else works |
 | `internet` | Notes and files work; repositories and pages can't be added |
 
 ```yaml
@@ -70,11 +71,11 @@ Two doors, each a named port that speaks the Model Context Protocol at any path.
 ## Good to know
 
 - **It holds 200,000 pieces** of about 200 words, and says so when it's full. 100,000 fit in the 1Gi it asks for.
-- **What it's fed is only text.** A child process with its own memory and time limit reads each file, so a broken one costs itself. Nothing in a text is run or followed. A paragraph that plainly gives orders to an AI is found like any other, but Ask leaves it out, and says so.
-- **In Ask the model only picks sentences;** none of its own words are shown. So it can't make anything up, but it can pick one that doesn't answer the question, and it doesn't add up or compare for you.
+- **What it's fed is only text.** A child process with its own memory and time limit reads each file, so a broken one costs itself. Nothing in a text is run or followed. A paragraph that plainly gives orders to an AI is found like any other, but an answer leaves it out, and says so.
+- **For an answer the model only picks sentences;** none of its own words are shown. So it can't make anything up, but it can pick one that doesn't answer the question, and it doesn't add up or compare for you.
 - **Backups:** `data` holds the database, the files as you dropped them, and an hourly copy of the database, three kept. A database that comes back damaged is set aside, never deleted, for the newest whole copy, and the page says so. Something may have been moved to Mine since that copy, so both doors, and the page of anyone who isn't signed in, stay shut until you've looked the shelves over and opened them again with one tap. What you remove is out of the copies after three more of them.
 - **When its disk is nearly full** it stops taking in, keeps fewer copies, and says so. Finding goes on.
-- **From 0.1.0:** what was shared with other apps comes to My apps, and the rest to Mine. The port `mcp` is now `apps`. You can go back: 0.1.0 then shares what stood on My apps and The house, and asks for no password.
+- **From 0.2.0** only the page changes, so you can go back as you like. **From 0.1.0:** what was shared with other apps comes to My apps, and the rest to Mine. The port `mcp` is now `apps`. You can go back: 0.1.0 then shares what stood on My apps and The house, and asks for no password.
 - **Not read:** other office files (save them as PDF), pictures of text, pages that only a script fills, private repositories, PDF and Word files inside a repository.
 - On storage that's a network share SQLite's write-ahead log may not work; Recall then runs without it, and a search can wait for a write.
 

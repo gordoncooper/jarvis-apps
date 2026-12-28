@@ -89,7 +89,7 @@ export const SHELVES = ["Mine", "My apps", "The house"], MARKS = ["mine", "apps"
 /** Who reads it. Until there's a password that's more people than its name says, and that's said too. */
 export const who = (shelf) => ["Only you", "You and apps that work only for you", "Everyone at home, and Jarvis"][shelf] + (shelf < HOUSE && !state?.locked ? ", but there's no password yet" : "");
 /** What it's for, which says who reads it as well. */
-export const FOR = ["For what only you should read.", "For what apps that work only for you may read too, such as an assistant of your own.", "For what everyone at home may read, and Jarvis may say aloud."];
+export const FOR = ["For what only you should read.", "For you, and for apps that work only for you, such as an assistant of your own. Jarvis, who talks to everyone, can't read it.", "For what everyone at home may read, and Jarvis may say aloud."];
 export const onShelf = (shelf) => h("span.on", icon(MARKS[shelf]), SHELVES[shelf]);
 
 // --- Words -----------------------------------------------------------------------------------------------------------

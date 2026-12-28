@@ -311,9 +311,9 @@ export default {
   async note(text, id, { shelf = MINE } = {}) { // nobody else is in here, so nothing can clash
     if (Number(id) === about.id) { if (text.length > 1500) throw no("Jarvis has this in mind in every conversation, so it's at most 1,500 letters."); Object.assign(about, { all: cut(text, "markdown").filter((p) => p.text).map((p, seq) => ({ ...p, seq })), changed: Date.now() }); news(); return { id: about.id, title: about.title }; }
     if (!text.trim()) throw no("There's nothing written yet.");
-    const old = id && docOf(id), s = old ? sourceOf(old) : notes[shelf];
+    const old = id ? docOf(id) : null, s = old ? sourceOf(old) : notes[shelf];
     if (old) docs.splice(docs.indexOf(old), 1);
-    const d = keep(s, { ...(old && { told: old.told, heard: old.heard }), title: titled(text), type: "markdown", changed: Date.now(), added: Date.now() }, text.trim());
+    const d = keep(s, { ...(old && { told: old.told, heard: old.heard }), title: titled(text), type: "markdown", changed: Date.now(), added: old?.added ?? Date.now() }, text.trim());
     if (id) d.id = Number(id);
     return { id: d.id, title: d.title };
   },

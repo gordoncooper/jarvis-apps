@@ -1,7 +1,7 @@
 // Finding, as you type, and asking: the same words, answered with sentences from the library itself.
 
 import { $, api, count, go, h, icon, marked, onReturn, onShelf, onState, put, sourceOf, state, stay, to, when, wrong } from "./core.js";
-import { KINDS, tile, what } from "./things.js";
+import { KINDS, nameOf, tile, what } from "./things.js";
 
 const box = $("q"), list = $("found"), answer = $("answer");
 /** The words the last search used for ones it didn't have: a document it opens marks those. */
@@ -60,7 +60,7 @@ function draw() {
   const words = want.q.trim(), none = got && !rows.length, fresh = kindsOf === want.q, all = Object.values(kinds).reduce((a, b) => a + b, 0), only = want.source && state && sourceOf(want.source), some = Object.keys(KINDS).filter((k) => kinds[k] || k === want.kind);
   const chip = (kind, name, n) => h("button.chip", { type: "button", "aria-pressed": String(want.kind === kind), onclick: () => narrow({ kind }) }, name, fresh && h("small", (n ?? 0).toLocaleString("en-GB")));
   const focused = [...$("kinds").children].indexOf(document.activeElement);
-  put($("kinds"), only && h("button.chip", { type: "button", "aria-pressed": "true", "aria-label": `Only in ${only.title}. Look everywhere`, onclick: () => narrow({ source: "" }) }, `Only in ${only.title}`, icon("x")), got && (some.length > 1 || want.kind) && [chip("", "All", all), some.map((k) => chip(k, KINDS[k], kinds[k]))]);
+  put($("kinds"), only && h("button.chip", { type: "button", "aria-pressed": "true", "aria-label": `Only in ${only.title}. Look everywhere`, onclick: () => narrow({ source: "" }) }, `Only in ${only.title}`, icon("x")), got && (some.length > 1 || want.kind) && [chip("", "All", all), some.map((k) => chip(k, nameOf(k), kinds[k]))]);
   if (focused >= 0) $("kinds").children[focused]?.focus();
   // A question can be put to the model as well, which picks the sentences that answer it.
   $("ask").hidden = !(words.split(/\s+/).length > 1 && state?.model && asked !== words);

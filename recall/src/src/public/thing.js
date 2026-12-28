@@ -67,13 +67,15 @@ function draw() {
   const n = Math.ceil(d.pieces / STEP);
   parts = Array.from({ length: n }, (_, i) => ({ i, had: null, el: h("div.part", { "data-i": i }) }));
   const empty = d.state === "failed" ? "" : /waiting|reading/.test(d.state) && !d.pieces ? "It's being read now. What it says will show here by itself." : d.pieces ? "" : d.about ? "Who lives here, what they like to be called, the pets, and what a guest should know. Jarvis has it in mind in every conversation, and it's empty so far." : "There's no text in it.";
-  put(view, h("div", { id: "doc-bar" }), h("header", { id: "doc-head" }), h(`article.body${d.type === "code" ? ".mono" : ""}`, { id: "text" }, empty && h("p.sub", empty), parts.map((x) => x.el)),
-    places.length > 1 && h("div.step", { role: "group", "aria-label": "Matches" }, h("span", { id: "stn" }), h("button.icon", { type: "button", "aria-label": "Previous match", onclick: () => step(-1) }, icon("up")), h("button.icon", { type: "button", "aria-label": "Next match", onclick: () => step(1) }, icon("down"))));
+  put(view, h("div", { id: "doc-bar" }), h("header", { id: "doc-head" }), h(`article.body${d.type === "code" ? ".mono" : ""}`, { id: "text" }, empty && h("p.sub", empty), parts.map((x) => x.el)));
   head();
 }
+/** From one place that was found to the next. */
+const stepper = () => h("div.step", { role: "group", "aria-label": "Matches" }, h("span", { id: "stn" }, which()), h("button.icon", { type: "button", "aria-label": "Previous match", onclick: () => step(-1) }, icon("up")), h("button.icon", { type: "button", "aria-label": "Next match", onclick: () => step(1) }, icon("down")));
+const which = () => { const now = places.findIndex((x) => x.seq === at); return now < 0 ? count(places.length, "match", "matches") : `Match ${now + 1} of ${places.length}`; };
 function head() {
-  const t = { ...d, source: d.source, original: original() }, title = h("h1", marked(d.title, find.marks(d.title))), date = d.told ? (d.changed - d.added > 1000 ? `changed ${when(d.changed)}` : `told ${when(d.added)}`) : d.kind === "page" ? `text from ${when(d.changed).replace(/^on /, "")}` : d.kind === "files" ? `added ${when(d.added)}` : d.about && !d.pieces ? "" : `changed ${when(d.changed)}`;
-  $("doc-bar").replaceWith(bar(homeOf(d), acts(t, () => leave({ shelf: d.shelf })), d.title, "doc-bar"));
+  const t = { ...d, source: d.source, original: original() }, title = h("h1", marked(d.title, find.marks(d.title))), date = d.told ? (d.changed - d.added > 1000 ? `changed ${when(d.changed)}` : `told ${when(d.added)}`) : d.kind === "page" ? `read ${when(d.changed)}` : d.kind === "files" ? `added ${when(d.added)}` : d.about && !d.pieces ? "" : `changed ${when(d.changed)}`;
+  $("doc-bar").replaceWith(bar(homeOf(d), acts(t, () => leave({ shelf: d.shelf })), d.title, "doc-bar", places.length > 1 && stepper()));
   follow(title);
   put($("doc-head"), title,
     h("p.meta", h("span", what(d)), onShelf(d.shelf), date && h("span", date), d.kind === "repo" && h("span", d.from)),
@@ -137,8 +139,8 @@ function marker(q, instead, half) {
 
 /** Brings the passage it was opened at to where the eye is. */
 function light(behavior) {
-  const el = view.querySelector(".lit"), word = (el ? [...view.querySelectorAll(".lit mark, .lit:is(mark)")] : [])[0] ?? el, now = places.findIndex((x) => x.seq === at);
-  if ($("stn")) $("stn").textContent = now < 0 ? count(places.length, "match", "matches") : `Match ${now + 1} of ${places.length}`;
+  const el = view.querySelector(".lit"), word = (el ? [...view.querySelectorAll(".lit mark, .lit:is(mark)")] : [])[0] ?? el;
+  if ($("stn")) $("stn").textContent = which();
   const y = word ? word.getBoundingClientRect().top + scrollY : 0;
   scrollTo({ top: y < innerHeight * 0.7 ? 0 : y - innerHeight * 0.35, behavior: calm.matches ? "instant" : behavior });
 }

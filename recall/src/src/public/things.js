@@ -3,6 +3,8 @@
 import { MARKS, SHELVES, api, count, doing, go, h, host, icon, menu, read, state, sure, tell, to, touch, web, when, who, wrong } from "./core.js";
 
 export const KINDS = { notes: "Notes", files: "Files", page: "Web pages", repo: "Repositories" };
+/** Each kind by its name, or by a shorter one where all of them have to fit a phone. */
+export const nameOf = (k) => ({ page: [h("span.desk", KINDS.page), h("span.phone", "Web")], repo: [h("span.desk", KINDS.repo), h("span.phone", "Code")] })[k] ?? KINDS[k] ?? "All";
 /** A thing's own sign, so a note is told from a file at a glance. */
 export const tile = (kind) => h(`span.tile.${kind}`, icon(kind));
 /** What it is, in a word or two. `d` is a thing, a document or a result. */
@@ -11,7 +13,7 @@ export const what = (d) => (d.told ? "Told to Jarvis" : d.kind === "page" ? host
 /** How a repository or a page is doing, as [words, what's wrong]. */
 export function doingWell(s) {
   if (s.state === "waiting") return [s.docs ? "Waiting to be looked at again" : "Waiting to be read"];
-  if (s.state === "reading") return [s.total ? `Reading, ${s.done.toLocaleString("en-GB")} of ${count(s.total, "file")}` : s.docs ? "Looking whether it has changed" : "Being read now"];
+  if (s.state === "reading") return [s.total ? `Reading, ${s.done.toLocaleString("en-GB")} of ${count(s.total, "file")}` : s.docs ? "Looking whether it has changed" : "Being fetched. What it says will show here by itself"];
   if (s.problem) return ["", s.problem];
   return [s.kind === "repo" ? `${count(s.docs - s.failed, "file")}, read ${when(s.checked)}` : `Read ${when(s.checked)}`];
 }
@@ -39,14 +41,14 @@ async function move(t) {
   const picks = (yes) => { yes.disabled = true; return h("div", SHELVES.map((name, i) => h("label.pick", h("input", { type: "radio", name: "shelf", checked: i === t.shelf, onchange: () => { next = i; yes.disabled = i === t.shelf; yes.textContent = yes.disabled ? "Move" : `Move to ${name}`; } }), icon(MARKS[i]), h("span", h("b", name), h("small", i === t.shelf ? "It's here now" : who(i)))))); };
   if (await sure(`Move “${short(t.title)}”`, "Move", picks)) moveTo(t, next);
 }
-export async function moveTo(t, shelf, back = false) {
+export async function moveTo(t, shelf, back = false, saved = "") {
   const whole = isWhole(t), had = whole ? t.source : t.id, was = t.shelf;
   try {
     const { id } = await (whole ? api.moveSource(had, shelf) : api.moveDoc(had, shelf));
     await touch();
     // The same thing stood there already, and it's that one now.
     if (id !== had) { if (/^#docs?=/.test(location.hash)) go(whole ? { docs: id } : { doc: id }, true); return tell(`It was in ${SHELVES[shelf]} already, so there's one of it now.`); }
-    tell(`Moved ${back ? "back " : ""}to ${SHELVES[shelf]}.`, 8000, !back && ["Undo", () => moveTo({ ...t, shelf }, was, true)]);
+    tell(`${saved ? "Saved, and moved" : "Moved"} ${back ? "back " : ""}to ${SHELVES[shelf]}.`, 8000, !back && ["Undo", () => moveTo({ ...t, shelf }, was, true)]);
   } catch (error) { wrong(error); }
 }
 
@@ -54,9 +56,9 @@ export async function moveTo(t, shelf, back = false) {
  * The way back, and what can be done here: the first thing and Move in words, and the rest behind three dots. On a phone Move
  * is there too. The name comes in between once it has scrolled away.
  */
-export function bar(home, all, name, id) {
+export function bar(home, all, name, id, also = null) {
   const [one, ...more] = all, move = more.find((a) => a.icon === "move"), rest = more.filter((a) => a !== move);
-  const el = h("div.bar", { id }, h("a.back", { href: to(history.state?.from == null ? home : read(history.state.from)), onclick: (e) => { if (history.state?.from != null) { e.preventDefault(); history.back(); } } }, icon("back"), h("span", "Back")), h("b.passing", { "aria-hidden": "true" }, name),
+  const el = h("div.bar", { id }, h("a.back", { href: to(history.state?.from == null ? home : read(history.state.from)), onclick: (e) => { if (history.state?.from != null) { e.preventDefault(); history.back(); } } }, icon("back"), h("span", "Back")), h("b.passing", { "aria-hidden": "true" }, name), also,
     h("a.icon.phone", { href: "#q=", "aria-label": "Search" }, icon("search")), one && doing("plain", one), move && h("div.desk", doing("plain", move)), rest.length > 0 ? menu(`More for ${name}`, [move, ...rest].filter(Boolean)) : move && h("div.phone", menu(`More for ${name}`, [move])));
   el.classList.toggle("moves", Boolean(move));
   return el;

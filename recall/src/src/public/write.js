@@ -182,7 +182,7 @@ async function edit(id, swap) {
     try {
       await api.note(text, note.id, over === true ? {} : { was });
       await touch(); done();
-      if (shelf !== note.shelf) moveTo({ ...note, title: note.title }, shelf); else tell("Saved.");
+      if (shelf !== note.shelf) moveTo(note, shelf, false, box.value !== old); else tell("Saved.");
     } catch (error) {
       keep.disabled = false;
       if (error.conflict) return clash(error.message);
@@ -197,7 +197,7 @@ async function edit(id, swap) {
   const keep = h("button.solid", { type: "button", title: "Ctrl+Enter", onclick: save }, "Save");
   const left = () => { const n = most - box.value.trimEnd().length; keep.disabled = most && n < 0 || box.value === old && (!own || chosen() === note.shelf); room.classList.toggle("bad", n < 0); room.textContent = !most || note.told && n > 50 ? "" : n < 0 ? `${count(-n, "character")} too many` : `${count(n, "character")} left`; };
   box.value = had?.text ?? old;
-  put(view, top(() => drop(box.value !== old, done), own ? note.shelf : null, keep), h(own ? "h1.vh" : "h1", note.about ? note.title : note.told ? "Correct this line" : "Edit"),
+  put(view, top(() => drop(box.value !== old, done), own ? note.shelf : null, keep), h("h1", note.about ? note.title : note.told ? "Correct this line" : "Edit note"),
     note.about ? h("p.sub", "Who lives here, and what they like to be called. The pets. What matters to you all, and what a guest should know. Jarvis has it in mind in every conversation, so keep it short.") : note.heard && h("p.sub", `Heard as “${note.heard}”`),
     had && h("p.hint", "This is what you wrote and didn't save."), other, room, box);
   if (had && was !== note.changed) clash("This note was changed somewhere else since you wrote this.");

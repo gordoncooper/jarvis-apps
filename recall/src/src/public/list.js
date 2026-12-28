@@ -1,7 +1,7 @@
 // The things themselves, the newest first: all of them, or a shelf's. And what one repository holds, or what Jarvis was told.
 
 import { $, FOR, HOUSE, SHELVES, api, count, go, h, icon, menu, onShelf, onState, put, sourceOf, state, to, when, wrong } from "./core.js";
-import { KINDS, acts, bar, doingWell, follow, github, tile, what } from "./things.js";
+import { KINDS, acts, bar, doingWell, follow, github, nameOf, tile, what } from "./things.js";
 import { plainly } from "./rank.js";
 
 const SIZE = 60, cards = new Map(), seen = { list: "", docs: "" };
@@ -42,7 +42,7 @@ export function numbers(shelf) {
 function draw() {
   const { shelf, kind } = want, n = numbers(shelf), kinds = Object.keys(KINDS).filter((k) => n[k]), all = kinds.reduce((sum, k) => sum + n[k], 0), shut = state.shut && !state.all;
   put($("list-head"), h("h1", SHELVES[shelf] ?? "Everything"), shelf >= 0 && !shut && h("p.sub", FOR[shelf]));
-  put($("list-kinds"), kinds.length > 1 && ["", ...kinds].map((k) => h("button.chip", { type: "button", "aria-pressed": String(k === kind), onclick: () => go({ shelf: shelf < 0 ? "" : shelf, kind: k }, true) }, KINDS[k] ?? "All", h("small", (n[k] ?? all).toLocaleString("en-GB")))));
+  put($("list-kinds"), kinds.length > 1 && ["", ...kinds].map((k) => h("button.chip", { type: "button", "aria-pressed": String(k === kind), onclick: () => go({ shelf: shelf < 0 ? "" : shelf, kind: k }, true) }, nameOf(k), h("small", (n[k] ?? all).toLocaleString("en-GB")))));
   $("open").hidden = state.locked || shelf === HOUSE;
   $("house").hidden = !home; $("rest").hidden = !home || !got.length;
   if (home) house(home);

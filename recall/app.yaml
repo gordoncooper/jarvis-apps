@@ -21,7 +21,7 @@ spec:
         service: recall
         port: 8082
         protocol: TCP
-    # Both are extras. Without embeddings it finds by words alone; without model there is no Ask.
+    # Both are extras. Without embeddings it finds by words alone; without model it answers no questions.
     needs: [embeddings, model]
     egress:
       # For the repositories and web pages someone adds, once a day each. Notes and files need none.
