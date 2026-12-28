@@ -5,7 +5,7 @@ import { invites, LINES } from "../page/lines.js";
 import { type Aloud, createAloud } from "./aloud.ts";
 import { bare, called, type Heard, understand } from "./heard.ts";
 import { createDesk, known, SAYS, shares } from "./desk.ts";
-import { dated, drawn, type House, type Line as Told, type Passage, shown, telling, written } from "./house.ts";
+import { dated, drawn, type House, type Line as Told, NOWHERE, type Passage, shown, telling, written } from "./house.ts";
 import { type Call, type Message, type Model, ModelError } from "./model.ts";
 import { createPieces } from "./pieces.ts";
 import { plain, say } from "./say.ts";
@@ -37,6 +37,12 @@ const UNNAMED = "(Nobody said your name with this, so it can't be written down o
 const HOLLOW = /\bi(?:['\u2019]ll| will)\b[^.?!:]{0,30}\b(?:remember|make a note|note (?:that|it|this)|write (?:that|it|this)|keep (?:that|it|this) in mind|forget (?:that|it|this))\b|\bi(?:['\u2019]ve| have)(?: now| just)? (?:made a note|noted|written (?:that|it|this) down|(?:saved|forgotten|removed|deleted|changed|updated|corrected|added) (?:that|it|this|the)|got (?:that|it|this) (?:noted|written))\b|^\W*(?:(?:okay|got it|sure|right),? )?noted\b|^\W*okay, this instead:|\bit['\u2019]s back to this:/i;
 // The same, where it was asked to and didn't: whatever else sounds like done.
 const DONE = /^\W*(?:(?:okay|sure|right|got it|alright),? )?(?:done|remembered|saved|forgotten|removed|deleted|changed|got it|will do|never mind)\b|\b(?:it|that)(?:['\u2019]s| is) (?:now )?(?:written|saved|remembered|forgotten|gone|noted|done)\b|\b(?:instead|it is)\W*$/i;
+// It has just looked, and can't do it again.
+const LOOKS = /\bi(?:['\u2019]ll| will| can| could)\b[^.?!]{0,20}\b(?:check|look|see|search|find)\b[^.?!]*\b(?:library|notes)\b/i;
+// Said when it says that something isn't written down: not everything is a question for the library.
+const ANYONE = "(If anyone could answer that, or help with it, without knowing this home, do that now, as if nobody had looked anything up. If only the people here can know it, say again that it isn't written down, and don't guess.)";
+// By name, or one question and nothing else: that's seldom meant for somebody else.
+const CLEAR = (text: string) => called(text) !== "" || /^[^.!?]*\?$/.test(text.trim());
 const SORRY = "Sorry, I couldn\u2019t do that. Say it to me once more?";
 const BY_NAME = "Say my name with that, \u201cJarvis, remember\u201d or \u201cJarvis, forget\u201d, and I\u2019ll do it.";
 
@@ -272,12 +278,24 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     // "No, the one about the wellies": it has forgotten the wrong one.
     if (asked?.what === "right" && lately(id)?.kept.every((each) => each.id === null)) asked = { ...asked, what: "forget", first: true };
     let near = null as Near | null, held = "", nudged = false, advised = false, hollow = false;
+    // opening: the first words, held back while they may still turn out to say that it isn't written down. astray: they did.
+    let opening = "", astray = "", anyone = Boolean(before || asked) || recites(mine.said), again = false;
 
     // Whatever it waits for, it doesn't wait in silence, or for ever.
     let still: Timer | undefined, giveUp: Timer | undefined;
     const pieces = createPieces((cut) => {
+      if (astray) return;
+      if (near && !anyone && !count) {
+        cut = `${opening}${opening && " "}${cut}`; opening = "";
+        if (NOWHERE.test(cut) || LOOKS.test(cut)) { astray = cut; return; }
+        if (/n['\u2019]t\b|\b(?:not|no|nothing)\b/i.test(cut) && !/[.!?\u2026]["'\u201d\u2019)]*$/.test(cut)) { opening = cut; return; }
+      }
+      tell(cut);
+    }, voice?.pace);
+    const flush = () => { pieces.end(); if (opening) { const cut = opening; opening = ""; tell(cut); } };
+    function tell(cut: string) {
       // What it was never asked to write down, it isn't to say that it will.
-      if (hollow) return;
+      if (hollow || (near && !asked && LOOKS.test(cut))) return;
       if (house && !asked && !(lately(id) && /\?/.test(mine.said)) && HOLLOW.test(`${exchange.assistant} ${cut}`)) { hollow = true; cut = BY_NAME; }
       const text = plain(cut).replace(/\[\s*(?:pass|part)\s*\]/gi, "").trim(), spoken = say(text);
       if (!spoken) return;
@@ -286,7 +304,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       exchange.assistant += (exchange.assistant && " ") + text;
       mine.pieces.push(piece);
       utter(mine, piece, { late: () => late, sent: () => { if (n) return; if (!writing) clearTimeout(still); send({ t: "timing", id, ...timing, sound: since() }); } });
-    }, voice?.pace);
+    }
     // The answer may be that this wasn't for it. That is one word, so look before anything is said.
     const write = (text: string) => {
       if (passed === null) {
@@ -294,8 +312,10 @@ export function createConversation({ voice, model, tools, house = null, send, wa
         lead = (lead + text).trimStart().replace(/^\[(?!\s*pa)[^\]]*\d[^\]]*\]\s*/i, (all) => { copied = all; return ""; });
         if (/^\[[^\]]{0,60}$/.test(lead)) return;
         if (/^[\W_]*(?:p|pa|pas|pass|par|part)?[\W_]*$/i.test(lead) && lead.length < 14 && !/pa(?:ss|rt)\s*[\])]/i.test(lead)) return;
-        const mark = lead.match(/^[\W_]*[[(]\s*(pass|part)\s*[\])][\s:,.-]*/i);
-        passed = mark?.[1].toLowerCase() === "pass"; mine.decided = true;
+        const mark = lead.match(/^[\W_]*[[(]\s*(pass|part)\s*[\])][\s:,.-]*/i), pass = mark?.[1].toLowerCase() === "pass";
+        // Part of it was for Jarvis, if it has something to say to that.
+        if (mark && !pass && mark[0] === lead) return;
+        passed = pass; mine.decided = true;
         text = passed || !mark ? lead : lead.slice(mark[0].length);
         // Others are talking, so what was meant for it has been said, and this is the answer to that.
         if (mark && !passed && !meant) { mine.judging = false; send({ t: "part", id }); }
@@ -338,20 +358,26 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       found.push(...all);
       const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (!house ? "" : near ? KNOWS(near.about) : AWAY) }, ...recall(id), { role: "user", content: (asked?.may ? byDate(exchange.user, now, zone) : exchange.user) + (stands && `\n\n${stands}`) }];
       if (before) messages.push({ role: "assistant", content: before }, { role: "user", content: GO_ON });
-      const able: Tool[] = asked?.may ? WRITES.filter(({ name }) => (name === "forget") === (asked.what === "forget")) : tools;
+      const able: Tool[] = asked?.may ? WRITES.filter(({ name }) => (name === "forget") === (asked!.what === "forget")) : tools;
       const offered = able.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
       for (let round = 0; round < 4 && !mine.written; round++) {
         const calls: Call[] = [];
         patience();
-        for await (const delta of model.think(messages, round < 3 ? offered : [], signal, sure && asked!.what === "forget")) {
+        for await (const delta of model.think(messages, round < 3 ? offered : [], signal, sure && (asked!.what === "forget" || (nudged && asked!.what === "remember")))) {
           patience();
           timing.first ??= since();
           if ("text" in delta) write(delta.text); else calls.push(delta.call);
+          if (astray) break;
         }
         if (signal.aborted) break;
+        // A word or two, or nothing but the time.
+        if (!calls.length && passed === null && (lead ||= copied.replace(/^\[|\]\s*$/g, ""))) { passed = /^[\W_]*(?:pass|part)[\W_]*$/i.test(lead); if (!passed) if (asked) held = lead; else pieces.push(lead); }
+        if (passed === false && !asked) flush();         // "Let me check that." is said now, not after the check
+        if (astray) { messages.push({ role: "assistant", content: astray }, { role: "user", content: ANYONE }); anyone = true; astray = lead = copied = ""; passed = null; continue; }
         if (!calls.length) {
-          // A word or two, or nothing but the time.
-          if (passed === null && (lead ||= copied.replace(/^\[|\]\s*$/g, ""))) { passed = /^[\W_]*pass[\W_]*$/i.test(lead); if (!passed) if (asked) held = lead; else pieces.push(lead); }
+          // It takes someone for a television now and then who said its name, or asked one clear thing.
+          if (passed && sure) passed = false;
+          if (!again && !mine.judging && (passed || (passed === null && !asked)) && (meant || CLEAR(mine.said))) { again = true; passed = null; lead = copied = ""; continue; }
           if (asked && !passed && !mine.judging) {
             const text = held.trim(), claims = !text || HOLLOW.test(text) || (asked.may && DONE.test(text));
             held = "";
@@ -374,7 +400,6 @@ export function createConversation({ voice, model, tools, house = null, send, wa
           messages.push({ role: "assistant", content: null, tool_calls: calls.map((call, n) => ({ id: call.id || `call${round}${n}`, type: "function", function: { name: call.name, arguments: call.args || "{}" } })) }, ...calls.map((call, n): Message => ({ role: "tool", tool_call_id: call.id || `call${round}${n}`, content: more! })));
           continue;
         }
-        if (passed === false) pieces.end();         // "Let me check that." is said now, not after the check
         messages.push({ role: "assistant", content: null, tool_calls: calls.map((call, n) => ({ id: call.id || `call${round}${n}`, type: "function", function: { name: call.name, arguments: call.args || "{}" } })) });
         for (const [n, call] of calls.entries()) {
           const tool = able.find((each) => each.name === call.name);
@@ -413,7 +438,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       clearTimeout(giveUp); if (!count || mine.pieces.some(({ sent }) => sent)) clearTimeout(still);
     }
     if (signal.aborted && !late) return clearTimeout(still);
-    pieces.end();
+    flush();
     if (late) ending = "late"; else if (!count && !before && !ending) ending = "again";
     const from = asked ? null : drawn(exchange.assistant, mine.said, found);
     if (from) { exchange.asked = near!.more.includes(from) ? history.findLast((each) => each.id !== id)?.asked : nameless(mine.said); send({ t: "from", id, text: shown(from, Date.now(), zone) }); }

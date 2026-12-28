@@ -194,6 +194,11 @@ describe("whoever cut in was talking to someone else", () => {
 test("what was only partly meant for Jarvis is answered, and the page is told", async () => {
   for (const says of ["[part] It's ten past nine.", "[Part]: It's ten past nine.", "(part) It's ten past nine."]) { const it = made({ says: [says] }); await it.turn(1); await tick(20); expect([says, it.answer(), it.does("part")]).toEqual([says, "It's ten past nine.", [{ t: "part", id: 1 }]]); }
 });
+test("one that takes a clear question for somebody else's is asked once more, and other talk isn't", async () => {
+  for (const [hears, says, asked, answer] of [["Is it true you shouldn't wake a sleepwalker?", ["[pass]", "No, it's safe."], 2, "No, it's safe."], ["Jarvis, it's cold in here.", ["[pass]", "It is."], 2, "It is."], ["How was school today?", ["[pass]", "[pass]"], 2, ""], ["Shoes on, please. Are you coming?", ["[pass]", "I am."], 1, ""], ["I'll be back around six.", ["[part]", "Understood."], 1, ""], ["I'll be back around six.", ["[part] ", "Understood."], 1, ""]] as const) {
+    const it = made({ says: [...says], hears: [hears] }); await it.turn(1); await tick(20); expect([hears, it.asked.length, it.answer(), it.does("pass").length, it.does("part").length]).toEqual([hears, asked, answer, answer ? 0 : 1, 0]);
+  }
+});
 test("others' talk is news while they're still at it, and no more than that", async () => {
   const it = made({ says: ["[pass]"], hears: ["Rain is moving in from the west."] }); it.say({ t: "open", id: 1 }); it.talk.sound(pcm); it.say({ t: "peek", id: 1 }); await tick(20); expect([it.does("others").length, it.does("pass").length]).toEqual([1, 0]);
 });

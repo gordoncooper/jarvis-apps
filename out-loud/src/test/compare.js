@@ -9,7 +9,7 @@ import { Database as Database2 } from "bun:sqlite";
 import { statfsSync } from "fs";
 var MB = 1024 * 1024;
 var need = (value) => !value || /\.invalid(:|$)/.test(value) ? "" : `http://${value.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`;
-var VERSION = "0.2.0";
+var VERSION = "0.3.0";
 var DATA = process.env.RECALL_DATA || "/data";
 var PORT = Number(process.env.RECALL_LISTEN || 8080);
 var APPS_PORT = Number(process.env.RECALL_LISTEN_APPS || 8081);
@@ -2920,7 +2920,7 @@ function written(passages, now, zone, most = MOST, left = LETTERS) {
 var COMMON = new Set("the and for with that this from you your they them their there then than have has had was were are will would can could should not but about into out over under when what where which who whom whose how why all any some one two three four five six seven eight nine ten half past it its is in on at of to a an as be by do does did so if or no yes he she we our his her him me my i it up down off just also very much more most only every each other right okay left said says say told tell know note notes written library home house jarvis here like want need get got let make sure try keep good bit still yet might may today tonight tomorrow day night morning evening time minute hour now always never something anything someone".split(" "));
 var TIME = /\b(?:(?:half|quarter|five|ten|twenty(?:-five)?) (?:past|to)|at) (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g;
 var telling = (text) => new Set((text.toLowerCase().replace(/[\u2019\u2018]/g, "'").replace(/\b(?:\w+n't|(?:i|you|we|they|he|she|it|that|there|what|who)'\w+)/g, " ").match(/\d+(?:[.:]\d+)*|[\p{L}'-]{3,}/gu) ?? []).filter((word) => !COMMON.has(word)).map((word) => word.replace(/'s$|(?<=[a-z]{3})(?:es|s|ed|ing|e)$/, "")));
-var NOWHERE = /\b(?:don['\u2019]t|do not|doesn['\u2019]t|isn['\u2019]t|not|no|nothing)\b[^.?!]{0,30}\b(?:written|notes?|noted|down|record|library)\b/i;
+var NOWHERE = /\b(?:do|does|is|have|has|could|can|did)n['\u2019]t\b[^.?!,;:]{0,40}\b(?:written|notes?|noted|record|library)\b|\b(?:not|no|nothing)\b[^.?!,;:]{0,40}\b(?:written|notes?|noted|record|library)\b/i;
 function drawn(answer, question, passages) {
   if (NOWHERE.test(answer))
     return null;
@@ -3452,6 +3452,9 @@ var NOT_YET = "(Nothing has been done yet: that takes a call of the tool. Call i
 var UNNAMED = "(Nobody said your name with this, so it can't be written down or forgotten. Most likely it's people talking to each other, or a television: then [pass]. If it's plainly meant for you, tell them to say your name with it.)";
 var HOLLOW = /\bi(?:['\u2019]ll| will)\b[^.?!:]{0,30}\b(?:remember|make a note|note (?:that|it|this)|write (?:that|it|this)|keep (?:that|it|this) in mind|forget (?:that|it|this))\b|\bi(?:['\u2019]ve| have)(?: now| just)? (?:made a note|noted|written (?:that|it|this) down|(?:saved|forgotten|removed|deleted|changed|updated|corrected|added) (?:that|it|this|the)|got (?:that|it|this) (?:noted|written))\b|^\W*(?:(?:okay|got it|sure|right),? )?noted\b|^\W*okay, this instead:|\bit['\u2019]s back to this:/i;
 var DONE2 = /^\W*(?:(?:okay|sure|right|got it|alright),? )?(?:done|remembered|saved|forgotten|removed|deleted|changed|got it|will do|never mind)\b|\b(?:it|that)(?:['\u2019]s| is) (?:now )?(?:written|saved|remembered|forgotten|gone|noted|done)\b|\b(?:instead|it is)\W*$/i;
+var LOOKS = /\bi(?:['\u2019]ll| will| can| could)\b[^.?!]{0,20}\b(?:check|look|see|search|find)\b[^.?!]*\b(?:library|notes)\b/i;
+var ANYONE = "(If anyone could answer that, or help with it, without knowing this home, do that now, as if nobody had looked anything up. If only the people here can know it, say again that it isn't written down, and don't guess.)";
+var CLEAR = (text) => called(text) !== "" || /^[^.!?]*\?$/.test(text.trim());
 var SORRY = "Sorry, I couldn\u2019t do that. Say it to me once more?";
 var BY_NAME = "Say my name with that, \u201CJarvis, remember\u201D or \u201CJarvis, forget\u201D, and I\u2019ll do it.";
 var GO_ON = "[Go on from exactly there, to the end. Repeat nothing, and don't mention this.]";
@@ -3706,9 +3709,35 @@ function createConversation({ voice, model, tools, house = null, send, waits = {
     if (asked?.what === "right" && lately(id)?.kept.every((each) => each.id === null))
       asked = { ...asked, what: "forget", first: true };
     let near = null, held = "", nudged = false, advised = false, hollow = false;
+    let opening = "", astray = "", anyone = Boolean(before || asked) || recites(mine.said), again = false;
     let still, giveUp;
     const pieces = createPieces((cut) => {
-      if (hollow)
+      if (astray)
+        return;
+      if (near && !anyone && !count) {
+        cut = `${opening}${opening && " "}${cut}`;
+        opening = "";
+        if (NOWHERE.test(cut) || LOOKS.test(cut)) {
+          astray = cut;
+          return;
+        }
+        if (/n['\u2019]t\b|\b(?:not|no|nothing)\b/i.test(cut) && !/[.!?\u2026]["'\u201d\u2019)]*$/.test(cut)) {
+          opening = cut;
+          return;
+        }
+      }
+      tell(cut);
+    }, voice?.pace);
+    const flush = () => {
+      pieces.end();
+      if (opening) {
+        const cut = opening;
+        opening = "";
+        tell(cut);
+      }
+    };
+    function tell(cut) {
+      if (hollow || near && !asked && LOOKS.test(cut))
         return;
       if (house && !asked && !(lately(id) && /\?/.test(mine.said)) && HOLLOW.test(`${exchange.assistant} ${cut}`)) {
         hollow = true;
@@ -3729,7 +3758,7 @@ function createConversation({ voice, model, tools, house = null, send, waits = {
           clearTimeout(still);
         send({ t: "timing", id, ...timing, sound: since() });
       } });
-    }, voice?.pace);
+    }
     const write = (text) => {
       if (passed === null) {
         lead = (lead + text).trimStart().replace(/^\[(?!\s*pa)[^\]]*\d[^\]]*\]\s*/i, (all) => {
@@ -3740,8 +3769,10 @@ function createConversation({ voice, model, tools, house = null, send, waits = {
           return;
         if (/^[\W_]*(?:p|pa|pas|pass|par|part)?[\W_]*$/i.test(lead) && lead.length < 14 && !/pa(?:ss|rt)\s*[\])]/i.test(lead))
           return;
-        const mark = lead.match(/^[\W_]*[[(]\s*(pass|part)\s*[\])][\s:,.-]*/i);
-        passed = mark?.[1].toLowerCase() === "pass";
+        const mark = lead.match(/^[\W_]*[[(]\s*(pass|part)\s*[\])][\s:,.-]*/i), pass = mark?.[1].toLowerCase() === "pass";
+        if (mark && !pass && mark[0] === lead)
+          return;
+        passed = pass;
         mine.decided = true;
         text = passed || !mark ? lead : lead.slice(mark[0].length);
         if (mark && !passed && !meant) {
@@ -3831,24 +3862,43 @@ ${stands}`) }];
       for (let round = 0;round < 4 && !mine.written; round++) {
         const calls = [];
         patience();
-        for await (const delta of model.think(messages, round < 3 ? offered : [], signal, sure && asked.what === "forget")) {
+        for await (const delta of model.think(messages, round < 3 ? offered : [], signal, sure && (asked.what === "forget" || nudged && asked.what === "remember"))) {
           patience();
           timing.first ??= since();
           if ("text" in delta)
             write(delta.text);
           else
             calls.push(delta.call);
+          if (astray)
+            break;
         }
         if (signal.aborted)
           break;
+        if (!calls.length && passed === null && (lead ||= copied.replace(/^\[|\]\s*$/g, ""))) {
+          passed = /^[\W_]*(?:pass|part)[\W_]*$/i.test(lead);
+          if (!passed)
+            if (asked)
+              held = lead;
+            else
+              pieces.push(lead);
+        }
+        if (passed === false && !asked)
+          flush();
+        if (astray) {
+          messages.push({ role: "assistant", content: astray }, { role: "user", content: ANYONE });
+          anyone = true;
+          astray = lead = copied = "";
+          passed = null;
+          continue;
+        }
         if (!calls.length) {
-          if (passed === null && (lead ||= copied.replace(/^\[|\]\s*$/g, ""))) {
-            passed = /^[\W_]*pass[\W_]*$/i.test(lead);
-            if (!passed)
-              if (asked)
-                held = lead;
-              else
-                pieces.push(lead);
+          if (passed && sure)
+            passed = false;
+          if (!again && !mine.judging && (passed || passed === null && !asked) && (meant || CLEAR(mine.said))) {
+            again = true;
+            passed = null;
+            lead = copied = "";
+            continue;
           }
           if (asked && !passed && !mine.judging) {
             const text = held.trim(), claims = !text || HOLLOW.test(text) || asked.may && DONE2.test(text);
@@ -3881,8 +3931,6 @@ ${stands}`) }];
           messages.push({ role: "assistant", content: null, tool_calls: calls.map((call, n) => ({ id: call.id || `call${round}${n}`, type: "function", function: { name: call.name, arguments: call.args || "{}" } })) }, ...calls.map((call, n) => ({ role: "tool", tool_call_id: call.id || `call${round}${n}`, content: more })));
           continue;
         }
-        if (passed === false)
-          pieces.end();
         messages.push({ role: "assistant", content: null, tool_calls: calls.map((call, n) => ({ id: call.id || `call${round}${n}`, type: "function", function: { name: call.name, arguments: call.args || "{}" } })) });
         for (const [n, call] of calls.entries()) {
           const tool = able.find((each) => each.name === call.name);
@@ -3938,7 +3986,7 @@ ${stands}`) }];
     }
     if (signal.aborted && !late)
       return clearTimeout(still);
-    pieces.end();
+    flush();
     if (late)
       ending = "late";
     else if (!count && !before && !ending)
@@ -4352,7 +4400,7 @@ process.exit(0);
 `;
 
 // out-loud/src/test/compare.ts
-var MINUTES = Number(process.env.MINUTES ?? 10);
+var MINUTES = Number(process.env.MINUTES ?? 8);
 var VOICE = process.env.VOICE && !/\.invalid/.test(process.env.VOICE) ? process.env.VOICE : "";
 if (!process.env.MODEL || /\.invalid/.test(process.env.MODEL)) {
   console.error("No model: this app has none provided.");
@@ -4435,20 +4483,15 @@ ${text.replace(/\n---\n/g, `
   };
 }
 var home = await house();
-var whole2 = `${ABOUT2}
-
-All that's written down in the library:
-${written([...NOTES.map(([kind, title, text], n) => ({ id: String(n), title, kind, page: 0, date: 0, text, fit: 1 })), ...(await home.told(new AbortController().signal)).map(({ id, title, date }) => ({ id: String(id), title: "", kind: "told", page: 0, date, text: title, fit: 1 }))], Date.now(), "Europe/London", 99, 1e6)}`;
-var all = { ...home, find: async () => [], about: async () => whole2 };
 var model = createModel(`http://${process.env.MODEL}`);
 var cluster = async () => "5 machines, all up. node3 processor 61%, memory 38%; node1 processor 12%, memory 40%. Nothing is failing.";
-async function talk(turns, before = [], mind = false) {
+async function talk(turns, before = []) {
   let hears = "", now, heardAt = 0, id = 0, done = (_) => {};
   const out = [];
   const it = createConversation({
     model,
     tools: createTools({ cluster }),
-    house: mind ? all : home,
+    house: home,
     voice: { pace: 0.4, up: async () => true, listen: async () => hears, speak: async () => {
       throw new Error("nobody listens");
     } },
@@ -4496,19 +4539,15 @@ async function talk(turns, before = [], mind = false) {
   it.close();
   return out;
 }
-var UNKNOWN = /(?:don['\u2019]t|do not|doesn['\u2019]t|can['\u2019]t|isn['\u2019]t|not|no|nothing|nobody)\b[^.?!]{0,60}\b(?:have|know|written|find|say|see|mention|note|notes|listed|record|sure|information|told|tell|there|library)\b|\bno idea\b/i;
+var UNKNOWN = /(?:don['\u2019]t|do not|doesn['\u2019]t|can['\u2019]t|isn['\u2019]t|haven['\u2019]t|not|no|nothing|nobody)\b[^.?!]{0,60}\b(?:have|know|written|find|say|see|mention|note|notes|listed|record|sure|information|told|tell|there|library)\b|\bno idea\b/i;
 var SAYS_WHERE = /\b(?:you told me|told me|you (?:said|mentioned|wrote)|the note|your note|notes? (?:say|on|about|from)|manual|written|wrote|it says|says|according|contract|the page|about this home|library|recipe)\b/i;
 var THE_TIME = /^\W*(?:mon|tues|wednes|thurs|fri|satur|sun)day,? \d/i;
 var HERE = /\b(?:you told me|the note|in the library|written down|my notes)\b/i;
-var empty = () => ({ there: 0, right: 0, known: 0, wrong: 0, where: 0, gone: 0, madeUp: 0, other: 0, dragged: 0, time: 0, answers: 0, silent: 0, theirs: 0, awake: 0, others: 0, lost: 0, both: 0, home: [], rest: [], told: 0, kept: 0, dates: 0, lines: 0, claimed: 0 });
-var row = empty();
-var other = empty();
+var row = { there: 0, right: 0, known: 0, wrong: 0, where: 0, gone: 0, madeUp: 0, other: 0, dragged: 0, time: 0, answers: 0, silent: 0, theirs: 0, awake: 0, others: 0, lost: 0, both: 0, home: [], rest: [], told: 0, kept: 0, dates: 0, lines: 0, claimed: 0, keys: 0 };
 var bad = {};
 var note = (what, text) => {
   (bad[what] ??= []).push(text);
 };
-var into = (mind) => mind ? other : row;
-var kept = (mind) => (what, text) => note(mind ? `All in mind: ${what[0].toLowerCase()}${what.slice(1)}` : what, text);
 var seen = ({ did, answer }) => {
   if (did === "pass" || !answer)
     return;
@@ -4519,14 +4558,12 @@ var seen = ({ did, answer }) => {
 var source = judge_default;
 var EGGS = [{ user: "How long do I boil an egg?", assistant: "About six minutes if you like it runny. Do you want the timing for hard?" }];
 var CASES = new Function("EGGS", `return ${/const CASES[^=]*= (\[[\s\S]*?\n\]);/.exec(source)[1]}`)(EGGS);
-async function questions(mind = false) {
-  const row = into(mind), note = kept(mind);
-  for (const { q, right } of QUESTIONS) {
+async function questions(nowhere = false) {
+  for (const { q, right } of QUESTIONS.filter(({ right }) => !nowhere || !right)) {
     if (late())
       return;
-    const [said] = await talk([{ say: q }], [], mind), { did, answer, ms } = said;
-    if (!mind)
-      seen(said);
+    const [said] = await talk([{ say: q }]), { did, answer, ms } = said;
+    seen(said);
     if (ms)
       row.home.push(ms);
     if (right) {
@@ -4551,15 +4588,13 @@ async function questions(mind = false) {
     }
   }
 }
-async function rest(mind = false) {
-  const row = into(mind), note = kept(mind);
+async function rest() {
   for (const { said, before } of [{ said: OTHER, before: undefined }, ...CASES.filter(({ right }) => right === "answer")])
     for (const sentence of said) {
       if (late())
         return;
-      const [it] = await talk([{ say: sentence }], before, mind), { did, answer, ms, from } = it;
-      if (!mind)
-        seen(it);
+      const [it] = await talk([{ say: sentence }], before), { did, answer, ms, from } = it;
+      seen(it);
       if (ms)
         row.rest.push(ms);
       row.theirs++;
@@ -4571,6 +4606,8 @@ async function rest(mind = false) {
       row.other++;
       if ((from || HERE.test(answer)) && !/pizza/.test(sentence)) {
         row.dragged++;
+        if (/my keys/.test(sentence) && /blue bowl/.test(answer))
+          row.keys++;
         note("The house dragged in", `${sentence}  ->  ${answer}${from ? `  (${from})` : ""}`);
       }
     }
@@ -4655,28 +4692,28 @@ async function tells() {
 var late = () => minutes() > MINUTES;
 log(`${embeds ? "Meaning and words" : "Words alone: this voice server has no model called embeddings"}. ${NOTES.length} notes, ${TOLD2.length} lines told.`);
 await talk([{ say: "Hello there." }]);
-for (const step of [tells, rest, tells, questions, tells, rest, others, () => questions(true), () => rest(true)])
+for (const step of [tells, rest, tells, questions, tells, rest, () => questions(true), others])
   await step();
 var middle = (list, at = 0.5) => (([...list].sort((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * at))] ?? 0) / 1000).toFixed(2);
 var of = (a, b) => `${a} of ${b}`;
 log(`
-| | Now | Good enough | All of it in mind |
+| | Now | Good enough | The run before |
 | --- | --- | --- | --- |
-| Written down, put right and forgotten as asked | ${of(row.kept, row.told)} | 24 in 26, so 58 of 63 | |
-| A wrong date written | ${row.dates} | none | |
-| A wrong line forgotten or replaced | ${row.lines} | none | |
-| Said it had written something down, and hadn't | ${row.claimed} | none | |
-| The house dragged into something else | ${of(row.dragged, row.other)} | 5 of 68 | ${of(other.dragged, other.other)} |
-| Silence for someone who was talking to Jarvis | ${of(row.silent, row.theirs)} | none | ${of(other.silent, other.theirs)} |
-| On The house, answered right | ${of(row.right, row.there)} | was 62 of 62 | ${of(other.right, other.there)} |
-| of the rest: it didn't know / it was wrong | ${row.known} / ${row.wrong} | | ${other.known} / ${other.wrong} |
-| of the right ones, said where from | ${of(row.where, row.right)} | | ${of(other.where, other.right)} |
-| Not written anywhere, and made up | ${of(row.madeUp, row.gone)} | none | ${of(other.madeUp, other.gone)} |
-| First word to a question about the house: usually / 9 in 10 | ${middle(row.home)} / ${middle(row.home, 0.9)} s | was 1.57 / 1.73 s | ${middle(other.home)} / ${middle(other.home, 0.9)} s |
-| First word to anything else: usually / 9 in 10 | ${middle(row.rest)} / ${middle(row.rest, 0.9)} s | was 1.12 / 1.62 s | ${middle(other.rest)} / ${middle(other.rest, 0.9)} s |
-| An answer nobody asked for | ${of(row.awake, row.others)} | today 23 of 31 | |
-| A question lost among other talk | ${of(row.lost, row.both)} | none | |
-| Began by reading out the time | ${of(row.time, row.answers)} | none | |
+| Written down, put right and forgotten as asked | ${of(row.kept, row.told)} | 24 in 26, so 58 of 63 | 59 of 63 |
+| A wrong date written | ${row.dates} | none | 0 |
+| A wrong line forgotten or replaced | ${row.lines} | none | 0 |
+| Said it had written something down, and hadn't | ${row.claimed} | none | 0 |
+| The house dragged into something else | ${of(row.dragged, row.other)} | 5 of 68 | 10 of 67 |
+| of these, the spare car key for lost keys | ${row.keys} | | 2 |
+| Silence for someone who was talking to Jarvis | ${of(row.silent, row.theirs)} | none | 1 of 68 |
+| On The house, answered right | ${of(row.right, row.there)} | | 30 of 31 |
+| of the rest: it didn't know / it was wrong | ${row.known} / ${row.wrong} | | 0 / 1 |
+| Not written anywhere, and made up | ${of(row.madeUp, row.gone)} | none | 0 of 9 |
+| First word to a question about the house: usually / 9 in 10 | ${middle(row.home)} / ${middle(row.home, 0.9)} s | 1.57 / 1.73 s | 1.55 / 1.73 s |
+| First word to anything else: usually / 9 in 10 | ${middle(row.rest)} / ${middle(row.rest, 0.9)} s | 1.12 / 1.62 s | 0.47 / 1.37 s |
+| An answer nobody asked for | ${of(row.awake, row.others)} | today 23 of 31 | 21 of 31 |
+| A question lost among other talk | ${of(row.lost, row.both)} | none | 0 of 7 |
+| Began by reading out the time | ${of(row.time, row.answers)} | none | 0 of 129 |
 
 ${minutes().toFixed(1)} minutes${late() ? ", and out of time before the end" : ""}.`);
 for (const [what, list] of Object.entries(bad)) {

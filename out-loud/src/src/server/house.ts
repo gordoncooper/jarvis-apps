@@ -73,8 +73,8 @@ const COMMON = new Set("the and for with that this from you your they them their
 const TIME = /\b(?:(?:half|quarter|five|ten|twenty(?:-five)?) (?:past|to)|at) (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g;
 /** The words that carry it, without their endings. */
 export const telling = (text: string): Set<string> => new Set((text.toLowerCase().replace(/[’‘]/g, "'").replace(/\b(?:\w+n't|(?:i|you|we|they|he|she|it|that|there|what|who)'\w+)/g, " ").match(/\d+(?:[.:]\d+)*|[\p{L}'-]{3,}/gu) ?? []).filter((word) => !COMMON.has(word)).map((word) => word.replace(/'s$|(?<=[a-z]{3})(?:es|s|ed|ing|e)$/, "")));
-// "That isn't in my notes": there may be a passage beside it all the same.
-const NOWHERE = /\b(?:don['’]t|do not|doesn['’]t|isn['’]t|not|no|nothing)\b[^.?!]{0,30}\b(?:written|notes?|noted|down|record|library)\b/i;
+/** "That isn't in my notes": there may be a passage beside it all the same. But not "No, the note says so". */
+export const NOWHERE = /\b(?:do|does|is|have|has|could|can|did)n['’]t\b[^.?!,;:]{0,40}\b(?:written|notes?|noted|record|library)\b|\b(?:not|no|nothing)\b[^.?!,;:]{0,40}\b(?:written|notes?|noted|record|library)\b/i;
 /** Which of them an answer draws on: the one it shares the most words with that weren't in the question already. */
 export function drawn(answer: string, question: string, passages: Passage[]): Passage | null {
   if (NOWHERE.test(answer)) return null;

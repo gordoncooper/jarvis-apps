@@ -73,6 +73,14 @@ describe("asking", () => {
     expect([await stood("How are the machines doing?"), await stood("Did you know it's my birthday today?"), await stood("How long do I boil an egg?", "And for hard?"), await stood("When are the birthdays?"), await stood("Which programme does the washing machine take for wool?")]).toEqual([false, false, false, true, true]);
     expect([unrelated("And for visitors?", true), unrelated("And who has the spare key?", false), unrelated("It's my turn.", true)]).toEqual([false, false, true]);
   });
+  test("it isn't written down, and nobody asked for it to be: it's asked again, and its first word isn't said before that's known", async () => {
+    const last = ({ messages }: { messages: Message[] }) => messages.at(-1)!.content!, once = (first: string, second: string) => { const it = talk({ brain: (_, given) => (/^\(If anyone could answer that/.test(last(given)) ? second : first) }); return it; };
+    for (const [first, second, says] of [["I don't have any medical advice written down for that. Ask a doctor.", "Warm honey helps, and a pillow more.", "Warm honey helps, and a pillow more."], ["I'll check the library for that. One moment.", "Try oil.", "Try oil."], ["I don't have that written down.", "I don't have that written down.", "I don't have that written down."], ["No, the note says ten to nine.", "Never asked.", "No, the note says ten to nine."], ["I don't mind the cold myself, as I've no feet.", "Never asked.", "I don't mind the cold myself, as I've no feet."], ["Use oil. I'll look in the library for more.", "Never asked.", "Use oil."]] as const) {
+      const it = once(first, second); expect([first, await it.hear("What helps with a cough, then?")]).toEqual([first, says]); expect(it.asked.at(-1)!.messages.at(-1)!.content!.includes("If anyone")).toBe(second !== "Never asked.");
+    }
+    // What they told it is all there is to that.
+    const { docs } = (await at.recall.house.call("list", { source: "told to jarvis" })).structuredContent; expect(docs.length).toBeGreaterThan(0); const it = once("There's nothing about that in my notes.", "Never asked."); expect(await it.hear("What have I told you?")).toBe("There's nothing about that in my notes.");
+  });
   test("a question about the answer before finds the same again", async () => {
     const it = talk(); await it.hear("What's the password for the Wi-Fi?"); await it.hear("And for the others?");
     expect(it.asked.at(-1)!.messages.at(-1)!.content).toContain("Visitors use ThistleGuest");
@@ -170,6 +178,9 @@ describe("taken at its word, and no further", () => {
     const sure = talk({ brain: () => ({ forget: { number: 1 } }) }); await day(sure, "Jarvis, forget the one about the ladder."); expect([await whole(), sure.answer()]).toEqual([true, expect.stringMatching(/^Do you mean this one\? .+\. Then say “Jarvis, forget the one about”, with a word that’s in it\.$/)]);
     // Going on without its name, it may still be a television, and has to be able to say so.
     const tv = talk({ brain: says("It's ten past nine.", "[pass]") }); await day(tv, "Jarvis, what time is it?", "Forget what I said about the drill."); expect([tv.asked.map(({ must }) => must), await whole(), tv.sent.at(-1).t]).toEqual([[false, false], true, "pass"]);
+  });
+  test("with its name, a wish is never somebody else's, and in the end it has to be done", async () => {
+    for (const first of ["[pass]", "The drill is back, then."]) { await fresh(); const it = talk({ brain: says(first, line("The drill is back.", { instead: 1 })) }); await day(it, "Jarvis, remember that the drill is back."); expect([it.asked.map(({ must }) => must), await now(), it.answer()]).toEqual([[false, true], ["The drill is back."], "Okay, I’ll remember: The drill is back. Until now it was: The drill is lent to Mrs Albright."]); }
   });
   test("their own words back again aren't taken for an answer", async () => {
     await fresh(); const it = talk({ brain: says(line("Milo's swimming moves to nine o'clock."), "No, half past nine.") }); await day(it, "Jarvis, remember that Milo's swimming moves to nine o'clock.", "No, half past nine."); expect([it.answer(), it.asked.at(-1)!.messages.at(-1)!.content]).toEqual(["Sorry, I couldn’t do that. Say it to me once more?", "(It still says: “Milo's swimming moves to nine o'clock.” If they're putting that right, call remember with the whole sentence as it should be now. If not, just answer them.)"]);
