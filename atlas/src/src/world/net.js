@@ -54,19 +54,21 @@ const edgeKinds=L=>L==='combined'?Object.keys(state.layers).filter(k=>state.laye
 const colorMode=()=>({health:'health',reach:'policy',jarvis:'maker'})[state.lens]||(state.lens==='combined'?state.colorBy:'kind');
 const edgeOf=id=>id&&id.startsWith('edge:')?edges().find(f=>'edge:'+f.key===id)||null:null;
 const BADK=new Set(['web','back','lb','ctl','hook','fwd','in','host']);
+/** Where a path that policies allow ends: at the pod, when it is about one, and at the namespace's deck when it is about several. */
+const at=(ns,ps)=>ps.length===1&&has(ps[0].id)?ps[0].id:ns.id,endsOf=r=>[at(r.from,r.src),at(r.to,r.dst)];
 function lensEdges(L){const E=[],ks=edgeKinds(L),on=k=>ks.includes(k),e=(k,ids,meta)=>{if(on(k)&&ids.every(has)){meta=meta||{};if(BADK.has(k)&&A.st[ids[ids.length-1]]==='bad')meta.bad=1;E.push({k,ids,meta})}};
  const lbNodes=new Set();A.nodes.forEach(n=>{if(n.pins.length)lbNodes.add(n)});
  if(on('in'))A.nodes.forEach(n=>{if(n.pins.some(p=>L==='combined'&&!state.layers.np?p.via==='lb':true))e('in',['out:'+n.id,n.id],{t:'Reaches '+n.short+' at '+n.ip})});
  A.svcs.forEach(s=>{if(!has(s.id))return;
   if(s.type==='LoadBalancer')s.lb.forEach(ip=>{const n=A.nodeByIp[ip];if(n)e('lb',[n.id,s.id],{t:n.short+' publishes '+s.ns+'/'+s.name,ports:s.ports.map(p=>p.port+'/'+p.proto).join(', ')});else if(has('addr:'+ip)){e('in',['ext:outside'.replace('ext:outside','addr:'+ip),s.id],{t:ip})}});
   if(s.ports.some(p=>p.nodePort))A.nodes.forEach(n=>e('np',[n.id,s.id],{t:'NodePort on '+n.short+' to '+s.ns+'/'+s.name,ports:s.ports.filter(p=>p.nodePort).map(p=>p.nodePort+'/'+p.proto).join(', ')}));
-  if(s.type!=='ClusterIP'||L==='exposure')s.backs.forEach(p=>{if(L==='exposure'&&s.type==='ClusterIP'&&!A.routes.some(r=>r.backs.some(b=>b.ns===s.ns&&b.svc===s.name)))return;e('back',[s.id,p.id],{t:'Endpoint '+p.name})})});
+  if(L!=='exposure'||s.type!=='ClusterIP'||A.routes.some(r=>r.backs.some(b=>b.ns===s.ns&&b.svc===s.name)))s.backs.forEach(p=>e('back',[s.id,p.id],{t:'Endpoint '+p.name}))});
  A.pods.forEach(p=>{if(p.node&&p.hostNet&&has(p.id))e('host',[p.node.id,p.id],{t:p.name+' on the host network'})});
  A.gws.forEach(g=>{A.doorsOf(g).filter(Boolean).forEach(s=>e('web',[s.id,g.id],{t:'Gateway '+g.name+' behind '+s.name}));
   g.routes.forEach(r=>r.backs.forEach(b=>{const v=A.svcBy(b.ns,b.svc);if(v)e('web',[g.id,v.id],{t:(r.hosts[0]||r.name)+' to '+v.name,ports:b.port?String(b.port):''})}))});
  A.ings.forEach(i=>{const lbs=A.doorsOf(i).filter(Boolean);i.backs.forEach(b=>{const v=A.svcBy(b.ns,b.svc);if(v)lbs.forEach(s=>e('web',[s.id,v.id],{t:(i.hosts[0]||i.name)+' to '+v.name}))})});
- A.reach.forEach(r=>{if(r.dns&&!(L==='dns'||state.dnsEdges||(L==='combined'&&state.layers.dnsq)))return;e(r.dns?'dnsq':'reach',[r.from.id,r.to.id],{t:r.from.name+' to '+r.to.name+' on '+pstr(r.ports),by:r.by,ports:pstr(r.ports),pods:r.pods})});
- A.egress.forEach(x=>{const to=x.to==='public'?'ext:public':'ext:'+x.to;e(x.kind,[x.ns.id,to],{t:x.kind==='open'?x.ns.name+' has no egress policy':x.ns.name+' to '+(x.any?'any address':x.to==='public'?'public addresses':x.to),by:x.by,ports:x.kind==='open'?'':pstr(x.ports||'any')})});
+ A.reach.forEach(r=>{if(r.dns&&!(L==='dns'||state.dnsEdges||(L==='combined'&&state.layers.dnsq)))return;e(r.dns?'dnsq':'reach',endsOf(r),{t:r.from.name+' to '+r.to.name+' on '+pstr(r.ports),by:r.by,ports:pstr(r.ports),pods:r.pods,ns:[r.from,r.to],who:[r.src,r.dst]})});
+ A.egress.forEach(x=>{const to=x.to==='public'?'ext:public':'ext:'+x.to;e(x.kind,[at(x.ns,x.src),to],{ns:[x.ns],who:[x.src],t:x.kind==='open'?x.ns.name+' has no egress policy':x.ns.name+' to '+(x.any?'any address':x.to==='public'?'public addresses':x.to),by:x.by,ports:x.kind==='open'?'':pstr(x.ports||'any')})});
  if(on('pull'))A.nodes.forEach(n=>{const rs=A.registries.filter(r=>r.outside&&r.nodes.has(n));if(rs.length)e('pull',[n.id,'ext:public'],{t:'Images on '+n.short+': '+rs.map(r=>r.name).join(', ')})});
  A.zones.forEach(z=>{z.by.forEach(dns=>z.targets.forEach(t=>{if(t.file)e('fwd',[dns.id,'ext:resolver'],{t:(z.zone==='.'?'Everything else':z.zone)+' to '+t.file});else if(t.svc)e('fwd',[dns.id,t.svc.id],{t:z.zone+' to '+t.svc.ns+'/'+t.svc.name})}))});
  A.vols.forEach(v=>{v.pods.forEach(p=>e('vol',[p.id,v.id],{t:p.name+' uses '+v.name}));if(v.only)e('vol',[v.id,v.only.id],{t:v.name+' is tied to '+v.only.short})});
@@ -75,26 +77,30 @@ function lensEdges(L){const E=[],ks=edgeKinds(L),on=k=>ks.includes(k),e=(k,ids,m
   A.hooks.forEach(h=>h.targets.forEach(t=>{const v=A.svcBy(t.ns,t.svc);if(v)e('hook',[n.id,v.id],{t:'The API server calls '+h.name})}));
   A.apis.forEach(a=>{const v=A.svcBy(a.ns,a.svc);if(v){e('ctl',[n.id,v.id],{t:'The API server proxies '+a.name})}})})}
  A.routes.filter(r=>/^IngressRoute/.test(r.kind)).forEach(r=>r.backs.forEach(b=>{const v=A.svcBy(b.ns,b.svc);if(v)e('web',[r.id,v.id],{t:(r.hosts[0]||r.name)+' to '+v.name})}));
- const M=new Map();E.forEach(f=>{const key=f.k+'|'+f.ids.join('>'),o=M.get(key);if(!o){f.meta.ts=[f.meta.t];M.set(key,f)}else{if(!o.meta.ts.includes(f.meta.t))o.meta.ts.push(f.meta.t);if(f.meta.by)o.meta.by=[...new Set([...(o.meta.by||[]),...f.meta.by])];if(f.meta.bad)o.meta.bad=1}});return[...M.values()]}
+ const M=new Map();E.forEach(f=>{const key=f.k+'|'+f.ids.join('>'),o=M.get(key);if(!o){f.meta.ts=[f.meta.t];M.set(key,f)}else{if(!o.meta.ts.includes(f.meta.t))o.meta.ts.push(f.meta.t);if(f.meta.by)o.meta.by=[...new Set([...(o.meta.by||[]),...f.meta.by])];if(f.meta.bad)o.meta.bad=1;if(f.meta.who)o.meta.who=o.meta.who.map((w,i)=>[...new Set([...w,...f.meta.who[i]])])}});return[...M.values()]}
 
 /** What has no place of its own is where it acts: a webhook or APIService on the API server and the Services it names, a policy
     on the API server, a workload at its pods and the Services for them, a volume no claim holds on the machine it is tied to. */
 const calls=r=>/Webhook/.test(r?.kind)?r.targets:r?.kind==='APIService'?[r]:null;
 const acts=r=>{if(r?.want!==undefined)return[...r.pods,...A.nsMap[r.ns].svcs.filter(s=>s.by.includes(r)),...A.nsMap[r.ns].vols.filter(v=>v.by.includes(r))].map(x=>x.id);if(r?.kind==='PersistentVolume')return r.only?[r.only.id]:[];const to=calls(r);return to||r?.kind==='ValidatingAdmissionPolicy'?[...A.nodes.filter(n=>n.api).map(n=>n.id),...(to||[]).map(t=>A.svcBy(t.ns,t.svc)?.id).filter(Boolean)]:[]};
-function neighbors(id){const fe=edgeOf(id);if(fe)return new Set([id,...fe.ids]);const s=new Set([id,...acts(A.R[id])]);edges().forEach(f=>{if(f.ids.includes(id))f.ids.forEach(x=>s.add(x))});const r=A.R[id];
- if(r&&r.kind==='Namespace'){(r.items||[]).forEach(i=>s.add(i.id));edges().forEach(f=>{if(f.ids.some(x=>(r.items||[]).some(i=>i.id===x)))f.ids.forEach(x=>s.add(x))})}
+/** What a path is about: its two ends and, where one is a whole deck, the namespace's pods it is for. */
+const about=f=>[...f.ids,...(f.meta?.who||[]).flat().map(p=>p.id)],decks=f=>(f.meta?.ns||[]).map(n=>n.id);
+function neighbors(id){const fe=edgeOf(id);if(fe)return new Set([id,...about(fe),...decks(fe)]);const s=new Set([id,...acts(A.R[id])]),r=A.R[id],mine=touchIds(id);
+ if(mine.size>1)mine.forEach(x=>s.add(x));
+ edges().forEach(f=>{if(!about(f).some(x=>mine.has(x)))return;f.ids.forEach(x=>s.add(x));decks(f).forEach(x=>s.add(x));(f.meta?.who||[]).forEach(w=>{if(!w.some(p=>mine.has(p.id)))w.forEach(p=>s.add(p.id))})});
  if(r&&r.ns)s.add('ns:'+r.ns);if(r&&r.kind==='Pod'&&r.node)s.add(r.node.id);if(r&&r.kind==='Node')r.pods.forEach(p=>s.add(p.id));return s}
-function touchIds(id){const ids=new Set([id]),r=A&&A.R[id];if(r&&r.kind==='Namespace'){(r.items||[]).forEach(i=>ids.add(i.id));(r.pods||[]).forEach(p=>ids.add(p.id));(r.svcs||[]).forEach(v=>ids.add(v.id))}return ids}
-function edgesFor(id){if(!id||id.startsWith('edge:'))return[];const by=calls(A.R[id]);if(by){const k=A.R[id].kind==='APIService'?'ctl':'hook',on=acts(A.R[id]);return edges().filter(f=>f.k===k&&f.ids.every(x=>on.includes(x)))}const ids=touchIds(id);return edges().filter(f=>f.ids.some(x=>ids.has(x)))}
+/** An App stands for what is in its namespace: the object itself carries no traffic. */
+function touchIds(id){const x=A&&A.R[id],r=x?.kind==='App'?A.nsMap[x.ns]:x,ids=new Set([id]);if(r&&r.kind==='Namespace'){(r.items||[]).forEach(i=>ids.add(i.id));(r.pods||[]).forEach(p=>ids.add(p.id));(r.svcs||[]).forEach(v=>ids.add(v.id))}return ids}
+function edgesFor(id){if(!id||id.startsWith('edge:'))return[];const by=calls(A.R[id]);if(by){const k=A.R[id].kind==='APIService'?'ctl':'hook',on=acts(A.R[id]);return edges().filter(f=>f.k===k&&f.ids.every(x=>on.includes(x)))}const ids=touchIds(id);return edges().filter(f=>about(f).some(x=>ids.has(x)))}
 const RF={in:'Node InternalIPs and the ports published on them',lb:'Service status.loadBalancer.ingress, matched to node InternalIPs',np:'Service spec.ports[].nodePort',host:'Pod spec.hostNetwork',web:'Gateway, HTTPRoute, Ingress and IngressRoute backends',back:'EndpointSlices',reach:'NetworkPolicies on both sides, worked out pod by pod',dnsq:'NetworkPolicies that allow port 53 only',open:'No egress NetworkPolicy selects these pods',net:'NetworkPolicy egress rules',lan:'NetworkPolicy egress ipBlocks',pull:'Pod spec.containers[].image, on each node',fwd:'The Corefile in ConfigMaps kube-system/coredns and coredns-custom',ctl:'Service default/kubernetes and APIServices',hook:'ValidatingWebhookConfigurations and MutatingWebhookConfigurations',vol:'Pod spec.volumes, PersistentVolumeClaim spec.volumeName and PersistentVolume spec.nodeAffinity',mesh:'Node annotation flannel.alpha.coreos.com/backend-type'};
 function describeEdge(id){const f=edgeOf(id);if(!f)return{k:'Cable',t:'Not drawn here',rows:[]};const m=f.meta||{},nm=x=>{const d=describe0(x);return(d.k&&d.k!=='Not an object'?d.k.replace(/ ·.*/,'')+' ':'')+d.t},last=f.ids[f.ids.length-1];
  const rows=[['From',nm(f.ids[0])],['To',nm(last)]];if(m.ports)rows.push(['Ports',m.ports]);
- if(m.pods)rows.push(['Pods',m.pods.src+' of '+m.pods.srcT+' in '+A.R[f.ids[0]].name+' may open connections to '+m.pods.dst+' of '+m.pods.dstT+' in '+A.R[last].name]);
+ if(m.pods)rows.push(['Pods',m.pods.src+' of '+m.pods.srcT+' in '+m.ns[0].name+' may open connections to '+m.pods.dst+' of '+m.pods.dstT+' in '+m.ns[1].name]);
  if(m.by&&m.by.length)rows.push([f.k==='reach'||f.k==='dnsq'?'Allowed by':'From policy',m.by.join('\n')]);
  if((m.ts||[]).length>1)rows.push(['Carries',m.ts.join('\n')]);
  if(m.bad)rows.push(['Health','The far end is broken: '+((A.issues.find(i=>i.id===last)||{}).t||'not ready')]);
  rows.push(['Read from',RF[f.k]||'']);
- return{k:'Cable · '+EK[f.k].t,t:m.t||'',made:(m.bad?'Blinking red because the far end is broken. ':'')+LD[f.k]+'.',rows,cmd:f.k==='reach'||f.k==='dnsq'?'kubectl -n '+A.R[last].name+' get networkpolicy':''}}
+ return{k:'Cable · '+EK[f.k].t,t:m.t||'',made:(m.bad?'Blinking red because the far end is broken. ':'')+LD[f.k]+'.',rows,cmd:f.k==='reach'||f.k==='dnsq'?'kubectl -n '+m.ns[1].name+' get networkpolicy':''}}
 /** Which machines a volume can be used on, in a few words; '' when that was not read. */
 const tie=v=>v.free?'not tied to a machine':!v.tied?(v.phase==='Pending'?'not bound yet':''):v.only?'tied to '+v.only.short:!v.tied.length?'tied to a machine that is not here':'tied to '+(v.tied.length<4?v.tied.map(n=>n.short).join(', '):v.tied.length+' machines');
 const ties=v=>v.read?[['Tied to',v.free?'no machine: the PersistentVolume names none':v.tied?(v.tied.map(n=>n.name).join('\n')||'a machine that is not here')+'\nWhat uses it can run nowhere else':'the Nodes were not read'],['Reclaim policy',v.keep==='Delete'?'Delete: the volume goes with its claim':v.keep==='Retain'?'Retain: the volume stays when its claim is deleted':v.keep||'not stated']]:[];
@@ -161,7 +167,7 @@ function describe0(id){const r=A.R[id],R=A.R;if(id.startsWith('edge:'))return de
    ['Granted',r.grants.map(g=>g.line+'\n  by '+g.objs.map(nm).join(', ')+(g.ask?'':'\n  matches no ask')).join('\n')||'nothing'],['Findings',r.find.map(f=>f.t).join('\n')||(r.read?'none: every grant is asked for':'its grants were not read')]],cmd:'kubectl -n '+r.ns+' get apps.hosting.jarvis.io '+r.name+' -o yaml'}}
  return{k,t:id,rows:[]}}
 function describe(id){const d=describe0(id),r=A.R[id];if(!r||!d.rows)return d;
- {const es=edgesFor(id);if(es.length){const c={};es.forEach(f=>c[EK[f.k].t]=(c[EK[f.k].t]||0)+1);d.rows.push(['Paths',es.length+(r.kind==='Namespace'?', counting everything on the deck':'')+'\n'+Object.entries(c).map(([k,n])=>n+' '+k).join('\n')])}}
+ {const es=edgesFor(id);if(es.length){const c={};es.forEach(f=>c[EK[f.k].t]=(c[EK[f.k].t]||0)+1);d.rows.push(['Paths',es.length+(/^(Namespace|App)$/.test(r.kind)?', counting everything on the deck':'')+'\n'+Object.entries(c).map(([k,n])=>n+' '+k).join('\n')])}}
  if(r.kind==='Namespace'&&r.applies)d.rows.unshift(['Jarvis layer','no label; the platform\'s namespaces say they are applied from here']);
  if(r.kind==='Namespace'&&r.layer)d.rows.unshift(['Jarvis layer',r.layer==='app'?'a hosted app'+(r.labels['hosting.jarvis.io/app']?' ('+r.labels['hosting.jarvis.io/app']+')':''):'core, '+r.layer]);
  if(r.kind==='Namespace'&&(r.apps||[]).length)d.rows.push(['Jarvis App',r.apps.map(a=>a.name).join(', ')]);
@@ -242,7 +248,7 @@ function lensPanel(L=state.lens){const ln=LENS.find(x=>x.id===L),head=[],more=[]
   say('part','Partly restricted',part.map(n=>row(n.id,n.name,'Ingress '+(n.ingPols.length?Math.round(n.ingCov*100)+'% of pods':'no policy')+', egress '+(n.egPols.length?Math.round(n.egCov*100)+'% of pods':'no policy'),'','info')));
   say('addr','Open to addresses, by policy',A.outIn.map(x=>row(x.ns.id,x.ns.name,x.cidr+' on '+pstr(x.ports))));
   const paths=A.reach.filter(r=>!r.dns);
-  say('paths','Paths policies allow',paths.map(r=>row('edge:reach|'+r.from.id+'>'+r.to.id,r.from.name+' to '+r.to.name,'on '+pstr(r.ports)+'; '+r.pods.src+' of '+r.pods.srcT+' pods to '+r.pods.dst+' of '+r.pods.dstT+(r.by.length?'; '+r.by.join(', '):''),'',r.pods.src<r.pods.srcT||r.pods.dst<r.pods.dstT?'info':'')),'None.');
+  say('paths','Paths policies allow',paths.map(r=>row('edge:reach|'+endsOf(r).join('>'),r.from.name+' to '+r.to.name,'on '+pstr(r.ports)+'; '+r.pods.src+' of '+r.pods.srcT+' pods to '+r.pods.dst+' of '+r.pods.dstT+(r.by.length?'; '+r.by.join(', '):''),'',r.pods.src<r.pods.srcT||r.pods.dst<r.pods.dstT?'info':'')),'None.');
   also(note('Worked out pod by pod: for each pair of namespaces, which pods\' policies let a connection out and which let it in, with named ports matched to the pods\' own ports and port ranges kept. A blue dot means only some pods on one side are covered. '+A.openPairs+' more pairs have no NetworkPolicy on either side and are not drawn. Not modeled: host-network pods, which no policy covers; and ipBlock rules that happen to match pod addresses.'))}
  if(L==='egress'){const by=k=>A.egress.filter(e=>e.kind===k);
   say('open','No egress policy',by('open').map(e=>row(e.ns.id,e.ns.name,'No NetworkPolicy limits where its '+(e.ns.net.length===1?'pod sends':e.ns.net.length+' pods send'),'','warn')),'None.');

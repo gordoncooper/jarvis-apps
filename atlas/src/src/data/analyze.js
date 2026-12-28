@@ -235,20 +235,20 @@ export function analyze(items,{at}={}){
  const hitsPeer=(x,ns,pod)=>!x.ip&&x.ns!==undefined&&selMatch(x.ns,ns.labels)&&(x.pod===undefined||selMatch(x.pod,pod.labels));
  const side=(pols,dir,self,peer,peerNs,dst)=>{const ps=pols.filter(q=>selMatch(q.sel,self.labels));if(!ps.length)return{p:'any',by:[]};let out=null;const by=[];
   ps.forEach(q=>(dir==='Egress'?q.eg:q.ing).forEach(r=>{if(!r.peers.length||r.peers.some(x=>hitsPeer(x,peerNs,peer))){out=uni(out,portsFor(r,dst));by.push(q.name)}}));return{p:out,by}};
- const podGroups=n=>{const g={};n.net.forEach(q=>{const k=JSON.stringify(Object.entries(q.labels||{}).sort())+'|'+q.ports.map(x=>x.name+':'+x.port).join(',');(g[k]=g[k]||{p:q,n:0}).n++});return Object.values(g)};
+ const podGroups=n=>{const g={};n.net.forEach(q=>{const k=JSON.stringify(Object.entries(q.labels||{}).sort())+'|'+q.ports.map(x=>x.name+':'+x.port).join(',');(g[k]=g[k]||{p:q,all:[]}).all.push(q)});return Object.values(g)};
  const PG={};live.forEach(n=>PG[n.id]=podGroups(n));
  live.forEach(a=>live.forEach(b=>{if(a===b)return;if(!a.egPols.length&&!b.ingPols.length){openPairs++;return}
-  const GA=PG[a.id],GB=PG[b.id];let sN=0,any=false;const pp=[],dS=new Set(),by=new Set();
+  const GA=PG[a.id],GB=PG[b.id];let any=false;const src=[],pp=[],dS=new Set(),by=new Set();
   GA.forEach(ga=>{let ok=false;GB.forEach(gb=>{const e=side(a.egPols,'Egress',ga.p,gb.p,b,gb.p);if(e.p===null)return;const i=side(b.ingPols,'Ingress',gb.p,ga.p,a,gb.p);if(i.p===null)return;const x=isect(e.p,i.p);if(x!=='any'&&!x.length)return;
-   ok=true;dS.add(gb);e.by.forEach(v=>by.add(a.name+'/'+v));i.by.forEach(v=>by.add(b.name+'/'+v));if(x==='any')any=true;else pp.push(...x)});if(ok)sN+=ga.n});
-  if(!sN)return;const seen={};
+   ok=true;dS.add(gb);e.by.forEach(v=>by.add(a.name+'/'+v));i.by.forEach(v=>by.add(b.name+'/'+v));if(x==='any')any=true;else pp.push(...x)});if(ok)src.push(...ga.all)});
+  if(!src.length)return;const seen={},dst=[...dS].flatMap(g=>g.all);
   const ports=any?'any':pp.filter(x=>{const k=x.lo+'-'+x.hi+x.pr;if(seen[k])return false;seen[k]=1;return true}).sort((x,y)=>x.lo-y.lo).map(x=>({port:x.lo===x.hi?x.lo:x.lo+'-'+x.hi,protocol:x.pr,name:x.name}));
-  reach.push({from:a,to:b,ports,by:[...by],pods:{src:sN,srcT:GA.reduce((t,g)=>t+g.n,0),dst:[...dS].reduce((t,g)=>t+g.n,0),dstT:GB.reduce((t,g)=>t+g.n,0)},dns:ports!=='any'&&ports.every(q=>q.port===53)})}));
+  reach.push({from:a,to:b,ports,by:[...by],src,dst,pods:{src:src.length,srcT:a.net.length,dst:dst.length,dstT:b.net.length},dns:ports!=='any'&&ports.every(q=>q.port===53)})}));
  const egress=[],outIn=[];      // outIn: the addresses a policy lets in, which may be outside or, where the pod network matches them, pods
  nsList.forEach(n=>n.ingPols.forEach(p=>p.ing.forEach(r=>{(r.peers.length?r.peers.filter(x=>x.ip).map(x=>x.ip.cidr):['0.0.0.0/0']).forEach(c=>outIn.push({ns:n,ports:r.ports,cidr:/\/0$/.test(c)?'any address':'addresses in '+c}))})));
- live.forEach(n=>{if(!n.egPols.length){egress.push({ns:n,to:'public',kind:'open',by:['no egress policy']});return}
-  n.egPols.forEach(p=>p.eg.forEach(r=>{if(!r.peers.length)egress.push({ns:n,to:'public',kind:'net',any:true,ports:r.ports,by:[n.name+'/'+p.name]});
-   r.peers.filter(x=>x.ip).forEach(x=>{const c=x.ip.cidr,pub=!isPrivate(c);egress.push({ns:n,to:pub?'public':c,kind:pub?'net':'lan',any:/\/0$/.test(c)&&!(x.ip.except||[]).length,ports:r.ports,by:[n.name+'/'+p.name],except:x.ip.except})})}))});
+ live.forEach(n=>{if(!n.egPols.length){egress.push({ns:n,src:n.net,to:'public',kind:'open',by:['no egress policy']});return}
+  n.egPols.forEach(p=>p.eg.forEach(r=>{const src=selPods(p);if(!r.peers.length)egress.push({ns:n,src,to:'public',kind:'net',any:true,ports:r.ports,by:[n.name+'/'+p.name]});
+   r.peers.filter(x=>x.ip).forEach(x=>{const c=x.ip.cidr,pub=!isPrivate(c);egress.push({ns:n,src,to:pub?'public':c,kind:pub?'net':'lan',any:/\/0$/.test(c)&&!(x.ip.except||[]).length,ports:r.ports,by:[n.name+'/'+p.name],except:x.ip.except})})}))});
  const cidrs=[...new Set(egress.filter(e=>e.kind==='lan').map(e=>e.to))];
  /* health */
  const st={};const mark=(id,s)=>{const o={ok:0,info:1,warn:2,bad:3};if(!st[id]||o[s]>o[st[id]])st[id]=s};
@@ -315,10 +315,10 @@ export function analyze(items,{at}={}){
   const find=grants.filter(g=>!g.ask).map(g=>({sev:'bad',t:'Granted "'+g.line+'", which its file does not ask for'}));
   /* its grants were read when its namespace was, with the policies core always puts there; if not, no ask is judged */
   const read=B.Namespace.some(n=>n.metadata.name===ns.name)&&ns.pols.length>0;
-  /* what admission refuses is bad, a need nobody meets is a warning; the internet and the LAN stay closed until granted, which is for the env to decide */
+  /* what admission refuses is bad. A need, the internet and the LAN stay closed until granted: the app runs without them, and that is for the env to decide */
   if(read)asks.filter(a=>!grants.some(g=>met(a,g))).forEach(a=>{
    if(a.k==='internet'||a.k==='lan-all')find.push({sev:'info',t:'Asks for the '+(a.k==='internet'?'internet':'LAN')+', which is not granted'});
-   else if(a.k==='provide')find.push({sev:'warn',t:'Needs '+a.key+', which nothing provides'});
+   else if(a.k==='provide')find.push({sev:'info',t:'Needs '+a.key+', which nothing provides'});
    else if(a.k==='gpu')find.push({sev:'bad',t:'Asks for a GPU, which is not granted'});
    else if(RISKY[a.k])find.push({sev:'bad',t:'Asks for '+a.t+', which is not granted'})});
   const r=put({id:'app:'+ns.name+'/'+app,kind:'App',ns:ns.name,name:app,asks,grants,find,read,maker:maker(o),sev:find.some(f=>f.sev==='bad')?'bad':find.some(f=>f.sev==='warn')?'warn':'ok'});japps.push(r);ns.apps.push(r)});
