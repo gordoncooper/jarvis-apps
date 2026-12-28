@@ -136,6 +136,17 @@ test("a job that gave way starts its counts over", async () => {
   await Promise.all([job, next]);
 });
 
+test("a background job that gave way records lost time", async () => {
+  const job = background({ say: "job", tokens: 60 });
+  await logged("start job");
+  await Bun.sleep(300);
+  const next = chat({ say: "hi", tokens: 20 });
+  await until(async () => (await state()).waiting.background.length === 1);
+  const use = (await state()).use.background;
+  expect(use.lostMs).toBeGreaterThan(200);
+  await Promise.all([job, next]);
+});
+
 // Hanging up
 
 for (const lane of ["chat", "background"] as const)

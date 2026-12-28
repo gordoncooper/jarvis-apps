@@ -75,6 +75,7 @@ function fill() {
 
 function giveWay(job: Call) {
   takeOut(job);
+  use.background.lostMs += Date.now() - job.started;
   waiting.background.unshift(job);
   use.background.gaveWay++;
   const { stop } = job;
@@ -120,7 +121,7 @@ function takeOut(call: Call): boolean {
 const since = Date.now();
 const use = {
   chat: { answered: 0, hungUp: 0, gaveWay: 0, turnedAway: 0, tokens: 0, busyMs: 0 },
-  background: { answered: 0, hungUp: 0, gaveWay: 0, turnedAway: 0, tokens: 0, busyMs: 0 },
+  background: { answered: 0, hungUp: 0, gaveWay: 0, turnedAway: 0, tokens: 0, busyMs: 0, lostMs: 0 },
 };
 
 // While an answer streams, one event is about one token. The model's own count, at the end, is exact.
