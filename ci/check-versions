@@ -28,6 +28,23 @@ def apps() -> list[Path]:
     return sorted(path for path in ROOT.iterdir() if path.is_dir() and not path.name.startswith(".") and path.name not in NOT_APPS)
 
 
+def _parse_version(v: str) -> tuple[int, ...]:
+    return tuple(int(x) for x in v.split("."))
+
+
+def _newest_tag(app: Path) -> str | None:
+    """Return the newest tag for *app*, or None if there is none."""
+    result = _git("tag", "--list", f"{app.name}/v*", "--sort=-version:refname")
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    tag = result.stdout.strip().splitlines()[0]
+    # strip app name prefix to get the version part
+    prefix = f"{app.name}/v"
+    if tag.startswith(prefix):
+        return tag[len(prefix):]
+    return None
+
+
 def problems(base: str | None) -> list[str]:
     found = []
     for app in apps():
@@ -39,9 +56,21 @@ def problems(base: str | None) -> list[str]:
         if base is None:
             continue
         changed = _git("diff", "--quiet", f"{base}...HEAD", "--", app.name).returncode != 0
+        if not changed:
+            continue
+        # If the current version is already tagged, that's a problem (forgotten bump).
         tagged = _git("rev-parse", "--verify", "--quiet", f"refs/tags/{app.name}/v{version}").returncode == 0
-        if changed and tagged:
-            found.append(f"{app.name} changed but {app.name}/v{version} is already tagged; bump {app.name}/VERSION")
+        if tagged:
+            found.append(
+                f"{app.name} changed but {app.name}/v{version} is already tagged; bump {app.name}/VERSION"
+            )
+            continue
+        # If the version is lower than the newest tag, it went backwards.
+        newest = _newest_tag(app)
+        if newest and _parse_version(version) < _parse_version(newest):
+            found.append(
+                f"{app.name} changed but version {version} is lower than its newest tag {app.name}/v{newest}; bump {app.name}/VERSION"
+            )
     return found
 
 
