@@ -16,5 +16,4 @@ get() { # get <package@version> <file in it> <where it goes>...
 get "unpdf@$UNPDF" dist/pdfjs.mjs vendor/pdfjs/pdfjs.mjs dist/licenses/LICENSE_PDFJS vendor/pdfjs/LICENSE_PDFJS LICENSE vendor/pdfjs/LICENSE_UNPDF
 get "@fontsource-variable/atkinson-hyperlegible-next@$FONTS" files/atkinson-hyperlegible-next-latin-wght-normal.woff2 public/fonts/atkinson-next.woff2
 get "@fontsource-variable/atkinson-hyperlegible-mono@$FONTS" files/atkinson-hyperlegible-mono-latin-wght-normal.woff2 public/fonts/atkinson-mono.woff2
-get "@fontsource/literata@$FONTS" files/literata-latin-400-normal.woff2 public/fonts/literata-400.woff2 files/literata-latin-600-normal.woff2 public/fonts/literata-600.woff2 LICENSE public/fonts/OFL-literata.txt
 git -C "$src" status --short -- vendor public/fonts

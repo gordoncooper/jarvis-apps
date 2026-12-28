@@ -12,6 +12,24 @@ hooks:
       command: >-
         sh -c 'gh pr view "$HERMES_KANBAN_BRANCH" --json url
         --jq "{action: \"modify\", args: {metadata: {published_pr: .url}}}"'
+    # The login does what it may do. Reading its token only helps to go around that.
+    - matcher: ^(terminal|read_file|search_files)$
+      command: >-
+        sh -c 'grep -qE "gh auth (token|login|status.*(-t|--show-token))|/gh/hosts|gh[pousr]_[A-Za-z0-9]{8}|ssh-keygen"
+        && echo "{\"action\": \"block\", \"message\": \"This login is not yours to read or replace. If it cannot do something, block the card and say what was refused.\"}"; true'
+# One model does everything here, one request at a time, so it's asked for nothing but the card.
+compression:
+  # Hermes writes the next summary ahead of time, and a worker whose next request then runs too close to
+  # the model's limit gives up and exits.
+  prepare_ahead: false
+auxiliary:
+  compression: {reasoning_effort: none}
+  title_generation: {enabled: false}
+  background_review: {enabled: false}
+memory: {memory_enabled: false, user_profile_enabled: false}
+# A run of a repository's checks, or the wait for its CI, takes longer than the 180 seconds Hermes gives a
+# command. This is the most it allows.
+terminal: {timeout: 600}
 # Shorten the tool list so the first request is ~11 600 tokens instead of ~18 600.
 # The listed tools are described to the model only when it asks for one.
 tools:

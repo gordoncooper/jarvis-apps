@@ -16,13 +16,14 @@ const pod = (name, on, { ready = true, app = 'web', restarts = 0, waiting = '', 
 });
 const svc = { kind: 'Service', metadata: meta('web', 'shop'), spec: { type: 'ClusterIP', selector: { app: 'web' }, ports: [{ port: 80 }] } };
 
-test('the sample: thirteen findings are five problems, what is broken first, and every finding is accounted for', () => {
+test('the sample: twelve findings are four problems, what is broken first, and every finding is accounted for', () => {
   const A = analyze(sampleCluster().items), xs = incidents(A);
   assert.equal(xs.reduce((n, x) => n + x.n, 0), A.issues.length);
-  assert.deepEqual(xs.map((x) => x.sev), ['bad', 'bad', 'warn', 'warn', 'warn']);
+  assert.deepEqual(xs.map((x) => x.sev), ['bad', 'bad', 'warn', 'warn']);
+  assert.equal(A.issues.length, 12);
   const [photos] = xs;
   assert.deepEqual(A.nodes.filter((n) => n.gpus.length).map((n) => [n.short, n.gpus.length, n.gpus.filter((g) => g.claimedBy).length]), [['node-1', 1, 1], ['node-5', 2, 1], ['node-6', 1, 0]]);
-  assert.deepEqual(A.japps.flatMap((a) => a.find.map((f) => [a.name, f.sev, f.t])), [['home-assistant', 'warn', 'Needs broker, which nothing provides']]);
+  assert.deepEqual(A.japps.flatMap((a) => a.find.map((f) => [a.name, f.sev, f.t])), [['home-assistant', 'info', 'Needs broker, which nothing provides']]);
   assert.equal(photos.title, 'photos is down');
   assert.equal(photos.id, 'pod:app-photos/photos-0');
   assert.match(photos.why, /503/);

@@ -136,6 +136,35 @@ test("a job that gave way starts its counts over", async () => {
   await Promise.all([job, next]);
 });
 
+test("the time a job had run when it gave way counts as lost, each time", async () => {
+  await restart({ keep: 50 });
+  const job = background({ say: "job", tokens: 100, every: 20, stream: true }).then((res) => res.text());
+  const ran = async () => {
+    await until(async () => (await state()).running[0]?.lane === "background" && (await state()).running[0].tokens > 20);
+    const { started } = (await state()).running[0], before = Date.now() - started;
+    await chat({ say: "hi", tokens: 5 });
+    return before;
+  };
+  const first = await ran(), lost = (await state()).use.background.lostMs;
+  expect(lost).toBeGreaterThanOrEqual(first);
+  const second = await ran();
+  await job;
+  const { gaveWay, lostMs, busyMs, answered } = (await state()).use.background;
+  expect({ gaveWay, answered }).toEqual({ gaveWay: 2, answered: 1 });
+  expect(lostMs).toBeGreaterThanOrEqual(lost + second);
+  expect(busyMs).toBeGreaterThan(lostMs); // the go that finished is on the line, and not lost
+});
+
+test("a job that finishes or hangs up loses no time", async () => {
+  await background({ say: "job", tokens: 5 });
+  const stop = new AbortController(), job = background({ say: "job", tokens: 100, every: 20, stream: true }, { signal: stop.signal }).then((res) => res.text()).catch(() => {});
+  await until(async () => (await state()).running[0]?.tokens > 5);
+  stop.abort();
+  await job;
+  await until(async () => (await state()).use.background.hungUp === 1);
+  expect((await state()).use.background).toMatchObject({ answered: 1, hungUp: 1, lostMs: 0 });
+});
+
 // Hanging up
 
 for (const lane of ["chat", "background"] as const)

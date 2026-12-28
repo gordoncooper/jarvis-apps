@@ -12,12 +12,11 @@ Changes come as pull requests against `main`. The repository owner reviews and m
 
 ## Before you push
 
-Run this repository's checks, as CI does, with `<core>` a Jarvis checkout (core's `docs/write-a-hosted-app.md` says which):
+Run what CI runs. The first command does everything but the app-file check, for the apps you changed, and fetches the Bun and pytest it needs. The second is the app-file check, with `<core>` a Jarvis checkout (core's `docs/write-a-hosted-app.md` says which):
 
 ```bash
+ci/check --since origin/main
 mise -C <core> exec -- <core>/.venv/bin/python -m jarvis.features.app_hosting.check --repo "$PWD" --exclude ci
-python3 ci/check-versions origin/main
-pytest ci
 ```
 
 To see an app run before a cluster has it, start its pod in Docker from its own `deploy/`, held to the limits it states (Linux only; `--help` has the rest):
