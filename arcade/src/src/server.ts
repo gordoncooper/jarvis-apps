@@ -208,8 +208,8 @@ const server = Bun.serve({
       }
       if (b === "games" && c) {
         const g = store.game(c);
-        if (!g) return no(404, "No such game.");
         if (!d && !write) {
+          if (!g) return no(404, "No such game.");
           const all = store.games();
           return json({
             ...g,
@@ -218,12 +218,12 @@ const server = Bun.serve({
             made_from_it: all.filter((x) => x.parent === g.id),
           });
         }
-        if (d === "code" && !write) return json({ code: store.source(g.id)!.code });
-        if (d === "played" && write) {
+        if (d === "code" && !write && g) return json({ code: store.source(g.id)!.code });
+        if (d === "played" && write && g) {
           store.played(g.id);
           return json({});
         }
-        if (d === "scores" && write) {
+        if (d === "scores" && write && g) {
           const name = line(body?.name, 16),
             score = num(body?.score, -1e12, 1e12),
             device = deviceOf(body);
@@ -232,6 +232,22 @@ const server = Bun.serve({
           tell("shelf", { game: g.id });
           return json({ board: store.board(g.id) });
         }
+        if (d === "take" && write && g) {
+          const device = deviceOf(body);
+          if (!device) return no(400, "Who are you?");
+          const game = store.game(g.id);
+          if (game!.house) return no(403, "Shelf games can't be taken down.");
+          const owned = store.owned(g.id, device);
+          if (!owned) return no(403, "Only the maker can take this game down.");
+          store.deleteGame(g.id);
+          tell("shelf", { game: g.id });
+          return json({});
+        }
+        if (d === "board" && !write) {
+          const g2 = store.game(c);
+          return json(g2 ? store.board(g2.id) : []);
+        }
+        return no(404, "Nothing here.");
       }
       if (b === "jobs" && !c && write) {
         const device = deviceOf(body),

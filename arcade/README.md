@@ -11,7 +11,7 @@ Six games made by hand ship with it, so there's something to play from the first
 ```yaml
 apps:
   arcade:
-    version: v0.1.0
+    version: v0.1.1
     grants:
       - provide model llama-cpp:api
 ```
@@ -41,10 +41,12 @@ Two things are left. A game can send its page a score, and the page believes any
 
 ## Taking a game off the shelf
 
-There's no button for it yet. The id is the last part of the game's address, and its scores go with it. The six that ship can't be taken off.
+The maker of a game built on this device sees a **Take** button beneath it. Click it and confirm once — the game disappears from the shelf and all its scores go with it. Games that ship with the Arcade can't be taken down by anyone. If a game was made from another, the copy stays on the shelf and can still be played and changed.
+
+If the maker's device is gone and they can't reach this button, the cluster admin can run:
 
 ```bash
-kubectl exec -n app-arcade deploy/arcade -- bun -e 'const d = new (require("bun:sqlite").Database)("/data/arcade/arcade.db"); d.exec("PRAGMA busy_timeout = 4000"); for (const q of ["DELETE FROM scores WHERE game = ?1 AND (SELECT house FROM games WHERE id = ?1) = 0", "DELETE FROM games WHERE id = ?1 AND house = 0"]) console.log(d.query(q).run(process.argv[1]).changes)' <id>
+kubectl exec -n app-arcade deploy/arcade -- bun -e 'const d = new (require("bun:sqlite").Database)(`/data/arcade/arcade.db`); d.exec("PRAGMA busy_timeout = 4000"); for (const q of ["DELETE FROM scores WHERE game = ?1 AND (SELECT house FROM games WHERE id = ?1) = 0", "DELETE FROM games WHERE id = ?1 AND house = 0"]) console.log(d.query(q).run(process.argv[1]).changes)' <id>
 ```
 
 It prints how many scores went, and then 1 for the game, or 0 if there's none with that id.

@@ -17,9 +17,18 @@ beforeAll(async () => {
   base = `http://${host}`;
   child = Bun.spawn(["bun", "--smol", join(import.meta.dir, "../src/server.ts")], {
     env: { ...process.env, PORT: String(port), DATA_DIR: join(dir, "arcade"), MODEL_URL: mind.url, PING_MS: "300" },
-    stdout: "ignore",
-    stderr: "inherit",
+    stdout: "pipe",
+    stderr: "pipe",
   });
+  // Read child output
+  (async () => {
+    const utf = new TextDecoder();
+    for await (const chunk of child.stdout!) process.stderr.write(`S:${utf.decode(chunk)}`);
+  })();
+  (async () => {
+    const utf = new TextDecoder();
+    for await (const chunk of child.stderr!) process.stderr.write(`E:${utf.decode(chunk)}`);
+  })();
   for (let i = 0; i < 100; i++)
     try {
       if ((await fetch(`${base}/healthz`)).ok) return;
@@ -192,4 +201,98 @@ test("a picture that isn't one is dropped, and a stranger can't stop or paint so
   expect(done.state).toBe("ready");
   expect((await get(`/reel/${done.game}`)).status).toBe(404);
   expect(((await (await get(`/api/games/${done.game}`)).json()) as any).plate).toEqual([{ c: 1, p: [1, 2, 3, 4] }]);
+});
+
+/* ---------- take-down: the maker can pull their own game, nobody else can ---------- */
+
+describe("taking a game down", () => {
+  const OTHER = "b".repeat(24);
+
+  /* The maker builds a game, then takes it down. */
+  test("the maker can take their own game down", async () => {
+    const j = (await (await post("/api/jobs", { request: "a ghost", maker: "Echo", device: ME })).json()) as any;
+    for (let i = 0; i < 200; i++) {
+      if (((await (await get(`/api/jobs/${j.id}`)).json()) as any).state === "trying") break;
+      await Bun.sleep(20);
+    }
+    const { lease } = (await (await post(`/api/jobs/${j.id}/claim`, { device: ME })).json()) as any,
+      jpeg = readFileSync(join(import.meta.dir, "../src/games/night-post.jpg")).toString("base64");
+    const done = (await (
+      await post(`/api/jobs/${j.id}/report`, { device: ME, lease, ok: true, reel: { jpeg, w: 180, h: 320, frames: 24, cols: 6 } })
+    ).json()) as any;
+    expect(done.state).toBe("ready");
+    expect(((await (await get(`/api/games/${done.game}`)).json()) as any).maker).toBe("Echo");
+    // The test sends device: ME to the take endpoint
+    expect((await post(`/api/games/${done.game}/take`, { device: ME })).status).toBe(200);
+    expect((await get(`/api/games/${done.game}`).then((r) => r.status))).toBe(404);
+  });
+
+  /* Non-owners are refused; the game stays. */
+  test("only the maker can take the game; others are refused", async () => {
+    const j = (await (await post("/api/jobs", { request: "a whisper", maker: "Echo", device: ME })).json()) as any;
+    for (let i = 0; i < 200; i++) {
+      if (((await (await get(`/api/jobs/${j.id}`)).json()) as any).state === "trying") break;
+      await Bun.sleep(20);
+    }
+    const { lease } = (await (await post(`/api/jobs/${j.id}/claim`, { device: ME })).json()) as any,
+      jpeg = readFileSync(join(import.meta.dir, "../src/games/night-post.jpg")).toString("base64");
+    const done = (await (
+      await post(`/api/jobs/${j.id}/report`, { device: ME, lease, ok: true, reel: { jpeg, w: 180, h: 320, frames: 24, cols: 6 } })
+    ).json()) as any;
+    expect((await post(`/api/games/${done.game}/take`, { device: OTHER })).status).toBe(403);
+    expect((await get(`/api/games/${done.game}`).then((r) => r.status))).toBe(200);
+  });
+
+  /* A shelf game can't be taken by anyone. */
+  test("house games can't be taken down by anybody", async () => {
+    for (const g of (await (await get("/api/shelf")).json()).games) {
+      if (!g.house) continue;
+      expect((await post(`/api/games/${g.id}/take`, { device: ME })).status).toBe(403);
+      expect((await post(`/api/games/${g.id}/take`, { device: OTHER })).status).toBe(403);
+    }
+  });
+
+  /* Scores follow the game; copies survive. */
+  test("scores go with the game; copies made from it survive", async () => {
+    /* build a game */
+    const j = (await (await post("/api/jobs", { request: "a spark", maker: "Echo", device: ME })).json()) as any;
+    for (let i = 0; i < 200; i++) {
+      if (((await (await get(`/api/jobs/${j.id}`)).json()) as any).state === "trying") break;
+      await Bun.sleep(20);
+    }
+    const { lease } = (await (await post(`/api/jobs/${j.id}/claim`, { device: ME })).json()) as any,
+      jpeg = readFileSync(join(import.meta.dir, "../src/games/night-post.jpg")).toString("base64");
+    const done = (await (
+      await post(`/api/jobs/${j.id}/report`, { device: ME, lease, ok: true, reel: { jpeg, w: 180, h: 320, frames: 24, cols: 6 } })
+    ).json()) as any;
+    const gid = done.game;
+
+    /* add a score */
+    expect((await post(`/api/games/${gid}/scores`, { device: ME, name: "Sasha", score: 100 })).status).toBe(200);
+    const board = (await (await get(`/api/games/${gid}/board`)).json()) as any;
+    expect(board.find((s: any) => s.name === "Sasha")).toBeTruthy();
+
+    /* build a copy (fork) */
+    const k = (await (await post("/api/jobs", { request: "a spark, brighter", maker: "Echo", device: ME, parent: gid, broke: false })).json()) as any;
+    for (let i = 0; i < 200; i++) {
+      if (((await (await get(`/api/jobs/${k.id}`)).json()) as any).state === "trying") break;
+      await Bun.sleep(20);
+    }
+    const { lease: lease2 } = (await (await post(`/api/jobs/${k.id}/claim`, { device: ME })).json()) as any;
+    const fork = (await (
+      await post(`/api/jobs/${k.id}/report`, { device: ME, lease: lease2, ok: true, reel: { jpeg, w: 180, h: 320, frames: 24, cols: 6 } })
+    ).json()) as any;
+    expect((await get(`/api/games/${fork.game}`).then((r) => r.status))).toBe(200);
+
+    /* now take down the original */
+    expect((await post(`/api/games/${gid}/take`, { device: ME })).status).toBe(200);
+    expect((await get(`/api/games/${gid}`).then((r) => r.status))).toBe(404);
+
+    /* fork survives */
+    expect((await get(`/api/games/${fork.game}`).then((r) => r.status))).toBe(200);
+
+    /* scores are gone */
+    const board2 = (await (await get(`/api/games/${gid}/board`)).json()) as any;
+    expect(board2.length).toBe(0);
+  });
 });

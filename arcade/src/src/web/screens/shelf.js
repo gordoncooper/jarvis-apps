@@ -7,6 +7,7 @@ import { plainSpec, spanOf, specOf, specOfJob, stand, toy } from '../draw/mount.
 import { big, html, listen, low, put, raw } from '../dom.js';
 import { near } from '../near.js';
 import { fresh } from '../played.js';
+import { api } from '../api.js';
 import { allLive, isQuiet, mine, now, on, state } from '../state.js';
 import { clock, CONTROLS, doing, jobTitle, maker, number } from '../words.js';
 
@@ -35,6 +36,7 @@ const bay = (g) =>
       <p class="by">${by(g)}</p>
       <div class="acts">
         <a class="btn" href="#/play/${g.id}">${icon.play}Play</a><a class="btn ply" href="#/change/${g.id}">${icon.brush}Change it</a>
+        ${g.house ? "" : `<button class="btn ply" data-take="${g.id}" title="Take this game down"><span class="ico">${icon.back}</span>Take</button>`}
       </div>
     </div>
   </li>`;
@@ -231,6 +233,13 @@ export const shelf = {
           </li>
           ${state.games.map(bay)}`,
       );
+      row.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-take]');
+        if (!b) return;
+        const id = b.dataset.take;
+        if (!confirm('Take this game down? It will disappear from the shelf and all its scores go with it.')) return;
+        api.take(id).then(() => {}).catch(() => {});
+      });
       put(
         rail,
         html`${state.games.map(

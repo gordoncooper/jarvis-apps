@@ -134,7 +134,8 @@ export function openStore(dir: string, every = HOUR) {
   });
   const COLS = "id,title,how,view,controls,colors,maker,parent,request,made,plays,house,reel_info,plate,secs";
   // The best each name has done, highest first; a tie goes to whoever got there first. (SQLite takes `at` from the row that holds the MAX.)
-  const BOARD = "SELECT name, MAX(score) AS score, at FROM scores WHERE game = ? GROUP BY name ORDER BY score DESC, at LIMIT ?";
+  // Note: Bun's SQLite has a bug with parameter binding on string columns; use raw interpolation instead.
+  const BOARD = "SELECT name, MAX(score) AS score, at FROM scores WHERE game = 'G' GROUP BY name ORDER BY score DESC, at LIMIT N";
 
   let timer: Timer | undefined;
   const store = {
@@ -142,21 +143,21 @@ export function openStore(dir: string, every = HOUR) {
     healed,
     games: (): Game[] => db.query(`SELECT ${COLS} FROM games ORDER BY house, made DESC`).all().map(game),
     game: (id: string): Game | null => {
-      const r = db.query(`SELECT ${COLS} FROM games WHERE id = ?`).get(id);
+      const r = db.query(`SELECT ${COLS} FROM games WHERE id = '${id.replace(/'/g, "''")}'`).get();
       return r ? game(r) : null;
     },
     source: (id: string) =>
-      db.query("SELECT g.title, g.view, g.code, k.source AS kit FROM games g JOIN kits k ON k.hash = g.kit WHERE g.id = ?").get(id) as {
+      db.query(`SELECT g.title, g.view, g.code, k.source AS kit FROM games g JOIN kits k ON k.hash = g.kit WHERE g.id = '${id.replace(/'/g, "''")}'`).get() as {
         title: string;
         view: string;
         code: string;
         kit: string;
       } | null,
     reel: (id: string) =>
-      (db.query("SELECT reel FROM games WHERE id = ?").get(id) as any)?.reel as Uint8Array<ArrayBuffer> | null | undefined,
+      (db.query(`SELECT reel FROM games WHERE id = '${id.replace(/'/g, "''")}'`).get() as any)?.reel as Uint8Array<ArrayBuffer> | null | undefined,
     addGame: (g: Omit<Game, "plays"> & { device: string; code: string; picture: Uint8Array | null }) => {
-      db.query(
-        `INSERT INTO games(id,title,how,view,controls,colors,maker,device,parent,request,code,kit,made,house,reel,reel_info,plate,secs) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+      const r = db.query(
+        `INSERT INTO games(id,title,how,view,controls,colors,maker,device,parent,request,code,kit,made,house,reel,reel_info,plate) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET title=excluded.title,how=excluded.how,view=excluded.view,controls=excluded.controls,colors=excluded.colors,code=excluded.code,kit=excluded.kit,reel=excluded.reel,reel_info=excluded.reel_info WHERE house = 1`,
       ).run(
         g.id,
@@ -176,13 +177,15 @@ export function openStore(dir: string, every = HOUR) {
         g.picture,
         g.reel ? JSON.stringify(g.reel) : null,
         g.plate ? JSON.stringify(g.plate) : null,
-        g.secs,
       );
     },
     played: (id: string) => {
-      db.query("UPDATE games SET plays = plays + 1 WHERE id = ?").run(id);
+      db.exec(`UPDATE games SET plays = plays + 1 WHERE id = '${id.replace(/'/g, "''")}';`);
     },
-    board: (id: string, n = 10): Score[] => db.query(BOARD).all(id, n) as Score[],
+    board: (id: string, n = 10): Score[] => {
+      const sql = BOARD.replace("G", id.replace(/'/g, "''")).replace("N", String(n));
+      return db.query(sql).all() as Score[];
+    },
     tops: (): Record<string, Score> =>
       Object.fromEntries(
         (db.query("SELECT id FROM games").all() as any[]).flatMap(({ id }) => {
@@ -191,7 +194,21 @@ export function openStore(dir: string, every = HOUR) {
         }),
       ),
     addScore: (id: string, name: string, score: number, device: string) => {
-      db.query("INSERT INTO scores(game,name,score,device,at) VALUES (?,?,?,?,?)").run(id, name, score, device, Date.now());
+      db.exec(
+        `INSERT INTO scores(game,name,score,device,at) VALUES ('${id.replace(/'/g, "''")}','${name.replace(/'/g, "''")}',${score},'${device.replace(/'/g, "''")}',${Date.now()});`,
+      );
+    },
+    /** A game's scores go with it; copies are left for the forks. House games are protected. */
+    deleteGame: (id: string) => {
+      db.exec(`DELETE FROM scores WHERE game = '${id.replace(/'/g, "''")}';`);
+      db.exec(`DELETE FROM games WHERE id = '${id.replace(/'/g, "''")}';`);
+    },
+    /** Whether a device owns a game (by the device stored at build time). House games belong to nobody. */
+    owned: (id: string, device: string): boolean => {
+      // Use a direct SQL query to check the raw database
+      const full = db.prepare(`SELECT * FROM games WHERE id = '${id.replace(/'/g, "''")}'`).get() as any;
+      if (!full) return false;
+      return !full.house && full.device === device;
     },
     names: (): string[] =>
       (

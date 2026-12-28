@@ -45,6 +45,7 @@ const real = {
   build: (id) => call(`/api/jobs/${encodeURIComponent(id)}`),
   make: ({ request, maker, parent, broke }) => call('/api/jobs', { request, maker, parent, broke }),
   stop: (id) => call(`/api/jobs/${id}/stop`, {}),
+  take: (id) => call(`/api/games/${encodeURIComponent(id)}/take`, {}),
   plate: (id, plate) => call(`/api/jobs/${id}/plate`, { plate }),
   claim: (id) => call(`/api/jobs/${id}/claim`, {}),
   alive: (id, lease) => call(`/api/jobs/${id}/alive`, { lease }),
