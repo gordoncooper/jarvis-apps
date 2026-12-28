@@ -68,10 +68,17 @@ function plain(lines, starts, add, type) {
       // Columns need their spaces; lines that were only broken to fit a page run on; anything else keeps its lines.
       const columns = some.length > 1 && some.filter((l) => /\S(?: {3,}|\t)\S/.test(l)).length > some.length / 2;
       const broken = some.length > 1 && some.slice(0, -1).every((l) => l.length > 50 && !/^\s*(?:[-*•]|\d+[.)])\s/.test(l)) && some.filter((l) => /[.!?:;]$/.test(l.slice(-1))).length < some.length / 2;
-      box.append(heading ? h("h3", some[0].trim()) : columns ? h("pre.cols", some.join("\n")) : h(broken ? "p" : "p.keep", some.join("\n").trim()));
+      box.append(heading ? h("h3", some[0].trim()) : columns ? inColumns(some) : h(broken ? "p" : "p.keep", some.join("\n").trim()));
     }
     add(box.firstChild && box, from, i);
   }
+}
+
+/** Lines whose words stand in columns: a table, where every line has as many cells or one, or else just as they were typed. */
+function inColumns(lines) {
+  const rows = lines.map((l) => l.trim().split(/ {3,}|\t+/)), wide = Math.max(...rows.map((r) => r.length));
+  if (rows.some((r) => r.length !== wide && r.length > 1) || rows.filter((r) => r.length > 1).length < 2) return h("pre.cols", lines.join("\n"));
+  return h("div.wide", h("table", h("tbody", rows.map((r) => h("tr", r.map((c) => h("td", r.length < wide && { colspan: wide }, c)))))));
 }
 
 // --- Markdown ----------------------------------------------------------------------------------------------------------
