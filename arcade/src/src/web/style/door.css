@@ -54,7 +54,7 @@
 /* on the device a game was made on */
 .then .down { flex: 1 0 100%; justify-content: center; margin-top: -.35rem; font-size: 1rem; color: var(--ink-soft); }
 .then:has(.down) { flex-wrap: wrap; padding-bottom: calc(.5rem + var(--b)); }
-.room.door > .sign { position: fixed; } .door > .sign p { text-wrap: balance; } .sign .why:empty { display: none; }
+.room.door > .sign { position: fixed; } .door > .sign p { text-wrap: balance; } .sign .why { font-weight: 600; } .sign .why:empty { display: none; }
 @media (orientation: portrait) { .room.door:has(.down) { --floor: 40%; } } /* up behind the doorway, whatever stands below it */
 .board .then { display: grid; grid-template-columns: 1fr 1fr; gap: .85rem .75rem; } .board .then .big { grid-column: 1 / -1; }
 .ask-name { grid-area: 3 / 1 / auto / -1; padding: 1rem var(--gut) .2rem; } .ask-name .who { order: 0; }

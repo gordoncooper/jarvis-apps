@@ -145,7 +145,8 @@
   /* few enough to be bigger than that: room.js sets --tall, and everything goes with it */
   .whole[data-roomy] { --strip: calc(3.6rem + var(--tall) * .116); }
   [data-roomy] .tier { display: flex; flex-wrap: wrap; }
-  [data-roomy] .tier:last-child { box-shadow: 0 calc(var(--tall) + var(--strip)) var(--teal); } /* the floor goes on to the end of the room */
+  [data-roomy] .tiers { display: flex; flex-direction: column; padding-bottom: 0; } [data-roomy] .tiers > * { flex: none; }
+  [data-roomy] .tiers::after { content: ""; flex: 1 0 1rem; margin-top: -2px; background: var(--teal); } /* the floor goes on to the end of the room */
   [data-roomy] .cell { --own: max(var(--cell), var(--tall) / 300 * var(--span) * 1.1); flex: 1 0 var(--own); max-width: calc(var(--own) * 1.5); }
   [data-roomy] .cell .spot { --u: calc(var(--tall) / 300); }
   [data-roomy] .cell .name { font-size: calc(1.1rem + var(--tall) * .032); }

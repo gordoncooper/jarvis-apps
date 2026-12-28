@@ -225,7 +225,6 @@ const server = Bun.serve({
         }
         if (d === "down" && write) {
           const device = deviceOf(body);
-          if (g.house) return no(403, "The games that came with the arcade stay.");
           if (!device || !store.takeDown(g.id, device)) return no(403, "Only the device it was made on can take it down.");
           tell("shelf", { game: g.id });
           return json({});
