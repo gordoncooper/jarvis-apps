@@ -160,8 +160,8 @@ test("a job that gave way twice counts lost time", async () => {
   // chat1 finishes, keepSlot reserves the slot for KEEP_MS (50ms).
   // Wait for the keep window to expire so the slot opens for the background job.
   await Bun.sleep(KEEP_MS + 10);
-  // Let the background job actually start running before we interrupt it again.
-  await until(async () => (await state()).running.length > 0);
+  // Wait for the job to actually be processing tokens (not just queued) so it can give way again.
+  await until(async () => (await state()).running[0]?.tokens > 5);
   // The job is now running; send chat2 to trigger a second giveWay.
   const chat2 = chat({ say: "how", tokens: 20 });
   await Promise.all([job, chat1, chat2]);
