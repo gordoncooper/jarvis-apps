@@ -142,6 +142,14 @@
   .tiers { padding-top: 2rem; } .whole h1 { font-size: 4.2rem; padding-left: 17rem; line-height: 3.6rem; }
   .whole .plates { padding-block: 1.2rem .4rem; } .whole h2 { font-size: 2.2rem; padding-top: 1.4rem; } .tier { padding-inline: 3rem; }
   .cell .name { font-size: 1.6rem; top: calc(100% - var(--strip) + .7rem); }
+  /* few enough to be bigger than that: room.js sets --tall, and everything goes with it */
+  .whole[data-roomy] { --strip: calc(3.6rem + var(--tall) * .116); }
+  [data-roomy] .tier { display: flex; flex-wrap: wrap; }
+  [data-roomy] .tiers { display: flex; flex-direction: column; padding-bottom: 0; } [data-roomy] .tiers > * { flex: none; }
+  [data-roomy] .tiers::after { content: ""; flex: 1 0 1rem; margin-top: -2px; background: var(--teal); } /* the floor goes on to the end of the room */
+  [data-roomy] .cell { --own: max(var(--cell), var(--tall) / 300 * var(--span) * 1.1); flex: 1 0 var(--own); max-width: calc(var(--own) * 1.5); }
+  [data-roomy] .cell .spot { --u: calc(var(--tall) / 300); }
+  [data-roomy] .cell .name { font-size: calc(1.1rem + var(--tall) * .032); }
 }
 @media (orientation: landscape) and (max-height: 520px) { .whole { --cell: 6.6rem; --tall: 9.4rem; } .tiers { padding-top: 1rem; }
   .whole h1 { padding-left: 9rem; line-height: 2.6rem; } }

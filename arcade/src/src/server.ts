@@ -223,6 +223,12 @@ const server = Bun.serve({
           store.played(g.id);
           return json({});
         }
+        if (d === "down" && write) {
+          const device = deviceOf(body);
+          if (!device || !store.takeDown(g.id, device)) return no(403, "Only the device it was made on can take it down.");
+          tell("shelf", { game: g.id });
+          return json({});
+        }
         if (d === "scores" && write) {
           const name = line(body?.name, 16),
             score = num(body?.score, -1e12, 1e12),

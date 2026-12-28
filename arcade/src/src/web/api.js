@@ -3,7 +3,7 @@ import { sample } from './sample.js';
 import { isSample, kept } from './kept.js';
 
 const fresh = () => [...crypto.getRandomValues(new Uint8Array(24))].map((b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
-/** This device: its id (others see only `shown`, so nobody else can stop its builds), the name its player picked, and whether it's muted. */
+/** This device: its id (others see only `shown`, so nobody else can stop its builds or take its games down), the name its player picked, and whether it's muted. */
 export const me = {
   get device() {
     if (!kept.get('device')) kept.set('device', fresh());
@@ -41,6 +41,7 @@ const real = {
   shelf: () => call('/api/shelf'),
   game: (id) => call(`/api/games/${encodeURIComponent(id)}`),
   played: (id) => call(`/api/games/${encodeURIComponent(id)}/played`, {}),
+  takeDown: (id) => call(`/api/games/${encodeURIComponent(id)}/down`, {}),
   score: (id, name, score) => call(`/api/games/${encodeURIComponent(id)}/scores`, { name, score }),
   build: (id) => call(`/api/jobs/${encodeURIComponent(id)}`),
   make: ({ request, maker, parent, broke }) => call('/api/jobs', { request, maker, parent, broke }),

@@ -222,6 +222,7 @@ export const shelf = {
     /* ---------- the row itself ---------- */
     const lay = () => {
       const stay = bays[at]?.dataset.id ?? last,
+        place = at,
         worksNow = bays[0];
       put(
         row,
@@ -249,7 +250,8 @@ export const shelf = {
       models.watch(toys);
       $('.all').hidden = state.games.length < 5;
       put($('.all'), html`${icon.room}<span>All ${state.games.length}</span>`);
-      const want = bays.findIndex((b) => b.dataset.id === stay);
+      let want = bays.findIndex((b) => b.dataset.id === stay);
+      if (want < 0) want = Math.min(place, bays.length - 1); // taken down: stand at the next one
       if (want > 0) go(want);
       else if (big.matches || low.matches) {
         stroll.scrollLeft = 0;

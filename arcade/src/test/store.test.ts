@@ -71,6 +71,14 @@ test("a board holds each name once, at its best, and a tie goes to whoever was f
   expect(s.names()[0]).toBe("Mia");
 });
 
+test("a game that shipped stays, whoever asks", () => {
+  const s = at(fresh());
+  add(s, "shipped", { house: true });
+  s.addScore("shipped", "Mia", 7, "d");
+  expect(s.takeDown("shipped", "d")).toBe(false);
+  expect(s.board("shipped").length).toBe(1);
+});
+
 test("a year of play still answers at once", () => {
   const s = at(fresh());
   add(s, "g");

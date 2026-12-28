@@ -11,7 +11,7 @@ Six games made by hand ship with it, so there's something to play from the first
 ```yaml
 apps:
   arcade:
-    version: v0.1.0
+    version: v0.2.0
     grants:
       - provide model llama-cpp:api
 ```
@@ -41,7 +41,9 @@ Two things are left. A game can send its page a score, and the page believes any
 
 ## Taking a game off the shelf
 
-There's no button for it yet. The id is the last part of the game's address, and its scores go with it. The six that ship can't be taken off.
+Whoever made a game can: on the device it was made on, its page has **Take it down**. The game and its scores go, for everyone. Games made from it stay, and a change that's already ordered is still made. Nobody else is offered it or could do it, and the six that ship always stay.
+
+A device is a browser that remembers. Where that's gone, such as after its data was cleared, this does the same. The id is the last part of the game's address.
 
 ```bash
 kubectl exec -n app-arcade deploy/arcade -- bun -e 'const d = new (require("bun:sqlite").Database)("/data/arcade/arcade.db"); d.exec("PRAGMA busy_timeout = 4000"); for (const q of ["DELETE FROM scores WHERE game = ?1 AND (SELECT house FROM games WHERE id = ?1) = 0", "DELETE FROM games WHERE id = ?1 AND house = 0"]) console.log(d.query(q).run(process.argv[1]).changes)' <id>
@@ -65,7 +67,7 @@ One SQLite file on the volume `data`, with a safe copy beside it each hour, keep
 
 ```bash
 bun test ./arcade/src/test/                                        # the kit, the check, the builds, the records, the server
-node arcade/src/test/browser.mjs /tmp/shots                        # making, playing, changing and scoring, as two people; needs Playwright
+node arcade/src/test/browser.mjs /tmp/shots                        # making, playing, changing, scoring and taking down, as two people; needs Playwright
 arcade/src/tools/walls.sh chrome firefox webkit                    # 93 ways out of a game's frame, in each browser
 node arcade/src/tools/try.mjs arcade/src/src/games/night-post.js   # one game: the check, then the robot; --shots <dir> for pictures
 node arcade/src/tools/rig.mjs 9000                                 # plays a game step by step, with time standing still in between

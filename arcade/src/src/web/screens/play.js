@@ -11,6 +11,7 @@ import { open } from '../frame.js';
 import { chase, withMe } from '../marks.js';
 import { askName, hearName } from '../names.js';
 import { back } from '../nav.js';
+import { title } from '../news.js';
 import { played } from '../played.js';
 import { drop, flush, keep } from '../scores.js';
 import { hear as hearJob, on, state } from '../state.js';
@@ -31,8 +32,10 @@ export const play = {
       over = false,
       score = 0,
       started = 0,
-      spec = null;
+      spec = null,
+      show = () => {}; // draws the board again, once there is one
     const $ = (q) => el.querySelector(q);
+    const down = () => state.loaded && !state.byId.has(id); // its maker took it down meanwhile; the go goes on
     const leave = () => back(`#/game/${id}`),
       busy = (on_) => {
         state.playing = reels.held = on_;
@@ -171,7 +174,7 @@ export const play = {
     async function ended({ score: got }) {
       over = Date.now();
       busy(false);
-      const worth = got > 0;
+      const worth = got > 0 && !down();
       const door = make(
         html`<div class="board door" data-top role="dialog" aria-label="Your score">
           <div class="through" aria-hidden="true">
@@ -195,11 +198,14 @@ export const play = {
         q = (s) => door.querySelector(s),
         form = q('form');
       let sign = '';
-      const show = () => {
+      show = () => {
         const rows = withMe(board, got, me.name),
           top = rows[0].score > 0 ? { name: rows[0].name || 'you', score: rows[0].score } : null;
         marks(rows);
-        say(q('.chase'), worth ? chase(rows, me.name) : 'No points this time.');
+        say(
+          q('.chase'),
+          down() ? "Its maker took this game down, so scores aren't kept." : worth ? chase(rows, me.name) : 'No points this time.',
+        );
         if (!spec || JSON.stringify(top) === sign) return;
         sign = JSON.stringify(top);
         stand(q('.mount'), { ...spec, top }, { picture: 'still' }); // the cabinet's own sign says the same as the frame
@@ -297,7 +303,7 @@ export const play = {
           location.hash = `#/build/${j.id}`;
         } catch (e) {
           mend.disabled = false;
-          say(mend, e.status === 429 ? 'Too many in line' : 'Ask once more');
+          say(mend, e.status === 429 ? 'Too many in line' : e.status === 404 ? 'It was taken down' : 'Ask once more');
         }
       };
     }
@@ -327,7 +333,7 @@ export const play = {
           if (signal.aborted) return;
           g = found;
           board = g.board;
-          document.title = `${g.title} · Arcade`;
+          title(g.title);
           say($('h1'), g.title);
           fit();
           start();
@@ -391,7 +397,9 @@ export const play = {
     on(
       'shelf',
       ({ changed }) => {
-        if (changed?.includes(id) && over)
+        if (down()) {
+          if (over) show();
+        } else if (changed?.includes(id) && over)
           api
             .game(id)
             .then((f) => {
