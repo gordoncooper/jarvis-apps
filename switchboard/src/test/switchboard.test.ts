@@ -158,9 +158,11 @@ test("a job that gave way twice counts lost time", async () => {
   // Wait for the job to actually be in the waiting queue (gave way).
   await until(async () => (await state()).waiting.background.length === 1);
   // chat1 finishes, keepSlot reserves the slot for KEEP_MS (50ms).
-  // Wait for the keep window to expire and the background job to resume.
+  // Wait for the keep window to expire so the slot opens for the background job.
   await Bun.sleep(KEEP_MS + 10);
-  // The job is now running again; send chat2 to trigger a second giveWay.
+  // Let the background job actually start running before we interrupt it again.
+  await until(async () => (await state()).running.length > 0);
+  // The job is now running; send chat2 to trigger a second giveWay.
   const chat2 = chat({ say: "how", tokens: 20 });
   await Promise.all([job, chat1, chat2]);
   expect((await state()).use.background.gaveWay).toEqual(2);
