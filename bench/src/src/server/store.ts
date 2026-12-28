@@ -60,6 +60,10 @@ export class Store {
     // A volume may be a network share, where write-ahead logging doesn't work; one writer doesn't need it.
     this.db.exec('pragma journal_mode = truncate; pragma synchronous = full;');
     this.db.exec(SCHEMA);
+    // Before 0.1.1 an answer had half the room. One that was cut off then goes, so that it's asked again.
+    if ((this.db.query('pragma user_version').get() as { user_version: number }).user_version < 1) {
+      this.db.exec("begin; delete from answers where end = 'length' and fail is null; pragma user_version = 1; commit;");
+    }
     const newest = this.copies().at(-1);
     this.changed = !newest || statSync(this.file).mtimeMs > statSync(join(dir, 'copies', newest)).mtimeMs;
   }

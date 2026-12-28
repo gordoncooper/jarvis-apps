@@ -5,8 +5,8 @@ import { followUp, newChat } from '../tasks/speed';
 import { NoAnswer, type Said } from './models';
 import type { TimingRow } from './store';
 
-/** The most tokens any answer may take, thinking included: some two minutes of someone's patience on a home card. */
-export const MOST = 4096;
+/** The most tokens any answer may take, thinking included: some three minutes of someone's patience on a home card. */
+export const MOST = 8192;
 const TRIES = 3;
 /** Faster than any card writes: words that came in one burst, which says nothing about its pace. */
 const BURST = 2000;
