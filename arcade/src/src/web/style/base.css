@@ -70,6 +70,7 @@ h1:focus { outline: none; }
   padding: .6rem 1.1rem .7rem; transform: translate(-50%, 14rem); background: var(--ink); color: var(--paper);
   border-radius: .7rem .9rem .75rem 1rem; font-weight: 600; transition: transform .35s var(--slow); pointer-events: none; }
 #notice.up { transform: translate(-50%, 0); }
+@media (orientation: portrait) { [data-room=shelf] #notice { bottom: calc(19rem + var(--b)); } } /* at the cabinet's foot, clear of its buttons */
 [data-room=play] #notice { bottom: calc(12.6rem + var(--b)); } [data-playing] #notice { display: none; } /* a game plays on without the arcade */
 /* where a new game is tried, unseen but still painted, since a browser may stop what it can't see */
 .trial { position: fixed; left: 0; top: 0; width: 18rem; height: 24rem; opacity: .001; z-index: -1; pointer-events: none; }
@@ -92,9 +93,9 @@ h1:focus { outline: none; }
 
 /* the small sign: something of yours is being built */
 .tag { position: fixed; z-index: 20; right: calc(.8rem + var(--r)); top: calc(.75rem + var(--t)); display: flex; align-items: center;
-  max-width: 13.4rem; min-height: 3rem; padding: .3rem .8rem .4rem 3.3rem; text-decoration: none; color: var(--ink); background: var(--ply-light);
+  max-width: 13.4rem; min-height: 3rem; padding: .3rem .6rem .4rem 3.5rem; text-decoration: none; color: var(--ink); background: var(--ply-light);
   border-radius: .6rem .75rem .55rem .8rem; box-shadow: 0 .28rem 0 var(--ply-dark); }
-.tag svg { position: absolute; left: -.3rem; bottom: -.05rem; height: 3.5rem; width: auto; }
+.tag svg { position: absolute; left: -.45rem; bottom: -.05rem; height: 3.5rem; width: auto; }
 .tag .what { overflow: hidden; } .tag .what > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag b { font: 400 1.12rem/1.15 var(--sign); } .tag .what span { font-size: .92rem; line-height: 1.2; }
 .tag.done { background: var(--red); color: var(--paper); box-shadow: 0 .28rem 0 var(--red-dark); }
@@ -111,7 +112,7 @@ h1:focus { outline: none; }
   [data-tagged][data-room=shelf] .order { padding: 0 .3rem .1rem; font-size: 1.5rem; flex: 1 1 0; white-space: normal; line-height: .95; }
 }
 @media (min-width: 1000px) and (min-aspect-ratio: 5/4) and (min-height: 521px) {
-  .tag { top: auto; right: 4rem; bottom: 2.6rem; max-width: 27rem; min-height: 4.8rem; padding: .5rem 1.4rem .7rem 5.8rem;
+  .tag { top: auto; right: 4rem; bottom: 2.6rem; max-width: 27rem; min-height: 4.8rem; padding: .5rem 1.4rem .7rem 6.2rem;
     box-shadow: 0 .4rem 0 var(--ply-dark); } .tag svg { height: 6rem; left: -.6rem; }
   [data-tagged][data-room=shelf] .tag { bottom: auto; top: 2.6rem; right: 47rem; max-width: 23rem; }
   [data-tagged][data-room=shelf] .rail { right: 73rem; } /* the floor is for the games */

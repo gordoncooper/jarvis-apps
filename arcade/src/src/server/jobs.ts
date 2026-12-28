@@ -27,7 +27,7 @@ const FALLS = 3;
 const LEASE = 30_000,
   FIRST_CALL = 12_000,
   WHOLE = 12 * 3_600_000; // for all the answers one order needs, the wait in a busy lane in front of the model included
-/** The part of a device's id that others may see. The rest is what lets it stop its own builds. */
+/** The part of a device's id that others may see. The rest is what lets it stop its own builds and take its own games down. */
 export const openly = (device: string) => device.slice(0, 8);
 export const live = (j: Job) => !["ready", "failed", "stopped"].includes(j.state);
 const needsModel = (j: Job) => ["queued", "thinking", "writing", "mending"].includes(j.state);
@@ -39,6 +39,8 @@ export type Report = { lease: string; ok: boolean; problems: Problem[]; reel?: (
 
 export function openJobs(store: Store, model: Model, tell: Told, waits = { away: 15_000, first: FIRST_CALL, lease: LEASE, whole: WHOLE }) {
   const jobs = new Map(store.jobs().map((j) => [j.id, j]));
+  const codeOf = (id: string | null) => (id ? store.source(id)?.code : undefined);
+  for (const j of jobs.values()) if (live(j)) j.original ??= codeOf(j.parent); // one ordered before 0.2.0 has none yet
   for (const j of jobs.values())
     if (["thinking", "writing"].includes(j.state)) {
       j.state = j.code ? "mending" : "queued";
@@ -210,7 +212,7 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
   };
 
   const work = async (j: Job) => {
-    const parent = j.parent ? store.source(j.parent)?.code : undefined;
+    const parent = j.original;
     j.began ??= Date.now();
     const last: Problem[] = j.trouble.at(-1)?.problems ?? [];
     // A file that never got finished isn't mended, it's written again. A repair starts over from the game that broke.
@@ -335,6 +337,7 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
       const { broke, ...rest } = o,
         j: Job = {
           ...rest,
+          original: codeOf(o.parent),
           id: newId(8),
           state: "queued",
           mends: 0,
@@ -351,8 +354,7 @@ export function openJobs(store: Store, model: Model, tell: Told, waits = { away:
           falls: 0,
           spent: 0,
         };
-      if (broke && o.parent)
-        Object.assign(j, { state: "mending", mends: 1, code: store.source(o.parent)!.code, trouble: [{ round: 0, problems: [broke] }] }); // it broke in someone's hands
+      if (broke && o.parent) Object.assign(j, { state: "mending", mends: 1, code: j.original, trouble: [{ round: 0, problems: [broke] }] }); // it broke in someone's hands
       save(j);
       turn();
       return j;

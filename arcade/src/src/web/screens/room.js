@@ -1,7 +1,7 @@
 // #/room : everything at once. Small cabinets in tiers, for when you know what you're after.
 import { icon } from '../draw/icons.js';
 import { spanOf, specOf, stand } from '../draw/mount.js';
-import { html, listen, put, raw } from '../dom.js';
+import { big, html, listen, put, raw } from '../dom.js';
 import { near } from '../near.js';
 import { fresh } from '../played.js';
 import { on, state } from '../state.js';
@@ -56,8 +56,30 @@ export const room = {
         ${ours.length > 0 && html`${house.length > 0 && html`<h2>Made here</h2>`}<ol class="tier">${ours.map(cell)}</ol>`}
         ${house.length > 0 && html`<h2>From the house</h2><ol class="tier">${house.map(cell)}</ol>`}`,
       );
+      fit();
       cabinets.watch(tiers.querySelectorAll('.cell'));
     };
+    /** On a desk the cabinets are as big as the room allows, all to one scale. With too many for that they keep the size they have
+     *  in the stylesheet, and the room scrolls. */
+    const fit = () => {
+      const set = (tall) => {
+        el.toggleAttribute('data-roomy', !!tall);
+        el.style.setProperty('--tall', tall ? `${tall}rem` : '');
+      };
+      set(0);
+      if (!big.matches) return;
+      const least = parseFloat(getComputedStyle(el).getPropertyValue('--tall'));
+      let lo = least,
+        hi = 44;
+      for (let i = 0; i < 8; i++) {
+        const tall = (lo + hi) / 2;
+        set(tall);
+        if (tiers.scrollHeight > tiers.clientHeight) hi = tall;
+        else lo = tall;
+      }
+      set(lo > least && lo);
+    };
+    listen(window, 'resize', fit, signal);
     listen(
       tiers,
       'change',

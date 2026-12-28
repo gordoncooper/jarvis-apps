@@ -34,6 +34,7 @@ const tell = (type, data) => {
 
 export const now = () => Date.now() + state.ahead;
 export const live = (j) => !['ready', 'failed', 'stopped'].includes(j.state);
+/** Ordered or made on this device: a build or a game. */
 export const mine = (j) => j.device === me.shown;
 /** Nothing heard for a while from a model that should be talking. */
 const QUIET = 8000;
@@ -56,6 +57,8 @@ export function refresh() {
       Object.assign(state, { games: s.games, names: s.names, took: s.took, model: s.model, loaded: true });
       state.byId = new Map(s.games.map((g) => [g.id, g]));
       for (const j of s.jobs) hear(j);
+      // a game that was taken down leaves nothing to look at
+      for (const j of state.jobs.values()) if (mine(j) && before.has(j.game) && !state.byId.has(j.game)) look(j.id);
       const same = !first && before.size === s.games.length && s.games.every((g) => before.has(g.id));
       const changed = s.games.filter((g) => before.get(g.id) !== JSON.stringify([g.top, g.plate, g.title])).map((g) => g.id);
       tell('shelf', { changed: same ? changed : null });
