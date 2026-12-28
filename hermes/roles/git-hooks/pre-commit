@@ -1,0 +1,6 @@
+#!/bin/sh
+# Cards share one clone, and each has a folder of its own. A commit in the clone itself would end up under
+# every card that starts after it.
+[ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ] && exit 0
+echo "Nothing is committed in the shared clone. Work in your card's own folder: ${HERMES_KANBAN_WORKSPACE:-.worktrees/<card>}" >&2
+exit 1

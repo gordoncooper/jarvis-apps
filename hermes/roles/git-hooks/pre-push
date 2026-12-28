@@ -1,0 +1,5 @@
+#!/bin/sh
+# An approval says nothing about a change its reviewer made.
+case "$HERMES_HOME" in */profiles/reviewer) ;; *) exit 0 ;; esac
+echo "A reviewer never pushes. Send the card back and say what to fix." >&2
+exit 1

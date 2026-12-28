@@ -75,14 +75,14 @@ apps:
   hermes-factory:
     app: hermes
     version: v0.2.0
-    resources: {cpu: "9", memory: 13Gi}
+    resources: {cpu: "9", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
       - internet
     values:
       resources:
-        requests: {cpu: "1", memory: 12Gi}
-        limits: {cpu: "8", memory: 12Gi}
+        requests: {cpu: "1", memory: 6Gi}
+        limits: {cpu: "8", memory: 6Gi}
       config:
         terminal: {cwd: /work}
         kanban: {max_in_progress: 1}
@@ -97,7 +97,7 @@ An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMoun
 
 ## A code factory
 
-A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. Both roles ship with a short tool list (deferred tools are described only when asked); an env's own `tools:` setting wins. Both roles are in [roles/](roles/).
+A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. Both roles ship with a short tool list (deferred tools are described only when asked); an env's own `tools:` setting wins. Both roles are in [roles/](roles/), with two Git hooks: nothing is committed in the clone that cards share, and the reviewer can't push.
 
 **First, on GitHub:**
 
@@ -115,12 +115,13 @@ export GH_CONFIG_DIR=/opt/data/gh PATH="$PATH:/opt/data/.local/bin"
 gh auth login --with-token        # paste the token, Enter, Ctrl-D
 
 cd /work
-gh repo clone <owner>/<repo>
+git clone https://github.com/<owner>/jarvis-apps roles
+gh repo clone <owner>/<repo> -- --no-checkout      # no files: each card gets a folder of its own
+git -C <repo> config core.hooksPath /work/roles/hermes/roles/git-hooks
 git -C <repo> config credential.https://github.com.helper '!gh auth git-credential'
 git -C <repo> config user.name "<name>"
 git -C <repo> config user.email "<email>"
 
-git clone https://github.com/<owner>/jarvis-apps roles
 for role in builder reviewer; do
   hermes profile install roles/hermes/roles/$role -y
   echo GH_CONFIG_DIR=/opt/data/gh >> /opt/data/profiles/$role/.env
@@ -137,6 +138,8 @@ hermes kanban create "<title>" --body "<what, and what done looks like>" \
 ```
 
 The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board, but its own form for a new card can't set that option. Its chat can: run `hermes tools enable kanban` once, start a new chat, and ask for a card with that completion contract.
+
+**Keep cards small,** and read what comes out. Both roles run on the same model, so the reviewer misses what the builder misses. On a 35B, one clear change in one or two files came out right; a feature across an app's server, page and tests came out wrong, with every check green and the reviewer's approval on it.
 
 To change a role, change it in `roles/`. Then, in the container, `git -C /work/roles pull` and, from `/work`, `hermes profile update <role> --force-config -y`. Without `--force-config` the role keeps its old settings.
 
