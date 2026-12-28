@@ -55,7 +55,8 @@ await shot("3-kept");
 await says(".background .on", "Held until it's whole.");
 await job;
 await says("#now", "All quiet.");
-await says(".background .use", "Gave way");
+const plate = (await page.locator(".background .use").innerText()).replace(/\s+/g, " ");
+assert.match(plate, /^Answered 1 [\d ]*Tokens 110 [\d ]*Time on a line 0 hours 0 minutes [\dhm ]*Gave way 1 [\d ]*Time lost 0 hours 0 minutes [\dhm ]*Hung up 0 [\d ]*Turned away 0 [\d ]*$/);
 assert.match(await page.locator(".chat .use").innerText(), /Answered\s+2\s[\s\S]*Tokens\s+130\s/);
 
 model.loading = true;
