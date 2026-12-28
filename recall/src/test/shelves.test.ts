@@ -37,6 +37,7 @@ describe("nothing of a shelf comes out where it may not be read", () => {
       // What only one of them has comes in between, so nothing gives it away by its order either.
       for (const [i, text] of HOUSEHOLD.entries()) {
         await recall.ask("/api/note", { text, shelf: HOUSE });
+        await Bun.sleep(2); // of two from the same millisecond a random number decides which is the newer
         if (recall === rich) { hidden.docs.push((await recall.ask("/api/note", { text: SECRETS[i], shelf: i % 2 ? APPS : MINE })).id); hidden.docs.push((await recall.ask(`/api/file?shelf=${MINE}&name=${i}-marrakesh.md`, blob(`# Marrakesh ${i}\n\nThe salary of the boiler man.`))).id); }
       }
       await recall.ask("/api/add", { address: `${stand.url}/howto-bleed-radiators.html`, shelf: HOUSE });
