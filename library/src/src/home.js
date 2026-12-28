@@ -67,14 +67,15 @@ export function shelfProblem({ problem, apps, at }, address) {
 export function home(page) {
   const { env, shelf, books } = page;
   const here = books.filter((each) => each.copies.length);
-  const could = books.filter((each) => !each.copies.length);
   const look = env.apps.filter((app) => app.health.state === 'trouble');
   const kinds = [...new Set(books.map((each) => each.category).filter(Boolean))].sort();
   const rooms = h('div', { class: 'rooms' });
 
   const draw = () => {
-    const shown = (each) => (!page.kind || each.category === page.kind) && matches(each, page.looked);
-    const [first, second] = [here.filter(shown), could.filter(shown)];
+    const found = (told) => books.filter((each) => (!page.kind || each.category === page.kind) && matches(each, page.looked, told(each)));
+    // A README may name other apps, so its words count only where no app's own do.
+    const shown = [found(() => ''), found((each) => each.about)].find((some) => some.length) ?? [];
+    const [first, second] = [shown.filter((each) => each.copies.length), shown.filter((each) => !each.copies.length)];
     const narrowed = page.kind || page.looked.trim();
     second.sort((a, b) => fit(b.shelf, env, shelf.apps).ready - fit(a.shelf, env, shelf.apps).ready);
     rooms.replaceChildren(...[

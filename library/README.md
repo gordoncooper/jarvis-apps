@@ -23,7 +23,7 @@ It works for any public repository on GitHub that `values/apps.yaml` names. GitH
 An app says so in its own folder, every file optional:
 
 - `catalog.yaml`: `title`, `tagline` (what it's for, in a sentence for someone who has never heard of it), `category`, and `extras`, the needs it works without (`extras: [voice]`).
-- `icon.svg`, square, on a white plate, with its corners rounded for it. An app whose page has one at `src/src/icon.svg` needs no second.
+- `icon.svg`, square, on a white plate. The shelf rounds its corners. An app whose page has one at `src/src/icon.svg` needs no second.
 - `picture.webp`, wide, for the app's page.
 
 Without them, the title comes from the folder's name, the tagline from the README's first sentence, the category from what the app asks for, and the cover is a print cut from its name, the same one each time.

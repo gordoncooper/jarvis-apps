@@ -62,6 +62,55 @@ await visit('the shelves, a search, a kind of app', {}, async (page, shoot) => {
   assert.deepEqual([await titles(page, 'here'), await titles(page, 'could')], [['Assistant', 'Model server', 'Turnstile'], ['Tutor', 'Voice booth']]);
 });
 
+for (const [width, height, dark] of [[360, 640, true], [1440, 900, false], [2200, 1200, true]]) {
+  await visit(`shelves in line at ${width}`, { width, height, dark }, async (page) => {
+    const { rows, covers, cut, copies } = await page.evaluate(() => {
+      const box = (element) => element?.getBoundingClientRect();
+      const all = [...document.querySelectorAll('.book')];
+      const rows = Object.values(Object.groupBy(all, (book) => box(book).top)).map((row) => {
+        const [states, opens] = ['.status', '.button'].map((part) => row.map((book) => box(book.querySelector(`:scope > ${part}`))).filter(Boolean));
+        return { tops: [states, opens].map((parts) => parts.map(({ top }) => top)), gap: opens.length && opens[0].top - Math.max(...states.map(({ bottom }) => bottom)) };
+      });
+      return {
+        rows,
+        covers: all.filter((book) => box(book.querySelector('.cover-title')).top >= box(book.querySelector('.cover-pane')).top || (book.querySelector('.cover-icon') && getComputedStyle(book.querySelector('.cover-icon')).borderRadius === '0px')).length,
+        cut: [...document.querySelectorAll('.tagline')].filter((words) => words.scrollHeight > words.clientHeight).length,
+        // Each copy's parts as [left, top, right, bottom], one under another.
+        copies: [...document.querySelectorAll('.copies li')].map((copy) => [...copy.children].map((part) => { const { left, top, right, bottom } = box(part); return { left, top, bottom, lines: part.getClientRects().length, out: right > box(copy).right }; })),
+      };
+    });
+    assert.ok(rows.length > 1);
+    for (const { tops, gap } of rows) assert.ok(tops.every((each) => new Set(each).size <= 1) && gap < 12, `not in line: ${JSON.stringify([tops, gap])}`);
+    assert.deepEqual([covers, cut, copies.length], [0, 0, 2]);
+    for (const parts of copies) {
+      assert.ok(parts.every(({ left, lines, out }) => left === parts[0].left && lines === 1 && !out), JSON.stringify(parts));
+      assert.ok(parts.every(({ top }, index) => !index || top >= parts[index - 1].bottom - 1), JSON.stringify(parts));
+    }
+  });
+}
+
+await visit('covers that stand out from the wall in the dark', { dark: true }, async (page) => {
+  const { x, y, width, height } = await page.locator('.book', { hasText: 'Library' }).locator('.cover-front').boundingBox();
+  const picture = (await page.screenshot({ clip: { x: Math.round(x + width) - 3, y: Math.round(y + height / 3), width: 12, height: 1 } })).toString('base64');
+  const lights = await page.evaluate(async (data) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0))]));
+    const canvas = new OffscreenCanvas(12, 1).getContext('2d');
+    canvas.drawImage(bitmap, 0, 0);
+    const { data: pixels } = canvas.getImageData(0, 0, 12, 1);
+    return Array.from({ length: 12 }, (_, at) => [0.2126, 0.7152, 0.0722].reduce((sum, part, colour) => sum + part * (pixels[at * 4 + colour] / 255) ** 2.2, 0.05));
+  }, picture);
+  assert.ok(Math.max(...lights) / lights.at(-1) > 2, `${lights}`);
+});
+
+await visit('Enter in a search with one app left', {}, async (page) => {
+  await page.getByRole('searchbox').fill('chess');
+  await page.keyboard.press('Enter');
+  await page.getByText('This one is made up').waitFor();
+  await page.getByRole('searchbox').fill('speech');
+  await page.keyboard.press('Enter');
+  await page.getByRole('heading', { level: 1, name: 'Voice booth' }).waitFor();
+});
+
 await visit('adding an app', {}, async (page, shoot) => {
   await page.getByRole('link', { name: 'Tutor' }).click();
   await page.getByRole('heading', { level: 1, name: 'Tutor' }).waitFor();
@@ -125,11 +174,15 @@ await visit('an app that needs a look, on a phone in the dark', { width: 390, he
   await shoot('shelves-phone');
   await page.getByRole('link', { name: 'One needs a look.' }).click();
   await page.getByRole('heading', { name: 'It runs out of memory and is stopped.' }).waitFor();
+  assert.equal(await page.getByText('Conversations stay on your own disk.').count(), 0, 'says what it is twice');
   await shoot('trouble-phone');
 });
 
 await visit('copies, and a newer release that asks for more', { address: '?source=sample#/llm/llm-small' }, async (page, shoot) => {
   await page.getByRole('heading', { name: 'v2.1.0 is out' }).waitFor();
+  assert.deepEqual(await page.locator('.reading > section h2').allTextContents(), ['v2.1.0 is out', 'What it may do']);
+  assert.equal(await page.locator('.opening .status').textContent(), 'Runningv2.0.0v2.1.0 is out');
+  assert.equal(await page.locator('.ask', { hasText: 'Take up to 6 processor cores' }).locator('.answer').textContent(), 'Allowed');
   assert.deepEqual(await page.locator('.box .command code').allTextContents(), ['version: v2.1.0', 'jarvis render --env home\njarvis validate --env home', 'jarvis up --env home']);
   await shoot('copies');
   await page.goto(`${base}?source=sample#/field-notes`);
@@ -246,6 +299,9 @@ await visit('a picture an app keeps of itself, and one that never comes', { addr
 }) }, async (page) => {
   await page.getByAltText('Chess, as its maker shows it').waitFor();
   assert.equal(await page.getByAltText('Chess, as its maker shows it').evaluate(async (image) => { await image.decode(); return image.naturalWidth; }), 2);
+  // It's square, so as wide as the page it would be taller than the screen.
+  const [picture, asks] = await Promise.all([page.locator('.picture').boundingBox(), page.getByRole('heading', { name: 'What it may do' }).boundingBox()]);
+  assert.ok(picture.height < 900 * 0.85 && picture.y < asks.y, JSON.stringify([picture, asks]));
   await page.goto(`${base}#/tutor`);
   await page.getByRole('heading', { level: 1, name: 'Tutor' }).waitFor();
   await page.waitForFunction(() => !document.querySelector('.picture'));

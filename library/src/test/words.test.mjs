@@ -15,7 +15,8 @@ test('an app without a catalog is titled by its folder and told by its README', 
   const readme = '# gpu-demo\n\n![badge](x)\n\nPrints the [card](y) it got (with `nvidia-smi`, v1.2). Then it\nsleeps.\n\nMore.';
   const [book] = books(env, [{ name: 'gpu-demo', version: 'v1.0.0', spec: { network: { ports: [{ name: 'a' }] }, volumes: [] }, readme, title: '', tagline: '', category: '', icon: '' }]);
   assert.deepEqual([book.title, book.tagline, book.about, book.category, book.copies.map((copy) => copy.name)], ['GPU demo', 'Prints the card it got.', 'Then it sleeps.', 'Serves other apps', ['gpu-demo', 'gpu-demo-2']]);
-  assert.deepEqual(['CARD got', 'demo-2', 'serves', 'sleeps card', 'chess'].map((looked) => matches(book, looked)), [true, true, true, true, false]);
+  assert.deepEqual(['CARD got', 'demo-2', 'serves', 'sleeps card', 'chess'].map((looked) => matches(book, looked)), [true, true, true, false, false]);
+  assert.ok(matches(book, 'sleeps card', book.about));
 });
 
 test('an app that left the repository is still on the shelf while it runs', () => {
