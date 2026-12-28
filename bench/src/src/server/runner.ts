@@ -46,11 +46,11 @@ export class Runner {
     const runs = job.runs.map((id) => this.store.run(id)).filter((r): r is RunRow => !!r);
     return plan(runs, job.passes, askedWith(this.store.own()));
   }
-  /** Keys of what's been asked, over these runs. */
+  /** Keys of what's been asked, over these runs. Answers cut off at the token limit are re-asked next run. */
   done(runs: number[]): Set<string> {
     const keys = new Set<string>();
     for (const run of runs) {
-      for (const a of this.store.answered(run)) keys.add(`${run}/${a.hash}/${a.pass}`);
+      for (const a of this.store.answered(run)) if (a.end !== 'length') keys.add(`${run}/${a.hash}/${a.pass}`);
       for (const t of this.store.timings(run)) keys.add(`${run}/${t.size}/${t.round}`);
     }
     return keys;
@@ -227,6 +227,7 @@ export class Runner {
     const question = await this.question(step.hash);
     if (!question) return; // one of your own, removed since the run began
     const said = await this.ask(run, { ...question, most: MOST, seed: step.pass + 1000 * (tries - 1) }); // an answer the server choked on would only come out the same
+    if (said.end === 'length') throw new NoAnswer('too long', 'ran out of room');
     this.store.addAnswer({
       run: run.id, hash: step.hash, pass: step.pass, text: said.text, calls: said.calls, end: said.end, thought: said.thinking.length, fail: null,
       ms: said.at.done, tokens: said.tokens ?? null, at: Date.now(),

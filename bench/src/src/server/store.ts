@@ -123,7 +123,7 @@ export class Store {
 
   answers = (run: number): AnswerRow[] => (this.db.query('select * from answers where run = ?').all(run) as any[]).map((r) => ({ ...r, calls: JSON.parse(r.calls) }));
   /** Which questions have an answer, without the answers. */
-  answered = (run: number) => this.db.query('select hash, pass from answers where run = ?').all(run) as { hash: string; pass: number }[];
+  answered = (run: number) => this.db.query('select hash, pass, end from answers where run = ?').all(run) as { hash: string; pass: number; end: string }[];
   tally = (run: number) => this.db.query('select count(*) answered, coalesce(max(pass), 0) passes from answers where run = ?').get(run) as { answered: number; passes: number };
   /** Milliseconds one answer, and one timing with its follow-up, have taken on average. */
   spent(run: number): { answer: number | null; speed: number | null } {
