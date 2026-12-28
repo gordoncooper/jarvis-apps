@@ -93,12 +93,8 @@ export function unattributed(sentence: string): string {
   const rest = sentence.replace(FIRST, "").replace(LAST, "").trim();
   return rest === sentence.trim() || !/\w/.test(rest) || /^(?:about|to|of|on|yesterday|today)\b/i.test(rest) ? "" : `${rest[0]!.toUpperCase()}${rest.slice(1)}`;
 }
-/** Only the people here can know it: where something is, or a question with one of them or "our" in it. What to do or have is for anyone. */
-export function ofHere(text: string, about: string): boolean {
-  const said = nameless(text).replace(/[\u2019]/g, "'");
-  if (!/^(?:where|who|when|which|what|how (?:much|many|old|big|tall|often|long))\b/i.test(said) || /\b(?:should|could|can|would|shall|might)\b/i.test(said)) return false;
-  return /^where(?:'s| is| are) (?:the|our|my)\b|\b(?:our|ours|my|mine|we|us)\b/i.test(said) || (said.slice(1).match(/(?<= )\p{Lu}[\p{L}-]+/gu) ?? []).some((name) => new RegExp(`(?<!\\p{L})${name}(?!\\p{L})`, "u").test(about));
-}
+/** A question of how something is, and not for advice, or of what Jarvis can do. */
+export const factual = (text: string) => { const last = nameless(text).split(SENTENCES).at(-1)!; return /\?$/.test(last) && !/\b(?:should|could|would|can|shall|might)\b|^(?:are|do|did|have|will) you\b(?! know (?:where|when|who|what|which|how|if|whether|about)\b)|\bwhat (?:time|day|date) is it\b|\bthe (?:time|date)\?$/i.test(last); };
 /** It may be about the answer before: then what was found for that is found again. */
 export const goesOn = (text: string) => /^\W*(?:(?:and|or|but|so|what about|how about)\b|\w+\W*$)/i.test(text) || (telling(text).size < 4 && /\b(?:they|them|their|she|he|her|his|him|that|those|these|ones?|there)\b|(?<!\btime is )\bit\b/i.test(text));
 /** Nothing to look for in the library: news of their own, or a word or two that go on from an answer that wasn't from there. */

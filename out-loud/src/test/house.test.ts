@@ -74,12 +74,18 @@ describe("asking", () => {
     expect([unrelated("And for visitors?", true), unrelated("And who has the spare key?", false), unrelated("It's my turn.", true)]).toEqual([false, false, true]);
   });
   test("nothing is said of a library where nothing was found, and About this home is only its text", async () => {
-    const it = talk(), other = talk({ house: null }); await it.hear("Why is the sky blue?"); await other.hear("Why is the sky blue?"); const [told, plain] = [it, other].map(({ asked }) => asked[0]!.messages);
+    const it = talk(), other = talk({ house: null }); await it.hear("Tell me something about the sky."); await other.hear("Tell me something about the sky."); const [told, plain] = [it, other].map(({ asked }) => asked[0]!.messages);
     expect(told!.at(-1)!.content).toBe(plain!.at(-1)!.content!); expect(told![0]!.content!.replace(plain![0]!.content!, "")).toBe(`\n\nAbout this home, by the people who live here:\n${ABOUT}\n\nYou can't tell which of them is speaking, if any.`);
   });
-  test("what only the people here can know, and nobody has written down, isn't guessed at", async () => {
-    const nothing = "\n\n(If neither what you know about this home nor what was said here tells you, say that you don't know. Never guess.)", it = talk({ tools: createTools({ cluster: async () => "All up." }) });
-    for (const [question, marked] of [["Where's the ladder?", true], ["Who's our electrician?", true], ["What shoe size does Milo take?", true], ["What did we pay for the sofa?", true], ["Why is the sky blue?", false], ["What should we have for dinner tonight?", false], ["Can you help me with my homework?", false], ["What's the capital of Norway?", false], ["How are our machines doing?", false]] as const) { await it.hear(question); expect([question, it.asked.at(-1)!.messages.at(-1)!.content!.endsWith(nothing)]).toEqual([question, marked]); }
+  test("beside a question that nothing was found for stands that it isn't to guess, and that it may be anyone's", async () => {
+    const nothing = "\n\n(If only the people here could know this, and nothing you've been told says it, say that you don't know. Anything else, answer as you would anyone.)", it = talk({ tools: createTools({ cluster: async () => "All up." }) });
+    for (const [question, stands] of [["Where's the ladder?", true], ["Jarvis, do we have a ladder?", true], ["Do you know where the ladder is?", true], ["What do we need for soup in winter?", true], ["Why is the sky blue?", true], ["What should we have for dinner tonight?", false], ["Can you help me with my homework?", false], ["Do you know any jokes?", false], ["What time is it?", false], ["What's the time?", false], ["My daughter wants to be a vet.", false], ["How are our machines doing?", false]] as const) { await it.hear(question); expect([question, it.asked.at(-1)!.messages.at(-1)!.content!.endsWith(nothing)]).toEqual([question, stands]); }
+    await it.hear("Where's the spare car key?"); expect(it.asked.at(-1)!.messages.at(-1)!.content).not.toContain("only the people here");
+  });
+  test("in a house with nothing in it, as everyone's is at first, there's no word of notes", async () => {
+    const { start } = await import("../../../recall/src/test/stage.ts"), bare = await start({}), it = talk({ house: createHouse(bare.house.at) }), plain = talk({ house: null });
+    await it.hear("When do the bins go out?"); await plain.hear("When do the bins go out?"); const [system, question] = it.asked[0]!.messages; expect(system).toEqual(plain.asked[0]!.messages[0]!); expect(question!.content).toEndWith("answer as you would anyone.)"); expect(question!.content).not.toMatch(/written|note|library/);
+    expect(await it.hear("Jarvis, forget the one about the bins.")).toBe("I don’t have a line about that, so nothing has changed."); await bare.stop();
   });
   test("where something is from is only said if it stands there", async () => {
     const unsure = "I don’t know that one.";
