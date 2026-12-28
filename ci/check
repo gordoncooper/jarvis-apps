@@ -110,7 +110,7 @@ def main() -> int:
         if any(tests.rglob("*.test.*")):
             at = bun()
             # Bun gives a test five seconds unless told otherwise. Some tests start a `bun` of their own.
-            run(f"{app}: its tests", at, "test", "--timeout", "60000", f"./{app}/src/test/", PATH=f"{Path(at).parent}{os.pathsep}{os.environ['PATH']}")
+            run(f"{app}: its tests", at, "test", "--only-failures", "--timeout", "60000", f"./{app}/src/test/", PATH=f"{Path(at).parent}{os.pathsep}{os.environ['PATH']}")
 
     print(f"\nFailed: {', '.join(failed)}" if failed else "\nAll of it passes.")
     return 1 if failed else 0
