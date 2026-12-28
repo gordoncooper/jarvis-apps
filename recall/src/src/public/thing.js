@@ -24,7 +24,7 @@ export async function show(p, swap = () => {}, again = false) {
     draw();
     if (d.pieces) await load(at < 0 ? 0 : Math.floor(at / STEP));
     if (mine !== showing) return;
-    swap();
+    swap(); aim();
     // Until one is read nobody knows how long the others are, so they're taken to be like it.
     const first = parts.find((x) => x.had), each = first && first.el.offsetHeight / first.had.length;
     for (const x of parts) if (!x.had) x.el.style.height = `${Math.round(each * Math.min(STEP, d.pieces - x.i * STEP))}px`;
@@ -62,6 +62,9 @@ function original() {
   const file = d.original && api.original(d.id);
   return file && { words: d.type === "pdf" ? "Open the PDF" : "Download", icon: d.type === "pdf" ? "out" : "save", out, href: file + (d.type === "pdf" ? `#page=${p?.loc ?? 1}` : "") };
 }
+
+/** The passage is known only once it's loaded, and it's another one a step further. */
+function aim() { const o = original(); if (o) for (const a of view.querySelectorAll(".bar a[target]")) a.href = o.href; }
 
 function draw() {
   const n = Math.ceil(d.pieces / STEP);
@@ -151,6 +154,7 @@ async function step(by) {
   stay({ doc: `${d.id}:${seq}`, q });
   if (was?.had) render(was);
   if (x.had) render(x); else await load(x.i);
+  aim();
   light(x === was ? "smooth" : "instant");
 }
 

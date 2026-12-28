@@ -85,6 +85,9 @@ await step("a repository by its address: one thing in the list, and its files on
   if (JSON.stringify(await cards(phone)) !== '["example/tidepool"]') wrong(await cards(phone));
   await phone.goto(`${empty.url}/#q=MAX_WAITING_BATCHES`);
   await first(phone).getByText("readingQueue.ts").first().waitFor();
+  // The original opens at the same spot.
+  await phone.goto(`${empty.url}/#q=previous+air+pressure`); await phone.locator(".hit > a", { hasText: "pressure_tide.py" }).click(); await phone.locator("#v-doc .lit").first().waitFor();
+  const line = await phone.locator("#v-doc .bar a[target]").first().getAttribute("href"); if (!/pressure_tide\.py#L31$/.test(line)) wrong(line);
 });
 await step("files: one that's read, and one that says why it can't be", async () => {
   await phone.goto(`${empty.url}/#add&as=files`);
