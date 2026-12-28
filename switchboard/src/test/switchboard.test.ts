@@ -136,6 +136,17 @@ test("a job that gave way starts its counts over", async () => {
   await Promise.all([job, next]);
 });
 
+test("a background job that gave way records lost time", async () => {
+  const job = background({ say: "job", tokens: 60 });
+  await logged("start job");
+  await Bun.sleep(300);
+  const next = chat({ say: "hi", tokens: 20 });
+  await until(async () => (await state()).waiting.background.length === 1);
+  const use = (await state()).use.background;
+  expect(use.gaveWayMs).toBeGreaterThan(200);
+  await Promise.all([job, next]);
+});
+
 test("a job that gave way twice counts lost time", async () => {
   // Background job needs 100 tokens (~4s at 40ms/token). Two interruptions
   // at ~0.2s and ~0.4s into the run leave plenty of time for completion.
@@ -154,6 +165,7 @@ test("a job that gave way twice counts lost time", async () => {
   await Promise.all([job, chat1, chat2]);
   expect((await state()).use.background.gaveWay).toEqual(2);
   expect((await state()).use.background.gaveWayMs).toBeGreaterThan(0);
+});
 });
 
 // Hanging up

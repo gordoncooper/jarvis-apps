@@ -183,7 +183,8 @@ function used({ answered, hungUp, gaveWay, gaveWayMs, turnedAway, tokens, busyMs
     lost,
     row("Hung up", hungUp, reel(hungUp, 3)),
     lane === "background" ? row("Turned away", turnedAway, reel(turnedAway, 3)) : "",
-  ].join("");
+  ].filter(Boolean);
+  return rows.join("");
 }
 
 // Changes only what differs, so a lamp keeps its blink, and a screen reader its place, from one second to the next.
