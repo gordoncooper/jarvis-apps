@@ -22,7 +22,7 @@ In a cluster, nginx reverse-proxies `/api/*` to `${need_cluster}` (Jarvis core's
 
 - `GET /api/cluster` — `{fetchedAt, ttlSeconds, items}`: raw Kubernetes topology list (never includes Secrets).
 - `GET /api/stats` — `{fetchedAt, intervalSeconds, nodes, pods}`: raw cumulative kubelet `/stats/summary` counters per node and pod plus `ResourceSlice` GPU inventory. All rates (CPU %, memory %, disk %, RX/TX Gb/s, switch port estimates) are computed client-side in `src/data/source.js`.
-- `GET /api/stats/history` — `{intervalSeconds, samples}`: rolling 5-minute in-memory ring of recent `/stats` samples (oldest first). If a cluster runs an older `cluster-read` returning `404`, Atlas silently falls back to a `sessionStorage` rolling cache.
+- `GET /api/stats/history` — `{intervalSeconds, samples}`: the `/stats` samples before the newest, oldest first. Atlas reads it as it opens, and after a minute or more without an answer. An older `cluster-read` keeps five minutes: the timeline's left stays empty until the page has been open for the rest.
 - `GET /lab.json` (optional) — `jarvis.lab/1` JSON physical layout override. When `404`, `synthesizeLab()` in `src/data/lab.js` builds a logical Hardware shelf from cluster `Node`s and GPUs.
 
 ## Tools and versions

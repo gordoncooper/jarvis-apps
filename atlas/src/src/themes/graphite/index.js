@@ -1,5 +1,5 @@
 // themes/graphite/index.js: a workbench in neutral grays. Everything is docked: the elevations and their controls in a
-// sidebar, and one table along the bottom, where every machine's row runs on into its last five minutes.
+// sidebar, and one table along the bottom, where every machine's row runs on into its last fifteen minutes.
 import base from '../default/index.js';
 import { frame } from './frame.js';
 import * as own from './parts.js';

@@ -59,7 +59,7 @@ function sumInterfaces(ifaces, predicate) {
 /**
  * Pure adapter from cluster-read's raw GET /stats payload to Atlas's telemetry shape.
  * Computes per-node CPU/mem/disk/NIC rates, per-pod rates, what each switch port with a machine on it
- * carries, alerts, and 5-minute history client-side. A cable no machine is on has no reading.
+ * carries, alerts, and the history client-side. A cable no machine is on has no reading.
  */
 export function createStatsAdapter() {
   let tick = 0;
@@ -84,7 +84,7 @@ export function createStatsAdapter() {
       const sampleT = Number(raw?.t || Math.floor(Date.now() / 1000));
       const interval = Math.max(1, Number(raw?.intervalSeconds || 15));
       const dt = prevSampleT != null && sampleT > prevSampleT ? sampleT - prevSampleT : interval;
-      const step = prevSampleT == null ? 1 : clamp(Math.round(dt), 1, 60);
+      const step = prevSampleT == null ? 1 : clamp(Math.round(dt), 1, HISTORY);
       tick += step;
       prevSampleT = sampleT;
 
@@ -118,8 +118,6 @@ export function createStatsAdapter() {
             cpu = clamp(((n.cpuNanoSeconds - prev.cpuNs) / (nodeDt * 1e9 * cores)) * 100, 0, 100);
           } else if (typeof n.cpuUsageNanoCores === 'number' && Number.isFinite(n.cpuUsageNanoCores)) {
             cpu = clamp((n.cpuUsageNanoCores / (cores * 1e9)) * 100, 0, 100);
-          } else if (cpu == null) {
-            cpu = 0;
           }
         } else if (!same && typeof n.cpuUsageNanoCores === 'number' && Number.isFinite(n.cpuUsageNanoCores)) {
           cpu = clamp((n.cpuUsageNanoCores / (cores * 1e9)) * 100, 0, 100);
@@ -163,7 +161,7 @@ export function createStatsAdapter() {
         rings.cpu.push(cpu != null ? cpu : NaN, step);
         rings.mem.push(mem != null ? mem : NaN, step);
         rings.disk.push(disk != null ? disk : NaN, step);
-        const netRead = hasNet || prev?.physRx != null;
+        const netRead = prev?.physRx != null;      // one reading of a counter is no rate yet
         rings.rx.push(netRead ? rx : NaN, step);
         rings.net.push(netRead ? rx + tx : NaN, step);
 
@@ -192,10 +190,16 @@ export function createStatsAdapter() {
         const cpuTimeMs = p.cpuTime ? Date.parse(p.cpuTime) : NaN;
         const same = Number.isFinite(cpuTimeMs) && cpuTimeMs === prev?.cpuTimeMs;
         const hasCpu = !same && typeof p.cpuNanoSeconds === 'number' && Number.isFinite(p.cpuNanoSeconds);
-        const hasRx = !same && typeof p.rxBytes === 'number' && Number.isFinite(p.rxBytes);
-        const hasTx = !same && typeof p.txBytes === 'number' && Number.isFinite(p.txBytes);
+        /* the kubelet reads a pod's network at another moment than its CPU: each rate is over its own time */
+        const netTimeMs = Date.parse(p.netTime || p.cpuTime || '');
+        const sameNet = Number.isFinite(netTimeMs) && netTimeMs === prev?.netTimeMs;
+        const hasRx = !sameNet && typeof p.rxBytes === 'number' && Number.isFinite(p.rxBytes);
+        const hasTx = !sameNet && typeof p.txBytes === 'number' && Number.isFinite(p.txBytes);
         const podDt = Number.isFinite(cpuTimeMs) && Number.isFinite(prev?.cpuTimeMs) && cpuTimeMs > prev.cpuTimeMs
           ? (cpuTimeMs - prev.cpuTimeMs) / 1000
+          : dt;
+        const netDt = Number.isFinite(netTimeMs) && Number.isFinite(prev?.netTimeMs) && netTimeMs > prev.netTimeMs
+          ? (netTimeMs - prev.netTimeMs) / 1000
           : dt;
         let cpuM = prev?.lastCpuM ?? 0;
         if (hasCpu) {
@@ -209,11 +213,12 @@ export function createStatsAdapter() {
         } else if (!same && typeof p.cpuUsageNanoCores === 'number' && Number.isFinite(p.cpuUsageNanoCores)) {
           cpuM = p.cpuUsageNanoCores / 1e6;
         }
-        const rxKbps = hasRx && prev?.rxB != null && p.rxBytes >= prev.rxB && podDt > 0 ? ((p.rxBytes - prev.rxB) * 8) / (podDt * 1000) : (hasRx ? 0 : (prev?.lastRxKbps ?? 0));
-        const txKbps = hasTx && prev?.txB != null && p.txBytes >= prev.txB && podDt > 0 ? ((p.txBytes - prev.txB) * 8) / (podDt * 1000) : (hasTx ? 0 : (prev?.lastTxKbps ?? 0));
+        const rxKbps = hasRx && prev?.rxB != null && p.rxBytes >= prev.rxB && netDt > 0 ? ((p.rxBytes - prev.rxB) * 8) / (netDt * 1000) : (hasRx ? 0 : (prev?.lastRxKbps ?? 0));
+        const txKbps = hasTx && prev?.txB != null && p.txBytes >= prev.txB && netDt > 0 ? ((p.txBytes - prev.txB) * 8) / (netDt * 1000) : (hasTx ? 0 : (prev?.lastTxKbps ?? 0));
         prevPods.set(podKey, {
           cpuNs: hasCpu ? p.cpuNanoSeconds : (prev?.cpuNs ?? null),
           cpuTimeMs: hasCpu && Number.isFinite(cpuTimeMs) ? cpuTimeMs : (prev?.cpuTimeMs ?? NaN),
+          netTimeMs: (hasRx || hasTx) && Number.isFinite(netTimeMs) ? netTimeMs : (prev?.netTimeMs ?? NaN),
           rxB: hasRx ? p.rxBytes : (prev?.rxB ?? null),
           txB: hasTx ? p.txBytes : (prev?.txB ?? null),
           lastCpuM: cpuM,
@@ -309,36 +314,21 @@ export function sampleSource({ tickMs = 1000 } = {}) {
 
 /**
  * Live backend source backed by core's cluster-read service:
- *   GET <base>/cluster   → { fetchedAt, ttlSeconds, items }  read-only, Secrets never included
- *   GET <base>/stats     → raw kubelet node/pod counters + DRA GPU inventory (polled every ~15s)
- *   GET ./lab.json       → optional jarvis.lab/1 served by Atlas itself (404 when unconfigured)
+ *   GET <base>/cluster         → { fetchedAt, ttlSeconds, items }  read-only, Secrets never included
+ *   GET <base>/stats           → raw kubelet node/pod counters + DRA GPU inventory, read every intervalSeconds
+ *   GET <base>/stats/history   → { samples }: the readings before it, oldest first
+ *   GET ./lab.json             → optional jarvis.lab/1 served by Atlas itself (404 when unconfigured)
  */
-const MAX_SESSION_SAMPLES = 25;
-const MAX_SESSION_AGE_S = 600;
+const STATS_WAIT_MS = 10_000;      // for an answer cluster-read has ready
+const ASLEEP_MS = 60_000;          // this long without an answer: the readings between are asked for too
 
-function readSessionStats(key) {
-  try {
-    const raw = globalThis.sessionStorage?.getItem(key);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const cutoff = Math.floor(Date.now() / 1000) - MAX_SESSION_AGE_S;
-    return parsed.filter((s) => s && typeof s === 'object' && (!s.t || s.t >= cutoff)).slice(-MAX_SESSION_SAMPLES);
-  } catch { return []; }
-}
-
-function writeSessionStats(key, samples) {
-  try {
-    globalThis.sessionStorage?.setItem(key, JSON.stringify(samples.slice(-MAX_SESSION_SAMPLES)));
-  } catch { /* quota or private browsing */ }
-}
+/** Seconds until the next reading is there to ask for. age: how old the newest is; fresh: it had not been seen before. */
+const nextAsk = (age, every, fresh) => (fresh ? clamp(every - age + 0.5, 1, every + 0.5) : age < 3 * every ? 1 : every);
 
 export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-ins/catalog.json' } = {}) {
   const root = base.replace(/\/+$/, '');
-  const storageKey = 'jarvis-atlas-stats:' + root;
-  let clusterEtag = null, statsEtag = null, clusterTimer = null, statsTimer = null, stopped = false;
-  let adapter = createStatsAdapter();
-  let sessionRing = [];
+  let clusterEtag = null, statsEtag = null, clusterTimer = null, statsTimer = null, stopped = false, runs = 0;
+  let adapter = createStatsAdapter(), every = 15, answered = -Infinity;
 
   async function loadCluster(store, { force = false, preserve = false } = {}) {
     const headers = (!force && clusterEtag) ? { 'If-None-Match': clusterEtag } : {};
@@ -358,53 +348,45 @@ export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-i
     return true;
   }
 
-  function rememberSample(raw) {
-    if (!raw || typeof raw !== 'object') return;
-    if (sessionRing.length && raw.t && sessionRing[sessionRing.length - 1].t === raw.t) return;
-    sessionRing = [...sessionRing, raw].slice(-MAX_SESSION_SAMPLES);
-    writeSessionStats(storageKey, sessionRing);
+  const ask = (path, headers = {}) => fetch(root + path, { headers, signal: AbortSignal.timeout(STATS_WAIT_MS) });
+
+  /** The readings since the last one taken in, from the feed's own history. */
+  async function catchUp(store) {
+    const res = await ask('/stats/history');
+    if (!res.ok || !(res.headers.get('Content-Type') || '').includes('json')) return;
+    const { samples } = await res.json(), latest = !stopped && !store.paused && adapter.pushMany(samples, { cluster: store.cluster, lab: store.lab });
+    if (latest) store.setMetrics(latest);
   }
 
-  async function hydrateStatsHistory(store) {
-    let samples = [];
-    try {
-      const res = await fetch(root + '/stats/history');
-      if (res.ok && (res.headers.get('Content-Type') || '').includes('json')) {
-        const body = await res.json();
-        if (Array.isArray(body?.samples) && body.samples.length) samples = body.samples;
-      }
-    } catch { /* older cluster-read without /stats/history falls back cleanly */ }
-    if (!samples.length) samples = readSessionStats(storageKey);
-    if (!samples.length || stopped) return null;
-    sessionRing = samples.slice(-MAX_SESSION_SAMPLES);
-    writeSessionStats(storageKey, sessionRing);
-    const latest = adapter.pushMany(sessionRing, { cluster: store.cluster, lab: store.lab });
-    if (latest && !stopped) store.setMetrics(latest);
-    return sessionRing[sessionRing.length - 1] || null;
-  }
-
+  /** Takes in the newest reading, and says when to ask again (ms, as Date.now): just after the feed's next one. */
   async function loadStats(store) {
-    if (stopped || store.paused) return null;
-    const headers = statsEtag ? { 'If-None-Match': statsEtag } : {};
-    const res = await fetch(root + '/stats', { headers });
-    if (res.status === 304) return null;
-    if (!res.ok) return null;
-    statsEtag = res.headers.get('ETag') || statsEtag;
-    const raw = await res.json();
-    if (stopped || store.paused) return raw;
-    if (adapter.lastSampleT != null && raw?.t && raw.t <= adapter.lastSampleT) return raw;
-    rememberSample(raw);
-    store.setMetrics(adapter.push(raw, { cluster: store.cluster, lab: store.lab }));
-    return raw;
+    if (store.paused) return Date.now() + 1000;
+    if (Date.now() - answered > ASLEEP_MS) await catchUp(store).catch(() => {});
+    const res = await ask('/stats', statsEtag ? { 'If-None-Match': statsEtag } : {});
+    const heard = Date.now();      // from here, not from when a slow machine has drawn it
+    if (!res.ok && res.status !== 304) return heard + every * 1000;
+    const raw = res.status === 304 ? null : await res.json();
+    if (stopped || store.paused) return heard + 1000;
+    answered = heard; statsEtag = res.headers.get('ETag') || statsEtag; every = Math.max(1, Number(raw?.intervalSeconds) || every);
+    const fresh = !!raw && (adapter.lastSampleT == null || !raw.t || raw.t > adapter.lastSampleT);
+    if (fresh) store.setMetrics(adapter.push(raw, { cluster: store.cluster, lab: store.lab }));
+    /* its age by the server's own clock, where it says it */
+    return heard + 1000 * nextAsk(Math.max(0, Date.parse(res.headers.get('Date')) / 1000 - adapter.lastSampleT || 0), every, fresh);
+  }
+
+  async function follow(store, run) {
+    const due = await loadStats(store).catch(() => Date.now() + every * 1000);
+    if (!stopped && run === runs) statsTimer = setTimeout(() => follow(store, run), Math.max(0, due - Date.now()));
   }
 
   return {
     kind: 'live',
     async start(store) {
+      const run = ++runs;
       stopped = false;
       clusterEtag = null;
       statsEtag = null;
-      adapter = createStatsAdapter();
+      adapter = createStatsAdapter(); answered = -Infinity;
       await loadCatalog(catalogUrl).catch(() => null);
       await loadCluster(store, { preserve: false });
       try {
@@ -416,16 +398,9 @@ export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-i
         if (!store.lab?.synthetic) store.setLab(null);
         store.emit('error', e);
       }
-      if (stopped) return;
-      sessionRing = [];
-      const histLast = await hydrateStatsHistory(store).catch(() => null);
-      if (stopped) return;
-      const firstStats = (await loadStats(store).catch(() => null)) || histLast;
-      if (stopped) return;
-      const statsMs = Math.max(5000, ((firstStats?.intervalSeconds || 15) * 1000));
-      statsTimer = setInterval(() => {
-        loadStats(store).catch(() => {});
-      }, statsMs);
+      if (stopped || run !== runs) return;
+      await follow(store, run);
+      if (stopped || run !== runs) return;
       const pollMs = Math.max(30000, ((store.source?.ttlSeconds || 300) * 1000) / 2);
       clusterTimer = setInterval(() => {
         if (!stopped && !store.paused) loadCluster(store, { preserve: true }).catch(() => {});
@@ -436,7 +411,7 @@ export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-i
     },
     stop() {
       stopped = true;
-      clearInterval(statsTimer); statsTimer = null;
+      clearTimeout(statsTimer); statsTimer = null;
       clearInterval(clusterTimer); clusterTimer = null;
     },
   };

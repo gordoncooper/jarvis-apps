@@ -11,7 +11,7 @@
 // h holds the last HISTORY seconds, oldest first, for sparklines and the timeline's replay.
 import { isNodeModel, isSwitchModel } from './lab.js';
 
-export const HISTORY = 300;
+export const HISTORY = 900;
 
 class Ring {
   constructor(n = HISTORY) { this.a = new Float32Array(n); this.n = n; this.len = 0; this.i = 0; }
@@ -116,7 +116,7 @@ export function createSim(layout, { seed = 0x5eed1ab, down = () => false, pods =
     return { t, simulated: true, dev, pods: podSample(dev), alerts, totals: tot };
   }
 
-  // Backfill a few minutes so sparklines open full.
+  // Backfill, so the timeline and the sparklines open full.
   for (let k = 0; k < HISTORY - 1; k++) step();
   return { tick() { return sample(step()); } };
 }

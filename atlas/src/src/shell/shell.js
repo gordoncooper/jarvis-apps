@@ -864,7 +864,7 @@ const KEYS = () => [
   [['T'], 'trace an app, route, Service or pod end to end (ingress → backend → GPU)'],
   [['W'], 'what needs attention: each problem once, with its cause and what it takes down'],
   [['J', 'K'], 'next or previous machine'],
-  [[',', '.', 'End'], 'replay: step back or forward 5 seconds, back to live'],
+  [[',', '.', 'End'], 'replay: step back or forward 15 seconds, back to live'],
   [['R'], 'reset the camera'],
   [['Esc'], 'clear the selection, close dialogs'],
   [['Space'], 'pause or resume live data'],
@@ -975,8 +975,8 @@ on(window, 'keydown', (e) => {
   else if (k === 'l') { W.st.labels = !W.st.labels; renderLeft(); navUI(); }
   else if (k === '\\') togglePanels();
   else if (k === 'w') toggleAttention();
-  else if (k === ',') tl.step(-5);
-  else if (k === '.') tl.step(5);
+  else if (k === ',') tl.step(-15);
+  else if (k === '.') tl.step(15);
   else if (k === 'End') store.setPlay(null);
   else if (k === 'j' || k === 'k') {
     const ds = W.hw.devices.filter((d) => W.st.alt < 2 || d.kind === 'node'), i = ds.findIndex((d) => d.id === store.sel);
