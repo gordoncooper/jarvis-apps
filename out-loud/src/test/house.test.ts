@@ -59,7 +59,7 @@ describe("asking", () => {
   });
   test("what isn't written anywhere stands beside nothing, and has no source", async () => {
     const it = talk();
-    for (const question of ["Why is the sky blue?", "How many legs does a lobster have?", "What's the code of the alarm?"]) { expect(await it.hear(question)).toBe("I don't have that written down."); expect([question, it.asked.at(-1)!.messages.at(-1)!.content!.includes("library"), it.from]).toEqual([question, false, ""]); }
+    for (const question of ["Why is the sky blue?", "How many legs does a lobster have?", "What's the code of the alarm?"]) { expect(await it.hear(question)).toBe("I don't have that written down."); expect([question, it.asked.at(-1)!.messages.at(-1)!.content!.includes("From the library"), it.from]).toEqual([question, false, ""]); }
   });
   test("About this home is in mind in every conversation, and a change counts from the next question", async () => {
     const it = talk();
@@ -74,10 +74,13 @@ describe("asking", () => {
     expect([unrelated("And for visitors?", true), unrelated("And who has the spare key?", false), unrelated("It's my turn.", true)]).toEqual([false, false, true]);
   });
   test("it isn't written down, and nobody asked for it to be: it's asked again, and its first word isn't said before that's known", async () => {
-    const last = ({ messages }: { messages: Message[] }) => messages.at(-1)!.content!, once = (first: string, second: string) => { const it = talk({ brain: (_, given) => (/^\(If anyone could answer that/.test(last(given)) ? second : first) }); return it; };
-    for (const [first, second, says] of [["I don't have any medical advice written down for that. Ask a doctor.", "Warm honey helps, and a pillow more.", "Warm honey helps, and a pillow more."], ["I'll check the library for that. One moment.", "Try oil.", "Try oil."], ["I don't have that written down.", "I don't have that written down.", "I don't have that written down."], ["No, the note says ten to nine.", "Never asked.", "No, the note says ten to nine."], ["I don't mind the cold myself, as I've no feet.", "Never asked.", "I don't mind the cold myself, as I've no feet."], ["Use oil. I'll look in the library for more.", "Never asked.", "Use oil."]] as const) {
-      const it = once(first, second); expect([first, await it.hear("What helps with a cough, then?")]).toEqual([first, says]); expect(it.asked.at(-1)!.messages.at(-1)!.content!.includes("If anyone")).toBe(second !== "Never asked.");
+    const last = ({ messages }: { messages: Message[] }) => messages.at(-1)!.content!, once = (first: string, second: string) => { const it = talk({ brain: (_, given) => (/\n\n\(Nothing that's written down about this home answers this\./.test(last(given)) ? second : first) }); return it; };
+    for (const [first, second, says] of [["I don't have any medical advice written down for that. Ask a doctor.", "Warm honey helps, and a pillow more.", "Warm honey helps, and a pillow more."], ["I'll check the library for that. One moment.", "Try oil.", "Try oil."], ["I don't have that written down.", "I don't have that written down.", "I don't have that written down."], ["No, the note says ten to nine.", "Never asked.", "No, the note says ten to nine."], ["I don't mind the cold myself, as I've no feet.", "Never asked.", "I don't mind the cold myself, as I've no feet."], ["Use oil. I'll look in the library for more.", "Never asked.", "Use oil."],
+      ["I don't have that written down.", "Use oil. I don't have your recipes written down, so look on the box.", "Use oil."], ["You told me on Thursday that he sleeps badly.", "Try an earlier dinner.", "Try an earlier dinner."], ["Honey helps. You told me on Tuesday that she likes it.", "Never asked.", "Honey helps."], ["Honey helps. I don't have more than that written down.", "Never asked.", "Honey helps. I don't have more than that written down."]] as const) {
+      const it = once(first, second); expect([first, await it.hear("What helps with a cough, then?")]).toEqual([first, says]); expect(it.asked.at(-1)!.messages.at(-1)!.content!.includes("If anyone")).toBe(second !== "Never asked."); expect(it.asked.at(-1)!.messages.length).toBe(it.asked[0]!.messages.length);
     }
+    // One that it was told is there to say it.
+    const told = once("You told me today that it's in the blue bowl. You told me on Friday, that is.", "Never asked."); expect(await told.hear("Where's the spare car key?")).toBe("You told me today that it's in the blue bowl. You told me on Friday, that is.");
     // What they told it is all there is to that.
     const { docs } = (await at.recall.house.call("list", { source: "told to jarvis" })).structuredContent; expect(docs.length).toBeGreaterThan(0); const it = once("There's nothing about that in my notes.", "Never asked."); expect(await it.hear("What have I told you?")).toBe("There's nothing about that in my notes.");
   });

@@ -39,8 +39,11 @@ const HOLLOW = /\bi(?:['\u2019]ll| will)\b[^.?!:]{0,30}\b(?:remember|make a note
 const DONE = /^\W*(?:(?:okay|sure|right|got it|alright),? )?(?:done|remembered|saved|forgotten|removed|deleted|changed|got it|will do|never mind)\b|\b(?:it|that)(?:['\u2019]s| is) (?:now )?(?:written|saved|remembered|forgotten|gone|noted|done)\b|\b(?:instead|it is)\W*$/i;
 // It has just looked, and can't do it again.
 const LOOKS = /\bi(?:['\u2019]ll| will| can| could)\b[^.?!]{0,20}\b(?:check|look|see|search|find)\b[^.?!]*\b(?:library|notes)\b/i;
-// Said when it says that something isn't written down: not everything is a question for the library.
-const ANYONE = "(If anyone could answer that, or help with it, without knowing this home, do that now, as if nobody had looked anything up. If only the people here can know it, say again that it isn't written down, and don't guess.)";
+// "You told me on Tuesday", which only a line in the library can say.
+const TOLD_ME = /\byou(?:['\u2019]ve| have)? (?:told|asked) me (?:on \w+day|yesterday|last \w+)\b|^\W*(?:on \w+day|yesterday),? you (?:told|asked) me\b/i;
+// Beside the question, in place of what was found, when it says that it isn't written down: not everything is a question for
+// the library. It takes the question's place, since what stands before that has been read already.
+const ANYONE = "(Nothing that's written down about this home answers this. If anyone could answer it, or help with it, do that from what you know, without a word about notes or the library. If only the people here can know it, say that you don't have it written down, and don't guess.)";
 // By name, or one question and nothing else: that's seldom meant for somebody else.
 const CLEAR = (text: string) => called(text) !== "" || /^[^.!?]*\?$/.test(text.trim());
 const SORRY = "Sorry, I couldn\u2019t do that. Say it to me once more?";
@@ -279,7 +282,8 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     if (asked?.what === "right" && lately(id)?.kept.every((each) => each.id === null)) asked = { ...asked, what: "forget", first: true };
     let near = null as Near | null, held = "", nudged = false, advised = false, hollow = false;
     // opening: the first words, held back while they may still turn out to say that it isn't written down. astray: they did.
-    let opening = "", astray = "", anyone = Boolean(before || asked) || recites(mine.said), again = false;
+    let opening = "", astray = false, turned = false, anyone = Boolean(before || asked) || recites(mine.said), again = false;
+    const untrue = (cut: string) => LOOKS.test(cut) || (TOLD_ME.test(cut) && !found.some(({ kind }) => kind === "told"));
 
     // Whatever it waits for, it doesn't wait in silence, or for ever.
     let still: Timer | undefined, giveUp: Timer | undefined;
@@ -287,7 +291,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       if (astray) return;
       if (near && !anyone && !count) {
         cut = `${opening}${opening && " "}${cut}`; opening = "";
-        if (NOWHERE.test(cut) || LOOKS.test(cut)) { astray = cut; return; }
+        if (NOWHERE.test(cut) || untrue(cut)) { astray = true; return; }
         if (/n['\u2019]t\b|\b(?:not|no|nothing)\b/i.test(cut) && !/[.!?\u2026]["'\u201d\u2019)]*$/.test(cut)) { opening = cut; return; }
       }
       tell(cut);
@@ -295,7 +299,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     const flush = () => { pieces.end(); if (opening) { const cut = opening; opening = ""; tell(cut); } };
     function tell(cut: string) {
       // What it was never asked to write down, it isn't to say that it will.
-      if (hollow || (near && !asked && LOOKS.test(cut))) return;
+      if (hollow || (near && !asked && (untrue(cut) || (turned && count && NOWHERE.test(cut))))) return;
       if (house && !asked && !(lately(id) && /\?/.test(mine.said)) && HOLLOW.test(`${exchange.assistant} ${cut}`)) { hollow = true; cut = BY_NAME; }
       const text = plain(cut).replace(/\[\s*(?:pass|part)\s*\]/gi, "").trim(), spoken = say(text);
       if (!spoken) return;
@@ -357,6 +361,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       ].filter(Boolean).join("\n\n");
       found.push(...all);
       const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (!house ? "" : near ? KNOWS(near.about) : AWAY) }, ...recall(id), { role: "user", content: (asked?.may ? byDate(exchange.user, now, zone) : exchange.user) + (stands && `\n\n${stands}`) }];
+      const at = messages.length - 1;
       if (before) messages.push({ role: "assistant", content: before }, { role: "user", content: GO_ON });
       const able: Tool[] = asked?.may ? WRITES.filter(({ name }) => (name === "forget") === (asked!.what === "forget")) : tools;
       const offered = able.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
@@ -373,7 +378,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
         // A word or two, or nothing but the time.
         if (!calls.length && passed === null && (lead ||= copied.replace(/^\[|\]\s*$/g, ""))) { passed = /^[\W_]*(?:pass|part)[\W_]*$/i.test(lead); if (!passed) if (asked) held = lead; else pieces.push(lead); }
         if (passed === false && !asked) flush();         // "Let me check that." is said now, not after the check
-        if (astray) { messages.push({ role: "assistant", content: astray }, { role: "user", content: ANYONE }); anyone = true; astray = lead = copied = ""; passed = null; continue; }
+        if (astray) { messages[at] = { role: "user", content: `${exchange.user}\n\n${ANYONE}` }; found.length = 0; anyone = turned = true; astray = false; lead = copied = ""; passed = null; continue; }
         if (!calls.length) {
           // It takes someone for a television now and then who said its name, or asked one clear thing.
           if (passed && sure) passed = false;

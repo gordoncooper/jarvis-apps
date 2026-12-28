@@ -3453,7 +3453,8 @@ var UNNAMED = "(Nobody said your name with this, so it can't be written down or 
 var HOLLOW = /\bi(?:['\u2019]ll| will)\b[^.?!:]{0,30}\b(?:remember|make a note|note (?:that|it|this)|write (?:that|it|this)|keep (?:that|it|this) in mind|forget (?:that|it|this))\b|\bi(?:['\u2019]ve| have)(?: now| just)? (?:made a note|noted|written (?:that|it|this) down|(?:saved|forgotten|removed|deleted|changed|updated|corrected|added) (?:that|it|this|the)|got (?:that|it|this) (?:noted|written))\b|^\W*(?:(?:okay|got it|sure|right),? )?noted\b|^\W*okay, this instead:|\bit['\u2019]s back to this:/i;
 var DONE2 = /^\W*(?:(?:okay|sure|right|got it|alright),? )?(?:done|remembered|saved|forgotten|removed|deleted|changed|got it|will do|never mind)\b|\b(?:it|that)(?:['\u2019]s| is) (?:now )?(?:written|saved|remembered|forgotten|gone|noted|done)\b|\b(?:instead|it is)\W*$/i;
 var LOOKS = /\bi(?:['\u2019]ll| will| can| could)\b[^.?!]{0,20}\b(?:check|look|see|search|find)\b[^.?!]*\b(?:library|notes)\b/i;
-var ANYONE = "(If anyone could answer that, or help with it, without knowing this home, do that now, as if nobody had looked anything up. If only the people here can know it, say again that it isn't written down, and don't guess.)";
+var TOLD_ME = /\byou(?:['\u2019]ve| have)? (?:told|asked) me (?:on \w+day|yesterday|last \w+)\b|^\W*(?:on \w+day|yesterday),? you (?:told|asked) me\b/i;
+var ANYONE = "(Nothing that's written down about this home answers this. If anyone could answer it, or help with it, do that from what you know, without a word about notes or the library. If only the people here can know it, say that you don't have it written down, and don't guess.)";
 var CLEAR = (text) => called(text) !== "" || /^[^.!?]*\?$/.test(text.trim());
 var SORRY = "Sorry, I couldn\u2019t do that. Say it to me once more?";
 var BY_NAME = "Say my name with that, \u201CJarvis, remember\u201D or \u201CJarvis, forget\u201D, and I\u2019ll do it.";
@@ -3709,7 +3710,8 @@ function createConversation({ voice, model, tools, house = null, send, waits = {
     if (asked?.what === "right" && lately(id)?.kept.every((each) => each.id === null))
       asked = { ...asked, what: "forget", first: true };
     let near = null, held = "", nudged = false, advised = false, hollow = false;
-    let opening = "", astray = "", anyone = Boolean(before || asked) || recites(mine.said), again = false;
+    let opening = "", astray = false, turned = false, anyone = Boolean(before || asked) || recites(mine.said), again = false;
+    const untrue = (cut) => LOOKS.test(cut) || TOLD_ME.test(cut) && !found.some(({ kind }) => kind === "told");
     let still, giveUp;
     const pieces = createPieces((cut) => {
       if (astray)
@@ -3717,8 +3719,8 @@ function createConversation({ voice, model, tools, house = null, send, waits = {
       if (near && !anyone && !count) {
         cut = `${opening}${opening && " "}${cut}`;
         opening = "";
-        if (NOWHERE.test(cut) || LOOKS.test(cut)) {
-          astray = cut;
+        if (NOWHERE.test(cut) || untrue(cut)) {
+          astray = true;
           return;
         }
         if (/n['\u2019]t\b|\b(?:not|no|nothing)\b/i.test(cut) && !/[.!?\u2026]["'\u201d\u2019)]*$/.test(cut)) {
@@ -3737,7 +3739,7 @@ function createConversation({ voice, model, tools, house = null, send, waits = {
       }
     };
     function tell(cut) {
-      if (hollow || near && !asked && LOOKS.test(cut))
+      if (hollow || near && !asked && (untrue(cut) || turned && count && NOWHERE.test(cut)))
         return;
       if (house && !asked && !(lately(id) && /\?/.test(mine.said)) && HOLLOW.test(`${exchange.assistant} ${cut}`)) {
         hollow = true;
@@ -3855,6 +3857,7 @@ ${written(all, now, zone, recites(mine.said) ? LINES_READ : undefined)})` : reci
       const messages = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (!house ? "" : near ? KNOWS(near.about) : AWAY) }, ...recall(id), { role: "user", content: (asked?.may ? byDate(exchange.user, now, zone) : exchange.user) + (stands && `
 
 ${stands}`) }];
+      const at = messages.length - 1;
       if (before)
         messages.push({ role: "assistant", content: before }, { role: "user", content: GO_ON });
       const able = asked?.may ? WRITES.filter(({ name }) => name === "forget" === (asked.what === "forget")) : tools;
@@ -3885,9 +3888,13 @@ ${stands}`) }];
         if (passed === false && !asked)
           flush();
         if (astray) {
-          messages.push({ role: "assistant", content: astray }, { role: "user", content: ANYONE });
-          anyone = true;
-          astray = lead = copied = "";
+          messages[at] = { role: "user", content: `${exchange.user}
+
+${ANYONE}` };
+          found.length = 0;
+          anyone = turned = true;
+          astray = false;
+          lead = copied = "";
           passed = null;
           continue;
         }
