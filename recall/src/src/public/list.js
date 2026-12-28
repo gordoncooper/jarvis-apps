@@ -66,7 +66,7 @@ function begins(t) {
   const raw = t.text.replace(/^[ |:-]+$/gm, "").replace(/^\|(.*)\|\s*$/gm, (_, row) => row.split("|").map((cell) => cell.trim()).join(" · "));
   const text = plainly(raw, t.type, 0, raw.length, new Set([...raw.matchAll(/\n/g)].map((m) => m.index).slice(0, /markdown|html/.test(t.type) ? undefined : 1))).replace(/^· /gm, "• ");
   const line = text.slice(0, text.indexOf("\n") + 1 || undefined).trim();
-  return text.startsWith(t.title) ? text.slice(t.title.length).trimStart() : line && t.title.startsWith(line) ? text.slice(line.length).trimStart() : text;
+  return line && t.title.startsWith(line) ? text.slice(line.length).trimStart() : text;
 }
 
 function card(t, s) {

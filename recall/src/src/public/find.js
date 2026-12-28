@@ -151,7 +151,7 @@ const said = ({ lead, before, quote, after }, p, q) => h("li", h("p.say", lead &
 
 // --- Hands -------------------------------------------------------------------------------------------------------------
 
-const address = () => { clearTimeout(later); if (on() && !asked) stay({ q: want.q, kind: want.kind, source: want.source }); };
+const address = () => { clearTimeout(later); if (on() && !asked) { stay({ q: want.q, kind: want.kind, source: want.source }); document.title = want.q ? `${want.q} | Recall` : "Recall"; } };
 box.addEventListener("input", () => {
   clearTimeout(later);
   // The first letter opens the results. Browsers allow only so many changes of the address, so it follows when the typing rests.
