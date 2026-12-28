@@ -97,6 +97,9 @@ await step("files: one that's read, and one that says why it can't be", async ()
   await sees(phone, "It's damaged, and nothing in it can be read.");
   await phone.locator("#added li", { hasText: "Quokkas" }).getByText("Saved to Mine").waitFor();
   await shot(phone, "added");
+  // Those that couldn't be read are found again from the settings.
+  await phone.goto(`${empty.url}/#settings`); await follow(phone, "Files on Mine"); await phone.locator("#docs li").first().getByText("It's damaged").waitFor();
+  await phone.goto(`${empty.url}/#add&as=files`);
 });
 await step("one more file, and it opens", async () => {
   await phone.locator("#pick").setInputFiles([{ name: "wallaby.txt", mimeType: "text/plain", buffer: Buffer.from("The wallaby is by the fence.") }]);
@@ -162,6 +165,17 @@ await step("nothing that's typed is lost: the server away, a page left and come 
   await page.locator("#v-list h1", { hasText: "Mine" }).waitFor();
   await follow(page, "Add"); await page.locator("#v-write:not([hidden]) #note").waitFor(); if (await page.locator("#note").inputValue()) wrong("it's still there");
 });
+await step("a save that goes through later goes to its own shelf, and leaves people where they are", async () => {
+  const { id } = await ask(empty, "note", { text: "Payslip\n\nThe salary is 4,120.", shelf: 0 }), page = await open(`${empty.url}/#doc=${id}&edit`, WIDE), away = (route) => route.abort();
+  await page.locator("#note").fill("Payslip\n\nThe salary is 4,500."); await page.route("**/api/note/**", away); await press(page, "Save");
+  await sees(page, "What you wrote is kept here, and is sent when it's back.");
+  await follow(page, /^The house/); await page.locator("#v-list h1", { hasText: "The house" }).waitFor(); await follow(page, "Add"); await page.locator("#v-write .tabs").waitFor();
+  await page.unroute("**/api/note/**", away); await sees(page, "Saved.");
+  const { shelf, text } = await ask(empty, `doc/${id}`); if (shelf !== 0 || !text[0].text.includes("4,500")) wrong([shelf, text]);
+  if (!/^#add/.test((await place(page))[0])) wrong("they were taken somewhere else");
+  // The shelf that's chosen is still chosen after a reload.
+  await onto(page, 1); await page.reload(); await page.locator("#note").waitFor(); if ((await page.locator("#shelf").inputValue()) !== "1") wrong("the shelf is forgotten");
+});
 await step("two people change one note, and nobody's words go in silence", async () => {
   const { id } = await ask(empty, "note", { text: "Gate\n\nThe gate code is 4471." }), page = await open(`${empty.url}/#doc=${id}`, WIDE);
   expected.push(/409/);
@@ -191,6 +205,14 @@ await step("the front page: everything, the newest first, one kind of it, more a
   await wide.locator("#v-doc h1", { hasText: title }).waitFor();
   await wide.locator("#v-doc .back").click(); await wide.locator(".card").nth(90).waitFor(); await wide.waitForTimeout(150);
   if (JSON.stringify(await place(wide)) !== JSON.stringify(before)) wrong([before, await place(wide)]);
+  // Also from Everything itself to somewhere else and back, and the other way round.
+  for (const [there, back] of [["My apps", /^Everything/], ["Everything", /^My apps/]]) {
+    await wide.evaluate(() => scrollTo(0, 700)); const at = await place(wide);
+    await follow(wide, new RegExp(`^${there}`)); await wide.locator("#v-list h1", { hasText: there }).waitFor(); await wide.waitForTimeout(150); if ((await place(wide))[1] !== 0) wrong("it doesn't begin at the top");
+    await wide.goBack(); await wide.locator("#places [aria-current]", { hasText: back }).waitFor(); await wide.waitForTimeout(200);
+    if (JSON.stringify(await place(wide)) !== JSON.stringify(at)) wrong([there, at, await place(wide)]);
+    await follow(wide, new RegExp(`^${there}`)); await wide.waitForTimeout(200);
+  }
   await press(wide, /^Web pages/); await wide.waitForTimeout(300);
   if ((await wide.locator(".card").count()) !== 22 || (await wide.locator(".tile.page").count()) < 22) wrong(await wide.locator(".card").count());
   await shot(wide, "web-pages");
@@ -244,6 +266,10 @@ await step("a question: the library's own sentence in its place, and nothing the
   await sees(night, "Word for word from what's in here.");
   if (await night.locator("#answer").getByText("licence").count()) wrong("it shows what's in no passage");
   await shot(night, "ask");
+  // One kind of it, one of those opened, and back to the same.
+  await press(night, /^Files/); await night.waitForTimeout(300); const some = await night.locator(".hit").count();
+  await night.locator(".hit > a").first().click(); await night.locator("#v-doc h1").waitFor(); await night.goBack(); await night.locator("#answer mark").waitFor(); await night.waitForTimeout(600);
+  if ((await night.locator(".hit").count()) !== some || !/Files/.test(await night.locator("#kinds [aria-pressed=true]").innerText())) wrong("it's another list");
   await question("What are the adult subs for the 2026 season?");
   await night.locator("#answer mark", { hasText: "Agreed adult £92, family £150, junior £20, no increase for juniors." }).waitFor();
   // Words that aren't a question can be asked too.
@@ -387,6 +413,8 @@ await step("?source=sample, with no server behind it: the house, a note, and wha
   await sees(table, "Ada and Joe live here with Pip"); await sees(table, "The bins go out on Wednesday evening."); await shot(table, "sample-house");
   await follow(table, "Add"); await table.locator("#note").fill("Plumber\nPriya knows the boiler."); await table.keyboard.press("Control+Enter"); await sees(table, "Saved to The house.");
   await follow(table, "The house"); await table.locator(".card", { hasText: "Priya knows" }).waitFor();
+  // One repository after another, each with its own files.
+  for (const [name, file] of [["example/heating-watch", "docs/alerts.md"], ["example/slipway", "docs/restore.md"]]) { await follow(table, /^My apps/); await table.locator(".card > a", { hasText: name }).click(); await table.locator("#docs li", { hasText: file }).waitFor(); }
   await follow(table, "Settings"); await press(table, "Sign out"); await sees(table, "Signed out. This device shows The house now.");
   await table.locator("#q").fill("mooring"); await sees(table, "Nothing about “mooring”");
 });

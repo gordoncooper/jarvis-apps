@@ -1,15 +1,17 @@
 // Putting something in, and changing what's written: a note, an address, or files. The shelf stands beside Save, already chosen.
 
-import { $, HOUSE, MARKS, SHELVES, api, count, draft, go, h, here, icon, leave, onState, put, resend, sourceOf, state, sure, tell, to, touch, uuid, who, wrong } from "./core.js";
+import { $, HOUSE, MARKS, SHELVES, api, count, draft, go, h, here, icon, leave, onReturn, onState, put, resend, sourceOf, state, stay, sure, tell, to, touch, uuid, who, wrong } from "./core.js";
 import { moveTo } from "./things.js";
 
 const view = $("v-write"), WAYS = { "": ["Note", "notes"], link: ["Web page", "page"], files: ["Files", "files"] };
-let picked = [], added = []; // files that wait to be put in, and what became of those that were: { name, words, id }
+let showing = 0, missed = false, picked = [], added = []; // files that wait to be put in, and what became of those that were: { name, words, id }
 
 /** The shelf, as any other choice is made: each says who reads it, and the one that's chosen stands there by its name. Whoever isn't signed in has The house. */
 function shelves(on) {
   if (!state.all) return h("span.shelf", icon(MARKS[HOUSE]), SHELVES[HOUSE]);
-  const now = h("span"), said = () => put(now, icon(MARKS[list.value]), SHELVES[list.value]), list = h("select", { id: "shelf", "aria-label": "Shelf", onchange: said }, SHELVES.map((name, i) => h("option", { value: i, selected: i === on }, `${name} (${who(i).replace(/^./, (c) => c.toLowerCase())})`)));
+  const now = h("span"), said = () => put(now, icon(MARKS[list.value]), SHELVES[list.value]);
+  // It's part of the address, so it's still chosen when they come back to it.
+  const list = h("select", { id: "shelf", "aria-label": "Shelf", onchange: () => { said(); if ("add" in here()) stay({ add: true, as: here().as, on: list.value }); } }, SHELVES.map((name, i) => h("option", { value: i, selected: i === on }, `${name} (${who(i).replace(/^./, (c) => c.toLowerCase())})`)));
   said();
   return h("label.shelf", now, icon("down"), list);
 }
@@ -17,6 +19,7 @@ const chosen = () => Number($("shelf")?.value ?? HOUSE);
 const top = (cancel, on, save, words = "Cancel") => h("div.bar", h("button.plain", { type: "button", onclick: cancel }, words), h("div.end", on !== null && [state.all && h("span.sub.desk", "Save to"), shelves(on)], save));
 
 export async function show(p, swap) {
+  showing++; missed = false;
   if ("doc" in p) return edit(p.doc, swap);
   const as = p.as in WAYS ? p.as : "", on = SHELVES[p.on] ? Number(p.on) : 0;
   // The words that were looked for in vain, say. What's written there already isn't lost to them.
@@ -27,6 +30,10 @@ export async function show(p, swap) {
   view.querySelector("textarea, input:not([type=file])")?.focus({ preventScroll: true });
 }
 const cancel = () => leave({});
+// A note that couldn't be fetched comes when the server is back.
+onReturn(() => { if (missed && document.body.dataset.view === "write") show(here(), () => {}); });
+/** What was sent leaves its form if they're still at it. If they left and came back, that's drawn again without it. */
+const sent = (box, as, then) => { const p = here(); if ("add" in p && (p.as ?? "") === as) { if (box.isConnected) then(); else show(p, () => {}); } };
 
 function note(on, tabs) {
   const box = h("textarea", { id: "note", "aria-label": "Note", placeholder: "Write your note here. Its first line is its title.", oninput: () => { draft.set("add", box.value); look(); } }), hint = h("div");
@@ -47,7 +54,7 @@ async function send(box, save, shelf) {
     const { id } = await api.note(text, 0, { key: draft.get("add key"), shelf });
     for (const name of ["add key", "add for", "add"]) draft.set(name, "");
     await touch();
-    if (box.isConnected && "add" in here()) go({ doc: id }, true);
+    sent(box, "", () => go({ doc: id }, true));
     tell(`Saved to ${SHELVES[shelf]}.`);
   } catch (error) { save.disabled = box.readOnly = false; if (!error.said) resend("add", () => { if (draft.get("add") === text) send(box, save, shelf); }); wrong(error); }
 }
@@ -62,20 +69,22 @@ function keys(save) {
 
 function link(on, tabs) {
   const box = h("input", { id: "link", type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", maxlength: 4000, placeholder: "https://", oninput: () => { draft.set("link", box.value); save.disabled = !box.value.trim(); } });
-  const save = h("button.solid", { type: "button", onclick: async () => {
-    const shelf = chosen();
-    save.disabled = true;
-    try {
-      const { id, had } = await api.add(box.value.trim(), shelf);
-      draft.set("link", "");
-      await touch();
-      if (box.isConnected) go({ docs: id }, true);
-      tell(had ? `It was in ${SHELVES[shelf]} already, so it's being looked at again.` : `Saved to ${SHELVES[shelf]}.`);
-    } catch (error) { save.disabled = false; wrong(error); }
-  } }, "Save");
+  const save = h("button.solid", { type: "button", onclick: () => add(box, save, chosen()) }, "Save");
   box.value = draft.get("link"); save.disabled = !box.value.trim();
   put(view, top(() => { draft.set("link", ""); cancel(); }, on, save), h("h1.vh", "Add"), tabs, h("form.field", { onsubmit: (e) => { e.preventDefault(); if (!save.disabled) save.click(); } }, h("label", { for: "link" }, "Address"), box, h("p.sub", "The text of the page is kept here, and Recall looks every day whether it has changed. The address of a public GitHub repository works too.")));
   keys(save);
+}
+
+async function add(box, save, shelf) {
+  const text = box.value;
+  save.disabled = box.readOnly = true;
+  try {
+    const { id, had } = await api.add(text.trim(), shelf);
+    draft.set("link", "");
+    await touch();
+    sent(box, "link", () => go({ docs: id }, true));
+    tell(had ? `It was in ${SHELVES[shelf]} already, so it's being looked at again.` : `Saved to ${SHELVES[shelf]}.`);
+  } catch (error) { save.disabled = box.readOnly = false; if (!error.said) resend("link", () => { if (draft.get("link") === text) add(box, save, shelf); }); wrong(error); }
 }
 
 // --- Files ---------------------------------------------------------------------------------------------------------------
@@ -174,35 +183,50 @@ addEventListener("drop", async (e) => {
 
 const ABOUT = 1500, LINE = 300; // letters, as the server has them
 async function edit(id, swap) {
-  let note;
-  try { note = await api.doc(id, 0, 200); } catch (error) { if (error.said) go({ doc: id }, true); return wrong(error); }
-  const name = `note ${note.id}`, most = note.about ? ABOUT : note.told ? LINE : 0, own = !note.about && !note.told;
-  let old = note.text.map((p) => p.text).join(""), had = null;
-  for (let from = 200; from < note.pieces; from += 200) old += (await api.doc(note.id, from, 200)).text.map((p) => p.text).join("");
-  try { had = JSON.parse(draft.get(name) || "null"); } catch { /* nothing that can be read */ }
-  const was = had?.was ?? note.changed, done = () => { draft.set(name, ""); if (box.isConnected) leave({ doc: note.id }); };
-  const save = async (over) => {
-    const text = box.value, shelf = own ? chosen() : note.shelf;
-    keep.disabled = true;
+  const mine = showing;
+  let note, old = "", had = null;
+  try {
+    note = await api.doc(id, 0, 200);
+    if (note.kind !== "notes") return go({ doc: id }, true);
+    old = note.text.map((p) => p.text).join("");
+    for (let from = 200; from < note.pieces; from += 200) old += (await api.doc(note.id, from, 200)).text.map((p) => p.text).join("");
+  } catch (error) {
+    if (mine !== showing) return;
+    if (error.said) return go({ doc: id }, true);
+    missed = true;
+    put(view);
+    return wrong(error);
+  }
+  if (mine !== showing) return;
+  const name = `note ${note.id}`, most = note.about ? ABOUT : note.told ? LINE : 0, own = !note.about && !note.told, away = () => leave({ doc: note.id });
+  const written = () => { try { return JSON.parse(draft.get(name) || "null"); } catch { return null; } }, keepDraft = () => draft.set(name, JSON.stringify({ text: box.value, was }));
+  had = written();
+  const was = had?.was ?? note.changed, still = () => box.isConnected && here().doc === String(id) && "edit" in here();
+  /** The shelf is the one that stood there when it was saved, also where it's sent again later. */
+  const save = async (over, shelf = own ? chosen() : note.shelf) => {
+    const text = box.value;
+    keep.disabled = box.readOnly = true;
     try {
       await api.note(text, note.id, over === true ? {} : { was });
-      await touch(); done();
-      if (shelf !== note.shelf) moveTo(note, shelf, false, box.value !== old); else tell("Saved.");
+      draft.set(name, "");
+      await touch();
+      if (still()) away(); else if (here().doc === String(id) && "edit" in here()) show(here(), () => {});
+      if (shelf !== note.shelf) moveTo(note, shelf, false, text !== old); else tell("Saved.");
     } catch (error) {
-      keep.disabled = false;
-      if (error.conflict) return clash(error.message);
-      if (!error.said) resend(name, () => { if (box.value === text) save(over); });
+      keep.disabled = box.readOnly = false;
+      if (error.conflict) return still() ? clash(error.message) : tell(`“${note.title}” was changed somewhere else, so what you wrote isn't saved yet.`, 0, ["Look at it", () => go({ doc: note.id, edit: true })]);
+      if (!error.said) { keepDraft(); resend(name, () => { if (written()?.text === text) save(over, shelf); }); }
       wrong(error);
     }
   };
   // Two people had it open, or this was written before it was changed: neither is lost without someone saying so.
-  const clash = (words) => put(other, h("div.hint", { role: "alert" }, h("p", h("b", words)), h("div.row", own && h("button.plain", { type: "button", onclick: another }, "Keep mine as a new note"), h("button.plain", { type: "button", onclick: () => save(true) }, "Replace it with mine"), h("button.plain", { type: "button", onclick: done }, "See how it is now"))));
+  const clash = (words) => put(other, h("div.hint", { role: "alert" }, h("p", h("b", words)), h("div.row", own && h("button.plain", { type: "button", onclick: another }, "Keep mine as a new note"), h("button.plain", { type: "button", onclick: () => save(true) }, "Replace it with mine"), h("button.plain", { type: "button", onclick: away }, "See how it is now"))));
   const another = async () => { try { const { id } = await api.note(box.value, 0, { key: uuid(), shelf: note.shelf }); draft.set(name, ""); await touch(); go({ doc: id }, true); } catch (error) { wrong(error); } };
-  const box = h("textarea", { id: "note", "aria-label": note.title, placeholder: note.about ? "For example: Ada and Joe live here with Pip, who is six. Joe likes to be called Captain." : "", oninput: () => { draft.set(name, JSON.stringify({ text: box.value, was })); left(); } }), other = h("div"), room = h("p.sub", { role: "status" });
+  const box = h("textarea", { id: "note", "aria-label": note.title, placeholder: note.about ? "For example: Ada and Joe live here with Pip, who is six. Joe likes to be called Captain." : "", oninput: () => { keepDraft(); left(); } }), other = h("div"), room = h("p.sub", { role: "status" });
   const keep = h("button.solid", { type: "button", title: "Ctrl+Enter", onclick: save }, "Save");
   const left = () => { const n = most - box.value.trimEnd().length; keep.disabled = most && n < 0 || box.value === old && (!own || chosen() === note.shelf); room.classList.toggle("bad", n < 0); room.textContent = !most || note.told && n > 50 ? "" : n < 0 ? `${count(-n, "character")} too many` : `${count(n, "character")} left`; };
   box.value = had?.text ?? old;
-  put(view, top(() => drop(box.value !== old, done), own ? note.shelf : null, keep), h("h1", note.about ? note.title : note.told ? "Correct this line" : "Edit note"),
+  put(view, top(() => drop(box.value !== old, () => { draft.set(name, ""); away(); }), own ? note.shelf : null, keep), h("h1", note.about ? note.title : note.told ? "Correct this line" : "Edit note"),
     note.about ? h("p.sub", "Who lives here, and what they like to be called. The pets. What matters to you all, and what a guest should know. Jarvis has it in mind in every conversation, so keep it short.") : note.heard && h("p.sub", `Heard as “${note.heard}”`),
     had && h("p.hint", "This is what you wrote and didn't save."), other, room, box);
   if (had && was !== note.changed) clash("This note was changed somewhere else since you wrote this.");

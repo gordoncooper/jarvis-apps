@@ -1,6 +1,6 @@
 // The password, who's signed in on this device, and how Recall is getting on.
 
-import { $, api, count, go, h, put, state, tell, touch, wrong } from "./core.js";
+import { $, SHELVES, api, count, go, h, put, state, tell, to, touch, wrong } from "./core.js";
 
 const view = $("v-settings");
 let drawn = "";
@@ -37,8 +37,8 @@ function ask(asking, did, button) {
 /** What's still to be done, and what this Recall can't do. */
 function going() {
   if (!$("going")) return;
-  const { sources, docs, unlearned, embeddings, model } = state, left = sources.reduce((sum, s) => sum + (s.waiting || Number(s.state === "waiting" || s.state === "reading")), 0), refused = sources.reduce((sum, s) => sum + s.refused, 0), failed = sources.reduce((sum, s) => sum + s.failed, 0);
-  const facts = [left > 0 && `${count(left, "thing")} still to be read.`, failed > 0 && `${count(failed, "file")} couldn't be read. ${failed === 1 ? "It says why on its own page" : "Each says why on its own page"}.`,
+  const { sources, docs, unlearned, embeddings, model } = state, left = sources.reduce((sum, s) => sum + (s.waiting || Number(s.state === "waiting" || s.state === "reading")), 0), refused = sources.reduce((sum, s) => sum + s.refused, 0), failed = sources.filter((s) => s.failed);
+  const facts = [left > 0 && `${count(left, "thing")} still to be read.`, ...failed.map((s) => [`${count(s.failed, "file")} couldn't be read: `, h("a.link", { href: to({ docs: s.id }) }, `${s.title} on ${SHELVES[s.shelf]}`)]),
     unlearned > 0 && embeddings && `The meaning of ${count(unlearned, "passage")} is still being worked out. Their words are found already.`,
     refused > 0 && `The embeddings server couldn't take ${count(refused, "passage")}, so ${refused === 1 ? "it's" : "they're"} found by ${refused === 1 ? "its" : "their"} words only.`,
     !embeddings && "There's no embeddings server here, so it finds by words and not by meaning.", !model && "There's no language model here, so it can't pick out an answer to a question."].filter(Boolean);

@@ -38,7 +38,7 @@ export async function show(p, swap = () => {}, again = false) {
   }
 }
 const visible = () => document.body.dataset.view === "doc";
-onReturn(() => { if (visible()) show(here(), undefined, Boolean(d)); });
+onReturn(() => { if (visible()) { if (d) watch(); else show(here()); } });
 /** Read meanwhile, changed, moved or removed by someone else, or this device signed out: whoever has it open sees that at once. */
 onState(async (s) => {
   const was = d, now = `${s.moves} ${s.all}`;
@@ -95,7 +95,7 @@ async function load(i) {
     const { text } = await api.doc(d.id, i * STEP, STEP);
     if (parts[i] !== x) return;
     // What's being read stays where it is, whatever comes in above it.
-    const { top, height } = x.el.getBoundingClientRect(), above = visible() && top + height <= innerHeight / 3;
+    const { top, height } = x.el.getBoundingClientRect(), above = visible() && top < 0 && top + height < innerHeight * 0.6;
     x.had = text; x.el.style.height = ""; render(x);
     if (above) scrollBy({ top: x.el.offsetHeight - height, behavior: "instant" });
   } catch (error) { wrong(error); } finally { x.asked = false; }

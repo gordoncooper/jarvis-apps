@@ -1,20 +1,26 @@
 // The things themselves, the newest first: all of them, or a shelf's. And what one repository holds, or what Jarvis was told.
 
-import { $, FOR, HOUSE, SHELVES, api, count, go, h, icon, menu, onShelf, onState, put, sourceOf, state, to, when, wrong } from "./core.js";
+import { $, FOR, HOUSE, SHELVES, api, choosing, count, go, h, icon, menu, onShelf, onState, put, sourceOf, state, to, when, wrong } from "./core.js";
 import { KINDS, acts, bar, doingWell, follow, github, nameOf, tile, what } from "./things.js";
 import { plainly } from "./rank.js";
 
-const SIZE = 60, cards = new Map(), seen = { list: "", docs: "" };
-let want = {}, got = [], ended = false, asking = 0, home = null;
+const SIZE = 60, MOST = 600, cards = new Map(), seen = { list: "", docs: "" };
+let want = {}, got = [], ended = false, asking = 0, home = null, late;
 const visible = (view) => document.body.dataset.view === view;
 
 /** `least` is how many of them there were when it was left. */
 export async function show(p, least = 0) {
   const shelf = !state.all ? HOUSE : SHELVES[p.shelf] ? Number(p.shelf) : -1, kind = p.kind in KINDS ? p.kind : "";
-  const same = want.shelf === shelf && want.kind === kind;
+  const { all } = state, same = want.shelf === shelf && want.kind === kind && want.all === all;
   if (same && seen.list === state.version) return;
-  if (!same) got = [];
-  want = { shelf, kind };
+  if (!same) {
+    // What's there stays till the next is here, but not for long, and not at all where it isn't theirs to see any more.
+    seen.list = ""; clearTimeout(late);
+    const clear = () => { got = []; home = null; top(); $("things").replaceChildren(); cards.clear(); $("none").hidden = true; }, was = want.all;
+    want = { shelf, kind, all };
+    if (was && !all) clear(); else late = setTimeout(clear, 300);
+    got = [];
+  }
   await load(Math.max(SIZE, least, got.length));
 }
 export const amount = () => got.length;
@@ -23,8 +29,14 @@ onState((s) => { if (visible("list") && s.version !== seen.list) load(Math.max(S
 async function load(n, more = false) {
   const mine = ++asking, { shelf, kind } = want, { version, about, sources } = state, told = sources.find((s) => s.told);
   try {
-    const [{ things }, ...house] = await Promise.all([api.things({ shelf: shelf < 0 ? "" : shelf, kind, from: more ? got.length : 0, n }), ...(shelf === HOUSE && !kind && !more && about && told ? [api.doc(about.id, 0, 60), api.docs(told.id)] : [])]);
+    const some = async () => {
+      const all = [], from = more ? got.length : 0;
+      for (let part = MOST; part === MOST && all.length < n; ) { const { things } = await api.things({ shelf: shelf < 0 ? "" : shelf, kind, from: from + all.length, n: Math.min(MOST, n - all.length) }); all.push(...things); part = things.length; }
+      return all;
+    };
+    const [things, ...house] = await Promise.all([some(), ...(shelf === HOUSE && !kind && !more && about && told ? [api.doc(about.id, 0, 60), api.docs(told.id)] : [])]);
     if (mine !== asking) return;
+    clearTimeout(late);
     seen.list = version; ended = things.length < n; got = more ? [...got, ...things] : things;
     if (!more) home = house.length ? { about: house[0], told: { ...told, lines: house[1].docs } } : null;
     draw();
@@ -39,26 +51,31 @@ export function numbers(shelf) {
   return n;
 }
 
-function draw() {
-  const { shelf, kind } = want, n = numbers(shelf), kinds = Object.keys(KINDS).filter((k) => n[k]), all = kinds.reduce((sum, k) => sum + n[k], 0), shut = state.shut && !state.all;
-  put($("list-head"), h("h1", SHELVES[shelf] ?? "Everything"), shelf >= 0 && !shut && h("p.sub", FOR[shelf]));
+/** The name of it, what it's for, and the kinds that are on it. */
+function top() {
+  const { shelf, kind } = want, n = numbers(shelf), kinds = Object.keys(KINDS).filter((k) => n[k]), all = kinds.reduce((sum, k) => sum + n[k], 0);
+  put($("list-head"), h("h1", SHELVES[shelf] ?? "Everything"), shelf >= 0 && !shut() && h("p.sub", FOR[shelf]));
   put($("list-kinds"), kinds.length > 1 && ["", ...kinds].map((k) => h("button.chip", { type: "button", "aria-pressed": String(k === kind), onclick: () => go({ shelf: shelf < 0 ? "" : shelf, kind: k }, true) }, nameOf(k), h("small", (n[k] ?? all).toLocaleString("en-GB")))));
   $("open").hidden = state.locked || shelf === HOUSE;
   $("house").hidden = !home; $("rest").hidden = !home || !got.length;
-  if (home) house(home);
   // The one that's chosen is in sight on a phone too.
   const on = $("list-kinds").querySelector("[aria-pressed=true]"); if (on) $("list-kinds").scrollLeft = on.offsetLeft - 90;
-  const keep = new Set();
+}
+const shut = () => state.shut && !state.all;
+function draw() {
+  top();
+  if (home) house(home);
+  const keep = new Set(), { shelf } = want;
   got.forEach((t, i) => {
     const s = sourceOf(t.source), id = `${t.id} ${t.source}`, key = JSON.stringify([t, shelf < 0, when(t.time), state.all, s && [s.state, s.problem, s.docs, s.done, s.total, when(s.checked)]]);
-    if (cards.get(id)?.key !== key) { const el = card(t, s); cards.get(id)?.el.replaceWith(el); cards.set(id, { key, el }); }
+    if (cards.get(id)?.key !== key && !choosing(cards.get(id)?.el)) { const el = card(t, s); cards.get(id)?.el.replaceWith(el); cards.set(id, { key, el }); }
     keep.add(id);
     const { el } = cards.get(id);
     if ($("things").children[i] !== el) $("things").insertBefore(el, $("things").children[i] ?? null);
   });
   for (const [id, { el }] of cards) if (!keep.has(id)) { el.remove(); cards.delete(id); }
   $("none").hidden = got.length > 0;
-  if (!got.length) none(shelf, shut);
+  if (!got.length) none(shelf);
 }
 
 /** The text of a thing the way it begins, without its title and without Markdown's marks. Where its lines mean something it keeps them, so it looks like itself. */
@@ -88,8 +105,8 @@ function house({ about, told }) {
 }
 
 const add = (words, name, as, shelf) => h(`a.${name}`, { href: to({ add: true, as, on: shelf < 0 ? "" : shelf }) }, icon({ link: "page", files: "files" }[as] ?? "notes"), h("span", words));
-function none(shelf, shut) {
-  if (shut) return put($("none"), h("p", "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again."));
+function none(shelf) {
+  if (shut()) return put($("none"), h("p", "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again."));
   put($("none"), h("h2", shelf < 0 ? "Nothing in here yet" : home ? "Nothing else in here yet" : "Nothing here yet"),
     h("p", ["A present you're planning, what the doctor said.", "Projects, work, things to look up.", "The Wi-Fi password, a recipe, who has the spare key."][shelf] ?? "Put in what you'd like to find again, and later any word you remember brings it back."),
     h("div.row", add("Write a note", "solid", "", shelf), add("Add a web page", "plain", "link", shelf), add("Add files", "plain", "files", shelf)));
@@ -97,7 +114,7 @@ function none(shelf, shut) {
 
 // --- What a repository holds, and what Jarvis was told -------------------------------------------------------------------
 
-let open = null, name = "", page = 1, total = 0, filling = 0, late;
+let open = null, name = "", page = 1, total = 0, filling = 0, soon;
 export async function holds(p) {
   const s = sourceOf(p.docs);
   if (!s) {
@@ -106,10 +123,11 @@ export async function holds(p) {
     put($("docs-head"), h("h1", "It isn't in here"), h("p.sub", "It may have been removed, or moved to another shelf."));
     return rest(true);
   }
-  if (/notes|files/.test(s.kind) && !s.told) return go({ shelf: s.shelf, kind: s.kind }, true);
+  // Notes and files stand on their shelf. Only those that couldn't be read are looked for here, where they come first.
+  if (/notes|files/.test(s.kind) && !s.told && !s.failed) return go({ shelf: s.shelf, kind: s.kind }, true);
   // A page is one document, so it opens as soon as there's something to read.
   if (s.kind === "page" && s.docs) try { const { docs } = await api.docs(s.id); if (docs.length) return go({ doc: docs[0].id }, true); } catch (error) { wrong(error); }
-  if (open !== s.id) { open = s.id; name = $("docs-find").value = ""; page = 1; $("docs").replaceChildren(); }
+  if (open !== s.id) { open = s.id; seen.docs = ""; name = $("docs-find").value = ""; page = 1; $("docs").replaceChildren(); }
   head(s);
   if (seen.docs !== state.version) await fill();
 }
@@ -117,8 +135,8 @@ onState((s) => { if (visible("docs") && open && s.version !== seen.docs) holds({
 const rest = (hidden) => { for (const id of ["docs-find", "docs", "docs-more"]) $(id).hidden = hidden; };
 
 function head(s) {
-  const [words, bad] = doingWell(s), t = { ...s, id: 0, source: s.id, url: s.kind === "page" ? s.key : github({ url: s.key }), original: s.kind === "repo" && { words: "Open on GitHub", icon: "out", href: github({ url: s.key }), out: true } }, out = Object.entries(s.skipped?.counts ?? {}).sort((a, b) => b[1] - a[1]);
-  $("docs-bar").replaceWith(bar({ shelf: s.shelf }, s.told ? [] : acts(t, () => go({ shelf: s.shelf }, true)), s.title, "docs-bar"));
+  const own = /notes|files/.test(s.kind), [words, bad] = own ? ["", `${count(s.failed, "file")} couldn't be read`] : doingWell(s), t = { ...s, id: 0, source: s.id, url: s.kind === "page" ? s.key : github({ url: s.key }), original: s.kind === "repo" && { words: "Open on GitHub", icon: "out", href: github({ url: s.key }), out: true } }, out = Object.entries(s.skipped?.counts ?? {}).sort((a, b) => b[1] - a[1]);
+  if (!choosing($("docs-bar"))) $("docs-bar").replaceWith(bar({ shelf: s.shelf }, own ? [] : acts(t, () => go({ shelf: s.shelf }, true)), s.title, "docs-bar"));
   const title = h("h1", s.title);
   follow(title);
   put($("docs-head"), title,
@@ -140,5 +158,5 @@ async function fill(more = false) {
     if (name && !total) put($("docs"), h("li.sub", `Nothing in it has “${name}” in its name.`));
   } catch (error) { wrong(error); }
 }
-$("docs-find").oninput = (e) => { name = e.target.value.trim(); page = 1; clearTimeout(late); late = setTimeout(fill, 120); };
+$("docs-find").oninput = (e) => { name = e.target.value.trim(); page = 1; clearTimeout(soon); soon = setTimeout(fill, 120); };
 $("docs-more").onclick = () => { page++; fill(true); };

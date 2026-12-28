@@ -64,6 +64,8 @@ export function menu(name, acts) {
   const shown = () => [...list.children].filter((a) => a.offsetParent);
   const open = (yes) => { list.hidden = !yes; b.setAttribute("aria-expanded", String(yes)); if (yes) { list.classList.toggle("above", b.getBoundingClientRect().bottom + list.offsetHeight + 80 > innerHeight); shown()[0].focus({ preventScroll: true }); } };
   list.addEventListener("click", () => open(false));
+  // Safari gives a button no focus for a click, and would take it from the menu instead, which then closes under the finger.
+  el.addEventListener("mousedown", (e) => e.preventDefault());
   el.addEventListener("focusout", (e) => { if (!el.contains(e.relatedTarget)) open(false); });
   el.addEventListener("keydown", (e) => {
     if (list.hidden) return;
@@ -73,6 +75,9 @@ export function menu(name, acts) {
   });
   return el;
 }
+
+/** Someone is choosing from a menu in there, so it isn't drawn anew just now. */
+export const choosing = (el) => Boolean(el?.querySelector(".menu .list:not([hidden])"));
 
 /** Asks before it goes on: true once they've said `yes`. `inside` can change the button it's given. */
 export const sure = (title, yes, inside, danger = false) => new Promise((done) => {
@@ -119,10 +124,10 @@ export const draft = {
 
 export const read = (hash) => Object.fromEntries(new URLSearchParams(hash.replace(/^#/, "")));
 export const here = () => read(location.hash);
-export const to = (params) => "#" + Object.entries(params).filter(([k, v]) => v != null && (v !== "" || k === "q")).map(([k, v]) => (v === true ? k : `${k}=${encodeURIComponent(String(v).toWellFormed()).replace(/%3A/g, ":").replace(/%20/g, "+")}`)).join("&");
+export const to = (params) => "#" + (Object.entries(params).filter(([k, v]) => v != null && (v !== "" || k === "q")).map(([k, v]) => (v === true ? k : `${k}=${encodeURIComponent(String(v).toWellFormed()).replace(/%3A/g, ":").replace(/%20/g, "+")}`)).join("&") || "all");
 /** Each step of the history knows its number and the address it was reached from. `over` puts the next one in this one's place. */
 export const steps = { over: null };
-export const go = (params, over = false) => { if (over && to(params) !== (location.hash || "#")) { steps.over = history.state; location.replace(to(params)); } else if (!over) location.hash = to(params); };
+export const go = (params, over = false) => { if (over && to(params) !== location.hash) { steps.over = history.state; location.replace(to(params)); } else if (!over) location.hash = to(params); };
 /** Changes where this is without a new step in the history. */
 export const stay = (params) => history.replaceState(history.state, "", to(params));
 /** Back to where this was reached from, or to `or` where it was opened by its address. */
@@ -137,7 +142,8 @@ export const onState = (fn) => { listeners.add(fn); if (state) fn(state); };
 export const onReturn = (fn) => returned.add(fn);
 export const sourceOf = (id) => state.sources.find((s) => s.id === Number(id));
 /** Something was added, changed or removed here, so what's on screen may be out of date. */
-export const touch = () => poke();
+export const touch = () => { touch.times++; return poke(); };
+touch.times = 0;
 
 let timer, turn = 0, lost = false, hold;
 /** Asks how things are, and then to be told when they're another way: the server keeps the question till then, or for half a minute. */

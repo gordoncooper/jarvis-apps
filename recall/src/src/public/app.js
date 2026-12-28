@@ -15,6 +15,8 @@ const left = new Map(); // where each step of the history was scrolled to, and h
 let step = 0, last = 0, at = null, now = "";
 
 async function route(e) {
+  // Everything has an address of its own, or going there would scroll this to its top before it's left.
+  if (!location.hash) history.replaceState(history.state, "", "#all");
   const p = here(), view = viewOf(p), was = location.hash, before = e ? new URL(e.oldURL).hash : null;
   if (now) left.set(step, { y: scrollY, n: list.amount() });
   const back = history.state?.step !== undefined;
@@ -61,7 +63,7 @@ onState((s) => {
   const total = (shelf) => Object.values(list.numbers(shelf)).reduce((a, b) => a + b, 0) || "", signed = `${s.all}${s.locked}`;
   if ($("places").dataset.for !== signed) {
     $("places").dataset.for = signed;
-    put($("places"), s.all && h("a", { href: "#", "data-shelf": "" }, icon("all"), h("span", "Everything"), h("small")), s.all && h("p", "Shelves"), SHELVES.map((name, i) => (s.all || i === HOUSE) && h("a", { href: to({ shelf: i }), "data-shelf": i }, icon(MARKS[i]), h("span", name), h("small"))));
+    put($("places"), s.all && h("a", { href: "#all", "data-shelf": "" }, icon("all"), h("span", "Everything"), h("small")), s.all && h("p", "Shelves"), SHELVES.map((name, i) => (s.all || i === HOUSE) && h("a", { href: to({ shelf: i }), "data-shelf": i }, icon(MARKS[i]), h("span", name), h("small"))));
     put($("to-settings"), icon(s.all ? "settings" : "lock"), h("span", s.all ? "Settings" : "Sign in"));
     document.body.classList.toggle("guest", !s.all);
     if (/list|docs/.test(now)) VIEWS[now].show(here());
@@ -79,7 +81,7 @@ $("seen").onclick = () => api.seen().then(() => poke(), wrong);
 document.addEventListener("click", (e) => {
   // The place they're at already: up to its top.
   const a = e.target.closest("nav a, .gear");
-  if (a && a.getAttribute("href") === (location.hash || "#")) { e.preventDefault(); scrollTo(0, 0); }
+  if (a && a.getAttribute("href") === location.hash) { e.preventDefault(); scrollTo(0, 0); }
 });
 document.addEventListener("keydown", (e) => {
   const box = $("q"), typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement !== box;

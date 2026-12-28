@@ -1,6 +1,6 @@
 // Finding, as you type, and asking: the same words, answered with sentences from the library itself.
 
-import { $, api, count, go, h, icon, marked, onReturn, onShelf, onState, put, sourceOf, state, stay, to, when, wrong } from "./core.js";
+import { $, api, count, go, h, icon, marked, onReturn, onShelf, onState, put, sourceOf, state, stay, to, touch, when, wrong } from "./core.js";
 import { KINDS, nameOf, tile, what } from "./things.js";
 
 const box = $("q"), list = $("found"), answer = $("answer");
@@ -11,7 +11,7 @@ let asked = "", asking, again = false;
 
 /** Whether this is where they are. The view follows the address a moment later. */
 const on = () => /^#(q|ask)\b/.test(location.hash);
-const library = () => `${state?.pieces} ${state?.moves} ${state?.all}`;
+const library = () => `${state?.pieces} ${state?.moves} ${state?.all} ${touch.times}`;
 export async function show(p) {
   // More may have been typed while the first letter opened this.
   if (begun) { begun = false; p = { q: box.value }; later = setTimeout(address, 400); }
@@ -151,7 +151,7 @@ const said = ({ lead, before, quote, after }, p, q) => h("li", h("p.say", lead &
 
 // --- Hands -------------------------------------------------------------------------------------------------------------
 
-const address = () => { clearTimeout(later); if (on() && !asked) { stay({ q: want.q, kind: want.kind, source: want.source }); document.title = want.q ? `${want.q} | Recall` : "Recall"; } };
+const address = () => { clearTimeout(later); if (on()) { stay({ [asked ? "ask" : "q"]: want.q, kind: want.kind, source: want.source }); document.title = want.q ? `${want.q} | Recall` : "Recall"; } };
 box.addEventListener("input", () => {
   clearTimeout(later);
   // The first letter opens the results. Browsers allow only so many changes of the address, so it follows when the typing rests.
@@ -162,7 +162,7 @@ box.addEventListener("input", () => {
   run(true);
 });
 const QUESTION = /\?\s*$|^\s*(?:who|what|when|where|which|whose|why|how|is|are|do|does|did|can|could|should|will|was|were)\s+\S+\s+\S/i;
-const askIt = () => { clearTimeout(later); const q = box.value.replace(/\s+/g, " ").trim(); stay({ ask: q, source: want.source }); want.q = q; ask(q); };
+const askIt = () => { clearTimeout(later); const q = box.value.replace(/\s+/g, " ").trim(); stay({ ask: q, kind: want.kind, source: want.source }); want.q = q; ask(q); };
 $("ask").addEventListener("click", askIt);
 $("search").addEventListener("submit", (e) => {
   e.preventDefault();
