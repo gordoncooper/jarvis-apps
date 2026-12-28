@@ -87,5 +87,7 @@ export const near = (words: string, now: number, zone: string) => NEAR.flatMap((
 /** The days ahead, where that's what it takes: for "next Friday", or "in two weeks". */
 export const ahead = (words: string, now: number, zone: string) => (VAGUE.test(words) ? ` Today is ${dated(now, zone)}. The days ahead: ${Array.from({ length: 20 }, (_, n) => dated(now, zone, n + 1)).join(", ")}.` : "");
 
+/** It may be about the answer before: then what was found for that is found again. */
+export const goesOn = (text: string) => /^\W*(?:(?:and|or|but|so|what about|how about)\b|\w+\W*$)/i.test(text) || (telling(text).size < 4 && /\b(?:they|them|their|she|he|her|his|him|that|those|these|ones?|there)\b|(?<!\btime is )\bit\b/i.test(text));
 /** Nothing to look for in the library: news of their own, or a word or two that go on from an answer that wasn't from there. */
 export const unrelated = (text: string, fresh: boolean) => /^\W*did you know\b|\bit(?:['’]s| is) my\b/i.test(text) || (!fresh && /^\W*(?:and|or|but|what about|how about)\b/i.test(text) && telling(text).size < 2);

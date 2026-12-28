@@ -7,7 +7,7 @@ export interface Line { id: number; title: string; date: number }
 export class Refused extends Error {}
 
 const SOON = 900;                                 // how long someone who asked is kept waiting for it
-const MATCH = 0.5;                                // from here on a passage is a match, and less a guess: Recall's own line
+const MATCH = 0.5, ABOUT = 0.4;                   // from here on a passage is a match, and less a guess: Recall's own line
 
 export function createHouse(address: string) {
   let away = false, trying = false;
@@ -30,10 +30,10 @@ export function createHouse(address: string) {
   }
   return {
     async about(signal: AbortSignal): Promise<string> { return (await ask<{ text: string }>("about", {}, signal)).text; },
-    /** The passages that fit, best first. The page about this home isn't among them: that's in mind already. */
+    /** The passages that fit, best first. There's one page about this home, so for that a lesser match will do. */
     async find(query: string, signal: AbortSignal, least = MATCH): Promise<Passage[]> {
       if (!/[\p{L}\p{N}]/u.test(query)) return [];
-      return (await ask<{ passages: Passage[] }>("search", { query: query.slice(-400), limit: 8 }, signal)).passages.filter(({ fit, kind }) => fit >= least && kind !== "about");
+      return (await ask<{ passages: Passage[] }>("search", { query: query.slice(-400), limit: 8 }, signal)).passages.filter(({ fit, kind }) => fit >= (kind === "about" ? Math.min(least, ABOUT) : least));
     },
     /** What was told last, the latest first. */
     async told(signal: AbortSignal): Promise<Line[]> { return (await ask<{ docs: Line[] }>("list", { source: "Told to Jarvis" }, signal)).docs; },
@@ -68,7 +68,7 @@ export function written(passages: Passage[], now: number, zone: string, most = M
   return passages.slice(0, most).map((passage) => { const text = rest(passage).slice(0, left); left -= text.length; return text && `- ${passage.kind === "told" ? `They told you ${when(passage.date, now, zone)}` : `In ${place(passage)}`}: ${text}`; }).filter(Boolean).join("\n");
 }
 
-const COMMON = new Set("the and for with that this from you your they them their there then than have has had was were are will would can could should not but about into out over under when what where which who whom whose how why all any some one two three four five six seven eight nine ten half past it its is in on at of to a an as be by do does did so if or no yes he she we our his her him me my i it up down off just also very much more most only every each other right okay left said says say told tell know note notes written library home house jarvis here like want need get got let make sure try keep good bit still yet might may today tonight tomorrow day night morning evening time minute hour now always never something anything someone".split(" "));
+const COMMON = new Set("the and for with that this from you your they them their there then than have has had was were are will would can could should not but too also about into out over under when what where which who whom whose how why all any some one two three four five six seven eight nine ten half past it its is in on at of to a an as be by do does did so if or no yes he she we our his her him me my i it up down off just also very much more most only every each other right okay left said says say told tell know note notes written library home house jarvis here like want need get got let make sure try keep good bit still yet might may today tonight tomorrow day night morning evening time minute hour now always never something anything someone".split(" "));
 // The hours are said alike everywhere, so only a whole time counts: "ten past nine", "at eight".
 const TIME = /\b(?:(?:half|quarter|five|ten|twenty(?:-five)?) (?:past|to)|at) (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g;
 /** The words that carry it, without their endings. */
