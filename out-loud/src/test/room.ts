@@ -43,14 +43,14 @@ function speaker() {
 // ---- the room
 
 export interface Pace { delay: number; hear: number; first: number; words: number; speak: number }
-export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, doze = 60_000, waits = undefined as undefined | { still: number; late: number }, beside = null as any } = {}) {
+export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, doze = 60_000, waits = undefined as undefined | { still: number; late: number }, beside = null as any, house = null as any } = {}) {
   if (!beside) { now += 1000; timers = []; }
   const { createConversation } = await import("../src/server/conversation.ts"), { createTalk } = await import("../src/page/talk.js"), { createLink } = await import("../src/page/link.js"), { LINES } = await import("../src/page/lines.js"), { createAloud } = await import("../src/server/aloud.ts");
   // `beside`: another device in the same room, on the same server. Each hears the person, and the other.
   const shared = beside?.shared ?? { words: [""], lengths: [0], whole: [], theirs: new Set(), script: [], speakers: [], aloud: createAloud(), texts: [""] };
   const pace: Pace = { delay: 10, hear: 120, first: 250, words: 45, speak: 0.35, ...given }, { words, lengths, whole, theirs, texts, aloud } = shared as { words: string[]; lengths: number[]; whole: number[]; theirs: Set<number>; texts: string[]; aloud: any }, asked: string[][] = [], voice = { off: false }, busy = { model: 0, voice: 0 }, line = { up: true, frozen: false };
   const talks = (send: any) => createConversation({
-    waits, tools: [], send, aloud,
+    waits, tools: [], send, aloud, house,
     voice: {
       get pace() { return pace.speak; }, up: async () => true,
       // It hears a word when most of it is there: each sample is the number of the word it belongs to.
@@ -63,8 +63,10 @@ export async function room({ reply = (_said: string): string => "Right you are. 
       },
       async speak(text: string, signal: AbortSignal) { const seconds = Math.max(0.4, text.length / 15); busy.voice++; try { await wait(seconds * pace.speak * 1000, signal); } finally { busy.voice--; } const pcm = new Int16Array(seconds * 16000); pcm[0] = texts.push(text) - 1; return { rate: 16000, pcm }; },
     },
-    model: { up: async () => "ok", async *think(messages, _, signal) {
-      asked.push(messages.map(({ content }) => content ?? "")); const answer = reply(asked.at(-1)!.at(-1)!);
+    model: { up: async () => "ok", async *think(messages, tools, signal) {
+      asked.push(messages.map(({ content }) => content ?? "")); let answer = reply(asked.at(-1)!.at(-1)!);
+      // It writes down what follows "that", where it may.
+      if (tools.some((tool: any) => tool.function.name === "remember")) { await wait(pace.first, signal); const said = asked.at(-1)!.at(-1)!.split("\n\n(")[0]; yield { call: { id: "", name: "remember", args: JSON.stringify({ line: /No, on/.test(said) ? `The bins go out on ${said.match(/\w+day(?=\.$)/)![0]}.` : said.replace(/^.*? that /, "") }) } }; return; }
       busy.model++; try { await wait(pace.first, signal); for (const text of answer.match(/\S+\s*/g) ?? []) { yield { text }; await wait(1000 / pace.words, signal); } } finally { busy.model--; }
     } },
   });
@@ -86,12 +88,12 @@ export async function room({ reply = (_said: string): string => "Right you are. 
   type Script = { until: number; word: number; p: number }[];
   // A television, which talks whenever nobody else does.
   const NEWS = ["In other news the prime minister said nothing new today.", "Rain is moving in from the west, with gales later on.", "She never told him where the letter was.", "And that brings us to the football."];
-  let tv: { gap: number; loud: number; said: number; script: Script } | null = null;
+  let tv: { gap: number; loud: number; said: number; script: Script; news: string[] } | null = null;
   const lay = (to: Script, at: number, words_: string) => { for (const word of words_.split(" ")) { words.push(word); theirs.add(words.length - 1); lengths.push(Math.max(160, 60 * word.length)); to.push({ until: (at += lengths.at(-1)!), word: words.length - 1, p: 0.95 }); } return at; };
   const telly = () => {
     if (!tv) return undefined;
     while (tv.script.length && tv.script[0].until <= now) tv.script.shift();
-    if (!tv.script.length) { const end = lay(tv.script, now, NEWS[tv.said++ % NEWS.length]); tv.script.push({ until: end + tv.gap, word: 0, p: 0.02 }); }
+    if (!tv.script.length) { const end = lay(tv.script, now, tv.news[tv.said++ % tv.news.length]); tv.script.push({ until: end + tv.gap, word: 0, p: 0.02 }); }
     return tv.script[0];
   };
   // What the other device is saying just now, word by word.
@@ -116,7 +118,7 @@ export async function room({ reply = (_said: string): string => "Right you are. 
       await pass(at - now);
     },
     // Turns the television on, with this much quiet between sentences and this loud (a person is 0.1), or off.
-    tv(gap: number | null, loud = 0.1) { tv = gap === null ? null : { gap, loud, said: 0, script: [] }; },
+    tv(gap: number | null, loud = 0.1, news = NEWS) { tv = gap === null ? null : { gap, loud, said: 0, script: [], news }; },
     line: { drop() { line.up = false; for (const socket of [...sockets]) socket.close(); }, back() { line.up = true; }, freeze() { line.frozen = true; line.up = false; }, thaw() { line.frozen = false; line.up = true; } },
     speaks: () => until(() => talk.now.state === "speaking"),
     quiet: (most?: number) => until(() => talk.now.floor === "free" && !talk.said && talk.now.state !== "hearing", most),

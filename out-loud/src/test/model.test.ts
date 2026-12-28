@@ -23,6 +23,10 @@ test("words come through however the line cuts them, and nothing else does", asy
   for (const size of [1, 7, 50, 10_000]) { const { text } = await think(whole.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"))!); expect(text).toBe("Ten past nine, café."); }
 });
 test("it asks the loaded model, for a short answer without thinking out loud", async () => { expect((await think([data({ content: "Hi." })])).asked).toMatchObject({ model: "awake", stream: true, max_tokens: 260, chat_template_kwargs: { enable_thinking: false } }); });
+test("where it has to call a tool, the server is told so, and only then", async () => {
+  let asked: any; answers = async (request) => { asked = await request.json(); return new Response(data({ content: "Hi." })); };
+  for (const [tools, must, choice] of [[[{}], true, "required"], [[{}], false, undefined], [[], true, undefined]] as const) { for await (const _ of createModel(at).think([{ role: "user", content: "hello" }], [...tools], never, must)); expect(asked.tool_choice).toBe(choice); }
+});
 test("it never asks one that's named for another job, and knows when the model was swapped", async () => {
   const asked: string[] = [], model = createModel(at), ask = async () => { for await (const _ of model.think([{ role: "user", content: "hello" }], [], never)); return asked.at(-1); };
   answers = async (request, path) => { if (path === "/health") return new Response("ok"); asked.push(((await request.json()) as any).model); return new Response(data({ content: "Hi." })); };

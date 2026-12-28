@@ -93,6 +93,7 @@ function online(up) {
 function settle() {
   talk.deafen(!canHear || document.hidden || Boolean(needs && needs.voice !== 'ok'));
   $('mic').hidden = !canHear;
+  $('kept').textContent = `Kept only on this page, until you close it.${needs?.knowledge ? ' What I was asked to remember is in Recall.' : ''}`;
 }
 
 async function stayAwake() { try { await navigator.wakeLock?.request('screen'); } catch { /* it dims, then */ } }
@@ -175,7 +176,7 @@ $('close').addEventListener('click', () => $('log').close());
 $('caption').addEventListener('change', event => { captions = event.target.checked; keep.set('captions', captions ? 'on' : 'off'); });
 function list() {
   const row = (kind, text) => { const li = document.createElement('li'); li.className = kind; li.textContent = text; return li; };
-  $('lines').replaceChildren(...talk.log.flatMap(({ asked, answer }) => [asked && row('asked', asked), answer && row('answer', answer)].filter(Boolean)));
+  $('lines').replaceChildren(...talk.log.flatMap(({ asked, answer, from }) => [asked && row('asked', asked), answer && row('answer', answer), from && row('from', from)].filter(Boolean)));
 }
 
 // ---- the words
@@ -205,10 +206,13 @@ function words() {
     if (aloud.id !== said.id) { aloud = { id: said.id, parts: 0 }; $('aloud').replaceChildren(); }
     for (; aloud.parts < said.parts.length; aloud.parts++) if (silent || !said.parts[aloud.parts].sound) $('aloud').append(Object.assign(document.createElement('p'), { textContent: said.parts[aloud.parts].text }));
   } else if (now.state === 'hearing' || now.state === 'thinking') { if (shown) { shown = ''; $('answer').textContent = ''; } until = t + LINGER; }
+  // Where it has it from, once it's known, for as long as the answer stands there.
+  const from = said?.parts.length ? talk.log.find(({ id }) => id === said.id)?.from ?? '' : shown ? $('from').textContent : '';
+  if ($('from').textContent !== from) $('from').textContent = from;
   if (question !== talk.heard.text) { question = talk.heard.text; $('asked').textContent = question.length > 60 ? `\u2026${question.slice(-60).replace(/^\S*/, '')}` : question; }
   // What can't be heard is shown, whether or not they want to read along.
   const gone = t > until || !(captions || silent || unheard);
-  $('asked').classList.toggle('gone', gone); $('answer').classList.toggle('gone', gone);
+  $('asked').classList.toggle('gone', gone); $('answer').classList.toggle('gone', gone); $('from').classList.toggle('gone', gone);
   hint(gone);
 }
 function hint(room = true) {
@@ -219,7 +223,7 @@ function hint(room = true) {
   else if (!now.online) text = talk.waiting ? 'Looking for home, then I\u2019ll ask' : 'Looking for home\u2026';
   else if (room && offers()) text = 'There\u2019s a newer me. Tap to load it';
   else if (room && now.state === 'trouble') text = needs?.model === 'waking' ? LINES.waking : LINES.nomodel;
-  else if (room && now.state === 'ready') text = !canHear || now.deaf ? 'Type to me' : now.mode === 'hold' ? 'Hold me while you talk' : talk.log.some(({ asked }) => asked) ? '' : 'Go ahead, I\u2019m listening';
+  else if (room && now.state === 'ready') text = !canHear || now.deaf ? 'Type to me' : now.mode === 'hold' ? 'Hold me while you talk' : talk.log.some(({ asked }) => asked) ? '' : `Go ahead, I\u2019m listening${needs?.knowledge ? '. Or say \u201cJarvis, remember that\u2026\u201d' : ''}`;
   else if (now.state === 'asleep') text = now.mode === 'hold' || now.deaf ? 'Tap me' : 'Say \u201cJarvis\u201d, or tap me';
   if ($('hint').textContent !== text) $('hint').textContent = text;
 }

@@ -14,6 +14,8 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
   const turns = createTurns(), ring = [], log = [], timings = [];
   let count = 0, sent = 0, seen = 0, sending = false;     // frames of sound: made, sent, sent when they last fell silent, and whether they're wanted
   let typed = '', pending = '', missed = false;   // typed words; a question with no line to send it on; one whose words were lost with it
+  let again = false;                              // whether what's asked again was spoken, and so is no surer than it was
+  let answeredAt = -Infinity;                     // when they had last heard an answer to its end
   let leaving = 0, blipped = true;                // the answer after which it sleeps; whether the wait has been filled
   let trying = 0, leaks = 0, echoes = 0;          // while it says hello: is this a device that hears itself?
   let latest = { id: 0, text: '' };               // the last words that came, shown only once they're a turn
@@ -30,7 +32,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       perform(turns.sounding(real));
     },
     onDone(id, text) {
-      active(); entry(id).answer ||= text;
+      active(); answeredAt = performance.now(); entry(id).answer ||= text;
       const { speech } = turns.state;
       perform(turns.silent());
       if (trying === id) { trying = 0; if (leaks >= 12) does.leak(); }
@@ -51,9 +53,11 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
 
   const does = {
     open({ id, over, cut, asleep, on }) {
-      const held = Boolean(turns.state.turn?.held);
+      const { turn, alone } = turns.state, held = Boolean(turn?.held);
+      // Right after an answer, or into it, and nothing shows that others are there: that's said to Jarvis, name or no name.
+      const after = alone && !asleep && (over ? Boolean(mouth.begun) : performance.now() - answeredAt < FOLLOW);
       // Over Jarvis: had it asked something by then? Held, whatever they say is meant for it.
-      link.message({ t: 'open', id, over, cut, asleep, held, on, asked: held || (over && invites(heardOf())) });
+      link.message({ t: 'open', id, over, cut, asleep, held, on, after, asked: held || (over && invites(heardOf())) });
       if (held) sent = Math.max(sent, count - 3);  // what was said before the button isn't
       sending = true; send(); clocks.set(id, { id });
       if (!over && !asleep) talk.heard = { id: 0, text: '' };
@@ -108,7 +112,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     wake() { active(); },
     say({ id }) {
       active(); voiceAt = performance.now(); blipped = false; clocks.set(id, { id, spoke: voiceAt, typed: true });
-      link.message({ t: 'say', id, text: typed }); entry(id).asked = typed; talk.heard = { id, text: typed };
+      link.message({ t: 'say', id, text: typed, again }); Object.assign(entry(id), { asked: typed, typed: !again }); talk.heard = { id, text: typed };
       mouth.release(id);
     },
   };
@@ -151,6 +155,8 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     },
     timing({ id, first, piece, sound }) { Object.assign(clocks.get(id) ?? {}, { first, piece, sound }); },
     end({ id }) { mouth.end(id); perform(turns.ready(id)); },
+    // Where the answer has it from.
+    from({ id, text }) { const known = log.find(each => each.id === id); if (known) known.from = text; },
     // The model says it wasn't being spoken to.
     pass({ id }) { mouth.forget(id); strike(id); unhear(id); const { turn } = turns.state; if (turn?.id === id) { sending = false; if (turn.stage === 'paused' && turn.words) giveBack(); } perform(turns.pass(id)); },
     // It says that others are talking: of that turn only part was meant for it, or it heard them while someone spoke.
@@ -172,7 +178,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       online = up; awaited.clear();
       if (up) {
         const text = pending, lost = missed; pending = ''; missed = false;
-        if (text) this.type(text); else if (lost) this.say('again');
+        if (text) this.type(text, again); else if (lost) this.say('again');
         return;
       }
       // An answer that's being heard is heard out, as far as it came.
@@ -184,9 +190,9 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       }
       // A question that no answer has been heard for yet is asked again when the line is back.
       const { floor, turn } = turns.state, last = log.at(-1), waiting = floor !== 'free' && last && !last.answer && !mouth.said?.parts.some(part => part.done > 0 && !part.filler);
-      if (waiting) { pending = last.asked; missed = !pending; }
+      if (waiting) { pending = last.asked; again = !last.typed; missed = !pending; }
       // So is one they had just finished, if its words came. If they hadn't, it has to say so.
-      else if (turn && !turn.asleep && (!turn.over || turn.cut)) { pending = turn.ripe !== null && turn.stage === 'paused' && talk.heard.id === turn.id ? talk.heard.text : ''; missed = !pending; }
+      else if (turn && !turn.asleep && (!turn.over || turn.cut)) { pending = turn.ripe !== null && turn.stage === 'paused' && talk.heard.id === turn.id ? talk.heard.text : ''; again = true; missed = !pending; }
       perform(turns.hush());
       if (waiting) strike(last.id);
     },
@@ -208,7 +214,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     },
     // What the server needs to know when the line comes back: it keeps nothing.
     greeting: () => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, quiet: talk.silent, history: exchanges(log) }),
-    type(text) { if (!online) { pending += (pending && ' ') + text; return; } typed = text; perform(turns.typed()); },
+    type(text, spoken = false) { if (!online) { again &&= Boolean(pending); pending += (pending && ' ') + text; return; } typed = text; again = spoken; perform(turns.typed()); },
     press() { if (!deaf && online) perform(turns.press()); }, release() { perform(turns.release()); },
     hush() { pending = ''; perform(turns.hush()); },
     mode(how) { perform(turns.listen(how)); },

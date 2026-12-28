@@ -57,6 +57,8 @@ spec:
               value: "${need_voice:=voice.invalid}"
             - name: CLUSTER
               value: "${need_cluster:=cluster.invalid}"
+            - name: KNOWLEDGE
+              value: "${need_knowledge:=knowledge.invalid}"
           ports:
             - name: http
               containerPort: 8080
