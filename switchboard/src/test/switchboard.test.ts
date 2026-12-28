@@ -166,7 +166,6 @@ test("a job that gave way twice counts lost time", async () => {
   expect((await state()).use.background.gaveWay).toEqual(2);
   expect((await state()).use.background.gaveWayMs).toBeGreaterThan(0);
 });
-});
 
 // Hanging up
 
