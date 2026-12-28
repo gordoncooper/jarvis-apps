@@ -32,9 +32,9 @@ test('a grant the file does not ask for, each kind', () => {
   ['gpu', 'host-path', 'internet', 'lan-all', 'lan-port mqtt-tls 8883', 'provide database', 'root'].map((g) => `bad: Granted "${g}", which its file does not ask for`));
 });
 
-test('an ask with no grant: refused, unmet, or left closed', () => {
+test('an ask with no grant: refused, or left closed', () => {
   assert.deepEqual(found({ network: { needs: ['database'], egress: { internet: true, lan: true } }, gpu: { memory: '8G' }, risky: { privileged: true } }), [
-    'warn: Needs database, which nothing provides', 'info: Asks for the internet, which is not granted', 'info: Asks for the LAN, which is not granted',
+    'info: Needs database, which nothing provides', 'info: Asks for the internet, which is not granted', 'info: Asks for the LAN, which is not granted',
     'bad: Asks for risky.privileged, which is not granted', 'bad: Asks for a GPU, which is not granted']);
 });
 
@@ -45,8 +45,9 @@ test('a named port and a web address need no grant', () => {
 test('a mismatch needs attention; an ask left closed does not', () => {
   const inc = (...a) => incidents(analyze(app(...a))).map((x) => [x.sev, x.id, x.title, x.why]);
   assert.deepEqual(inc({}, { flags: { root: 'true' } }), [['bad', 'app:app-demo/demo', 'demo: grant mismatch', 'Granted "root", which its file does not ask for']]);
-  assert.deepEqual(inc({ network: { needs: ['database', 'broker'] } }), [['warn', 'app:app-demo/demo', 'demo: grant mismatch', 'Needs database, which nothing provides · and 1 more']]);
-  assert.deepEqual(inc({ network: { egress: { internet: true } } }), []);
+  assert.deepEqual(inc({}, { flags: { root: 'true', gpu: 'true' } }).map((x) => x[3]), ['Granted "root", which its file does not ask for · and 1 more']);
+  // a need, like the internet, is the env's to leave closed: the app's own state says whether it runs without it
+  assert.deepEqual(inc({ network: { needs: ['database', 'broker'], egress: { internet: true } } }), []);
   assert.equal(analyze(app({}, { flags: { root: 'true' } })).st['ns:app-demo'], 'bad', 'its namespace is colored for it');
 });
 

@@ -401,11 +401,11 @@ function card(id) {
       rows: [...crossing(), ...(l && !synth ? [['Cabled to', `${W.hw.devices.find((d) => d.key === l.a[0])?.name || l.a[0]} ${l.a[1]}`], ['Link', l.speed || 'not named'], ['Peer', l.peer || 'not named']] : [])], actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   if (id.startsWith('seg:')) {
-    const a = W.arcOf(id), rail = a?.ids[0] === 'bus:np', deck = a?.ids[1].startsWith('ns:'), fs = a ? a.edges.map((k) => W.FL.find((f) => f.key === k)).filter(Boolean) : [];
+    const a = W.arcOf(id), rail = a?.ids[0] === 'bus:np', deck = a?.ids[1].startsWith('ns:') && !a.ids[0].startsWith('pod:'), fs = a ? a.edges.map((k) => W.FL.find((f) => f.key === k)).filter(Boolean) : [];
     const nm = (x) => W.hw.byId(x)?.name ?? (x === 'lab:router' ? 'Router · LAN' : W.net.describe0(x).t);
     return { kind: 'Cable · ' + (a ? EK[a.k].t : ''), title: a ? nm(a.ids[0]) + ' to ' + nm(a.ids[1]) : id,
       made: rail ? 'Every node opens these ports, so they are drawn once. Select a Service or a node to see its own paths.' : deck ? 'Several paths between the same two places, drawn as one. Select either end to see each of them.' : 'One stretch of cable that several paths share. Selecting it lights every path that runs through it.',
-      rows: [['Carries', [...new Set(fs.map((f) => (rail ? f.meta.t.replace(/^NodePort on \S+ to /, '') + ' on ' + f.meta.ports : f.meta.t)))].join('\n')], ['Read from', (rail || deck ? '' : 'The lab layout for the cabling; ') + (fs[0] ? W.net.RF[fs[0].k] : '')]], actions: [{ act: 'fly', t: 'Fly to it' }] };
+      rows: [['Carries', [...new Set(fs.map((f) => (rail ? f.meta.t.replace(/^NodePort on \S+ to /, '') + ' on ' + f.meta.ports : f.meta.t)))].join('\n')], ['Read from', (a?.k === 'in' ? 'The lab layout for the cabling; ' : '') + (fs[0] ? W.net.RF[fs[0].k] : '')]], actions: [{ act: 'fly', t: 'Fly to it' }] };
   }
   const d = dv && !dv.nodeRec
     ? { k: 'Switch', t: dv.name,
@@ -732,6 +732,7 @@ store.on('world', ({ what, preserve }) => {
   if (what === 'trace') { if (W.trace && whatIf) { whatIf = false; showOffline(); } renderRight(); navUI(); }
 });
 store.on('select', ({ id, from }) => {
+  tip.hidden = true;      // the view moves for the card, so what the pointer was on is no longer under it
   if (!id) whatIf = false;
   showOffline();
   W.select(id);

@@ -192,13 +192,21 @@ export function createBeacon(scene) {
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 16, 32, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: { c: { value: new THREE.Color(col) }, t: { value: 0 } }, vertexShader: VS_UV,
     fragmentShader: 'uniform vec3 c;uniform float t;varying vec2 u;void main(){float a=pow(max(1.-u.y,0.),5.)*.1*(.7+.3*sin(u.y*46.-t*7.));gl_FragColor=vec4(c,a);}' }));
   beam.position.y = 8; g.add(beam);
+  let thick = 0.035;
+  const band = (m, R, tube, n, arc = Math.PI * 2) => { m.geometry.dispose(); m.geometry = new THREE.TorusGeometry(R, tube, 8, n, arc); };
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.035, 8, 72), glow(col, 0.95)); ring.rotation.x = Math.PI / 2; g.add(ring);
   const r2 = new THREE.Group(); for (let k = 0; k < 4; k++) { const a = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.025, 6, 24, Math.PI * 0.3), glow(col, 0.8)); a.rotation.z = k * Math.PI / 2; r2.add(a); }
   r2.rotation.x = Math.PI / 2; g.add(r2);
   g.traverse((o) => { o.renderOrder = 8; o.layers.enable(GLOW_LAYER); }); g.visible = false; scene.add(g);
   const RIP = []; for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 72), glow(col, 0)); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 8; m.layers.enable(GLOW_LAYER); scene.add(m); RIP.push({ m, t0: -1, s: 1 }); }
   return {
-    show(p, r, beamOn = true) { if (!p) { g.visible = false; return; } g.visible = true; g.position.copy(p); ring.scale.setScalar(r); r2.scale.setScalar(r); beam.visible = beamOn; },
+    /** line: how thick the rings are drawn. A ring scaled up to go round a deck would be as thick as a pod. */
+    show(p, r, beamOn = true, line = 0.035 * r) {
+      if (!p) { g.visible = false; return; }
+      g.visible = true; g.position.copy(p); beam.visible = beamOn;
+      const tube = line / r; if (Math.abs(tube - thick) > 1e-3) { thick = tube; band(ring, 1, tube, 72); r2.children.forEach((a) => band(a, 1.25, tube * 0.7, 24, Math.PI * 0.3)); }
+      ring.scale.setScalar(r); r2.scale.setScalar(r);
+    },
     ripple(p, s = 1) { const r = RIP.find((x) => x.t0 < 0) || RIP.reduce((a, b) => (a.t0 < b.t0 ? a : b)); r.t0 = performance.now(); r.s = s; r.m.position.copy(p); r.m.visible = true; },
     update(dt, T) {
       beam.material.uniforms.t.value = T; r2.rotation.z += dt * 1.4; ring.material.opacity = 0.75 + 0.25 * Math.sin(T * 4);
