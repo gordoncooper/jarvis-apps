@@ -57,7 +57,7 @@ ci/               # this repository's own checks (not an app)
 
 **An app with code of its own** runs it on a stock image; no image is built. Its code is `<name>/src/src/`, where every file ships as it is. `ci/pack <name>` puts that folder in ConfigMaps under `deploy/bundle/` and writes `deploy/kustomization.yaml`, which adds them to the Deployment named after the app as volume `bundle`; an init container unpacks it with `cat /bundle/* | tar -x -C <an emptyDir>`. From there `nginxinc/nginx-unprivileged` serves a page alone, with `/api/` proxied to its need, and `oven/bun` runs a page with a server, `server.ts` as it is. Pack again after a change and commit what it writes: CI's `ci/pack --check` fails when the bundle isn't its `src/src/`, so what ships is what was reviewed. Atlas packs itself, with its own script.
 
-What an app is made from stays inside its `src/`: with one, nothing but the files above stands beside it, and `ci/pack --check` names any other and its place. An app that ships upstream's software has a `src/` for tests or tools of our own alone. CI runs the tests in `src/test/` for each app a pull request changes, and for all of them on `main` or when `ci/` changes; on your machine it's `bun test ./<name>/src/test/`.
+What an app is made from stays inside its `src/`: with one, nothing but the files above stands beside it, and `ci/pack --check` names any other and its place. An app that ships upstream's software has a `src/` for tests or tools of our own alone. CI runs the tests in `src/test/` for each app a pull request changes, and for all of them on `main` or when something they share changes. On your machine it's `ci/check <name>`, which fetches the Bun and pytest it needs.
 
 ## Versions
 

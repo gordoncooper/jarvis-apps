@@ -9,13 +9,6 @@ on:
     branches:
       - main
 
-env:
-  PYYAML_VERSION: "6.0.3"
-  # The pytest jarvis pins (requirements-dev.txt there).
-  PYTEST_VERSION: "9.2.0"
-  # The Bun an app's server runs on (README.md, "An app with code of its own").
-  BUN_VERSION: "1.5.0"
-
 jobs:
   ci:
     name: ci
@@ -24,7 +17,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # ci/check-versions diffs against the base and reads the app tags.
+          # ci/check diffs against the base, and ci/check-versions reads the app tags.
           fetch-depth: 0
           persist-credentials: false
 
@@ -33,49 +26,8 @@ jobs:
       - name: App-file check over every app folder
         uses: gordoncooper/jarvis/.github/actions/app-check@fd687503b1a3ad040970964503d12d1892a50761 # v0.14.2
 
-      - name: Each app has a VERSION, bumped when a tagged app changes
+      # A pull request runs the checks of the apps it changes; main runs them all. ci/check says how that's decided.
+      - name: Versions, bundles and tests
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: |
-          if [[ -n "${BASE_REF}" ]]; then
-            python3 ci/check-versions "origin/${BASE_REF}"
-          else
-            python3 ci/check-versions
-          fi
-
-      - name: Each app with a src/ keeps the layout, and each packed bundle matches its src/src/
-        run: python3 ci/pack --check
-
-      - name: This repository's own tests
-        run: |
-          python3 -m venv .venv
-          .venv/bin/pip install -q "PyYAML==${PYYAML_VERSION}" "pytest==${PYTEST_VERSION}"
-          .venv/bin/pytest -ra ci
-
-      # A pull request runs the apps it changes; main, or a change to ci/ or to this file, runs them all.
-      # One process per app, so none stops another's.
-      - name: Each app's own tests
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          npm install --global --silent "bun@${BUN_VERSION}"
-          changed="$([[ -z "${BASE_REF}" ]] || git diff --name-only --no-renames "origin/${BASE_REF}...HEAD")"
-          failed=0
-          for tests in */src/test/; do
-            app="${tests%%/*}"
-            if [[ -n "${BASE_REF}" ]] && ! grep -qE "^(ci|\.github|${app})/" <<< "${changed}"; then continue; fi
-            echo "${app}"
-            python="$(compgen -G "${tests}test_*.py" || true)"
-            bun="$(find "${tests}" -name '*.test.*')"
-            if [[ -n "${python}" ]]; then
-              .venv/bin/pytest -ra ${python} || failed=1
-            fi
-            if [[ -n "${bun}" ]]; then
-              # Bun gives a test five seconds unless told otherwise.
-              bun test --timeout 60000 "./${tests}" || failed=1
-            fi
-            if [[ -z "${python}${bun}" ]]; then
-              echo "No test here that runs in CI."
-            fi
-          done
-          exit "${failed}"
+        run: ci/check ${BASE_REF:+--since "origin/${BASE_REF}"}

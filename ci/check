@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Run this repository's checks, all but the app-file check, which comes from core.
+
+  ci/check                  everything
+  ci/check --since <ref>    this repository's own tests, and the checks of the apps changed since <ref>
+  ci/check <app>...         those apps' bundles and tests alone
+
+CI runs it too. The Bun and pytest it needs land in ~/.cache/jarvis-apps (or under XDG_CACHE_HOME) on the
+first run; it asks for Python, Git and npm.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+from fnmatch import fnmatch
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+# The pytest jarvis pins (requirements-dev.txt there).
+PYTHON_PACKAGES = ("pytest==9.2.0", "PyYAML==6.0.3")
+# The Bun an app's server runs on (README.md, "An app with code of its own").
+BUN = "1.5.0"
+# A change here runs every app's checks, but for the files no app's checks use.
+SHARED = ("ci/*", ".github/*")
+NO_APP_USES = ("ci/check-versions", "ci/test_*.py")
+
+
+def git(*args: str) -> str:
+    return subprocess.run(("git", *args), cwd=ROOT, capture_output=True, text=True, check=True).stdout
+
+
+def apps() -> list[str]:
+    return sorted(path.parent.name for path in ROOT.glob("*/app.yaml"))
+
+
+def touched(files: list[str]) -> list[str]:
+    """The apps whose checks a change to these files runs."""
+    if any(any(fnmatch(file, shared) for shared in SHARED) and not any(fnmatch(file, name) for name in NO_APP_USES) for file in files):
+        return apps()
+    return [app for app in apps() if any(file.startswith(f"{app}/") for file in files)]
+
+
+def changed(ref: str) -> list[str]:
+    """Every file that differs from where this branch left `ref`, committed or not."""
+    fork = git("merge-base", ref, "HEAD").strip()
+    return [*git("diff", "--name-only", "--no-renames", fork).splitlines(), *git("ls-files", "--others", "--exclude-standard").splitlines()]
+
+
+def fetched(name: str, fetch) -> Path:
+    """A folder of the cache, filled once. One left half full by a run that stopped starts over."""
+    folder = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "jarvis-apps" / name
+    done = folder / ".done"
+    if not done.exists():
+        print(f"fetching {name}", flush=True)
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+        fetch(folder)
+        done.touch()
+    return folder
+
+
+def pytest() -> str:
+    def fetch(folder: Path) -> None:
+        subprocess.run((sys.executable, "-m", "venv", folder), check=True)
+        subprocess.run((folder / "bin/pip", "install", "--quiet", "--disable-pip-version-check", *PYTHON_PACKAGES), check=True)
+
+    return str(fetched("-".join(PYTHON_PACKAGES).replace("==", "-"), fetch) / "bin/pytest")
+
+
+def bun() -> str:
+    """Bun's npm package only picks the binary for this machine, which npm fetches beside it."""
+
+    def fetch(folder: Path) -> None:
+        subprocess.run(("npm", "install", "--silent", "--ignore-scripts", "--prefix", folder, f"bun@{BUN}"), check=True)
+
+    return str(min(fetched(f"bun-{BUN}", fetch).glob("node_modules/@oven/bun-*/bin/bun"), key=lambda path: len(str(path))))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--since", metavar="<ref>")
+    parser.add_argument("app", nargs="*", metavar="<app>")
+    asked = parser.parse_args()
+    if asked.since and asked.app:
+        parser.error("give --since or apps, not both")
+    if unknown := set(asked.app) - set(apps()):
+        parser.error(f"no app here is called {', '.join(sorted(unknown))}")
+
+    failed = []
+
+    def run(what: str, *command: str, **env: str) -> None:
+        print(f"\n── {what}", flush=True)
+        if subprocess.run(command, cwd=ROOT, env={**os.environ, **env}).returncode:
+            failed.append(what)
+
+    if not asked.app:
+        run("versions", sys.executable, "ci/check-versions", *([asked.since] if asked.since else []))
+        run("this repository's own tests", pytest(), "-q", "ci")
+    for app in asked.app or (touched(changed(asked.since)) if asked.since else apps()):
+        if (ROOT / app / "src").is_dir():
+            run(f"{app}: its bundle", sys.executable, "ci/pack", "--check", app)
+        tests = ROOT / app / "src/test"
+        # One process per app, so none stops another's.
+        if python := sorted(map(str, tests.glob("test_*.py"))):
+            run(f"{app}: its Python tests", pytest(), "-q", *python)
+        if any(tests.rglob("*.test.*")):
+            at = bun()
+            # Bun gives a test five seconds unless told otherwise. Some tests start a `bun` of their own.
+            run(f"{app}: its tests", at, "test", "--timeout", "60000", f"./{app}/src/test/", PATH=f"{Path(at).parent}{os.pathsep}{os.environ['PATH']}")
+
+    print(f"\nFailed: {', '.join(failed)}" if failed else "\nAll of it passes.")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
