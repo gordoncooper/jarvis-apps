@@ -23,7 +23,7 @@ One model server is enough. Measure the model you run, put another one in `llama
 ```yaml
 apps:
   bench:
-    version: v0.1.0
+    version: v0.1.1
     grants:
       - provide baseline llama-cpp:api
 ```
@@ -62,7 +62,7 @@ Bench asks for no GPU of its own. `/?source=sample` shows the whole page with ma
 
 ## Limits
 
-- Asking two models everything three times is about 700 questions: an hour or so on a home card, more for a model that thinks. An answer may take 4,096 tokens, thinking included.
+- Asking two models everything three times is about 700 questions: an hour or so on a home card, more for a model that thinks. An answer may take 8,192 tokens, thinking included.
 - A model is asked with its server's own settings, so a run measures the model as you run it: its quant, its context and its sampling. Change one and it counts as another model. A context within a tenth of the last one doesn't: a server that fits it to the card's free memory never gets quite the same. Whether it thinks, for how long, and a helper model that drafts for it aren't things a server reports: after changing one of those, tick "from scratch".
 - Some models' own templates refuse part of what Bench sends. Gemma 2's takes no earlier tool call, so it gets the five questions that hold one wrong, and the page says its server refused them.
 - The questions are in English, about a British sort of home life.
