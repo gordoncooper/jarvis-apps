@@ -4,6 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, copyFileSync } from "node:fs";
 import { join } from "node:path";
+import { openly } from "./jobs.ts";
 import { KIT, KIT_HASH, type Colors } from "./kit.ts";
 
 export type Reel = { w: number; h: number; frames: number; cols: number };
@@ -15,6 +16,7 @@ export type Game = {
   controls: string;
   colors: Colors;
   maker: string;
+  /** What others may see of the device it was made on (`openly`): the page shows its maker the way to take it down by this. */ device: string;
   parent: string | null;
   request: string;
   made: number;
@@ -32,6 +34,7 @@ export type Job = {
   kind: "new" | "change" | "mend";
   request: string;
   parent: string | null;
+  /** The code of the game it changes, as ordered: that may be taken down before this one is done. */ original?: string;
   maker: string;
   device: string;
   state: "queued" | "thinking" | "writing" | "trying" | "mending" | "ready" | "failed" | "stopped";
@@ -123,6 +126,7 @@ export function openStore(dir: string, every = HOUR) {
     controls: r.controls,
     colors: JSON.parse(r.colors),
     maker: r.maker,
+    device: openly(r.device),
     parent: r.parent,
     request: r.request,
     made: r.made,
@@ -132,7 +136,7 @@ export function openStore(dir: string, every = HOUR) {
     plate: r.plate ? JSON.parse(r.plate) : null,
     secs: r.secs,
   });
-  const COLS = "id,title,how,view,controls,colors,maker,parent,request,made,plays,house,reel_info,plate,secs";
+  const COLS = "id,title,how,view,controls,colors,maker,device,parent,request,made,plays,house,reel_info,plate,secs";
   // The best each name has done, highest first; a tie goes to whoever got there first. (SQLite takes `at` from the row that holds the MAX.)
   const BOARD = "SELECT name, MAX(score) AS score, at FROM scores WHERE game = ? GROUP BY name ORDER BY score DESC, at LIMIT ?";
 
@@ -179,6 +183,14 @@ export function openStore(dir: string, every = HOUR) {
         g.secs,
       );
     },
+    /** Take a game down with its scores, for the device that made it. False for any other, and for one that shipped. */
+    takeDown: (id: string, device: string): boolean =>
+      db.transaction(() => {
+        if (!db.query("SELECT 1 FROM games WHERE id = ? AND device = ? AND house = 0").get(id, device)) return false;
+        db.query("DELETE FROM scores WHERE game = ?").run(id);
+        db.query("DELETE FROM games WHERE id = ?").run(id);
+        return true;
+      })(),
     played: (id: string) => {
       db.query("UPDATE games SET plays = plays + 1 WHERE id = ?").run(id);
     },

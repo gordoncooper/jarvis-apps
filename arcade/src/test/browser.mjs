@@ -332,6 +332,163 @@ try {
   await wait(600);
   check('until they do', (await score(made, 'Zoe')) === got && (await names()) === before + 1, `${await score(made, 'Zoe')} ${got}`);
 
+  /* taking a game down: Mia made it on her phone, and everyone is looking at it */
+  const button = (who, name) => who.p.getByRole('button', { name, exact: true }),
+    hash = (who) => who.p.evaluate(() => location.hash),
+    title = (await mia.api('game', made)).title;
+  await leo.go(`#/game/${made}`);
+  check('only its maker is offered to take a game down', !(await button(leo, 'Take it down').count()));
+  await mia.go('#/game/night-post');
+  check('and nobody a game that shipped', (await mia.seen('.then')) && !(await button(mia, 'Take it down').count()));
+  await leo.go('');
+  for (const x of [20, 40]) await leo.p.locator(`.bay[data-id="${made}"] .stand`).hover({ position: { x, y: 40 } });
+  const bays = () => leo.p.locator('.bay').evaluateAll((all) => all.map((b) => b.dataset.id)),
+    beside = (await bays()).at((await bays()).indexOf(made) + 1);
+  const change = (await leo.api('make', { request: 'make it snow', maker: 'Leo', parent: made })).id;
+  await ana.go(`#/game/${made}`);
+  await zoe.go(`#/play/${made}`);
+  await zoe.p.keyboard.press('Space');
+  await mia.go(`#/game/${made}`);
+  await button(mia, 'Take it down').tap();
+  const asks = await mia.text('.sign');
+  check(
+    'it asks first, by name, and says what goes with it',
+    asks.includes(`Take down ${title}?`) && asks.includes('scores go with it'),
+    asks,
+  );
+  await mia.shot('down-phone');
+  await mia.p.keyboard.press('Escape');
+  check('Escape keeps it', !(await mia.p.locator('.sign').count()) && (await hash(mia)) === `#/game/${made}`);
+  await button(mia, 'Take it down').tap();
+  await button(mia, 'Keep it').tap();
+  check('and so does Keep it', !(await mia.p.locator('.sign').count()) && !!(await mia.api('game', made)));
+  await button(mia, 'Take it down').tap();
+  await mia.p.route('**/down', (r) => r.fulfill({ status: 500, json: { error: 'Something went wrong in here.' } }));
+  await mia.p.locator('.sign .yes').tap();
+  check('when it fails, it says why', await mia.seen('.sign .why:has-text("Something went wrong in here.")'));
+  await mia.p.unroute('**/down');
+  await mia.p.locator('.sign .yes').tap();
+  check('taken down, it says so on the shelf', await mia.seen(`#notice.up:has-text("${title} is gone.")`));
+  await wait(600);
+  await mia.shot('gone-phone');
+  check('where it no longer stands', (await hash(mia)) === '#/' && !(await mia.p.locator(`[data-id="${made}"]`).count()));
+  check("someone else's shelf lets it go too", !(await bays()).includes(made));
+  const now = await leo.p.locator('.bay.here').getAttribute('data-id');
+  check('and stands at the next one', now === beside, `${now} ${beside}`);
+  check('whoever was at its page is told', await ana.seen("text=That game isn't here any more"));
+  await finish(zoe);
+  check(
+    'a go goes on to its end, which says that nothing is kept',
+    (await zoe.text('.chase')).includes('took this game down'),
+    await zoe.text('.chase'),
+  );
+  check('and asks for no name', !(await zoe.p.locator('.ask-name').isVisible()));
+  await zoe.shot('down-midgame-desk');
+  const late = await leo.p.evaluate(
+    async (g) => [await (await import('/scores.js')).keep(g, 5), localStorage.getItem('arcade.owed')],
+    made,
+  );
+  check('a score that comes late is dropped for good', late[0] === null && late[1] === '[]', JSON.stringify(late));
+  for (let i = 0; i < 160 && (await leo.api('build', change)).state !== 'ready'; i++) await wait(250);
+  check('a change that was under way is made all the same', (await leo.api('build', change)).state === 'ready');
+  await leo.go(`#/game/${next}`);
+  check('and what was made from it stays', (await leo.seen('.then')) && !(await leo.text('main')).includes('Made from'));
+  await button(leo, 'Take it down').click();
+  await wait(1200);
+  await leo.shot('down-big');
+  await leo.p.locator('.sign .yes').click();
+  check('its maker takes that one down at a desk', (await leo.seen('#notice.up:has-text("is gone.")')) && !(await bays()).includes(next));
+  await wait(600);
+  await leo.shot('gone-big');
+
+  /* a game that's ready while its maker is in another tab */
+  const look = (who, away) =>
+      who.p.evaluate((h) => {
+        Object.defineProperty(document, 'hidden', { configurable: true, value: h });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }, away),
+    tab = async (who, words) => {
+      for (let i = 0; i < 160 && !(await who.p.title()).startsWith(words); i++) await wait(250);
+      return who.p.title();
+    };
+  await say(mia, 'a goat worth waiting for');
+  await look(mia, true);
+  check(
+    "the tab says that it's ready",
+    (await tab(mia, 'Ready to play: Goat on the Moons')).startsWith('Ready to play: Goat'),
+    await mia.p.title(),
+  );
+  await look(mia, false);
+  check('until they look', (await mia.p.title()) === 'In the workshop · Arcade', await mia.p.title());
+
+  /* the small sign, once a build has ended: his hand is beside the words, whatever he's holding */
+  await say(leo, 'a hopeless goat');
+  await leo.go('');
+  await look(leo, true);
+  check(
+    "and when it isn't, it says that",
+    (await tab(leo, "Didn't work out")).startsWith("Didn't work out: a hopeless goat"),
+    await leo.p.title(),
+  );
+  await look(leo, false);
+  for (const [w, h] of [
+    [1920, 1080],
+    [1440, 900],
+    [844, 390],
+    [390, 844],
+    [360, 640],
+  ]) {
+    await leo.p.setViewportSize({ width: w, height: h });
+    for (const room of ['', '#/make']) {
+      await leo.go(room);
+      const [hand, words] = await leo.p.evaluate(() =>
+        ['#tag svg', '#tag .what'].map((q) => document.querySelector(q).getBoundingClientRect()).map((r) => [r.left, r.right]),
+      );
+      check(`the sign can be read at ${w}x${h}${room && ' on the order desk'}`, hand[1] <= words[0], `${hand[1]} ${words[0]}`);
+    }
+  }
+
+  /* whose game it is, on a small phone */
+  for (const [w, h] of [
+    [360, 640],
+    [375, 667],
+  ]) {
+    const ben = await person('Ben', { ...PHONE, viewport: { width: w, height: h } });
+    await ben.go('#/make');
+    const edge = (q, side) => ben.p.locator(q).evaluate((el, s) => el.getBoundingClientRect()[s], side);
+    check(`at ${w}x${h} the names are in sight`, (await edge('.who', 'bottom')) <= (await edge('.send', 'top')));
+    await ben.p.locator('textarea').fill('a goat');
+    await button(ben, 'Build it').tap();
+    check(
+      'Build with no name points at the names, and opens no box',
+      (await ben.p.locator('.who.asked').count()) &&
+        !(await ben.p.locator('[name=newname]').isVisible()) &&
+        (await ben.p.evaluate(() => document.activeElement.name)) === 'who',
+    );
+    await wait(1100);
+    await ben.shot(`nameless-${w}`);
+    await ben.p.locator('.plates label').last().tap();
+    await button(ben, 'Build it').tap();
+    check('and with Someone new chosen, at the box', (await ben.p.evaluate(() => document.activeElement.name)) === 'newname');
+  }
+
+  /* all of them at once, on a desk */
+  for (const [w, h] of [
+    [1440, 900],
+    [1920, 1080],
+  ]) {
+    await leo.p.setViewportSize({ width: w, height: h });
+    await leo.go('?source=sample#/room');
+    await leo.p.reload();
+    await wait(900);
+    const [end, all] = await leo.p.evaluate(() => {
+      const t = document.querySelector('.tiers');
+      return [t.lastElementChild.getBoundingClientRect().bottom, t.scrollHeight];
+    });
+    check(`eleven games fill the room at ${w}x${h}, and need no scrolling`, end > h * 0.9 && all <= h, `${end} ${all}`);
+    await leo.shot(`room-${w}`);
+  }
+
   /* a model too small for any game: nothing was mended, and nobody says so */
   model.kill();
   await wait(300);

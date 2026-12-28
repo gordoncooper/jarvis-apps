@@ -1,11 +1,14 @@
 // #/game/<id> : one cabinet, its scores on the door frame beside it, where it came from and what came of it.
+// On the device it was made on, the way to take it down.
 import { api } from '../api.js';
 import { icon } from '../draw/icons.js';
 import { plainSpec, specOf, stand, toy } from '../draw/mount.js';
-import { html, put, raw, say } from '../dom.js';
+import { html, listen, make, put, raw, say } from '../dom.js';
 import { jamb } from '../door.js';
+import { onward } from '../nav.js';
+import { notice, title } from '../news.js';
 import { fresh } from '../played.js';
-import { on, state } from '../state.js';
+import { mine, on, refresh, state } from '../state.js';
 import { standAt } from './shelf.js';
 import { CONTROLS, maker } from '../words.js';
 
@@ -18,7 +21,9 @@ export const game = {
   enter(el, { arg: id, signal }) {
     standAt(id);
     let marks = null,
-      shown = '';
+      shown = '',
+      asking = null, // the sign that asks before a game is taken down
+      going = false; // it's on its way out, by this very page
     const lay = (g) => {
       put(
         el,
@@ -28,10 +33,11 @@ export const game = {
         <header class="tally"><h1>${g.title}</h1><p class="how">${g.how}</p><p class="by">By ${maker(g)}. ${CONTROLS[g.controls] ?? ''}.</p></header>
         <nav class="family" aria-label="Family"></nav>
         <nav class="then" aria-label="What next"><a class="btn big" href="#/play/${g.id}" ${raw('data-first')}>${icon.play}Play</a><a class="btn
-        ply" href="#/change/${g.id}">${icon.brush}Change it</a></nav>`,
+        ply" href="#/change/${g.id}">${icon.brush}Change it</a>${mine(g) && html`<button type="button" class="link down">Take it down</button>`}</nav>`,
       );
+      if (mine(g)) el.querySelector('.down').onclick = () => ask(g);
       marks = jamb(el.querySelector('.jamb'), signal);
-      document.title = `${g.title} · Arcade`;
+      title(g.title);
       shown = g.id;
       cabinet(g);
     };
@@ -41,12 +47,64 @@ export const game = {
         if (!signal.aborted) stand(el.querySelector('.mount'), spec, { wet: fresh(g), parent: parent && plainSpec(parent, state.byId) });
       });
     };
-    const gone = (words) =>
+
+    /* ---------- taking it down ---------- */
+    const close = () => {
+      asking.remove();
+      asking = null;
+      for (const c of el.children) c.inert = false;
+      el.querySelector('.down').focus({ preventScroll: true });
+    };
+    function ask(g) {
+      for (const c of el.children) c.inert = true;
+      asking = make(
+        html`<div class="sign" data-top role="alertdialog" aria-label="Take down ${g.title}?"><div><h2>Take down ${g.title}?</h2>
+        <p>Its scores go with it, and there's no way back.</p><p class="why" role="alert"></p><button type="button" class="btn big yes">Take it
+        down</button><button type="button" class="btn ply no" ${raw('data-first')}>Keep it</button></div></div>`,
+      );
+      el.append(asking);
+      const yes = asking.querySelector('.yes'),
+        no = asking.querySelector('.no');
+      no.onclick = close;
+      no.focus({ preventScroll: true });
+      yes.onclick = async () => {
+        const place = state.games.findIndex((x) => x.id === id);
+        going = yes.disabled = no.disabled = true;
+        try {
+          await api.takeDown(id);
+        } catch (e) {
+          // Gone already is what was asked for: another tab did it, or the answer to this one got lost.
+          if (e.status !== 404) {
+            going = yes.disabled = no.disabled = false;
+            return say(asking?.querySelector('.why'), e.status ? e.message : "Can't reach the arcade. Try again in a moment.");
+          }
+        }
+        await refresh().catch(() => {});
+        if (signal.aborted) return;
+        standAt(state.games[place]?.id); // whoever stood next to it
+        onward('#/');
+        notice(`${g.title} is gone.`, { stay: 5000 });
+      };
+    }
+    listen(
+      el,
+      'back',
+      (e) => {
+        if (!asking) return;
+        e.preventDefault();
+        if (!going) close();
+      },
+      signal,
+    );
+
+    const gone = (words) => {
+      asking = null;
       put(
         el,
         html`<a class="btn ply back" href="#/">${icon.back}Arcade</a><div class="empty"><h1>${words}</h1>${words !== 'One moment' && html`<a
           class="btn" href="#/room">See them all</a>`}</div>`,
       );
+    };
     const known = state.byId.get(id);
     if (known) {
       lay(known);
@@ -82,7 +140,7 @@ export const game = {
     on(
       'shelf',
       ({ changed }) => {
-        if (!changed || changed.includes(id)) load();
+        if (!going && (!changed || changed.includes(id))) load();
       },
       signal,
     );

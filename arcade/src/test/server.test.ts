@@ -164,6 +164,66 @@ test("an order, start to finish, over the line the page listens on", async () =>
   reader.cancel();
 });
 
+/** Order a game and play the browser that tries it, until it's on the shelf. */
+const made = async (device: string, more = {}) => {
+  const j = (await (await post("/api/jobs", { request: "a goat", maker: "Mia", device, ...more })).json()) as any;
+  for (let i = 0; i < 400; i++) {
+    const r = await post(`/api/jobs/${j.id}/claim`, { device });
+    if (r.ok) {
+      const { lease } = (await r.json()) as any;
+      return ((await (await post(`/api/jobs/${j.id}/report`, { device, lease, ok: true, problems: [] })).json()) as any).game as string;
+    }
+    await Bun.sleep(20);
+  }
+  throw new Error("nobody got to try it");
+};
+
+describe("taking a game down", () => {
+  const MIA = "m".repeat(24),
+    LEO = "k".repeat(24),
+    down = (id: string, body: object) => post(`/api/games/${id}/down`, body),
+    shelf = async () => ((await (await get("/api/shelf")).json()) as any).games as any[];
+
+  test("only the device that made it may, by its whole id, and never one that shipped", async () => {
+    const id = await made(MIA),
+      seen = (await shelf()).find((g) => g.id === id);
+    expect(seen.device).toBe(MIA.slice(0, 8)); // what the page shows the button by
+    expect(JSON.stringify([seen, await (await get(`/api/games/${id}`)).json()])).not.toContain(MIA);
+    for (const body of [{ device: LEO }, { device: seen.device }, { device: MIA.slice(0, 23) + "x" }, { device: [MIA] }, {}])
+      expect((await down(id, body)).status).toBe(403);
+    expect((await down(id, { device: MIA })).status).toBe(200);
+    expect((await get(`/api/games/${id}`)).status).toBe(404);
+    expect((await down(id, { device: MIA })).status).toBe(404); // twice in a row
+    for (const device of [MIA, "house"]) expect((await down("night-post", { device })).status).toBe(403);
+    expect((await get("/api/games/night-post")).status).toBe(200);
+  });
+
+  test("its scores go too, one that arrives late is turned away, and what was made from it stays", async () => {
+    const id = await made(MIA),
+      child = await made(LEO, { parent: id }),
+      say = (g: string) => post(`/api/games/${g}/scores`, { device: LEO, name: "Leo", score: 9 }).then((r) => r.status);
+    expect([await say(id), await say(child)]).toEqual([200, 200]);
+    const before = await shelf();
+    expect((await down(id, { device: MIA })).status).toBe(200);
+    for (const late of [await say(id), (await post(`/api/games/${id}/played`, {})).status, (await get(`/play/${id}`)).status])
+      expect(late).toBe(404);
+    expect(await shelf()).toEqual(before.filter((g) => g.id !== id));
+    expect((await (await get(`/api/games/${child}`)).json()) as any).toMatchObject({ from: null, board: [{ name: "Leo", score: 9 }] });
+    expect((await post("/api/jobs", { request: "a goat", maker: "Leo", device: LEO, parent: id })).status).toBe(404);
+  });
+
+  test("every open page is told", async () => {
+    const id = await made(MIA),
+      reader = (await get("/api/events")).body!.getReader(),
+      utf = new TextDecoder();
+    await down(id, { device: MIA });
+    let heard = "";
+    while (!heard.includes("event: shelf")) heard += utf.decode((await reader.read()).value);
+    expect(heard).toContain(`event: shelf\ndata: {"game":"${id}"}`);
+    reader.cancel();
+  });
+});
+
 test("a line with nothing to say still shows it's alive, so nothing on the way hangs up on it", async () => {
   const reader = (await get("/api/events")).body!.getReader(),
     utf = new TextDecoder();

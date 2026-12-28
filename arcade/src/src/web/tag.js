@@ -2,6 +2,7 @@
 // time, and a tap goes to it. When a build ends it says so, once, and a play is never interrupted.
 import { biscuit } from './draw/biscuit.js';
 import { html, put, raw, say } from './dom.js';
+import { headline } from './news.js';
 import { isQuiet, live, mine, mineNow, now, on, state } from './state.js';
 import { chime } from './sound.js';
 import { clock, doing, jobTitle as planned } from './words.js';
@@ -13,8 +14,10 @@ export function hangTag() {
   const tag = document.getElementById('tag'),
     news = document.getElementById('news');
   let drawn = '',
-    flash = 0;
+    flash = 0,
+    unseen = null; // what ended while this tab was behind another
 
+  const tell = () => headline(unseen ? `${doing(unseen)}: ${jobTitle(unseen)}` : '');
   const show = () => {
     const [, room, id] = location.hash.split('/'),
       all = mineNow(),
@@ -54,7 +57,12 @@ export function hangTag() {
   };
 
   on('job', ({ job, was }) => {
-    if (job && was && live(was) && !live(job) && mine(job) && job.state !== 'stopped' && location.hash !== `#/build/${job.id}`) {
+    const ended = job && was && live(was) && !live(job) && mine(job) && job.state !== 'stopped';
+    if (ended && document.hidden && (job.state === 'ready' || unseen?.state !== 'ready')) {
+      unseen = job; // one that's ready is what they're waiting for
+      tell();
+    }
+    if (ended && location.hash !== `#/build/${job.id}`) {
       say(news, job.state === 'ready' ? `${jobTitle(job)} is ready to play.` : `${jobTitle(job)} didn't work out.`);
       if (document.body.dataset.playing === '1') {
         clearTimeout(flash);
@@ -69,7 +77,15 @@ export function hangTag() {
     }
     show();
   });
-  on('shelf', show);
+  on('shelf', () => {
+    show();
+    tell(); // the game's own name, once it's on the shelf
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    unseen = null;
+    tell();
+  });
   addEventListener('hashchange', () => setTimeout(show));
   setInterval(show, 1000);
   show();
