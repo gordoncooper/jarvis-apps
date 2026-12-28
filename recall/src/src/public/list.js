@@ -61,10 +61,10 @@ function draw() {
   if (!got.length) none(shelf, shut);
 }
 
-/** The text of a thing the way it begins, without its title and without Markdown's marks. A note keeps its lines, so it looks like itself. */
+/** The text of a thing the way it begins, without its title and without Markdown's marks. Where its lines mean something it keeps them, so it looks like itself. */
 function begins(t) {
   const raw = t.text.replace(/^[ |:-]+$/gm, "").replace(/^\|(.*)\|\s*$/gm, (_, row) => row.split("|").map((cell) => cell.trim()).join(" · "));
-  const text = plainly(raw, t.type, 0, raw.length, new Set([...raw.matchAll(/\n/g)].map((m) => m.index).slice(0, t.kind === "notes" ? undefined : 1))).replace(/^· /gm, "• ");
+  const text = plainly(raw, t.type, 0, raw.length, new Set([...raw.matchAll(/\n/g)].map((m) => m.index).slice(0, /markdown|html/.test(t.type) ? undefined : 1))).replace(/^· /gm, "• ");
   const line = text.slice(0, text.indexOf("\n") + 1 || undefined).trim();
   return text.startsWith(t.title) ? text.slice(t.title.length).trimStart() : line && t.title.startsWith(line) ? text.slice(line.length).trimStart() : text;
 }
@@ -100,10 +100,15 @@ function none(shelf, shut) {
 let open = null, name = "", page = 1, total = 0, filling = 0, late;
 export async function holds(p) {
   const s = sourceOf(p.docs);
-  if (!s) { open = null; return $("docs-bar").replaceWith(bar({}, [], "", "docs-bar")), put($("docs-head"), h("h1", "It isn't in here"), h("p.sub", "It may have been removed, or moved to another shelf.")), rest(true); }
+  if (!s) {
+    open = null;
+    $("docs-bar").replaceWith(bar({}, [], "", "docs-bar"));
+    put($("docs-head"), h("h1", "It isn't in here"), h("p.sub", "It may have been removed, or moved to another shelf."));
+    return rest(true);
+  }
   if (/notes|files/.test(s.kind) && !s.told) return go({ shelf: s.shelf, kind: s.kind }, true);
   // A page is one document, so it opens as soon as there's something to read.
-  if (s.kind === "page" && s.docs) { const { docs } = await api.docs(s.id); if (docs.length) return go({ doc: docs[0].id }, true); }
+  if (s.kind === "page" && s.docs) try { const { docs } = await api.docs(s.id); if (docs.length) return go({ doc: docs[0].id }, true); } catch (error) { wrong(error); }
   if (open !== s.id) { open = s.id; name = $("docs-find").value = ""; page = 1; $("docs").replaceChildren(); }
   head(s);
   if (seen.docs !== state.version) await fill();

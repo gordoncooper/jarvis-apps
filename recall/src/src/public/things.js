@@ -58,13 +58,11 @@ export async function moveTo(t, shelf, back = false, saved = "") {
  */
 export function bar(home, all, name, id, also = null) {
   const [one, ...more] = all, move = more.find((a) => a.icon === "move"), rest = more.filter((a) => a !== move);
-  const el = h("div.bar", { id }, h("a.back", { href: to(history.state?.from == null ? home : read(history.state.from)), onclick: (e) => { if (history.state?.from != null) { e.preventDefault(); history.back(); } } }, icon("back"), h("span", "Back")), h("b.passing", { "aria-hidden": "true" }, name), also,
-    h("a.icon.phone", { href: "#q=", "aria-label": "Search" }, icon("search")), one && doing("plain", one), move && h("div.desk", doing("plain", move)), rest.length > 0 ? menu(`More for ${name}`, [move, ...rest].filter(Boolean)) : move && h("div.phone", menu(`More for ${name}`, [move])));
-  el.classList.toggle("moves", Boolean(move));
-  return el;
+  return h("div.bar", { id }, h("a.back", { href: to(history.state?.from == null ? home : read(history.state.from)), onclick: (e) => { if (history.state?.from != null) { e.preventDefault(); history.back(); } } }, icon("back"), h("span", "Back")), h("b.passing", { "aria-hidden": "true" }, name), also,
+    h("a.icon.phone", { href: "#q=", "aria-label": "Search" }, icon("search")), one && doing("plain", one), move && h("div.desk", doing("plain", move)), rest.length > 0 ? menu(`More for ${name}`, [move && { ...move, phone: true }, ...rest].filter(Boolean)) : move && h("div.phone", menu(`More for ${name}`, [move])));
 }
 /** Says when the name over a page has scrolled under its bar. */
-const under = new IntersectionObserver(([e]) => { for (const el of document.querySelectorAll(".bar")) el.classList.toggle("past", !e.isIntersecting && e.boundingClientRect.top < innerHeight / 2); }, { rootMargin: "-90px 0px 0px" });
+const under = new IntersectionObserver(([{ target, isIntersecting, boundingClientRect: { height, top } }]) => { if (height) target.closest("section").querySelector(".bar").classList.toggle("past", !isIntersecting && top < innerHeight / 2); }, { rootMargin: "-90px 0px 0px" });
 export const follow = (h1) => { under.disconnect(); under.observe(h1); };
 /** Where a thing has its place, for one that was opened by its address. */
 export const homeOf = (t) => (t.kind === "repo" && t.id ? { docs: t.source } : { shelf: t.shelf });

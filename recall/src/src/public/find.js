@@ -6,13 +6,15 @@ import { KINDS, nameOf, tile, what } from "./things.js";
 const box = $("q"), list = $("found"), answer = $("answer");
 /** The words the last search used for ones it didn't have: a document it opens marks those. */
 export const search = { instead: [] };
-let want = { q: "", kind: "", source: "" }, got = null, rows = [], kinds = {}, kindsOf = "", stop, choosing = false, waiting = false, typed = false, held = "", later, spoken;
+let want = { q: "", kind: "", source: "" }, got = null, rows = [], kinds = {}, kindsOf = "", stop, choosing = false, waiting = false, typed = false, held = "", begun = false, later, spoken;
 let asked = "", asking, again = false;
 
 /** Whether this is where they are. The view follows the address a moment later. */
 const on = () => /^#(q|ask)\b/.test(location.hash);
 const library = () => `${state?.pieces} ${state?.moves} ${state?.all}`;
 export async function show(p) {
+  // More may have been typed while the first letter opened this.
+  if (begun) { begun = false; p = { q: box.value }; later = setTimeout(address, 400); }
   const next = { q: p.ask || p.q || "", kind: p.kind ?? "", source: p.source ?? "" };
   const same = got && next.q === want.q && next.kind === want.kind && next.source === want.source;
   want = next;
@@ -153,7 +155,7 @@ const address = () => { clearTimeout(later); if (on() && !asked) stay({ q: want.
 box.addEventListener("input", () => {
   clearTimeout(later);
   // The first letter opens the results. Browsers allow only so many changes of the address, so it follows when the typing rests.
-  if (!on()) return go({ q: box.value });
+  if (!on()) { begun = true; return go({ q: box.value }); }
   if (asked) forget();
   want.q = box.value;
   later = setTimeout(address, 400);

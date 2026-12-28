@@ -6,7 +6,6 @@ import * as find from "./find.js";
 import * as thing from "./thing.js";
 import * as write from "./write.js";
 import * as settings from "./settings.js";
-import { KINDS } from "./things.js";
 
 const VIEWS = { list, find, doc: thing, docs: { show: list.holds }, write, settings };
 const TITLES = { find: "Search", settings: "Settings" };
@@ -65,7 +64,7 @@ onState((s) => {
     put($("places"), s.all && h("a", { href: "#", "data-shelf": "" }, icon("all"), h("span", "Everything"), h("small")), s.all && h("p", "Shelves"), SHELVES.map((name, i) => (s.all || i === HOUSE) && h("a", { href: to({ shelf: i }), "data-shelf": i }, icon(MARKS[i]), h("span", name), h("small"))));
     put($("to-settings"), icon(s.all ? "settings" : "lock"), h("span", s.all ? "Settings" : "Sign in"));
     document.body.classList.toggle("guest", !s.all);
-    if (now) { if (/list|docs|settings/.test(now)) VIEWS[now].show(here(), () => {}); }
+    if (/list|docs/.test(now)) VIEWS[now].show(here());
   }
   if (now) around();
   for (const a of $("places").querySelectorAll("a")) a.querySelector("small").textContent = total(a.dataset.shelf === "" ? -1 : Number(a.dataset.shelf)).toLocaleString("en-GB");
@@ -93,5 +92,5 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) poke
 addEventListener("online", () => poke());
 for (const el of document.querySelectorAll("[data-icon]")) el.prepend(icon(el.dataset.icon));
 
-for (; !state; ) { await poke(); if (!state) await new Promise((go) => setTimeout(go, 1500)); }
+while (!state) { await poke(); if (!state) await new Promise((go) => setTimeout(go, 1500)); }
 route();

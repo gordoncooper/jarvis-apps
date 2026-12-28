@@ -55,18 +55,19 @@ export function marked(text, marks) {
   return out;
 }
 
-/** Something to do, as { words, icon, run or href, out, danger }: a button, or a link. */
-export const doing = (name, a) => h(`${a.href ? "a" : "button"}.${name}${a.danger ? ".danger" : ""}`, a.href ? { href: a.href, ...(a.out && { target: "_blank", rel: "noopener noreferrer" }) } : { type: "button", onclick: a.run }, icon(a.icon), h("span", a.words));
+/** Something to do, as { words, icon, run or href, out, danger, phone }: a button, or a link. */
+export const doing = (name, a) => h(`${a.href ? "a" : "button"}.${name}${a.danger ? ".danger" : ""}${a.phone ? ".phone" : ""}`, a.href ? { href: a.href, ...(a.out && { target: "_blank", rel: "noopener noreferrer" }) } : { type: "button", onclick: a.run }, icon(a.icon), h("span", a.words));
 /** The same behind three dots. */
 export function menu(name, acts) {
   const list = h("div.list", { hidden: true }, acts.map((a) => doing("item", a)));
   const b = h("button.icon", { type: "button", "aria-label": name, title: "More", "aria-expanded": "false", onclick: () => open(list.hidden) }, icon("more")), el = h("div.menu", b, list);
-  const open = (yes) => { list.hidden = !yes; b.setAttribute("aria-expanded", String(yes)); if (yes) { list.classList.toggle("above", b.getBoundingClientRect().bottom + list.offsetHeight + 80 > innerHeight); list.firstChild.focus({ preventScroll: true }); } };
+  const shown = () => [...list.children].filter((a) => a.offsetParent);
+  const open = (yes) => { list.hidden = !yes; b.setAttribute("aria-expanded", String(yes)); if (yes) { list.classList.toggle("above", b.getBoundingClientRect().bottom + list.offsetHeight + 80 > innerHeight); shown()[0].focus({ preventScroll: true }); } };
   list.addEventListener("click", () => open(false));
   el.addEventListener("focusout", (e) => { if (!el.contains(e.relatedTarget)) open(false); });
   el.addEventListener("keydown", (e) => {
     if (list.hidden) return;
-    const all = [...list.children], way = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    const all = shown(), way = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (e.key === "Escape") { open(false); b.focus(); } else if (way) all[(all.indexOf(document.activeElement) + way + all.length) % all.length].focus(); else return;
     e.preventDefault(); e.stopPropagation();
   });

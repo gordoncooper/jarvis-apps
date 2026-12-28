@@ -200,7 +200,10 @@ await step("results as you type, what a match lacks, and more places in one docu
   await shot(wide, "results");
   await wide.locator(".hit > .link").first().click();
   await wide.locator(".hit li a").first().waitFor();
-  // However many letters were typed, it's one step back.
+  // However many letters were typed, and however fast, none is lost and it's one step back.
+  await wide.goBack(); await wide.locator("#v-list:not([hidden]) .card").first().waitFor();
+  await wide.locator("#q").evaluate((box) => { box.focus(); for (const letter of "marmalade") { box.value += letter; box.dispatchEvent(new InputEvent("input")); } });
+  await first(wide).getByText("marmalade").first().waitFor(); if ((await wide.locator("#q").inputValue()) !== "marmalade") wrong(await wide.locator("#q").inputValue());
   await wide.goBack(); await wide.locator("#v-list:not([hidden]) .card").first().waitFor(); await wide.goForward(); await first(wide).waitFor();
 });
 await step("arrow keys and Enter, opened at the spot, from place to place, and back to the same result", async () => {

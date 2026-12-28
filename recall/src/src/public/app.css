@@ -90,7 +90,7 @@ progress { width: 100%; height: 5px; margin-top: 10px; appearance: none; border:
 /* --- A page of its own ------------------------------------------------------------------------------------------------ */
 .bar { position: sticky; top: var(--top); z-index: 11; display: flex; align-items: center; gap: 8px; min-height: 56px; margin: 0 -22px 14px; padding: 0 22px; background: var(--bg); }
 .back { display: flex; align-items: center; gap: 4px; min-height: 40px; min-width: 0; padding-right: 12px; margin-left: -6px; flex: none; border-radius: 9px; font-weight: 600; color: var(--pine); } .back:hover { background: var(--hover); }
-.passing { flex: 1; min-width: 0; margin-left: -4px; overflow: hidden; font-size: 14.5px; line-height: 1.25; max-height: 2.5em; opacity: 0; visibility: hidden; transition: opacity .15s; } .past .passing { opacity: 1; visibility: visible; } .past { box-shadow: 0 1px 0 var(--line); }
+.passing { flex: 1; min-width: 0; margin-left: -4px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 14.5px; line-height: 1.25; opacity: 0; visibility: hidden; transition: opacity .15s; } .past .passing { opacity: 1; visibility: visible; } .past { box-shadow: 0 1px 0 var(--line); }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; font-size: 14.5px; color: var(--sub); margin-top: 6px; } .meta > :not(:last-child)::after { content: "·"; margin: 0 8px; } .meta > .on:not(:last-child)::after { margin-left: 3px; }
 #doc-head > p + p { margin-top: 6px; }
 #v-doc h1 { font-size: 30px; } .body { font-size: 17.5px; line-height: 1.65; padding-top: 22px; min-height: 40vh; }
@@ -156,7 +156,7 @@ dialog { margin: auto; width: min(440px, calc(100vw - 32px)); border: 0; border-
   .bar { top: 0; min-height: calc(56px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); margin-inline: calc(-1 * var(--pad)); padding-inline: 8px; gap: 4px; } .back { margin-left: 0; }
   main { padding-top: 6px; }
   h1 { font-size: 26px; } #v-doc h1 { font-size: 26px; } .body { font-size: 17px; padding-top: 18px; } .mono { font-size: 13.5px; }
-  #list-head { margin-bottom: 0; } #list-kinds, #kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad) !important; gap: 6px; } .chip { flex: none; padding: 0 10px; gap: 5px; font-size: 15px; } .chip small { font-size: 13px; }
+  #list-head { margin-bottom: 0; } #list-kinds, #kinds { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad) !important; gap: 5px; } .chip { flex: none; padding: 0 9px; gap: 4px; font-size: 15px; } .chip small { font-size: 13px; }
   #open { display: flex; gap: 10px; align-items: center; padding: 10px 12px; margin-bottom: 14px; border-radius: 11px; background: var(--side); font-size: 14px; line-height: 1.35; }
   #things { display: block; margin-inline: calc(-1 * var(--pad)); } .card > a { height: auto; padding: 14px var(--pad); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none !important; background: none; } .card .name ~ :is(.text, .bad) { margin-top: 6px; -webkit-line-clamp: 2; white-space: normal; } .card > .menu { top: 11px; right: 6px; } .card .name { padding-right: 32px; } .foot { padding-top: 6px; }
   #house { grid-template-columns: minmax(0, 1fr); gap: 12px; } #things { margin-top: 4px; } .pass { -webkit-line-clamp: 4; }

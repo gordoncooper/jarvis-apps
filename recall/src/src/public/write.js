@@ -13,14 +13,15 @@ function shelves(on) {
   said();
   return h("label.shelf", now, icon("down"), list);
 }
-const chosen = () => (state.all ? Number($("shelf").value) : HOUSE);
+const chosen = () => Number($("shelf")?.value ?? HOUSE);
 const top = (cancel, on, save, words = "Cancel") => h("div.bar", h("button.plain", { type: "button", onclick: cancel }, words), h("div.end", on !== null && [state.all && h("span.sub.desk", "Save to"), shelves(on)], save));
+
 export async function show(p, swap) {
   if ("doc" in p) return edit(p.doc, swap);
   const as = p.as in WAYS ? p.as : "", on = SHELVES[p.on] ? Number(p.on) : 0;
   // The words that were looked for in vain, say. What's written there already isn't lost to them.
   if (p.add && p.add !== draft.get("add for")) { draft.set("add", [draft.get("add").trimEnd(), p.add].filter(Boolean).join("\n\n")); draft.set("add for", p.add); }
-  const tabs = h("div.tabs", { role: "group", "aria-label": "What to add" }, Object.entries(WAYS).map(([k, [words, sign]]) => h("a", { href: to({ add: true, as: k, on: p.on }), "aria-current": k === as && "true", onclick: (e) => { e.preventDefault(); go({ add: true, as: k, on: state.all ? chosen() : null }, true); } }, icon(sign), words)));
+  const tabs = h("div.tabs", { role: "group", "aria-label": "What to add" }, Object.entries(WAYS).map(([k, [words, sign]]) => h("a", { href: to({ add: true, as: k, on: p.on }), "aria-current": k === as && "true", onclick: (e) => { e.preventDefault(); go({ add: true, as: k, on: chosen() }, true); } }, icon(sign), words)));
   ({ "": note, link, files: pick })[as](on, tabs);
   swap();
   view.querySelector("textarea, input:not([type=file])")?.focus({ preventScroll: true });
@@ -30,7 +31,7 @@ const cancel = () => leave({});
 function note(on, tabs) {
   const box = h("textarea", { id: "note", "aria-label": "Note", placeholder: "Write your note here. Its first line is its title.", oninput: () => { draft.set("add", box.value); look(); } }), hint = h("div");
   const save = h("button.solid", { type: "button", title: "Ctrl+Enter", onclick: () => send(box, save, chosen()) }, "Save");
-  const look = () => { save.disabled = !box.value.trim(); const url = /^\s*(https?:\/\/\S+)\s*$/i.exec(box.value)?.[1]; put(hint, url && h("p.hint", "That's an address. ", h("button.link", { type: "button", onclick: () => { draft.set("link", url); box.value = ""; draft.set("add", ""); go({ add: true, as: "link", on: state.all ? chosen() : null }, true); } }, "Add the web page itself"))); };
+  const look = () => { save.disabled = !box.value.trim(); const url = /^\s*(https?:\/\/\S+)\s*$/i.exec(box.value)?.[1]; put(hint, url && h("p.hint", "That's an address. ", h("button.link", { type: "button", onclick: () => { draft.set("link", url); box.value = ""; draft.set("add", ""); go({ add: true, as: "link", on: chosen() }, true); } }, "Add the web page itself"))); };
   box.value = draft.get("add");
   put(view, top(() => drop(box.value.trim(), () => { draft.set("add", ""); draft.set("add key", ""); cancel(); }), on, save), h("h1.vh", "Add"), tabs, hint, box);
   keys(save);
@@ -38,7 +39,7 @@ function note(on, tabs) {
 }
 async function send(box, save, shelf) {
   if (save.disabled) return;
-  save.disabled = true;
+  save.disabled = box.readOnly = true;
   const text = box.value;
   // One name for this note however often it's sent, so it's never kept twice.
   if (!draft.get("add key")) draft.set("add key", uuid());
@@ -48,7 +49,7 @@ async function send(box, save, shelf) {
     await touch();
     if (box.isConnected && "add" in here()) go({ doc: id }, true);
     tell(`Saved to ${SHELVES[shelf]}.`);
-  } catch (error) { save.disabled = false; if (!error.said) resend("add", () => { if (draft.get("add") === text) send(box, save, shelf); }); wrong(error); }
+  } catch (error) { save.disabled = box.readOnly = false; if (!error.said) resend("add", () => { if (draft.get("add") === text) send(box, save, shelf); }); wrong(error); }
 }
 /** Nothing that was written goes without a word. */
 const drop = async (written, go) => { if (!written || (await sure("Throw away what you wrote?", "Throw away", "It isn't saved yet.", true))) go(); };
@@ -83,7 +84,7 @@ const MOST = 256 * 2 ** 20, size = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n
 function pick(on, tabs) {
   const save = h("button.solid", { type: "button", disabled: !picked.length, onclick: () => upload(chosen()) }, picked.length > 1 ? `Save ${picked.length} files` : "Save");
   put(view, top(() => { picked = []; added = []; cancel(); }, on, save, added.length && !picked.length ? "Done" : "Cancel"), h("h1.vh", "Add"), tabs,
-    h("button.drophere", { type: "button", onclick: () => $("pick").click() }, icon("files"), h("b", picked.length ? "Choose more" : "Choose files"), h("span", h("span.mouse", "Or drop them anywhere on this page, whole folders too. "), "PDF, Word, web pages, Markdown and plain text.")),
+    h("button.drophere", { type: "button", onclick: () => $("pick").click() }, icon("files"), h("b", picked.length ? "Choose more" : "Choose files"), h("span", h("span.mouse", "Or drop them anywhere on this page, whole folders too. "), "PDF, Word, HTML, Markdown and plain text.")),
     picked.length > 0 && h("ul.queue", picked.slice(0, 100).map((f) => h("li", h("b", f.name), h("small", f.size === undefined ? "" : size(f.size)), h("button.icon", { type: "button", "aria-label": `Leave out ${f.name}`, onclick: () => { picked = picked.filter((x) => x !== f); pick(chosen(), tabs); } }, icon("x")))), picked.length > 100 && h("li", `And ${picked.length - 100} more`)),
     added.length > 0 && [h("h2", "Added just now"), h("ul.queue", { id: "added" }, added.map((it) => it.row))]);
   keys(save);
@@ -92,8 +93,12 @@ function pick(on, tabs) {
 export function files(all) {
   if (!all.length) return;
   picked = [...picked, ...all];
-  const p = here(), on = "add" in p && state.all && $("shelf") ? chosen() : p.on ?? p.shelf;
-  if ("add" in p && p.as === "files") show({ ...p, on }, () => {}); else go({ add: true, as: "files", on }, "add" in p);
+  turn("files");
+}
+/** To one of the ways to add something, also where it's the one they're at. */
+function turn(as) {
+  const p = here(), on = "add" in p && $("shelf") ? chosen() : p.shelf;
+  if ("add" in p && p.as === as) show({ ...p, on }, () => {}); else go({ add: true, as, on }, "add" in p);
 }
 function line(it, words, bad = false) { put(it.row, it.id ? h("a", { href: to({ doc: it.id }) }, it.name) : h("b", it.name), h(`small${bad ? ".bad" : ""}`, words)); }
 async function upload(shelf) {
@@ -162,7 +167,7 @@ addEventListener("drop", async (e) => {
   const entries = [...e.dataTransfer.items].map((item) => (item.kind === "file" ? item.webkitGetAsEntry?.() : null)).filter(Boolean), some = [...e.dataTransfer.files];
   if (some.length) { const all = entries.length ? await within(entries) : some; return all.length ? files(all) : tell("There's no file in that folder."); }
   draft.set("link", e.dataTransfer.getData("text/uri-list").split("\n")[0].trim());
-  go({ add: true, as: "link", on: here().shelf });
+  turn("link");
 });
 
 // --- Changing what's there -------------------------------------------------------------------------------------------------
