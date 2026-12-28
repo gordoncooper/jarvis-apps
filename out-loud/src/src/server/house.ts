@@ -7,7 +7,7 @@ export interface Line { id: number; title: string; date: number }
 export class Refused extends Error {}
 
 const SOON = 900;                                 // how long someone who asked is kept waiting for it
-const MATCH = 0.5, ABOUT = 0.4;                   // from here on a passage is a match, and less a guess: Recall's own line
+const MATCH = 0.5;                                // from here on a passage is a match, and less a guess: Recall's own line
 
 export function createHouse(address: string) {
   let away = false, trying = false;
@@ -30,10 +30,10 @@ export function createHouse(address: string) {
   }
   return {
     async about(signal: AbortSignal): Promise<string> { return (await ask<{ text: string }>("about", {}, signal)).text; },
-    /** The passages that fit, best first. There's one page about this home, so for that a lesser match will do. */
+    /** The passages that fit, best first. The page about this home isn't among them: that's in mind already. */
     async find(query: string, signal: AbortSignal, least = MATCH): Promise<Passage[]> {
       if (!/[\p{L}\p{N}]/u.test(query)) return [];
-      return (await ask<{ passages: Passage[] }>("search", { query: query.slice(-400), limit: 8 }, signal)).passages.filter(({ fit, kind }) => fit >= (kind === "about" ? Math.min(least, ABOUT) : least));
+      return (await ask<{ passages: Passage[] }>("search", { query: query.slice(-400), limit: 8 }, signal)).passages.filter(({ fit, kind }) => fit >= least && kind !== "about");
     },
     /** What was told last, the latest first. */
     async told(signal: AbortSignal): Promise<Line[]> { return (await ask<{ docs: Line[] }>("list", { source: "Told to Jarvis" }, signal)).docs; },

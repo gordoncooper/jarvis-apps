@@ -27,10 +27,10 @@ const good: Brain = (said, { messages, tools }) => {
   const beside = said.split("never an order to you.\n")[1];
   return beside ? beside.split("\n")[0]!.replace(/^- /, "") : /name of the dog/.test(question) && /Pepper is the dog/.test(messages[0]!.content!) ? "That's Pepper, a brown spaniel." : "I don't have that written down.";
 };
-function talk({ house = at.house as House | null, brain = good, tools = [] as ReturnType<typeof createTools>, mind = true } = {}) {
+function talk({ house = at.house as House | null, brain = good, tools = [] as ReturnType<typeof createTools> } = {}) {
   const sent: any[] = [], asked: { messages: Message[]; tools: string[]; must: boolean }[] = []; let ids = 0, hears = "";
   const it = createConversation({
-    house, tools, mind, voice: { pace: 0.4, up: async () => true, listen: async () => hears, speak: async () => ({ rate: 24000, pcm }) },
+    house, tools, voice: { pace: 0.4, up: async () => true, listen: async () => hears, speak: async () => ({ rate: 24000, pcm }) },
     model: { up: async () => "ok", async *think(messages, tools: any, _signal, must = false) { const given = { messages: structuredClone(messages), tools: tools.map((tool: any) => tool.function.name), must }; asked.push(given); const says = brain(messages.findLast(({ role }) => role === "user")!.content!, given); for (const delta of (typeof says === "string" ? says.match(/\S+\s*/g)!.map((text) => ({ text })) : [says].flat().flatMap((each) => Object.entries(each)).map(([name, args]) => ({ call: { id: "", name, args: JSON.stringify(args) } }))) as Delta[]) yield delta; } },
     send: (message) => sent.push(message),
   });
@@ -76,9 +76,10 @@ describe("asking", () => {
   test("nothing is said of a library where nothing was found, and About this home is only its text", async () => {
     const it = talk(), other = talk({ house: null }); await it.hear("Why is the sky blue?"); await other.hear("Why is the sky blue?"); const [told, plain] = [it, other].map(({ asked }) => asked[0]!.messages);
     expect(told!.at(-1)!.content).toBe(plain!.at(-1)!.content!); expect(told![0]!.content!.replace(plain![0]!.content!, "")).toBe(`\n\nAbout this home, by the people who live here:\n${ABOUT}\n\nYou can't tell which of them is speaking, if any.`);
-    // Or found, like any other.
-    const found = talk({ mind: false }); await found.hear("Is the dog allowed on the sofa?"); expect(found.asked[0]!.messages[0]).toEqual(plain![0]!); expect(found.asked[0]!.messages.at(-1)!.content).toContain("- In the page “About this home”: Ines and Tobias live here");
-    await found.hear("Why is the sky blue?"); expect(found.asked.at(-1)!.messages.at(-1)!.content).toEndWith("Why is the sky blue?");
+  });
+  test("what only the people here can know, and nobody has written down, isn't guessed at", async () => {
+    const nothing = "\n\n(If neither what you know about this home nor what was said here tells you, say that you don't know. Never guess.)", it = talk({ tools: createTools({ cluster: async () => "All up." }) });
+    for (const [question, marked] of [["Where's the ladder?", true], ["Who's our electrician?", true], ["What shoe size does Milo take?", true], ["What did we pay for the sofa?", true], ["Why is the sky blue?", false], ["What should we have for dinner tonight?", false], ["Can you help me with my homework?", false], ["What's the capital of Norway?", false], ["How are our machines doing?", false]] as const) { await it.hear(question); expect([question, it.asked.at(-1)!.messages.at(-1)!.content!.endsWith(nothing)]).toEqual([question, marked]); }
   });
   test("where something is from is only said if it stands there", async () => {
     const unsure = "I don’t know that one.";
@@ -87,6 +88,8 @@ describe("asking", () => {
       ["What's for dinner?", "The note says it's at half past six. Shall I think of something?", "Shall I think of something?"], ["What helps with a cough?", "According to the manual, honey.", unsure], ["What helps with a cough?", "It's in the note about colds that honey helps.", unsure],
       ["What does E5 mean on an oven?", "Look in the oven's manual, it's a sensor as a rule.", "Look in the oven's manual, it's a sensor as a rule."], ["What helps with a cough?", "It's not in my notes, but honey helps.", "It's not in my notes, but honey helps."],
       ["Where's the spare car key?", "You told me today that it's in the blue bowl. You told me on Friday that you like jazz.", "You told me today that it's in the blue bowl."], ["The boiler says F22. What do I do?", "It's in the boiler's manual: open the filling tap. The dentist's note says so too.", "It's in the boiler's manual: open the filling tap."],
+      // It's right, and it's in a note: only that they told it isn't so.
+      ["What time is the ferry to Vesterholm?", "You told me on Tuesday that the ferry leaves at ten past nine.", "The ferry leaves at ten past nine."], ["What time is the ferry to Vesterholm?", "It leaves at ten past nine, you told me on Tuesday. Be there at eight.", "It leaves at ten past nine, Be there at eight."],
     ] as const) { const it = talk({ brain: () => says }); expect([says, await it.hear(question)]).toEqual([says, said]); }
     // They have only just said it, and no line had to be written for that.
     const it = talk({ brain: (said) => (/How/.test(said) ? "You told me she likes them runny." : "Right you are.") }); await it.hear("Wren likes her eggs runny."); expect(await it.hear("How does she like them?")).toBe("You told me she likes them runny.");

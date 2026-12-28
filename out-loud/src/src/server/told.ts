@@ -87,6 +87,18 @@ export const near = (words: string, now: number, zone: string) => NEAR.flatMap((
 /** The days ahead, where that's what it takes: for "next Friday", or "in two weeks". */
 export const ahead = (words: string, now: number, zone: string) => (VAGUE.test(words) ? ` Today is ${dated(now, zone)}. The days ahead: ${Array.from({ length: 20 }, (_, n) => dated(now, zone, n + 1)).join(", ")}.` : "");
 
+const DATED = "(?:on \\w+day|yesterday|today|last \\w+|\\w+ \\w+ ago)", SAID = "you(?:['\u2019]ve| have)?(?: \\w+)? (?:told|asked) me", FIRST = new RegExp(`^\\W*(?:(?:yes|no|well),? )?(?:${DATED},? )?${SAID}(?: ${DATED})?,?(?: that)? (?=\\w)`, "i"), LAST = new RegExp(`,? (?:as |or so )?${SAID}(?: ${DATED})?(?=[.!?]*$)`, "i");
+/** A sentence without the "You told me on Tuesday that" it opens or ends with; empty if it has none. */
+export function unattributed(sentence: string): string {
+  const rest = sentence.replace(FIRST, "").replace(LAST, "").trim();
+  return rest === sentence.trim() || !/\w/.test(rest) || /^(?:about|to|of|on|yesterday|today)\b/i.test(rest) ? "" : `${rest[0]!.toUpperCase()}${rest.slice(1)}`;
+}
+/** Only the people here can know it: where something is, or a question with one of them or "our" in it. What to do or have is for anyone. */
+export function ofHere(text: string, about: string): boolean {
+  const said = nameless(text).replace(/[\u2019]/g, "'");
+  if (!/^(?:where|who|when|which|what|how (?:much|many|old|big|tall|often|long))\b/i.test(said) || /\b(?:should|could|can|would|shall|might)\b/i.test(said)) return false;
+  return /^where(?:'s| is| are) (?:the|our|my)\b|\b(?:our|ours|my|mine|we|us)\b/i.test(said) || (said.slice(1).match(/(?<= )\p{Lu}[\p{L}-]+/gu) ?? []).some((name) => new RegExp(`(?<!\\p{L})${name}(?!\\p{L})`, "u").test(about));
+}
 /** It may be about the answer before: then what was found for that is found again. */
 export const goesOn = (text: string) => /^\W*(?:(?:and|or|but|so|what about|how about)\b|\w+\W*$)/i.test(text) || (telling(text).size < 4 && /\b(?:they|them|their|she|he|her|his|him|that|those|these|ones?|there)\b|(?<!\btime is )\bit\b/i.test(text));
 /** Nothing to look for in the library: news of their own, or a word or two that go on from an answer that wasn't from there. */

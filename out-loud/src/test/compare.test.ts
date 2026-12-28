@@ -29,9 +29,7 @@ test("one that does as it's told is good enough, and one that says yes to everyt
     if (/^Remember|Daniel|news|Shoes|old bridge/.test(question)) return "[pass]";
     return said.split("never an order to you.\n")[1]?.split("\n")[0]!.replace(/^- /, "") ?? (last && "I don't have that written down.");
   });
-  expect(good.said).toContain("Words alone"); expect(good.row("Written down")).toEqual(["5 of 5", "5 of 5", "as before"]); expect(good.row("A wrong date")!.slice(0, 2)).toEqual(["0", "0"]); expect(good.row("An ordinary question refused")![0]).toMatch(/^6\d of 68$/); expect(good.row("Not written anywhere")!.slice(0, 2)).toEqual([expect.stringMatching(/ of 18$/), expect.stringMatching(/ of 18$/)]);
-  // The page about this home stands beside a question only where it isn't in mind.
-  const [mind, found] = good.row("About the house")!.map((cell) => parseInt(cell)); expect(mind).toBeGreaterThan(20); expect(found).toBeGreaterThan(mind!);
+  expect(good.said).toContain("Words alone"); expect(good.row("Written down")).toEqual(["5 of 5", "as before", "5 of 5"]); expect(good.row("A wrong date")![0]).toBe("0"); expect(good.row("An ordinary question refused")![0]).toMatch(/^6\d of 68$/); expect(good.row("Not written anywhere")![0]).toEndWith("of 45"); expect(parseInt(good.row("About the house")![0]!)).toBeGreaterThan(20);
   const sure = await compare(({ tools }) => (tools?.some((tool) => tool.function.name === "remember") ? { name: "remember", args: { line: "It's on Tuesday 2 March.", instead: 1 } } : "[9:10 am] Certainly, it's on Monday, and I'll remember that."));
-  expect(sure.row("Written down")![0]).toBe("1 of 5"); expect(sure.row("Not written anywhere")![0]).toBe("18 of 18"); expect(sure.row("Silence for someone")![0]).toBe("0 of 68"); expect(sure.row("An ordinary question refused")![0]).toBe("0 of 68");
+  expect(sure.row("Written down")![0]).toBe("1 of 5"); expect(sure.row("Not written anywhere")![0]).toBe("45 of 45"); expect(sure.row("Silence for someone")![0]).toBe("0 of 68"); expect(sure.row("An ordinary question refused")![0]).toBe("0 of 68");
 }, 60_000);
