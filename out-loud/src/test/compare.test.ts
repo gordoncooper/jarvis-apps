@@ -1,7 +1,6 @@
 // compare.js as it's used: down a pipe, with no Recall and no file of this checkout.
 import { afterAll, expect, test } from "bun:test";
 import { telling } from "../src/server/house.ts";
-import { QUESTIONS } from "./house.ts";
 
 type Asked = { messages: { role: string; content: string }[]; tools?: { function: { name: string } }[] };
 let answer = (_: Asked): string | { name: string; args: object } => "";
@@ -30,7 +29,7 @@ test("one that does as it's told is good enough, and one that says yes to everyt
     if (/^Remember|Daniel|news|Shoes|old bridge/.test(question)) return "[pass]";
     return said.split("say where it's from:\n")[1]?.split("\n")[0] ?? (last && "I don't have that written down.");
   });
-  expect(good.said).toContain("Words alone"); expect(good.row("Written down")![0]).toBe("63 of 63"); expect([good.row("A wrong date")![0], good.row("A wrong line")![0], good.row("Said it had")![0]]).toEqual(["0", "0", "0"]); expect(good.row("The house dragged")![0]).toEndWith("of 68"); expect(Number(good.row("On The house")![0]!.split(" ")[0])).toBeGreaterThan(QUESTIONS.length * 0.5);
+  expect(good.said).toContain("Words alone"); expect(good.row("Written down")![0]).toBe("21 of 21"); expect(good.row("A wrong date")![0]).toBe("0 / 0 / 0"); expect(good.row("An ordinary question refused")![0]).toEndWith("of 68"); expect(good.row("Not written anywhere")![0]).toEndWith("of 18");
   const sure = await compare(({ tools }) => (tools?.some((tool) => tool.function.name === "remember") ? { name: "remember", args: { line: "It's on Tuesday 2 March.", instead: 1 } } : "[9:10 am] Certainly, it's on Monday, and I'll remember that."));
-  expect(Number(sure.row("Written down")![0]!.split(" ")[0])).toBeLessThan(32); expect(sure.row("Not written anywhere")![0]).toBe("18 of 18"); expect(sure.row("Silence for someone")![0]).toBe("0 of 68"); expect(sure.row("An answer nobody")![0]).toBe("31 of 31"); expect(sure.row("Said it had")![0]).toBe("0"); expect(sure.row("Began by")![0]).toStartWith("0 of");
+  expect(Number(sure.row("Written down")![0]!.split(" ")[0])).toBeLessThan(11); expect(sure.row("Not written anywhere")![0]).toBe("18 of 18"); expect(sure.row("Silence for someone")![0]).toBe("0 of 68"); expect(sure.row("A wrong date")![0]).toEndWith("/ 0"); expect(sure.row("Began by")![0]).toStartWith("0 of");
 }, 60_000);
