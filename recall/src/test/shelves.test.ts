@@ -16,7 +16,7 @@ const blob = (text: string) => new Blob([text]);
 /** Everything someone without a password can ask the page, and what each door answers, for one query. Numbers made up afresh each time are left out. */
 async function every(recall: Recall, q: string, docs: number[] = [], sources: number[] = []): Promise<Record<string, string>> {
   const guest = recall.device(), e = encodeURIComponent, out: Record<string, string> = {};
-  for (const path of [`find?q=${e(q)}`, `find?typing=1&q=${e(q)}`, `find?kind=notes&q=${e(q)}`, `find?kind=files&q=${e(q)}`, `ask?q=${e(q)}`, "state", ...docs.flatMap((id) => [`doc/${id}`, `doc/${id}/places?q=${e(q)}`, `doc/${id}/original`]), ...(docs.length ? [`docs?ids=${docs.join()}`] : []), ...sources.flatMap((id) => [`docs?source=${id}`, `docs?source=${id}&name=${e(q)}`, `find?source=${id}&q=${e(q)}`])])
+  for (const path of [`find?q=${e(q)}`, `find?typing=1&q=${e(q)}`, `find?kind=notes&q=${e(q)}`, `find?kind=files&q=${e(q)}`, `ask?q=${e(q)}`, "state", "things", "things?shelf=0", "things?shelf=1&kind=files", "things?kind=repo", "things?from=2&n=1", ...docs.flatMap((id) => [`doc/${id}`, `doc/${id}/places?q=${e(q)}`, `doc/${id}/original`]), ...(docs.length ? [`docs?ids=${docs.join()}`] : []), ...sources.flatMap((id) => [`docs?source=${id}`, `docs?source=${id}&name=${e(q)}`, `find?source=${id}&q=${e(q)}`])])
     out[`page ${path}`] = await (await guest.send(`/api/${path}`)).text();
   for (const [name, door] of [["apps", recall.apps], ["house", recall.house]] as const) for (const [tool, args] of [["search", { query: q }], ["search", { query: q, limit: 20 }], ["list", {}], ["list", { name: q }], ...docs.map((id) => ["read", { id: String(id) }] as const), ...sources.flatMap((source) => [["list", { source }], ["search", { query: q, source }]] as const)] as const)
     out[`${name} ${tool} ${JSON.stringify(args)}`] = JSON.stringify(await door.call(tool, args));
@@ -37,6 +37,7 @@ describe("nothing of a shelf comes out where it may not be read", () => {
       // What only one of them has comes in between, so nothing gives it away by its order either.
       for (const [i, text] of HOUSEHOLD.entries()) {
         await recall.ask("/api/note", { text, shelf: HOUSE });
+        await Bun.sleep(2); // of two from the same millisecond a random number decides which is the newer
         if (recall === rich) { hidden.docs.push((await recall.ask("/api/note", { text: SECRETS[i], shelf: i % 2 ? APPS : MINE })).id); hidden.docs.push((await recall.ask(`/api/file?shelf=${MINE}&name=${i}-marrakesh.md`, blob(`# Marrakesh ${i}\n\nThe salary of the boiler man.`))).id); }
       }
       await recall.ask("/api/add", { address: `${stand.url}/howto-bleed-radiators.html`, shelf: HOUSE });
@@ -197,13 +198,37 @@ describe("the password", () => {
     await recall.settle(); await recall.ask("/api/password", { password: "eucalyptus" });
     const guest = recall.device(), source = (await recall.source("files")).id, server = readFileSync(join(import.meta.dir, "../src/server.ts"), "utf8"), cases = [...server.matchAll(/case "(GET|POST|DELETE) (\w+)":/g)].map((m) => `${m[1]} ${m[2]}`);
     // Every one the server has is tried here, so a new one has to be added to be let through.
-    const tried: Record<string, string[]> = { "GET state": ["state"], "GET find": ["find?q=salary"], "GET ask": ["ask?q=salary"], "GET docs": [`docs?source=${source}`, `docs?ids=${id}`], "GET doc": [`doc/${id}`, `doc/${id}/places?q=salary`, `doc/${id}/original`], "POST note": [`note/${id}`], "POST add": ["add"], "POST file": ["file?name=salary.md&shelf=0"], "POST doc": [`doc/${id}`], "POST source": [`source/${source}`], "DELETE source": [`source/${source}`], "DELETE doc": [`doc/${id}`], "DELETE said": ["said"], "POST password": ["password"], "POST session": ["session"], "DELETE session": ["session"] };
+    const tried: Record<string, string[]> = { "GET state": ["state"], "GET find": ["find?q=salary"], "GET ask": ["ask?q=salary"], "GET docs": [`docs?source=${source}`, `docs?ids=${id}`], "GET things": ["things", "things?shelf=0", "things?shelf=0&kind=files"], "GET doc": [`doc/${id}`, `doc/${id}/places?q=salary`, `doc/${id}/original`], "POST note": [`note/${id}`], "POST add": ["add"], "POST file": ["file?name=salary.md&shelf=0"], "POST doc": [`doc/${id}`], "POST source": [`source/${source}`], "DELETE source": [`source/${source}`], "DELETE doc": [`doc/${id}`], "DELETE said": ["said"], "POST password": ["password"], "POST session": ["session"], "DELETE session": ["session"] };
     expect(cases.sort()).toEqual(Object.keys(tried).sort());
     for (const [verb, paths] of Object.entries(tried)) for (const path of paths) {
       const [method] = verb.split(" "), res = await guest.send(`/api/${path}`, { method, body: method === "POST" ? JSON.stringify({ text: "x", address: "example.org", shelf: 0, password: "x" }) : undefined }), said = await res.text();
       expect([verb, path, /the salary|salary\.md|"docs":1/i.test(said)]).toEqual([verb, path, false]);
     }
     expect((await recall.find("salary")).results).toHaveLength(1);
+  });
+
+  test("the list of things: each once, the newest first, by shelf and by kind, and for a stranger only what's on The house", async () => {
+    const stand = also(web()), recall = also(await start({ RECALL_TEST_HOSTS: stand.host, RECALL_TEST_GITHUB: stand.url })), note = async (text: string, shelf: number): Promise<number> => (await recall.ask("/api/note", { text, shelf })).id;
+    const next = <T>(it: Promise<T>): Promise<T> => it.finally(() => Bun.sleep(3)); // so that each is newer than the last
+    const bins = await next(note("Bins\n\nTuesday.", HOUSE)), pay = await next(note("Payslip\n\nThe salary.", MINE)), file = (await next(recall.ask(`/api/file?shelf=${APPS}&name=plan.md`, blob("# The plan\n\nWe go.")))).id;
+    const repo = (await next(recall.ask("/api/add", { address: "example/tidepool", shelf: APPS }))).id, page = (await next(recall.ask("/api/add", { address: `${stand.url}/howto-eye-splice.html`, shelf: HOUSE }))).id, away = (await recall.ask("/api/add", { address: `${stand.url}/nothing-there.html`, shelf: HOUSE })).id;
+    await recall.house.call("remember", { text: "The boiler man comes on Friday." }); await recall.ask(`/api/note/${(await recall.ask("/api/state")).about.id}`, { text: "Ada lives here." });
+    await recall.settle();
+    type Thing = { id: number; source: number; kind: string; text: string | null; state: string; problem: string };
+    const list = async (path = "", who: { ask: Recall["ask"] } = recall): Promise<Thing[]> => (await who.ask(`/api/things${path}`)).things, sources = async (path = "", who: { ask: Recall["ask"] } = recall) => (await list(path, who)).map((t) => t.id === bins || t.id === pay || t.id === file ? t.id : t.source);
+    // A repository is one thing, a page that couldn't be fetched is there with what's wrong, and what the house has pages for isn't.
+    expect(await sources()).toEqual([away, page, repo, file, pay, bins]);
+    expect((await list()).find((t) => t.source === away)).toMatchObject({ id: 0, kind: "page", text: null, state: "failed" });
+    expect((await list()).find((t) => t.id === file)).toMatchObject({ kind: "files", title: "The plan", text: "# The plan\n\nWe go." });
+    await recall.ask(`/api/note/${bins}`, { text: "Bins\n\nWednesday." }); // what's changed comes to the front
+    expect(await sources()).toEqual([bins, away, page, repo, file, pay]);
+    expect([await sources("?shelf=0"), await sources("?shelf=1"), await sources("?shelf=2"), await sources("?kind=page"), await sources("?shelf=1&kind=files"), await sources("?from=1&n=2"), await sources("?shelf=7"), await sources("?kind=nonsense")]).toEqual([[pay], [repo, file], [bins, away, page], [away, page], [file], [away, page], [], []]);
+    await recall.ask("/api/password", { password: "eucalyptus" });
+    const guest = recall.device();
+    expect([await sources("", guest), await sources("?shelf=0", guest), await sources("?shelf=1", guest), await sources("?kind=repo", guest), await sources("?kind=files", guest)]).toEqual([[bins, away, page], [], [], [], []]);
+    await recall.ask(`/api/doc/${bins}`, { shelf: MINE });
+    expect(await sources("", guest)).toEqual([away, page]);
+    expect((await sources())[0]).toBe(bins);
   });
 
   test("guessing is slow, and doesn't shut out the one who knows it for long", async () => {
