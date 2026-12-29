@@ -442,7 +442,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
       if (painter.draw(scene)) skipped = false;
       return fastest * painter.unit;
     },
-    get unit() { return painter.unit; }, get chip() { return painter.chip; }, drawn: painter.drawn,
+    soft: painter.soft, get unit() { return painter.unit; }, get chip() { return painter.chip; }, drawn: painter.drawn,
     destroy: painter.destroy,
     painter, rings: frame, net,
   };

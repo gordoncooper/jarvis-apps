@@ -15,6 +15,7 @@ export function createStage(home, now, draw = createFigure) {
   // How long a frame lasts on this screen: a phone that saves its battery shows only 30 a second.
   let beat = 1000 / 60;
   // Without a graphics chip a frame takes the page's own time, and the page has to listen. Then it's a picture, not a film.
+  // Most browsers say so (`soft`). Where one doesn't, it shows, and it's tried again now and then.
   let still = false, stuck = 0, shown = null, due = 0, again = 0, wait = 20_000;
 
   // ---- its size: every point of the window, wherever the browser says how many that is
@@ -26,7 +27,7 @@ export function createStage(home, now, draw = createFigure) {
     if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
     // On a phone on its side the figure stands beside the words, but its room goes on behind them.
     figure.resize(width, height, innerWidth ? clamp((box.left + box.width / 2) / innerWidth, 0.2, 0.8) : 0.5);
-    tried = 0; patience = 4000; climbing = true; beat = 1000 / 60; still = false; stuck = 0; wait = 20_000;
+    tried = 0; patience = 4000; climbing = true; beat = 1000 / 60; still = figure.soft; shown = null; again = Infinity; stuck = 0; wait = 20_000;
   }
   function measure(entry) {
     // The browser knows best how many points there are, but where a phone is only played it leaves out how sharp that is.

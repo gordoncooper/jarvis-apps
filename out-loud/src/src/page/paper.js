@@ -436,6 +436,8 @@ function look(out, eye, aim, zoom, near, far, flat) {
 export function createPainter(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('no WebGL 2');
+  // Whether there's no graphics chip, and it's the processor that draws. Then its name is one of these.
+  const named = gl.getExtension('WEBGL_debug_renderer_info'), soft = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
   const fine = gl.getExtension('EXT_color_buffer_float'), half = fine ?? gl.getExtension('EXT_color_buffer_half_float');
   if (!half) throw new Error('no drawing into textures finer than the screen');
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic'), side = gl.getExtension('KHR_parallel_shader_compile'), clock = gl.getExtension('EXT_disjoint_timer_query_webgl2');
@@ -647,7 +649,8 @@ export function createPainter(canvas) {
     if (asked) {
       if (!gl.getQueryParameter(asked, gl.QUERY_RESULT_AVAILABLE)) return false;
       const ms = gl.getQueryParameter(asked, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(asked); asked = null;
-      if (!gl.getParameter(clock.GPU_DISJOINT_EXT) && ms > 0) chip = chip === null ? ms : chip + (ms - chip) * 0.2;
+      // Whether the reading was disturbed isn't asked, for the page would have to wait for that. An odd one is only left out.
+      if (ms > 0 && ms < 1000) chip = chip === null ? ms : chip + (ms - chip) * 0.2;
     }
     asked = gl.createQuery(); gl.beginQuery(clock.TIME_ELAPSED_EXT, asked); return true;
   };
@@ -690,7 +693,7 @@ export function createPainter(canvas) {
       if (fresh < WAYS) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 0.7); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); }
       cover(); gl.disable(gl.BLEND); gl.colorMask(true, true, true, true);
     }
-    for (let turns = scene.fresh ? 12 : 1; turns > 0; turns--) {
+    for (let turns = scene.fresh ? lean ? 4 : 12 : 1; turns > 0; turns--) {
       if (anew) anew = false; else {
         onto(again); at = use(run.again); corners(at); bind(at.inner, sheet.inner); bind(at.outer, sheet.outer); lampTo(at, 'key', key); lampTo(at, 'back', back); gl.uniform1f(at.thin, light.thin); gl.uniform2f(at.size, again.w, again.h); cover();
         bind(0, innerAgain); gl.generateMipmap(gl.TEXTURE_2D); bind(0, outerAgain); gl.generateMipmap(gl.TEXTURE_2D);
@@ -736,7 +739,7 @@ export function createPainter(canvas) {
 
   return {
     gl, cam, resize, draw,
-    get unit() { return unit; }, get chip() { return chip; }, get size() { return [width, height]; }, get points() { return points; }, get sheet() { return sheet; },
+    soft, get unit() { return unit; }, get chip() { return chip; }, get size() { return [width, height]; }, get points() { return points; }, get sheet() { return sheet; },
     // How many points of the screen it draws, of those the paper is in.
     drawn: scale => part[2] * part[3] * scale * scale,
     destroy() {

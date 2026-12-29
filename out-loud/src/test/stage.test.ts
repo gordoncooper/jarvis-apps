@@ -2,19 +2,19 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createStage } from "../src/page/stage.js";
 
 // Made-up devices: how often the screen shows a frame, and what the graphics chip needs for one, by how much it draws.
-interface Device { every: number; cost(scale: number, lean: boolean, frame: number): number; tells?: boolean }
+interface Device { every: number; cost(scale: number, lean: boolean, frame: number): number; tells?: boolean; soft?: boolean }
 const kept: Record<string, unknown> = {}, world = globalThis as any;
 const NAMES = ["matchMedia", "document", "ResizeObserver", "requestAnimationFrame", "addEventListener", "innerWidth", "innerHeight", "devicePixelRatio"];
 beforeAll(() => { for (const name of NAMES) kept[name] = world[name]; });
 afterAll(() => { for (const name of NAMES) if (kept[name] === undefined) delete world[name]; else world[name] = kept[name]; });
 
-function run({ every, cost, tells = false }: Device, unit = 560) {
+function run({ every, cost, tells = false, soft = false }: Device, unit = 560) {
   let next: ((at: number) => void) | null = null, busy = 0, at = 1000, drawn = 0, chip = 0, moves = 0;
   const canvas = { style: {}, width: 0, height: 0, clientWidth: 1000, clientHeight: 800, addEventListener() {}, remove() {} }, shown: string[] = [], state = { state: "hearing", user: 0, voice: 0 };
   Object.assign(world, { matchMedia: () => ({ matches: false }), ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (f: any) => { next = f; }, addEventListener() {}, innerWidth: 1000, innerHeight: 800, devicePixelRatio: 1,
     document: { createElement: () => canvas, addEventListener() {}, documentElement: { addEventListener() {} } } });
   const stage: any = (createStage as any)({ appendChild: () => canvas, getBoundingClientRect: () => ({ left: 0, width: 1000 }) }, () => state, () => ({
-    unit, get chip() { return tells ? chip : null; }, resize() {}, drawn: () => 1, destroy() {},
+    unit, soft, get chip() { return tells ? chip : null; }, resize() {}, drawn: () => 1, destroy() {},
     frame(_: number, dt: number, input: any) { if (input.draw === false) { moves += dt; return 0; } drawn++; shown.push(input.state); chip = cost(input.scale, input.lean, drawn); busy = at + chip; return 5; },
   }));
   return { stage, state, shown, get moves() { return moves; },
@@ -44,5 +44,7 @@ test("with no graphics chip it's a picture for each state, and the page has its 
   expect(it.shown.slice(before)).toEqual(["thinking", "speaking", "ready"]); expect(it.moves).toBeGreaterThan(6);
   // Now and then it tries again: the page may only have been busy.
   const quiet = it.shown.length; it.pass(200); expect(it.shown.length - quiet).toBeLessThan(14);
+  // A browser that says so from the start is never asked for a second one.
+  const said = run({ every: 1000 / 60, cost: () => 480, soft: true }); said.pass(300); expect(said.shown).toEqual(["hearing"]);
   const calm = run({ every: 1000 / 60, cost: () => 480 }); calm.state.state = "ready"; calm.pass(6); expect(calm.stage.still).toBe(true);
 });

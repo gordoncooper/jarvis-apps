@@ -49,7 +49,7 @@ Where Switchboard runs, make the first one `provide model switchboard:chat`: som
 
 Each is an app in the cluster. A model or voice server on the LAN can be granted too, but the grant gives this app no address to find it at.
 
-The figure needs WebGL 2, which browsers have had for years. Without it the page still works, but only its words show.
+The figure needs WebGL 2, which browsers have had for years. Without it the page still works, but only its words show. On a device with no graphics chip the figure is a picture for each state, and each takes the processor about half a second.
 
 A browser gives a page its microphone only on a certificate it trusts, so each device needs the env's CA. There is no login: whoever reaches the page can talk to it, ask about the machines and the home, and have it remember or forget a line. So nothing belongs on The house that everyone at home, and their visitors, may not hear said aloud.
 
