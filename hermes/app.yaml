@@ -98,7 +98,7 @@ spec:
           {{- /* Hermes names tools like these only in passing, so without the hint its model asks the web first. */}}
           {{- $config = merge $config (dict
                 "mcp_servers" (dict "knowledge" (dict "url" (printf "http://%s/mcp" .)))
-                "agent" (dict "environment_hint" `The person you're talking to keeps a library of their own: notes, household facts, files, saved pages and repositories. Search it with tool_call, as {"calls": [{"name": "mcp__knowledge__search", "arguments": {"query": "a few key words"}}]}. When a question could be about their home, their things, the people around them, their plans or their work, search there first: before the web, and before you say that you don't know.`)) }}
+                "agent" (dict "environment_hint" `The person you're talking to keeps a library of their own: notes, household facts, files, saved pages and repositories. When a question is about something of theirs, such as their home, their things or what they've written down, look there before the web. General questions don't need it. Its search is tool_call, with {"calls": [{"name": "mcp__knowledge__search", "arguments": {"query": "a few key words"}}]}.`)) }}
           {{- end }}
           apiVersion: v1
           kind: ConfigMap
