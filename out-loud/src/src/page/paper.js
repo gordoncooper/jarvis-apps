@@ -173,7 +173,7 @@ vec3 inside(float s, float cloud) {
   vec3 c = mix(vec3(.13, .008, .014), vec3(.33, .018, .018), ease(0., .32, w)); c = mix(c, vec3(.68, .050, .024), ease(.32, .58, w));
   c = mix(c, vec3(.84, .105, .044), ease(.58, .82, w)); return mix(c, vec3(.90, .165, .075), ease(.82, 1., w));
 }
-vec3 outside(float cloud, float ridge) { return vec3(1.12, 1.04, 1.) * mix(mix(vec3(.80, .68, .52), vec3(.90, .80, .66), cloud * .55), vec3(.97, .91, .81), ease(.6, 1., ridge) * .42); }
+vec3 outside(float cloud, float ridge) { return vec3(1.15, 1., .95) * mix(mix(vec3(.80, .68, .52), vec3(.90, .80, .66), cloud * .55), vec3(.97, .91, .81), ease(.6, 1., ridge) * .42); }
 const vec3 THROUGH = vec3(.92, .17, .07);
 `;
 const AGAIN = `${HEAD}${LAMP.replace(/uniform ivec2 taps[^]*/, '')}${CORNER}${PAINT}
@@ -184,12 +184,15 @@ void main() {
   vec3 n = texelFetch(facing, k, 0).xyz, p = place(k); vec4 in_ = textureLod(inner, uv, 0.), out_ = textureLod(outer, uv, 0.);
   float x = dot(n, normalize(key.from - p)) * in_.a * cone(key, p), y = dot(n, normalize(back.from - p)) * out_.a * cone(back, p);
   vec3 i_ = in_.rgb + max(0., -x) * key.color + max(0., -y) * back.color, o_ = out_.rgb + max(0., x) * key.color + max(0., y) * back.color;
-  a = vec4((1. - thin) * MATT * inside(uv.y, .5) * i_ + thin * THROUGH * o_, 1.); b = vec4((1. - thin) * MATT * vec3(.85, .74, .60) * o_ + thin * THROUGH * i_, 1.);
+  // The tip of a pleat looks out into the room. Hardly anything of what it's lit by goes into the fold beside it.
+  float high = texelFetch(facing, k, 0).w * .5 + .5, deep = texelFetch(rings, ivec2(k.y, 3), 0).x * 2. / EDGE;
+  a = vec4((1. - thin) * MATT * inside(uv.y, .5) * i_ + thin * THROUGH * o_, 1.) * (1. - TIP * deep * (1. - high) * (1. - high));
+  b = vec4((1. - thin) * MATT * vec3(.90, .72, .57) * o_ + thin * THROUGH * i_, 1.) * (1. - TIP * deep * high * high);
 }`;
 
 const LIGHT = `${HEAD}${LAMP}${CORNER}${PAINT}
 uniform Lamp key, back; uniform sampler2D seen, innerAgain, outerAgain, keyDeep, backDeep; uniform sampler2DShadow keyCut, backCut;
-uniform vec2 size, coarse; uniform vec3 ways[${WAYS}], sky[${WAYS}], bulbs[7], ember[7];
+uniform vec2 size, coarse; uniform vec3 ways[${WAYS}], sky[${WAYS}], bulbs[7], ember[7], coal, coalColor;
 layout(location = 0) out vec4 inner; layout(location = 1) out vec4 outer;
 // What comes from all around the ring, and most of it from across
 vec3 round_(sampler2D again, vec2 uv) { vec3 c = vec3(0.); for (int i = 1; i < 8; i++) c += textureLod(again, vec2(fract(uv.x + float(i) * .125), uv.y), 3.5).rgb * (i > 1 && i < 7 ? 1. : .6); return c / 5.6; }
@@ -219,16 +222,18 @@ void main() {
   // each gets this far, past the narrowest place on the way.
   vec4 passA = texelFetch(rings, ivec2(k.y, 7), 0), passB = texelFetch(rings, ivec2(k.y, 8), 0); float inside_ = GLOW * (1. - .5 * deep * high);
   for (int q = 0; q < 7; q++) { vec3 d = bulbs[q] - p; float z = dot(d, d) + .004; i_ += ember[q] * (q < 4 ? passA[q] : passB[q - 4]) * inside_ * max(0., -dot(n, d) / sqrt(z) * .5 + .05) / z; }
+  // Lying over its own foot, it lights that too.
+  if (uv.y < .22) { vec3 d = coal - p; float z = dot(d, d) + .05; o_ += coalColor * max(0., dot(n, d) / sqrt(z)) / z * ease(.22, .12, uv.y) * .5; }
   vec3 a = key.from - p, b = back.from - p; float x = dot(n, normalize(a)), y = dot(n, normalize(b));
-  inner = vec4(i_, lit(keyDeep, keyCut, key, p + n * (x < 0. ? -.003 : .003), 0., .0035, 2.2));
-  outer = vec4(o_, lit(backDeep, backCut, back, p + n * (y < 0. ? -.005 : .005), 0., .006, 2.2));
+  inner = vec4(i_, lit(keyDeep, keyCut, key, p + n * (x < 0. ? -.003 : .003), 0., .0035, REACH));
+  outer = vec4(o_, lit(backDeep, backCut, back, p + n * (y < 0. ? -.005 : .005), 0., .006, REACH));
 }`;
 
 // Between tight pleats the few looks at a depth map don't agree from ring to ring. Along a pleat light changes slowly, so
 // that is the way to smooth it, and never across. Where the pleats are open hardly at all, or it would smear the shadows.
 const ALONG = `${HEAD} uniform sampler2D rings, inner, outer; layout(location = 0) out vec4 a; layout(location = 1) out vec4 b;
 void main() {
-  ivec2 k = ivec2(gl_FragCoord.xy); int top = textureSize(inner, 0).y - 1; float all = 0., deep = texelFetch(rings, ivec2(k.y * ${RINGS} / (top + 1), 3), 0).x * 2. / EDGE, far = mix(.6, 4., ease(.93, .99, deep)); a = b = vec4(0.);
+  ivec2 k = ivec2(gl_FragCoord.xy); int top = textureSize(inner, 0).y - 1; float all = 0., deep = texelFetch(rings, ivec2(k.y * ${RINGS} / (top + 1), 3), 0).x * 2. / EDGE, far = mix(.6, SMOOTH, ease(.80, .97, deep)); a = b = vec4(0.);
   for (int i = -6; i <= 6; i++) { ivec2 at = ivec2(k.x, clamp(k.y + i, 0, top)); float w = exp(-float(i * i) / (far * far)); all += w; a += texelFetch(inner, at, 0) * w; b += texelFetch(outer, at, 0) * w; }
   a /= all; b /= all;
 }`;
@@ -300,7 +305,7 @@ void main() {
   vec3 v = normalize(vec3(${EYE}) - p), N = normalize(across * uv.z + v * sqrt(max(0., 1.05 - uv.z * uv.z))), la = normalize(key.from - p), lb = normalize(back.from - p);
   vec4 li = texture(inner, lay(uv.xy)), lo = texture(outer, lay(uv.xy));
   vec3 A = key.color * (cone(key, p) * li.a), B = back.color * (cone(back, p) * lo.a);
-  vec3 sum = (mix(li.rgb, lo.rgb, .6) + A * (.12 + .88 * max(0., dot(N, la))) + B * (.12 + .88 * max(0., dot(N, lb)))) * vec3(.90, .80, .66) / PI;
+  vec3 sum = (li.rgb * .15 + lo.rgb * .6 + A * (.12 + .88 * max(0., dot(N, la))) + B * (.12 + .88 * max(0., dot(N, lb)))) * vec3(.90, .80, .66) / PI;
   o = vec4(film(sum * ev), 1.) * min(1., uv.w);
 }`;
 
@@ -454,8 +459,8 @@ export function createPainter(canvas) {
     }
   };
   const run = {
-    fold: program(FULL, FOLD), deep: program(DEEP, NOTHING), deepSlip: program(DEEPSLIP, NOTHING), seen: program(FULL, SEEN), again: program(FULL, AGAIN),
-    light: program(FULL, LIGHT, '#define GLOW 1.9'), along: program(FULL, ALONG), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .18'), edge: program(EDGEV, EDGEF), ridge: program(RIDGEV, RIDGEF), slip: program(SLIPV, SLIPF),
+    fold: program(FULL, FOLD), deep: program(DEEP, NOTHING), deepSlip: program(DEEPSLIP, NOTHING), seen: program(FULL, SEEN), again: program(FULL, AGAIN, '#define TIP .55'),
+    light: program(FULL, LIGHT, '#define GLOW 1.9\n#define REACH .45'), along: program(FULL, ALONG, '#define SMOOTH 1.3'), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .18'), edge: program(EDGEV, EDGEF), ridge: program(RIDGEV, RIDGEF), slip: program(SLIPV, SLIPF),
     mirror: program(MIRRORV, MIRRORF), room: program(FULL, ROOM, '#define GLEAM .045'), print: program(FULL, PRINT, '#define GRAIN .0062'),
   };
   let ready = false, proven = false;
@@ -686,7 +691,7 @@ export function createPainter(canvas) {
       bind(0, innerAgain); gl.generateMipmap(gl.TEXTURE_2D); bind(0, outerAgain); gl.generateMipmap(gl.TEXTURE_2D);
       onto(sheet.raw); at = use(run.light); corners(at); bind(at.seen, seen); bind(at.innerAgain, innerAgain); bind(at.outerAgain, outerAgain);
       bind(at.keyDeep, lamps.key); bind(at.keyCut, lamps.key, cut); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); lampTo(at, 'key', key); lampTo(at, 'back', back);
-      gl.uniform2f(at.size, sheet.w, sheet.h); gl.uniform2f(at.coarse, SEEN_W, SEEN_H); gl.uniform3fv(at.ways, ways); gl.uniform3fv(at.sky, sky); gl.uniform3fv(at.bulbs, light.bulbs); gl.uniform3fv(at.ember, light.ember); gl.uniform2i(at.taps, lean ? 5 : 8, lean ? 6 : 13); cover();
+      gl.uniform2f(at.size, sheet.w, sheet.h); gl.uniform2f(at.coarse, SEEN_W, SEEN_H); gl.uniform3fv(at.ways, ways); gl.uniform3fv(at.sky, sky); gl.uniform3fv(at.bulbs, light.bulbs); gl.uniform3fv(at.ember, light.ember); gl.uniform3fv(at.coal, light.coal); gl.uniform3fv(at.coalColor, light.coalColor); gl.uniform2i(at.taps, lean ? 5 : 12, lean ? 6 : 16); cover();
       onto(sheet.light); at = use(run.along); bind(at.inner, sheet.rawInner); bind(at.outer, sheet.rawOuter); bind(at.rings, rings); cover();
     }
 
