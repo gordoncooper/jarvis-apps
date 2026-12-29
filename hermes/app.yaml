@@ -15,6 +15,10 @@ spec:
       - background
       # Optional: a library to look things up in, over the Model Context Protocol, such as recall:apps.
       - knowledge
+      # Optional: speech to text and text to speech, under LocalAI's names transcribe and speak.
+      - voice
+      # Optional: pictures, under LocalAI's name picture.
+      - studio
     egress:
       # Web search, chat platforms and plugins; the env decides.
       internet: true
@@ -79,6 +83,9 @@ spec:
           value: /work/.cache
         - name: npm_config_cache
           value: /work/.cache/npm
+        # Hermes draws only with a key, and LocalAI asks for none.
+        - name: HERMES_STUDIO_KEY
+          value: none
       extraResources:
         # Where the env provides the need background, the review after a chat, schedules and helpers go
         # there. The review needs the model by name, or it stays with the chat, and a queue can be silent
@@ -99,6 +106,23 @@ spec:
           {{- $config = merge $config (dict
                 "mcp_servers" (dict "knowledge" (dict "url" (printf "http://%s/mcp" .)))
                 "agent" (dict "environment_hint" `The person you're talking to keeps a library of their own: notes, household facts, files, saved pages and repositories. When a question is about something of theirs, such as their home, their things or what they've written down, look there before the web. General questions don't need it. Its search is tool_call, with {"calls": [{"name": "mcp__knowledge__search", "arguments": {"query": "a few key words"}}]}.`)) }}
+          {{- end }}
+          {{- with "${need_voice:=}" }}
+          {{- /* Hearing is a command, since Hermes takes stt.provider: openai from the volume's own settings alone. An
+                 empty transcript has to be called that, or silence shows as an error. LocalAI knows none of OpenAI's
+                 voices, so one is named. It answers a request for raw sound with a WAV file, whose header would click
+                 before each sentence, so no streaming: Hermes then unpacks a file for each. */}}
+          {{- $config = merge $config (dict
+                "stt" (dict "provider" "localai" "providers" (dict "localai" (dict "type" "command" "command" (printf `curl -sSf --max-time 60 -F model=transcribe -F response_format=txt -F file=@{input_path} -o {output_dir}/heard http://%s/v1/audio/transcriptions && (grep . {output_dir}/heard | paste -sd' ' - | grep . || (echo empty transcript >&2; exit 1))` .))))
+                "tts" (dict "provider" "openai" "streaming" (dict "provider" "none") "openai" (dict "base_url" (printf "http://%s/v1" .) "api_key" "none" "model" "speak" "voice" "af_heart"))
+                "voice" (dict "client_direct" false)) }}
+          {{- end }}
+          {{- with "${need_studio:=}" }}
+          {{- /* LocalAI answers with a link to the picture at its own, private address, which Hermes opens only with
+                 allow_private_urls. */}}
+          {{- $config = merge $config (dict
+                "image_gen" (dict "provider" "openai" "openai" (dict "base_url" (printf "http://%s/v1" .) "key_env" "HERMES_STUDIO_KEY" "model" "picture"))
+                "security" (dict "allow_private_urls" true)) }}
           {{- end }}
           apiVersion: v1
           kind: ConfigMap
@@ -122,6 +146,8 @@ spec:
       podAnnotations:
         background: "${need_background:=none}"
         knowledge: "${need_knowledge:=none}"
+        voice: "${need_voice:=none}"
+        studio: "${need_studio:=none}"
       serviceAccount:
         create: false
       persistence:
