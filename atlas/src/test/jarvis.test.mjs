@@ -12,7 +12,7 @@ function app(spec, { flags = {}, policies = [], lan = [] } = {}, name = 'demo') 
   const ns = `app-${name}`, m = (n, more) => ({ name: n, namespace: ns, ...more });
   return [
     { apiVersion: 'v1', kind: 'Namespace', metadata: { name: ns, labels: { 'hosting.jarvis.io/app': name }, annotations: Object.fromEntries(Object.entries({ ...FLAGS, ...flags }).map(([k, v]) => [`hosting.jarvis.io/${k}`, v])) } },
-    { apiVersion: 'hosting.jarvis.io/v1alpha1', kind: 'App', metadata: m(name), spec: { volumes: [], ...spec } },
+    { apiVersion: 'hosting.jarvis.io/v1', kind: 'App', metadata: m(name), spec: { volumes: [], ...spec } },
     ...['default-deny', 'same-namespace', 'cluster-dns', 'env-backups', 'env-from-other-database', ...policies].map((n) => ({ apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy', metadata: m(n), spec: { podSelector: {}, policyTypes: ['Egress'] } })),
     ...lan.flatMap(([n, port]) => [{ apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy', metadata: m(`lan-${n}`), spec: { podSelector: {}, policyTypes: ['Ingress'] } },
       { apiVersion: 'v1', kind: 'Service', metadata: m(`lan-${n}`), spec: { type: 'LoadBalancer', selector: { a: 'b' }, ports: [{ name: n, port, protocol: 'TCP' }] }, status: { loadBalancer: { ingress: [{ ip: '192.0.2.1' }] } } }]),

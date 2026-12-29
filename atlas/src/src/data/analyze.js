@@ -161,15 +161,19 @@ export function analyze(items,{at}={}){
  items.filter(o=>has(o,/traefik/)&&/^IngressRoute(TCP|UDP)?$/.test(o.kind)).forEach(o=>{const ns=nsOf(o.metadata.namespace||'default'),sp=o.spec||{},hosts=[],backs=[];
   (sp.routes||[]).forEach(r=>{String(r.match||'').replace(/Host(?:SNI)?\(([^)]*)\)/g,(_,x)=>{x.replace(/`([^`]+)`/g,(__,h)=>{if(h!=='*')hosts.push(h)})});(r.services||[]).forEach(v=>{if(!v.kind||v.kind==='Service')backs.push({ns:v.namespace||ns.name,svc:v.name,port:v.port})})});
   const rt=put({id:'ir:'+ns.name+'/'+o.metadata.name+(o.kind==='IngressRoute'?'':'#'+o.kind),kind:o.kind,ns:ns.name,name:o.metadata.name,hosts,parents:[],backs,redirect:false,accepted:true,resolved:true,group:o.apiVersion.split('/')[0],entry:sp.entryPoints||[],maker:maker(o)});routes.push(rt);ns.routes.push(rt)});
+ /* addr: what a source reads, never shown; repo: the last name in it. kept: it still has what it last fetched, which is
+    all Flux needs of it to go on, unless it has given up (Stalled). */
+ const repoOf=u=>(String(u||'').split(/[?#]/)[0].match(/^[a-z][a-z0-9+.-]*:\/\/[^/]+\/(?:.*\/)?([^/]+?)(?:\.git)?\/*$/i)||[])[1]||'';
  const fluxOf=o=>{const sp=o.spec||{},st=o.status||{},ns=o.metadata.namespace||'',src=sp.sourceRef||sp.chartRef||((sp.chart||{}).spec||{}).sourceRef,chart=String(st.helmChart||'').split('/');
   return{paused:sp.suspend===true,interval:sp.interval||'',every:dur(sp.interval),checked:Math.max(0,...(st.history||[]).map(h=>Date.parse(h.lastReconciled)||0)),
    by:((o.metadata.managedFields||[]).find(x=>x.subresource==='status')||{}).manager||'',
+   addr:sp.url||'',repo:repoOf(sp.url),kept:!!st.artifact&&cnd(st.conditions,'Stalled')!=='True',
    waits:[...(chart[1]?['fx:HelmChart/'+chart.join('/')]:[]),...(src&&src.kind?['fx:'+src.kind+'/'+(src.namespace||ns)+'/'+src.name]:[]),...(sp.dependsOn||[]).map(d=>'fx:'+o.kind+'/'+(d.namespace||ns)+'/'+d.name)]}};
  const fx=items.filter(o=>has(o,/\.toolkit\.fluxcd\.io\//)).map(o=>{const c=((o.status||{}).conditions||[]).find(x=>x.type==='Ready')||{};
   return put({id:'fx:'+o.kind+'/'+(o.metadata.namespace||'')+'/'+o.metadata.name,kind:o.kind,flux:1,ns:o.metadata.namespace||'',name:o.metadata.name,ready:c.status,msg:scrubU(c.message||''),ptype:(o.spec||{}).type||'',...fluxOf(o)})});
  /* What each Flux object waits on: its source, the chart made for it, and what its dependsOn names. Paused (spec.suspend)
     is a choice, not a problem. A finding on one is shown at its namespace's token; of says which object it is about. */
- fx.forEach(f=>{const n=nsOf(f.ns||'flux-system');n.fluxN++;f.token='flux:'+n.name;f.bad=f.ready==='False'&&!f.paused;if(f.bad)issues.push({sev:'bad',id:'flux:'+n.name,of:f.id,t:'Flux '+f.kind+' '+f.ns+'/'+f.name+' is not Ready'+(f.msg?': '+f.msg:'')})});
+ fx.forEach(f=>{const n=nsOf(f.ns||'flux-system');n.fluxN++;f.token='flux:'+n.name;f.bad=f.ready==='False'&&!f.paused;if(f.bad)issues.push({sev:f.kept?'warn':'bad',id:'flux:'+n.name,of:f.id,t:'Flux '+f.kind+' '+f.ns+'/'+f.name+' is not Ready'+(f.msg?': '+f.msg:'')})});
  /* Silence: Flux notes when it last checked a Kustomization, and the object says how often it should. Three of its own
     intervals without one, and nobody is checking. One that is not Ready, or is being
     applied right now, says so itself. */
@@ -272,7 +276,7 @@ export function analyze(items,{at}={}){
  [...routes,...ings].forEach(r=>{let s='ok';if(r.kind!=='Ingress'&&(!r.accepted||!r.resolved)){s='bad';issues.push({sev:'bad',id:r.id,t:r.kind+' '+r.ns+'/'+r.name+(r.accepted?' has a backend it can\'t resolve':' is not accepted')})}
   r.backs.forEach(b=>{const v=svcBy(b.ns,b.svc);if(!v){if(!lost(b.ns,b.svc))return;s='bad';issues.push({sev:'bad',id:r.id,t:r.kind+' '+r.ns+'/'+r.name+' points at a missing Service '+b.svc})}else if(st[v.id]==='bad'){s='bad';issues.push({sev:'bad',id:r.id,t:(r.hosts[0]||r.name)+' has no ready backend behind '+b.svc})}});mark(r.id,s)});
  certs.forEach(c=>mark(c.id,c.ready==='False'||(c.days!==null&&c.days<0)?'bad':c.late?'warn':'ok'));
- Object.values(nsMap).forEach(n=>{if(n.fluxN)mark('flux:'+n.name,fx.some(f=>f.ns===n.name&&f.bad)?'bad':late.some(f=>f.ns===n.name)?'warn':'ok')});
+ Object.values(nsMap).forEach(n=>{if(n.fluxN){const mine=fx.filter(f=>f.ns===n.name&&f.bad);mark('flux:'+n.name,mine.some(f=>!f.kept)?'bad':mine.length||late.some(f=>f.ns===n.name)?'warn':'ok')}});
  gws.forEach(g=>{mark(g.id,g.addrs.length&&g.ok?'ok':'warn');if(!g.addrs.length)issues.push({sev:'warn',id:g.id,t:'Gateway '+g.ns+'/'+g.name+' has no address'});else if(!g.ok)issues.push({sev:'warn',id:g.id,t:'Gateway '+g.ns+'/'+g.name+' is not Programmed'})});
  hooks.forEach(h=>{let s='ok';h.targets.forEach(t=>{const v=svcBy(t.ns,t.svc);if(v?known(v)&&!v.eps.some(e=>e.ready):lost(t.ns,t.svc)){const f=t.fail?'bad':'warn';if(s!=='bad')s=f;issues.push({sev:f,id:h.id,t:'Webhook '+h.name+': '+t.ns+'/'+t.svc+' has no ready endpoint'+(t.fail?'. Where failurePolicy is Fail, the API server refuses what it covers':'')})}});mark(h.id,s)});
  apis.forEach(a=>{mark(a.id,a.ok?'ok':'bad');if(!a.ok)issues.push({sev:'bad',id:a.id,t:'APIService '+a.name+' is not Available'})});

@@ -46,7 +46,7 @@ test('Combined draws every Service to its pods; Exposure only what is published 
 });
 
 test('what is selected lights the paths it is part of', () => {
-  const app = { apiVersion: 'hosting.jarvis.io/v1alpha1', kind: 'App', metadata: meta('store', 'shop'), spec: {} }, { net } = open([...TWO, app]), lit = (id) => net.edgesFor(id).map((f) => f.key);
+  const app = { apiVersion: 'hosting.jarvis.io/v1', kind: 'App', metadata: meta('store', 'shop'), spec: {} }, { net } = open([...TWO, app]), lit = (id) => net.edgesFor(id).map((f) => f.key);
   assert.deepEqual(lit('pod:ops/agent-0'), ['reach|ns:ops>pod:shop/web-0', 'open|ns:ops>ext:public'], 'a pod among several');
   assert.deepEqual([...net.neighbors('pod:ops/agent-0')].filter((x) => x.startsWith('pod:')).sort(), ['pod:ops/agent-0', 'pod:shop/web-0'], 'and not the pods beside it');
   assert.ok(lit('app:shop/store').length >= 3);

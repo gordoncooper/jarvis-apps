@@ -333,7 +333,7 @@
 .atlas-afterdark .lay:hover{color:#fff}
 .atlas-afterdark .lay input:not(:checked)~i{background:#2c3437;box-shadow:0 0 0 1px #000}
 .atlas-afterdark .lay:not(:hover) input:not(:checked)~:is(span,em){color:var(--faint)}
-/* ---------- the board: the last five minutes, a cluster of lamps for every few seconds of a machine ---------- */
+/* ---------- the board: the last fifteen minutes, a cluster of lamps for every few seconds of a machine ---------- */
 .atlas-afterdark .board{--ta:311px;--tb:169px;grid-area:board;display:grid;grid-template:"head names glass run" minmax(0,1fr) "head names ticks run" 30px/282px 90px minmax(0,1fr) 144px;margin:0 -8px;padding:0 17px 0 22px;--c1:12px;--c2:12px;--rw:3px;
   --rT:linear-gradient(90deg,#903228,#3c3033 6%,#2d3235 30% 80%,#3c616d);--rL:linear-gradient(#a3281e,#ff2a1f);--rR:linear-gradient(#6de7fd,#37bcd4);--rB:linear-gradient(90deg,#ed1f0e,#f42513 47%,#a35757 49.5%,#37c2db 52%,#3fd0ea);
   --face:radial-gradient(58% 46% at 24% 108%,#ed2615cc,#761a1070 55%,#0000),radial-gradient(56% 46% at 77% 108%,#2bb2d0cc,#185a6b 55%,#0000),radial-gradient(200px 150px at calc(100% - 88px) 40%,#90221580,#0000),linear-gradient(90deg,#5a1a13,#331512 12%,#231818 34%,#1b1a1d 60%,#1e2023);
