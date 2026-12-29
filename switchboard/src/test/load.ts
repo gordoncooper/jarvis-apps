@@ -1,6 +1,7 @@
 // Switchboard under load, on a stand-in model. Run by hand, on a quiet machine: bun switchboard/src/test/load.ts
 //   the delay it adds to each token · bodies sent in pieces, byte for byte · random callers, and every slot free
-//   after them · its memory in a burst of large jobs, against what the pod has
+//   after them, also while the model is changed over and over and dies · its memory in a burst of large jobs, against
+//   what the pod has
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { Model } from "./model.ts";
@@ -15,12 +16,13 @@ function check(what: string, good: boolean, detail: string) {
   if (!good) failed++;
 }
 
-/** Runs `work` against a fresh Switchboard and stand-in. */
-async function fresh(slots: number, work: (model: Model, pid: number) => Promise<void>, env: Record<string, string> = {}) {
+/** Runs `work` against a fresh Switchboard and stand-in: a router, if it's told which models it has. */
+async function fresh(slots: number, work: (model: Model, pid: number) => Promise<void>, list: string[] = [], second?: Model) {
   const model = new Model();
   model.slots = slots;
+  if (list.length) model.route(...list);
   const switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../src/server.ts`], {
-    env: { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: "30", LOOK_MS: "500", ...env },
+    env: { ...process.env, MODEL: `127.0.0.1:${model.port}`, SECOND: second ? `127.0.0.1:${second.port}` : "", PORT: `${PORT}`, KEEP_MS: "30", LOOK_MS: "500" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -31,7 +33,7 @@ async function fresh(slots: number, work: (model: Model, pid: number) => Promise
   await switchboard.exited;
 }
 
-const state = () => fetch(`http://127.0.0.1:${PORT}/state`).then((res) => res.json() as any);
+const state = () => fetch(`http://127.0.0.1:${PORT}/state`).then((res) => res.json()).then((all: any) => ({ ...all, ...all.servers[0] }));
 const call = (port: number, body: object) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", body: JSON.stringify(body) });
 const any = (below: number) => Math.floor(Math.random() * below);
 const pick = <T>(...list: T[]) => list[any(list.length)]!;
@@ -134,9 +136,37 @@ async function randomCallers(model: Model) {
     `${left} left early, and ${stopped} of their chats that don't stream were stopped at the model; ${whole} answered whole, ${broken} not; at most ${most} at once on ${model.slots} slots; ${waited} looks found a chat waiting behind a job; ${free ? "nobody left on a line after" : "SOMEONE IS STILL ON A LINE"}`);
 }
 
+/** Nobody may notice: models come, go, die and fail to load, once with a second server and once without. */
+async function changes(model: Model) {
+  const names = ["Alpha", "Beta", "Broken"];
+  Object.assign(model, { unloadable: "Broken", loadMs: 60 });
+  let over = false, picks = 0, deaths = 0;
+  const people = (async () => {
+    for (; !over; await Bun.sleep(any(1200))) {
+      if (any(3)) picks++, await fetch(`http://127.0.0.1:${PORT}/pick`, { method: "POST", body: JSON.stringify({ server: "main", model: pick(...names) }) });
+      else if (model.loaded) deaths++, model.crash();
+    }
+  })();
+  const got: string[] = [];
+  await many(1500, 24, async (i) => {
+    const stream = Math.random() < 0.7;
+    const body = Buffer.from(JSON.stringify({ say: `n${i}`, tokens: pick(1, 3, 10), every: pick(1, 5), read: pick(0, 10, 50), stream }));
+    got.push(`${stream ? "streams" : "whole"} ${await caller(pick(lanes.chat, lanes.background), body, {})}`);
+    await Bun.sleep(any(60));
+  });
+  over = true;
+  await people;
+  const whole = got.filter((text) => text.includes(text.startsWith("streams") ? "[DONE]" : '"completion_tokens"')).length;
+  const twice = got.filter((text) => /"content":"n\d+0 "[^]*"content":"n\d+0 "/.test(text)).length;
+  const cut = got.filter((text) => text.startsWith("streams") && text.includes('"content"') && !text.includes("[DONE]")).length;
+  const refused = got.filter((text) => / HTTP\/1.1 502/.test(text) || text.includes("event: error")).length;
+  check("1,500 callers through changes of model", twice === 0 && whole + cut + refused === 1500 && (await empty()),
+    `${picks} picks and ${deaths} deaths; ${whole} answered whole, ${cut} cut off by a death while they were written, ${refused} told that their model died twice, ${twice} sent twice`);
+}
+
 const memory = (pid: number) => Number(/VmHWM:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]) / 1024;
 
-for (const pieces of [0, 65_536])
+for (const [pieces, list] of [[0, []], [65_536, []], [0, ["Alpha*"]]] as [number, string[]][])
   await fresh(1, async (_, pid) => {
     const chat = call(lanes.chat, { say: "chat", tokens: 300, every: 20, stream: true }).then((res) => res.text()).catch(() => "cut");
     await Bun.sleep(300);
@@ -147,10 +177,12 @@ for (const pieces of [0, 65_536])
     const status = (list: string[], code: number) => list.filter((got) => got.startsWith(`HTTP/1.1 ${code}`)).length;
     const [talk, big, small] = await Promise.all([chat, Promise.all(chats), Promise.all(jobs)]);
     const peak = memory(pid);
-    check(`80 jobs of 5 MB${pieces ? " in pieces" : ""}, and four chats of 20 MB`, talk.includes("[DONE]") && status(big, 200) === 4 && status(small, 200) + status(small, 503) === 80 && peak < POD_MIB * 0.9,
+    check(`80 jobs of 5 MB${pieces ? " in pieces" : ""}, and four chats of 20 MB${list.length ? ", each under another name" : ""}`, talk.includes("[DONE]") && status(big, 200) === 4 && status(small, 200) + status(small, 503) === 80 && peak < POD_MIB * 0.9,
       `the chat came through ${talk.includes("[DONE]") ? "whole" : "CUT"}; ${status(big, 200)} large chats answered; ${status(small, 200)} jobs answered, ${status(small, 503)} turned away; ${Math.round(peak)} MiB at most, of ${POD_MIB}`);
-  });
+  }, list);
 await fresh(4, delay);
 await fresh(4, inPieces);
 for (const slots of [1, 3]) await fresh(slots, randomCallers);
+await fresh(3, randomCallers, ["Alpha*"]);
+for (const second of [undefined, new Model("second")]) await fresh(2, changes, ["Alpha*", "Beta", "Broken"], second);
 process.exit(failed ? 1 : 0);

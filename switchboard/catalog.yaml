@@ -1,3 +1,4 @@
 title: Switchboard
 tagline: Keeps your chats quick by making background jobs wait their turn for the language model.
 category: Model servers
+extras: [second, cluster]

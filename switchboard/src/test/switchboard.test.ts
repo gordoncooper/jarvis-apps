@@ -1,50 +1,13 @@
-// Switchboard in front of a stand-in model: bun test ./switchboard/src/test/
+// Switchboard in front of one stand-in model: bun test ./switchboard/src/test/
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { Model } from "./model.ts";
-
-const PORT = 18080;
-const KEEP_MS = 150;
-const PING_MS = 200;
-const HOLD_BYTES = 4e6;
-let model: Model;
-let switchboard: Bun.Subprocess;
+import { background, call, chat, KEEP_MS, lanes, logged, model, PORT, start, state, stop, switchboard, until, words } from "./setup.ts";
 
 beforeEach(() => start({}));
-afterEach(async () => {
-  model.close();
-  switchboard.kill("SIGKILL");
-  await switchboard.exited;
-});
-
-async function start({ slots = 1, loading = false, keep = KEEP_MS }) {
-  model = new Model();
-  Object.assign(model, { slots, loading });
-  const env = { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: `${keep}`, PING_MS: `${PING_MS}`, HOLD_BYTES: `${HOLD_BYTES}`, LOOK_MS: "100" };
-  switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../src/server.ts`], { env, stdout: "ignore", stderr: "ignore" });
-  const wanted = loading ? "loading" : "ready";
-  await until(async () => (await state()).model.state === wanted);
-}
+afterEach(stop);
 async function restart(how: Parameters<typeof start>[0]) {
-  model.close();
-  switchboard.kill("SIGKILL");
-  await switchboard.exited;
+  await stop();
   await start(how);
 }
-
-const state = () => fetch(`http://127.0.0.1:${PORT}/state`).then((res) => res.json() as any);
-async function until(ok: () => unknown) {
-  for (const end = Date.now() + 4000; Date.now() < end; await Bun.sleep(5)) if (await Promise.resolve(ok()).catch(() => false)) return;
-  throw new Error(`never happened: ${ok}\n${model.log.join(", ")}`);
-}
-const logged = (line: string) => until(() => model.log.includes(line));
-
-type Ask = { say: string; image?: string; tokens?: number; every?: number; read?: number; pad?: number; stream?: boolean; fail?: number; cut?: boolean; drop?: boolean; return_progress?: boolean };
-const lanes = { chat: PORT + 1, background: PORT + 2 };
-const call = (lane: keyof typeof lanes, body: Ask, init: RequestInit = {}) =>
-  fetch(`http://127.0.0.1:${lanes[lane]}/v1/chat/completions`, { method: "POST", body: JSON.stringify(body), ...init });
-const chat = (body: Ask, init?: RequestInit) => call("chat", body, init);
-const background = (body: Ask, init?: RequestInit) => call("background", body, init);
-const words = async (res: Promise<Response>) => ((await (await res).json()) as any).choices[0].message.content;
 
 // Order
 
@@ -337,7 +300,7 @@ test("with the model down, a caller is told to come back later, and nothing is l
     expect([res.status, error.code, error.type, res.headers.get("retry-after")]).toEqual([503, 503, "unavailable_error", null]);
     expect(error.message).not.toMatch(/loading/i); // the model's own word, by which a caller knows it's on its way
   }
-  await until(async () => (await state()).model.state === "down");
+  await until(async () => (await state()).state === "down");
   expect(await state()).toMatchObject({ running: [], waiting: { chat: [], background: [] } });
   expect((await fetch(`http://127.0.0.1:${PORT}/healthz`)).status).toBe(200);
 });
@@ -353,7 +316,7 @@ test("a chat that wakes a sleeping model waits for it", async () => {
   model.waking = true;
   const answer = words(chat({ say: "up", read: 1000 }));
   await Bun.sleep(800); // more than three looks that /props leaves without an answer
-  expect((await state()).model.state).toBe("ready");
+  expect((await state()).state).toBe("ready");
   model.waking = false;
   expect(await answer).toBe("up0 up1 up2 ");
 });

@@ -16,5 +16,6 @@ with sync_playwright() as playwright:
     page.goto(f"file://{APP}/src/src/page.html?source=sample")
     page.locator(".on").first.wait_for()
     page.wait_for_timeout(1200)
-    Image.open(io.BytesIO(page.screenshot(full_page=True))).convert("RGB").save(APP / "picture.webp", quality=82, method=6)
+    end = page.locator(".background .use").bounding_box()["y"]  # the counts say less than the board
+    Image.open(io.BytesIO(page.screenshot(full_page=True, clip={"x": 0, "y": 0, "width": 1280, "height": end}))).convert("RGB").save(APP / "picture.webp", quality=82, method=6)
     browser.close()
