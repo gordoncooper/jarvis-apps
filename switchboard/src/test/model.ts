@@ -69,10 +69,11 @@ export class Model {
     this.lost = new AbortController();
   }
 
-  private async swapTo(name: string): Promise<boolean> {
+  /** `gone` is a caller that hung up before its model began to load, for whom the router doesn't. */
+  private async swapTo(name: string, gone: AbortSignal): Promise<boolean> {
+    while (this.busy && this.loaded !== name && !gone.aborted) await Bun.sleep(5);
     if (this.loaded === name) return true;
-    while (this.busy) await Bun.sleep(5);
-    if (this.loaded === name) return true;
+    if (gone.aborted) return false;
     this.log.push(`load ${name}`);
     this.loaded = "";
     for (const value of [0, 0.25, 0.5, 0.75]) (this.coming = { model: name, value }), await Bun.sleep(this.loadMs / 4);
@@ -113,7 +114,7 @@ export class Model {
     if (!name) return this.error(400, "model name is missing from the request", "invalid_request_error");
     if (!this.list.includes(name)) return this.error(400, `model '${name}' not found`, "invalid_request_error");
     if (query.get("autoload") === "false" && this.loaded !== name) return this.error(400, "model is not loaded", "invalid_request_error");
-    const swap = this.swap.then(() => this.swapTo(name));
+    const swap = this.swap.then(() => this.swapTo(name, req.signal));
     this.swap = swap;
     if (!(await swap)) return this.error(500, `model name=${name} failed to load`, "server_error");
   }
