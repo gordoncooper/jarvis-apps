@@ -1,30 +1,21 @@
-// Folded paper: one pleated sheet, cream outside and persimmon inside, that folds itself into what it is doing. When it
+// Folded paper: one pleated sheet, cream outside and vermilion inside, that folds itself into what it is doing. When it
 // speaks, its words sail out of it on slips of the same paper, over to you: only talking looks like that.
 //
-// The sheet is a tube of pleats standing on a table, cut open down one side. A pose is a few numbers per cross
-// crease (a "ring"): how wide it stands, how far it bends forwards and sideways, how far it is wrung, and how far
-// round the sheet is rolled, which can be more than once. Paper doesn't stretch, so the rest follows: a narrow ring
-// has deep pleats, a wide one is nearly flat, and a sheet that flares gets shorter. Every number sits on its own
-// spring, slower towards the rim, so each change starts at the foot and runs up the sheet.
+// The sheet is a tube of pleats standing on a table, cut open down one side. A pose is a few numbers at every height (a
+// "ring"): how wide it stands, how far it bends forwards and sideways, how far it is wrung, and how far round the sheet
+// is rolled, which can be more than once. Paper doesn't stretch, so the rest follows: a narrow ring has deep pleats, a
+// wide one is nearly flat, and a sheet that flares gets shorter. paper.js draws it.
+//
+// It moves in two layers. A change of pose starts at the foot and runs up, and every ring follows it on a spring of its
+// own. Over the rings lies a net with a knot at every pleat, in which pushes travel as they do in paper: a syllable, a
+// finger, or the pleats' own weight when the sheet opens under them.
+import { AIM, createPainter, EYE, FIELD, PLEATS, RINGS, ROWS, SLIPS, STALK } from './paper.js';
 
-const PLEATS = 22, SIDES = PLEATS * 2, POINTS = SIDES + 1;
-// Paper from one ring to the next, foot to rim: short where the sheet has to bend, long where it opens.
-const STEPS = [.11, .11, .12, .14, .14, .14, .14, .14, .16, .18, .20, .22, .24, .26, .28];
-const ROWS = STEPS.length, RINGS = ROWS + 1;
-const LENGTH = STEPS.reduce((a, b) => a + b);
-const UP = new Float32Array(RINGS);                // how far up the sheet a ring is, 0 at the foot, 1 at the rim
-for (let j = 0; j < ROWS; j++) UP[j + 1] = UP[j] + STEPS[j] / LENGTH;
-const EDGE = 0.168;                                // width of one facet, crease to crease
-const SHUT = EDGE * 0.53;                          // the narrowest the pleats can be gathered
-const SLIPS = 24;                                  // words in the air, at most
-const TAU = Math.PI * 2;
-
-const BACKGROUND = [0.080, 0.112, 0.100], TABLE = [0.44, 0.31, 0.19];
-const OUTER = [0.94, 0.85, 0.72], INNER = [0.87, 0.185, 0.125], INK = [0.36, 0.20, 0.16];
-const SUN = [1.04, 0.90, 0.72], SKY = [0.22, 0.19, 0.19], LAMP = [1.45, 0.80, 0.50];
-const SUNWARD = [-0.762, 0.524, 0.381];            // low, from the left and a little in front: raking light
-const EYE = [0, 2.1, 9], AIM = 0.6;                // the camera looks at a point this high above the table
-const POOL = { x: 0.15, z: 0.15, rx: 2.15, rz: 2.3 };
+const TAU = Math.PI * 2, SIDES = PLEATS * 2, KNOTS = PLEATS + 1;
+const LENGTH = 2.58, STEP = LENGTH / (RINGS - 1);  // paper from foot to rim, and from one ring to the next
+const EDGE = 11 / SIDES;                           // the paper is 11 across: the width of one side of a pleat
+const SHUT = 0.089;                                // the narrowest the pleats can be gathered
+const HZ = 120;                                    // steps a second of everything that moves
 
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const ease = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
@@ -36,597 +27,423 @@ const wander = (x, seed) => {
   return (hash(i + seed * 57) * (1 - u) + hash(i + 1 + seed * 57) * u) * 2 - 1;
 };
 
-// Profiles along the sheet: the foot it stands on, the part that opens, and its bellows, ring by ring.
-const foot = (s, r) => r * Math.pow(1 - ease(0, 0.17, s), 1.5);
-const flare = (s, from, power) => Math.pow(clamp((s - from) / (1 - from), 0, 1), power);
-const BELLOWS = [0, 0, -1, 0, 1, 0, -1, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+// ---------------------------------------------------------------- shapes along the sheet, worked out once
+
+const UP = Float32Array.from({ length: RINGS }, (_, j) => j / (RINGS - 1));   // how far up a ring is: 0 the foot, 1 the rim
+const along = shape => UP.map(shape);
+const foot = r => along(s => r * Math.pow(1 - ease(0, 0.17, s), 1.5));
+const rise = (a, b) => along(s => ease(a, b, s));
+const flare = (from, power) => along(s => Math.pow(clamp((s - from) / (1 - from), 0, 1), power));
+// A bend spread smoothly between two heights, adding up to 1.
+const bow = (a, b) => { const w = along(s => ease(a - 0.05, a + 0.07, s) * (1 - ease(b - 0.07, b + 0.05, s))), all = w.reduce((x, y) => x + y); return w.map(x => x / all); };
+
+const FOOT = foot(0.24), LOW = foot(0.18), BASE = foot(0.2);
+const BELLOWS = along(s => Math.sin((s * 15 - 3) * Math.PI / 2) * ease(0.04, 0.12, s) * (1 - ease(0.5, 0.62, s)));
+const PLINTH = along(s => (0.13 - 0.05 * ease(0.5, 0.66, s)) * ease(0, 0.085, s)), NECK = along(s => bump((s - 0.6) / 0.1));
+const CUP = flare(0.36, 1.7), BELL = flare(0.35, 1), MOUTH = flare(0.42, 1.6), OPENING = rise(0.45, 0.8);
+const COLUMN = along(s => ease(0.05, 0.2, s) * (1 - ease(0.9, 1, s))), LIP = rise(0.8, 1);
+const R = { a: rise(0.1, 0.75), b: rise(0.04, 0.5), c: rise(0.1, 0.3), d: rise(0.3, 1), e: rise(0.2, 0.7), f: rise(0.1, 0.4), g: rise(0.4, 0.6), h: rise(0.35, 0.7), i: rise(0.45, 0.95), j: rise(0.4, 0.8) };
+const B = {
+  under: bow(0.1, 0.42), over: bow(0.5, 1), heel: bow(0.05, 0.25), hood: bow(0.4, 0.95), hip: bow(0.1, 0.3), side: bow(0.35, 0.8), twist: bow(0.1, 0.6),
+  heel2: bow(0.05, 0.2), throat: bow(0.35, 0.7), turn: bow(0.3, 0.7), back: bow(0.2, 0.9), waist: bow(0.1, 0.5), neck: bow(0.5, 0.88), base: bow(0.02, 0.2), body: bow(0.12, 0.8), stem: bow(0.05, 0.35), broken: bow(0.38, 0.62), head: bow(0.4, 0.8), reach: bow(0.08, 0.6),
+};
+
+const STATES = ['asleep', 'ready', 'hearing', 'thinking', 'speaking', 'trouble'];
+// Numbers for the whole sheet and the light on it, each on a spring like the rest.
+const NAMES = ['turn', 'x', 'z', 'crest', 'wrap', 'petal', 'slack', 'spot', 'glow', 'key', 'back', 'rim', 'fill', 'wall', 'side', 'ev', 'thin', 'satin'];
+const W = Object.fromEntries(NAMES.map((name, k) => [name, k]));
 
 export function createFigure(canvas, { reducedMotion = false } = {}) {
-  // No multisampling: it triples what a frame costs without a fast GPU. The creases bring their own soft edge.
-  const gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'low-power' });
+  const painter = createPainter(canvas);
 
-  // ---------------------------------------------------------------- programs and buffers
-
-  const program = (vertex, fragment) => {
-    const p = gl.createProgram();
-    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, source); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-      gl.attachShader(p, s);
-    }
-    gl.bindAttribLocation(p, 0, 'pos'); gl.bindAttribLocation(p, 1, 'tint');
-    gl.linkProgram(p);
-    return p;
-  };
-  const plain = `attribute vec3 pos; attribute vec4 tint; uniform mat4 cam; varying lowp vec4 c;
-    void main() { gl_Position = cam * vec4(pos, 1.); c = tint; }`;
-  // Light is worked out per facet corner. c.a is 1 on a ridge and falls towards the bottom of a deep pleat; going
-  // over the already darkened colour once more makes that shadow curve instead of running straight.
-  const paper = program(plain, `precision mediump float; varying lowp vec4 c;
-    void main() { gl_FragColor = vec4(c.rgb * c.a, 1.); }`);
-  // A thin strip along every ridge and the rim, c.a running 0 to 1 across it: worn crease and antialiasing in one.
-  const crease = program(plain, `precision mediump float; varying lowp vec4 c;
-    void main() { gl_FragColor = vec4(c.rgb, min(1., 1.5 - abs(c.a * 3. - 1.5))); }`);
-  // The lit table, and the sheet flattened onto it along the sunbeams as its shadow. Both get their colour from the
-  // place on the table alone, so shadow facets can overlap without darkening twice.
-  const table = program(`attribute vec3 pos; uniform mat4 cam; uniform vec3 sun; uniform vec4 pool; uniform float shade; varying vec3 d;
-    void main() {
-      vec3 p = pos - sun * (pos.y / sun.y);
-      d = vec3((p.xz - pool.xy) * pool.zw, shade * exp(-.3 * dot(p, p)));
-      gl_Position = cam * vec4(p, 1.);
-    }`, `precision mediump float; varying vec3 d; uniform vec3 back; uniform vec3 lit;
-    void main() {
-      float k = max(0., 1. - dot(d.xy, d.xy)); k *= k;
-      gl_FragColor = vec4(back + (lit - (lit + back * .5) * d.z) * k, 1.);
-    }`);
-  const uniform = (p, name) => gl.getUniformLocation(p, name);
-  const paperCam = uniform(paper, 'cam'), creaseCam = uniform(crease, 'cam'), tableCam = uniform(table, 'cam');
-  const tableLit = uniform(table, 'lit'), tableShade = uniform(table, 'shade');
-  gl.useProgram(table);
-  gl.uniform3fv(uniform(table, 'sun'), SUNWARD); gl.uniform3fv(uniform(table, 'back'), BACKGROUND);
-  gl.uniform4f(uniform(table, 'pool'), POOL.x, POOL.z, 1 / POOL.rx, 1 / POOL.rz);
-
-  // Quads with four corners of their own, 16 bytes a corner: position, then colour. `parts` are ready-made views by
-  // quad count, so that uploading only what is visible makes no garbage.
-  const buffers = [];
-  const store = (target, data, use) => {
-    const b = gl.createBuffer();
-    gl.bindBuffer(target, b); gl.bufferData(target, data, use); buffers.push(b);
-    return b;
-  };
-  const quads = most => {
-    const bytes = new ArrayBuffer(most * 64), parts = [];
-    for (let n = 0; n <= most; n++) parts.push(new Uint8Array(bytes, 0, n * 64));
-    return { pos: new Float32Array(bytes), tint: new Uint8Array(bytes), parts, count: 0, buffer: store(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW) };
-  };
-  const quadIndex = (n, corner) => {
-    const index = new Uint16Array(n * 6);
-    for (let k = 0; k < n; k++) for (let q = 0; q < 6; q++) index[k * 6 + q] = corner(k, [0, 1, 2, 2, 1, 3][q]);
-    return store(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
-  };
-  const facets = quads(SIDES * ROWS + SLIPS * 4), strips = quads(POINTS * ROWS + SIDES);
-  const ownCorners = quadIndex(SIDES * ROWS + SLIPS * 4, (k, q) => k * 4 + q);
-
-  // The shadow makes do with a few of the rings.
-  const CAST = [0, 2, 5, 8, 11, 15], CASTS = (CAST.length - 1) * SIDES;
-  const cast = new Float32Array(CAST.length * POINTS * 3), castBuffer = store(gl.ARRAY_BUFFER, cast, gl.DYNAMIC_DRAW);
-  const castCorners = quadIndex(CASTS, (k, q) => (Math.floor(k / SIDES) + (q >> 1)) * POINTS + k % SIDES + (q & 1));
-
-  const ROUND = 40, disc = [POOL.x, 0, POOL.z];
-  for (let k = 0; k <= ROUND; k++) disc.push(POOL.x + Math.cos(k / ROUND * TAU) * POOL.rx, 0, POOL.z + Math.sin(k / ROUND * TAU) * POOL.rz);
-  const discBuffer = store(gl.ARRAY_BUFFER, new Float32Array(disc), gl.STATIC_DRAW);
+  let state = 'asleep', started = false, clock = 0, breath = 0, idle = 0;
+  let level = 0, rush = 0, held = 0, hears = 0, talks = 0, hearsV = 0, talksV = 0, heardNow = 0, drowsy = 1;   // the voice now, how fast it rises, the voice with a slow fall, and whose turn it is
 
   // ---------------------------------------------------------------- poses: where every number wants to be
 
   const channel = () => ({ to: new Float32Array(RINGS), at: new Float32Array(RINGS), v: new Float32Array(RINGS) });
   const wide = channel(), nod = channel(), lean = channel(), wring = channel(), roll = channel();
-  const whole = channel();                         // numbers for the whole sheet, by the names below
-  const TURN = 0, X = 1, Z = 2, DAY = 3, GLOW = 4, SPOT = 5;
-  const CREST = 6, WRAP = 7, SLACK = 8;            // slant of the rim, one edge folding over the other, loose pleats
-  const channels = [wide, nod, lean, wring, roll, whole];
+  const channels = [wide, nod, lean, wring, roll];
+  const whole = { to: new Float32Array(NAMES.length), at: new Float32Array(NAMES.length), v: new Float32Array(NAMES.length) };
+  const now = name => whole.at[W[name]];
 
-  let state = 'asleep', started = false, clock = 0, breath = 0;
-  let riffle = -1;                                 // where along the rim the riffle is, 0 to 1; outside that, nowhere
-
-  // Spread a bend over the rings between two heights.
-  const arc = (c, from, to, angle) => {
-    let a = 0; while (UP[a + 1] < from) a++;
-    let b = a + 1; while (b < ROWS && UP[b + 1] < to) b++;
-    for (let j = a; j < b; j++) c.to[j] += angle / (b - a);
-  };
-  // turn, place on the table, daylight, lamp inside the sheet and how far up it hangs
-  const place = (turn, x, z, day, glow, spot) => {
-    const w = whole.to;
-    w[TURN] = turn; w[X] = x; w[Z] = z; w[DAY] = day; w[GLOW] = glow; w[SPOT] = spot; w[CREST] = 0.36;
-  };
+  // One pose is written here before it is weighed into where the rings want to be.
+  const p = { wide: new Float32Array(RINGS), nod: new Float32Array(RINGS), lean: new Float32Array(RINGS), wring: new Float32Array(RINGS), roll: new Float32Array(RINGS), whole: new Float32Array(NAMES.length) };
+  const add = (c, shape, by) => { for (let j = 0; j < RINGS; j++) c[j] += shape[j] * by; };
+  const set = values => { for (const name in values) p.whole[W[name]] = values[name]; };
+  const DAY = { key: 3400, back: 420, rim: 85, fill: 26, wall: 190, side: 0, ev: 1, thin: 0.34, satin: 1, petal: 0.34, crest: 0.36, glow: 1.5, spot: 0.6 };
 
   const poses = {
     // Bowed down over its own foot, like something asleep under a wing, with an ember breathing inside.
     asleep() {
-      for (let j = 0; j < RINGS; j++) {
-        wide.to[j] = SHUT + foot(UP[j], 0.18) + (0.62 + 0.02 * breath) * ease(0.1, 0.75, UP[j]);
-        roll.to[j] = TAU - 2.7 * ease(0.04, 0.5, UP[j]);
-      }
-      arc(nod, 0.1, 0.42, 1.75); arc(nod, 0.5, 1, 0.40 - 0.06 * breath);
-      place(0.55, -0.52, -0.75, 0.09, 0.36 + 0.18 * breath, 0.7);
+      p.wide.fill(SHUT); add(p.wide, LOW, 1); add(p.wide, R.a, 0.62 + 0.02 * breath); p.roll.fill(TAU); add(p.roll, R.b, -2.7);
+      add(p.nod, B.under, 1.75); add(p.nod, B.over, 0.40 - 0.06 * breath);
+      set({ turn: 0.55, x: -0.52, z: -0.75, glow: 8.0 + 2.6 * breath, spot: 0.7, key: 60, back: 60, rim: 26, fill: 6, wall: 115, ev: 1.68, thin: 0.5, satin: 0.7 });
     },
     // Up on its foot, wrapped into a slim hood that shows you only a little of its lining, and leaves the opening for
     // when you speak: your turn. Every few seconds its attention shifts, and now and then a riffle runs through it.
     ready() {
-      const k = Math.floor(clock / 2.7 + 0.3 * Math.sin(clock * 0.31)), look = hash(k) - 0.5, tip = (hash(k + 70) - 0.5) * 0.4;
-      for (let j = 0; j < RINGS; j++) {
-        wide.to[j] = SHUT + foot(UP[j], 0.24) + 0.04 * ease(0.1, 0.3, UP[j]) + (0.36 + 0.04 * breath) * ease(0.3, 1, UP[j]);
-        roll.to[j] = TAU + 0.9 * ease(0.2, 0.7, UP[j]);
-      }
-      arc(nod, 0.05, 0.25, -0.30); arc(nod, 0.4, 0.95, 1.1 + 0.10 * breath);
-      arc(lean, 0.1, 0.3, 0.16 - tip * 0.6); arc(lean, 0.35, 0.8, tip - 0.24);
-      arc(wring, 0.1, 0.6, -0.9 + look * 0.6);
-      place(0.12, 0, -0.1, 1, 0.6, 0.6);
-      whole.to[CREST] = 0.5; whole.to[WRAP] = 0.65;
+      const look = wander(clock * 0.31, 11) * 0.5, tip = wander(clock * 0.23, 12) * 0.2;
+      p.wide.fill(SHUT); add(p.wide, FOOT, 1); add(p.wide, R.c, 0.04); add(p.wide, R.d, 0.38 + 0.03 * breath); p.roll.fill(TAU); add(p.roll, R.e, 0.9);
+      add(p.nod, B.heel, -0.30); add(p.nod, B.hood, 1.12 + 0.08 * breath); add(p.lean, B.hip, 0.16 - tip * 0.6); add(p.lean, B.side, tip - 0.24); add(p.wring, B.twist, -0.9 + look * 0.5);
+      set({ turn: 0.12, x: 0, z: -0.1, glow: 1.56, crest: 0.5, wrap: 0.65, petal: 0.12, side: 1, key: 3000 });
     },
     // An ear trumpet: wrapped more than once round, so that one edge folds over the other, its mouth to you and its
     // throat dark. It leans in, and never opens to a flat fan: from across a room that reads as a badge, not as an ear.
     hearing() {
-      for (let j = 0; j < RINGS; j++) {
-        wide.to[j] = SHUT + foot(UP[j], 0.24) + 0.06 * ease(0.1, 0.4, UP[j]) + 0.10 * ease(0.4, 0.6, UP[j]) + 0.86 * flare(UP[j], 0.36, 1.7);
-        roll.to[j] = TAU + (2.5 - 0.1 * breath - 1.0 * held) * ease(0.35, 0.7, UP[j]);
-      }
-      arc(nod, 0.05, 0.2, -0.35); arc(nod, 0.35, 0.7, 1.8 + 0.12 * held);
-      arc(lean, 0.05, 0.2, -0.1); arc(lean, 0.35, 0.7, 0.6 + 0.14 * wander(clock * 0.8, 3));
-      arc(wring, 0.3, 0.7, -1.2 + 0.2 * wander(clock * 0.6, 4));
-      place(0, -0.35, -0.7, 1, 0.38, 0.95);
-      whole.to[CREST] = 0.3; whole.to[WRAP] = 0.55;
+      p.wide.fill(SHUT); add(p.wide, FOOT, 1); add(p.wide, R.f, 0.03); add(p.wide, R.g, 0.07); add(p.wide, CUP, 0.89); p.roll.fill(TAU); add(p.roll, R.h, 2.4 - 0.08 * breath - 0.6 * held);
+      add(p.nod, B.heel2, -0.35); add(p.nod, B.throat, 1.80 + 0.12 * held); add(p.lean, B.heel2, -0.1); add(p.lean, B.throat, 0.6 + 0.12 * wander(clock * 0.6, 3)); add(p.wring, B.turn, -1.2 + 0.16 * wander(clock * 0.45, 4));
+      set({ turn: 0, x: -0.35, z: -0.7, glow: 1.0, spot: 0.95, crest: 0.3, wrap: 0.55, side: 1, key: 3000, back: 1300 });
     },
     // Shut, and wringing itself out for the answer: one way, then the other, never evenly. Its seam gapes a little,
     // so the lining winds up the column as a stripe.
     thinking() {
-      const turn = Math.sin(clock * (reducedMotion ? 0.6 : 1.7) + 0.9 * wander(clock * 0.5, 8)), knot = 0.55 + 0.25 * wander(clock * 0.7, 9);
-      for (let j = 0; j < RINGS; j++) {
-        const s = UP[j], here = ease(0.05, 0.2, s) * (1 - ease(0.9, 1, s)), tight = bump((s - knot) / 0.16);
-        wide.to[j] = SHUT + foot(s, 0.24) + here * (0.20 - 0.12 * tight) + 0.05 * ease(0.8, 1, s);
-        roll.to[j] = TAU - 1.15 * here;
-        wring.to[j] = 0.42 * turn * here * (0.7 + 0.8 * tight);
-      }
-      arc(nod, 0.2, 0.9, 0.35); arc(lean, 0.1, 0.5, 0.22 * turn); arc(lean, 0.5, 0.95, -0.5 * turn);
-      place(0, 0, 0, 0.75, 1.6, 0.5 + 0.25 * wander(clock * 0.9, 5));
-      whole.to[CREST] = 0.1;
+      // No faster than this, or the pleats run past by half their own distance in a frame, and seem to stand still or turn back.
+      const turn = Math.sin(clock * (reducedMotion ? 0.3 : 0.62) + 0.6 * wander(clock * 0.35, 8)), knot = 0.55 + 0.2 * wander(clock * 0.55, 9);
+      p.wide.fill(SHUT); add(p.wide, FOOT, 1); p.roll.fill(TAU - 0.05); add(p.roll, COLUMN, -1.15); add(p.wide, LIP, 0.03);
+      for (let j = 0; j < RINGS; j++) { const tight = bump((UP[j] - knot) / 0.16); p.wide[j] += COLUMN[j] * (0.20 - 0.12 * tight); p.wring[j] += 5.6 / RINGS * turn * COLUMN[j] * (0.7 + 0.8 * tight); }
+      add(p.nod, B.back, 0.35); add(p.lean, B.waist, 0.22 * turn); add(p.lean, B.neck, -0.42 * turn);
+      set({ glow: 5.4, spot: 0.5 + 0.2 * wander(clock * 0.8, 5), crest: 0.1, petal: 0, side: 1, key: 2700 });
     },
     // A bellows with a deep bell on it, turned to the room. The syllables themselves are in breathe().
     speaking() {
-      for (let j = 0; j < RINGS; j++) {
-        wide.to[j] = SHUT + foot(UP[j], 0.2) + (j < 9 ? 0.13 : 0.08) * ease(0, 0.085, UP[j]) + 0.38 * flare(UP[j], 0.35, 1);
-        roll.to[j] = TAU;
-      }
-      arc(lean, 0.02, 0.2, -0.15); arc(nod, 0.02, 0.2, -0.2);
-      arc(lean, 0.12, 0.8, 0.82 + 0.10 * wander(clock * 0.7, 6)); arc(nod, 0.12, 0.8, 1.05 + 0.10 * wander(clock * 0.6, 7));
-      place(0, -0.42, -0.4, 1, 0.45, 0.85);
-      whole.to[CREST] = 0.25;
+      p.wide.fill(SHUT); add(p.wide, BASE, 1); add(p.wide, PLINTH, 1); add(p.wide, BELL, 0.38); p.roll.fill(TAU);
+      add(p.lean, B.base, -0.15); add(p.nod, B.base, -0.2); add(p.lean, B.body, 0.82 + 0.09 * wander(clock * 0.55, 6)); add(p.nod, B.body, 1.05 + 0.09 * wander(clock * 0.5, 7));
+      set({ x: -0.42, z: -0.4, glow: 1.6, spot: 0.85, crest: 0.25, back: 1100, ev: 1.25 });
     },
     // Its neck has given way and the pleats of one side have come loose. It pulls itself straight, and slips back.
     trouble() {
-      const u = clock * 0.21 % 1, pull = ease(0, 0.2, u) * (1 - ease(0.24, 0.27, u)) * (reducedMotion ? 0.4 : 1);
-      for (let j = 0; j < RINGS; j++) {
-        wide.to[j] = SHUT + foot(UP[j], 0.24) + 0.28 * ease(0.45, 0.95, UP[j]);
-        roll.to[j] = TAU - 1.8 * ease(0.4, 0.8, UP[j]);
-      }
-      arc(lean, 0.05, 0.35, 0.30 - 0.25 * pull); lean.to[7] = lean.to[8] = -0.95 + 0.24 * pull;
-      arc(nod, 0.4, 0.8, 0.5); arc(wring, 0.3, 0.7, -0.3);
-      place(0, 0.5, 0, 0.95, 0.2, 0.7);
-      whole.to[CREST] = 0.2; whole.to[SLACK] = 1 - 0.2 * pull;
+      const u = clock * 0.19 % 1, pull = ease(0, 0.22, u) * (1 - ease(0.26, 0.31, u)) * (reducedMotion ? 0.4 : 1);
+      p.wide.fill(SHUT); add(p.wide, FOOT, 1); add(p.wide, R.i, 0.28); p.roll.fill(TAU); add(p.roll, R.j, -1.8);
+      add(p.lean, B.stem, 0.30 - 0.22 * pull); add(p.lean, B.broken, -1.9 + 0.45 * pull); add(p.nod, B.head, 0.5); add(p.wring, B.turn, -0.3);
+      set({ x: 0.5, glow: 0.52, spot: 0.7, crest: 0.2, slack: 1 - 0.3 * pull, petal: 0.2, ev: 1.19, key: 2600 });
     },
   };
 
-  function settle(dt) {
-    const steps = Math.max(1, Math.ceil(dt * 120)), h = dt / steps;
-    const pace = reducedMotion ? 0.6 : 1, damping = reducedMotion ? 1 : state === 'trouble' ? 0.55 : 0.72;
-    // Into listening it turns before it opens, and out of it it closes before it turns: a wide sheet standing
-    // upright is a flat fan, and it should never be seen as one.
-    const turning = pace * (state === 'hearing' ? 1.35 : 0.85), opening = pace * (state === 'hearing' ? 0.95 : 1.15);
-    for (const c of channels) {
-      const rate = c === nod || c === lean ? turning : c === wide || c === whole ? opening : pace, z = c === whole ? 0.9 : damping;
-      for (let j = 0; j < RINGS; j++) {
-        const w = rate * (c === whole ? 15 : 19 - 6 * UP[j]);
-        for (let k = 0; k < steps; k++) {
-          c.v[j] += ((c.to[j] - c.at[j]) * w * w - 2 * z * w * c.v[j]) * h;
-          c.at[j] += c.v[j] * h;
-        }
-      }
+  // A new pose reaches the foot first, and each ring a little later. So the sheet keeps the last half second of what it
+  // was about to do, and a ring looks up what the foot was at a moment ago. Nothing jumps, whatever comes in between.
+  const PAST = 96, mood = new Float32Array(6), moodV = new Float32Array(6), moods = new Float32Array(PAST * 6), LATE = along(s => 0.26 * Math.pow(s, 1.2));
+  let moodAt = 0, turnLate = 0, openLate = 0, due = 0;
+  function change(steps) {
+    const h = 1 / HZ, w = reducedMotion ? 8 : 14;
+    for (let n = 0; n < steps; n++) {
+      moodAt = (moodAt + 1) % PAST;
+      for (let k = 0; k < 6; k++) { const to = STATES[k] === state ? 1 : 0; moodV[k] += ((to - mood[k]) * w * w - 2 * w * moodV[k]) * h; mood[k] += moodV[k] * h; moods[moodAt * 6 + k] = mood[k]; }
+      // Into listening it turns before it opens, and out of it it closes before it turns: a wide sheet standing upright
+      // is a flat fan, and it should never be seen as one.
+      const listening = state === 'hearing' ? 1 : 0; turnLate += ((listening ? 0 : 0.13) - turnLate) * h * 9; openLate += ((listening ? 0.13 : 0) - openLate) * h * 9;
     }
   }
-
-  // ---------------------------------------------------------------- voices: straight onto the paper, not through springs
-
-  let level = 0, held = 0, hears = 0, talks = 0;   // the voice now, the voice with a slow fall, and whose turn it is
-  const past = new Float32Array(64);               // the voice over the last half second, 120 a second, for its way up
-  let head = 0, due = 0;
-  const width = new Float32Array(RINGS);           // how wide each ring stands with the voices in it
-
-  const shout = () => Math.min(1, 1.5 * level);    // ordinary speech already uses the whole range
-
-  function listen(dt, input) {
-    const toward = rate => 1 - Math.exp(-dt * rate), quick = reducedMotion ? 3 : 18;
-    hears += ((state === 'hearing') - hears) * toward(quick);
-    talks += ((state === 'speaking') - talks) * toward(quick);
-    const voice = state === 'speaking' ? input.voice : state === 'hearing' ? input.user : 0;
-    level += ((voice || 0) - level) * toward(reducedMotion ? 2 : 40);
-    held += (level - held) * toward(level > held ? 20 : 6);
-    for (due += dt; due > 1 / 120; due -= 1 / 120) past[head = (head + 1) & 63] = Math.max(shout(), 0.12 + 0.12 * Math.sin(clock * 3.1));
+  function weigh() {
+    for (const c of channels) c.to.fill(0); whole.to.fill(0);
+    for (let k = 0; k < 6; k++) {
+      let any = false; for (let i = 0; i < PAST && !any; i++) any = Math.abs(moods[i * 6 + k]) > 1e-4;
+      if (!any) continue;
+      for (const name in p) p[name].fill(0); set(DAY); poses[STATES[k]]();
+      for (let j = 0; j < RINGS; j++) {
+        const slow = reducedMotion ? 0.4 : 1, a = then(k, (LATE[j] * slow + turnLate) * HZ), b = then(k, (LATE[j] * slow + openLate) * HZ);
+        nod.to[j] += a * p.nod[j]; lean.to[j] += a * p.lean[j]; wring.to[j] += a * p.wring[j]; wide.to[j] += b * p.wide[j]; roll.to[j] += b * p.roll[j];
+      }
+      for (let i = 0; i < NAMES.length; i++) whole.to[i] += mood[k] * p.whole[i];
+    }
   }
+  const then = (k, ago) => { const i = Math.floor(ago), f = ago - i; return moods[((moodAt - i + PAST) % PAST) * 6 + k] * (1 - f) + moods[((moodAt - i - 1 + PAST * 2) % PAST) * 6 + k] * f; };
+
+  // Thick paper: the foot hardly swings, the rim is slower, goes a little too far and settles.
+  const PACE = along(s => 16 - 8.2 * s), DAMP = along(s => 0.95 - 0.47 * ease(0.2, 1, s));
+  function settle(steps) {
+    const h = 1 / HZ; drowsy += ((state === 'asleep') - drowsy) * steps * h * (state === 'asleep' ? 6 : 1.6);
+    const pace = (reducedMotion ? 0.6 : 1) * (1 - 0.3 * drowsy);                    // it wakes up slowly, and lies down slowly
+    for (const c of channels) for (let j = 0; j < RINGS; j++) {
+      const w = PACE[j] * pace, ww = w * w * h, d = 2 * (reducedMotion ? 1 : DAMP[j]) * w * h, to = c.to[j]; let at = c.at[j], v = c.v[j];
+      for (let n = 0; n < steps; n++) { v += (to - at) * ww - v * d; at += v * h; }
+      c.at[j] = at; c.v[j] = v;
+    }
+    for (let k = 0; k < NAMES.length; k++) for (let n = 0; n < steps; n++) { const w = (k < 7 ? 9 : 6) * pace; whole.v[k] += ((whole.to[k] - whole.at[k]) * w * w - 2 * 0.95 * w * whole.v[k]) * h; whole.at[k] += whole.v[k] * h; }
+  }
+
+  // ---------------------------------------------------------------- voices: straight onto the paper
+
+  const past = new Float32Array(64), width = new Float32Array(RINGS);   // the voice over the last half second, for its way up; how wide each ring stands with the voices in it
+  let head = 0, levelV = 0, around = 0;
+  const shout = () => Math.min(1, 1.5 * Math.max(0, level));            // ordinary speech already uses the whole range
+
+  function listen(steps, input) {
+    const h = 1 / HZ, quick = reducedMotion ? 5 : 16, voice = state === 'speaking' ? input.voice || 0 : input.user || 0, mine = state === 'speaking' || state === 'hearing' ? voice : 0;
+    for (let n = 0; n < steps; n++) {
+      hearsV += (((state === 'hearing') - hears) * quick * quick - 2 * quick * hearsV) * h; hears += hearsV * h; talksV += (((state === 'speaking') - talks) * quick * quick - 2 * quick * talksV) * h; talks += talksV * h;
+      // The voice has a little weight too, or it would rattle.
+      const w = reducedMotion ? 5 : 30; levelV += ((mine - level) * w * w - 1.5 * w * levelV) * h; level += levelV * h;
+      rush += (Math.max(0, voice - heardNow) - rush) * h * 40; heardNow += (voice - heardNow) * h * 9;
+      held += (Math.max(0, level) - held) * h * (level > held ? 16 - 7 * talks : 5 - 1.5 * talks);
+      around += (level - around) * h * 5;
+      // What travels is the syllables: for its own voice how loud they are, for yours how far they stand out.
+      past[head = (head + 1) & 63] = talks * Math.max(shout(), 0.10 + 0.10 * Math.sin((clock + n * h) * 3.1)) + hears * clamp((level - around) * 3.2, -1, 1);
+    }
+  }
+  const before = ago => { const i = Math.floor(ago), f = ago - i; return past[(head - i) & 63] * (1 - f) + past[(head - i - 1) & 63] * f; };
 
   function breathe() {
     for (let j = 0; j < RINGS; j++) {
       const s = UP[j];
-      // Talking: each syllable folds the bellows up, from the foot to the neck, and throws the mouth open.
-      const push = past[(head - Math.round(s * 24)) & 63];
-      const out = BELLOWS[j] * (0.045 + 0.065 * push) + 0.40 * shout() * flare(s, 0.42, 1.6) + 0.07 * push * bump((s - 0.6) / 0.1);
-      // Listening: it opens further the louder you are, and rings run inwards from rim to throat.
-      const into = held * ease(0.25, 0.6, s) * (0.10 + (reducedMotion ? 0 : 0.04) * Math.sin(s * 16 + clock * 16));
-      // ... and never wider than its pleats reach when they are pulled flat.
-      const flat = 0.95 * EDGE / (2 * Math.sin(roll.at[j] / SIDES / 2));
-      width[j] = clamp(wide.at[j] + talks * out + hears * into, SHUT, flat);
+      let out = 0, into = 0;
+      // Talking: the mouth opens as loud as it speaks, and each syllable folds the bellows up, from the foot to the neck,
+      // and goes out through the mouth.
+      if (talks > 0.001) { const push = before(s * 20); out = BELLOWS[j] * (0.05 + 0.045 * push) + (0.36 * held + 0.09 * before(10 * s)) * MOUTH[j] + 0.05 * push * NECK[j]; }
+      // Listening: it opens further the louder you are, and each syllable runs in from the rim to the throat.
+      if (hears > 0.001) into = OPENING[j] * (0.10 * held + (reducedMotion ? 0 : 0.055) * before((1 - s) * 44) * (0.35 + 0.65 * s));
+      width[j] = Math.max(SHUT * 0.9, wide.at[j] + talks * out + hears * into);
     }
   }
 
-  // ---------------------------------------------------------------- folding: from numbers to points in space
+  // ---------------------------------------------------------------- the net: what the pleats do to each other
 
-  const point = new Float32Array(RINGS * POINTS * 3), spine = new Float32Array(RINGS * 3), axis = new Float32Array(RINGS * 3);
-  const deep = new Float32Array(RINGS);            // how deep the pleats of a ring are: 0 flat, 1 shut
-  const crest = new Float32Array(POINTS), uneven = new Float32Array(POINTS), tone = new Float32Array(SIDES);
-  for (let i = 0; i < POINTS; i++) {
-    crest[i] = Math.cos((i / SIDES - 0.5) * TAU);  // the rim is cut at a slant, longest opposite the seam
-    uneven[i] = 1 + (hash(i % SIDES + 90) - 0.5) * 0.10;   // folded by hand
-    if (i < SIDES) tone[i] = 1 + (hash(i + 200) - 0.5) * 0.05;
-  }
-  // The pleats that can come loose, a wide lot on one side and a few on the other, and the ring each hangs from.
-  const limp = new Float32Array(POINTS), hinge = new Uint8Array(POINTS);
-  for (let i = 0; i < POINTS; i++) {
-    const q = 1 - i / SIDES;
-    limp[i] = (0.6 * bump((q - 0.76) / 0.12) + 0.42 * bump((q - 0.25) / 0.05)) * (0.7 + 0.6 * hash(i + 300));
-    hinge[i] = q > 0.5 ? 10 : 11;
-  }
-  // The frame that travels up the sheet: t along it, u to its right, v to its front.
-  const t = new Float32Array(3), u = new Float32Array(3), v = new Float32Array(3);
-  const tilt = (a, angle) => {
-    const c = Math.cos(angle), s = Math.sin(angle);
-    for (let h = 0; h < 3; h++) { const q = t[h]; t[h] = q * c + a[h] * s; a[h] = a[h] * c - q * s; }
-  };
+  const knots = KNOTS * FIELD, apart = new Float32Array(knots), apartV = new Float32Array(knots), lift = new Float32Array(knots), liftV = new Float32Array(knots);
+  const pushA = new Float32Array(knots), pushL = new Float32Array(knots), rollV = new Float32Array(FIELD), wideV = new Float32Array(FIELD);
+  const RING = Uint8Array.from({ length: FIELD }, (_, f) => Math.round(f / (FIELD - 1) * (RINGS - 1))), LOOSE = Float32Array.from({ length: FIELD }, (_, f) => ease(0.15, 0.75, f / (FIELD - 1)));
+  // Some pleats are stiffer than others, so they don't all open at once.
+  const HEAVY = Float32Array.from({ length: KNOTS }, (_, i) => 1 + 0.9 * (hash(i + 40) - 0.5) + 0.5 * Math.sin(i * 0.7 + 1));
+  // And in trouble some have come loose: a good many on one side, a few on the other.
+  const LIMP = Float32Array.from({ length: KNOTS }, (_, i) => { const q = i / PLEATS; return (bump((q - 0.24) / 0.10) + 0.6 * bump((q - 0.80) / 0.05)) * (0.6 + 0.8 * hash(i + 300)); });
 
-  // Swing a point outwards and down about the ring its pleat hangs from: paper keeps its length, and creases.
-  function hang(o, from, front, right, angle, crumple) {
-    const c = Math.cos(angle * 2), s = Math.sin(angle * 2);
-    let out = 0, up = 0;
-    for (let h = 0; h < 3; h++) {
-      const d = point[o + h] - point[from + h];
-      out += d * (v[h] * front + u[h] * right); up += d * t[h];
-    }
-    const dOut = out * c + up * s - out + (crumple - 0.5) * 0.14 * angle, dUp = up * c - out * s - up;
-    for (let h = 0; h < 3; h++) point[o + h] += (v[h] * front + u[h] * right) * dOut + t[h] * dUp;
-    point[o + 1] = Math.max(0.004, point[o + 1]);
-  }
-
-  function fold() {
-    const turn = whole.at[TURN], shake = reducedMotion ? 0 : hears * held * 0.028, slack = whole.at[SLACK];
-    t[0] = 0; t[1] = 1; t[2] = 0;
-    u[0] = Math.cos(turn); u[1] = 0; u[2] = -Math.sin(turn);
-    v[0] = Math.sin(turn); v[1] = 0; v[2] = Math.cos(turn);
-    // It hops to a new place rather than sliding there.
-    let x = whole.at[X], z = whole.at[Z], y = Math.min(0.14, Math.hypot(whole.v[X], whole.v[Z]) * 0.035), wrung = 0;
-    for (let j = 0; j < RINGS; j++) {
-      // Half of a ring's bend comes before it and half after, so a sharp fold is mitred.
-      tilt(v, nod.at[j] / 2); tilt(u, lean.at[j] / 2);
-      wrung += wring.at[j];
-      const r = width[j], half = roll.at[j] / SIDES / 2, chord = 2 * r * Math.sin(half);
-      const depth = Math.sqrt(Math.max(0.0001, EDGE * EDGE - chord * chord)) / (2 * Math.cos(half));
-      deep[j] = depth * 2 / EDGE;
-      // Which way the paper runs here, outwards and along, for everything that moves within the sheet.
-      const a = Math.max(0, j - 1), b = Math.min(ROWS, j + 1);
-      const out = clamp((width[b] - width[a]) / ((UP[b] - UP[a]) * LENGTH), -0.98, 0.98), along = Math.sqrt(1 - out * out);
-      const loose = ease(0.5, 1, UP[j]), slant = whole.at[CREST] * Math.max(0, UP[j] * 2 - 1), wrap = whole.at[WRAP] * ease(0.35, 0.8, UP[j]);
-      for (let i = 0, o = j * POINTS * 3; i < POINTS; i++, o += 3) {
-        const angle = roll.at[j] * (i / SIDES - 0.5) + wrung, front = -Math.cos(angle), right = Math.sin(angle);
-        const extra = slant * crest[i] + shake * loose * Math.sin(i * 2.4 + clock * 31), tt = extra * along;
-        const base = r * (1 + wrap * (i / SIDES - 0.5)) + 0.12 * loose * bump((i / SIDES - riffle) * 9);
-        const rr = base + (i & 1 ? -depth : depth) * uneven[i] + extra * out;
-        point[o] = x + (v[0] * front + u[0] * right) * rr + t[0] * tt;
-        point[o + 1] = Math.max(0.004, y + (v[1] * front + u[1] * right) * rr + t[1] * tt);   // the table is solid
-        point[o + 2] = z + (v[2] * front + u[2] * right) * rr + t[2] * tt;
-        if (slack * limp[i] > 0.01 && j > hinge[i]) hang(o, (hinge[i] * POINTS + i) * 3, front, right, slack * limp[i], hash(i * 7 + j));
-      }
-      spine[j * 3] = x; spine[j * 3 + 1] = y; spine[j * 3 + 2] = z; axis.set(t, j * 3);
-      tilt(v, nod.at[j] / 2); tilt(u, lean.at[j] / 2);
-      if (j < ROWS) {
-        // Whatever paper goes outwards or around doesn't go up.
-        const l = STEPS[j] * STEPS[j], dr = width[j + 1] - r, da = (width[j + 1] + r) / 2 * wring.at[j + 1];
-        const step = Math.sqrt(Math.max(l * 0.02, l - dr * dr - da * da));
-        x += t[0] * step; y = Math.max(0, y + t[1] * step); z += t[2] * step;
+  function push(steps) {
+    const h = 1 / HZ, calm = reducedMotion ? 0.25 : 1, slack = now('slack');
+    pushA.fill(0); pushL.fill(0);
+    for (let f = 0; f < FIELD; f++) {
+      const j = RING[f], s = UP[j], loose = LOOSE[f];
+      // The sheet opens or turns under pleats that would rather stay where they are.
+      const spin = clamp((roll.v[j] - rollV[f]) * HZ / steps, -60, 60), swell = clamp((wide.v[j] - wideV[f]) * HZ / steps, -30, 30); rollV[f] = roll.v[j]; wideV[f] = wide.v[j];
+      const syllable = hears * rush * ease(0.7, 1, s) * 40 + talks * Math.max(0, levelV) * bump((s - 0.55) / 0.15) * 4.5 + (state === 'ready' ? rush * ease(0.75, 1, s) * 13 : 0);
+      for (let i = 0, k = f * KNOTS; i < KNOTS; i++, k++) {
+        const q = i / PLEATS - 0.5;
+        pushA[k] = (-spin * q * 3.2 * HEAVY[i] - swell * Math.sin(q * TAU) * 2.0 * HEAVY[i] + syllable * Math.sin(q * TAU * 2 + 0.6) * 5.5) * calm * loose;
+        pushL[k] = (-swell * 0.16 * HEAVY[i] + syllable * (0.45 + 0.55 * Math.cos(q * TAU * 3 + 0.8))) * calm * loose + slack * LIMP[i] * ease(0.55, 1, s) * 7;
       }
     }
-  }
-
-  // ---------------------------------------------------------------- light, per corner of every facet that can be seen
-
-  const sunny = new Float32Array(RINGS * POINTS);  // 1 where the sun reaches the lining
-  const best = new Int32Array(RINGS * POINTS);     // the colour a crease strip takes over: an offset into facets.tint
-
-  // The rim throws a shadow into the mouth: follow each sunbeam back out and see whether it clears the opening.
-  function shadeMouth() {
-    const m = ROWS * 3, ax = axis[m], ay = axis[m + 1], az = axis[m + 2], radius = width[ROWS] + 0.05;
-    const into = SUNWARD[0] * ax + SUNWARD[1] * ay + SUNWARD[2] * az;
-    if (into < 0.05) { sunny.fill(0); return; }
-    for (let k = 0, o = 0; k < sunny.length; k++, o += 3) {
-      const x = spine[m] - point[o], y = spine[m + 1] - point[o + 1], z = spine[m + 2] - point[o + 2];
-      const far = (x * ax + y * ay + z * az) / into;
-      const p = x - SUNWARD[0] * far, q = y - SUNWARD[1] * far, r = z - SUNWARD[2] * far;
-      sunny[k] = far < 0.02 ? 1 : 1 - ease(0.86, 1.12, Math.sqrt(p * p + q * q + r * r) / radius);
-    }
-  }
-
-  // How much of the room a ring of the lining sees through the mouth. This is what makes a deep horn dark inside.
-  const roomy = new Float32Array(RINGS);
-  function lookOut() {
-    const m = ROWS * 3, R = width[ROWS] * width[ROWS];
-    for (let j = 0; j < RINGS; j++) {
-      const o = j * 3, x = spine[m] - spine[o], y = spine[m + 1] - spine[o + 1], z = spine[m + 2] - spine[o + 2];
-      const gap = clamp((TAU - roll.at[j]) / 3, 0, 1), seen = R / (R + 0.9 * (x * x + y * y + z * z));
-      roomy[j] = 0.04 + 0.96 * Math.max(seen, gap * (0.3 + 0.7 * ease(0.2, 0.9, UP[j])));
-    }
-  }
-
-  // A small warm light lives inside the sheet, and heavy paper lets a little of it through.
-  const lamp = j => { const d = (UP[j] - whole.at[SPOT]) / 0.26, q = d * d; return 1 / (1 + q + 2 * q * q); };
-
-  function light() {
-    const P = point, S = spine, { pos, tint } = facets, day = whole.at[DAY];
-    const glow = Math.max(0, whole.at[GLOW] + 0.9 * talks * level + 0.5 * hears * held);
-    // Well below the last narrow ring nobody can look in, so the far side of the tube needn't be drawn.
-    let neck = 0;
-    for (let j = 4; j < ROWS; j++) if (width[j] < SHUT * 1.5 && roll.at[j] > TAU - 0.5) neck = j - 3;
-    best.fill(-1);
-    let n = 0;
-    for (let j = ROWS - 1; j >= 0; j--) {           // from the rim down: it is usually nearest, and hides the rest early
-      const lamp0 = lamp(j) * glow, lamp1 = lamp(j + 1) * glow, deep0 = deep[j], deep1 = deep[j + 1];
-      const round = 0.8 * deep0 * deep0 * deep0, unroll = roll.at[j + 1] - roll.at[j];
-      const gathered = Math.max(width[j], width[j + 1]) < SHUT * 1.7, out = clamp((width[j + 1] - width[j]) / STEPS[j], -0.98, 0.98);
-      for (let i = 0; i < SIDES; i++) {
-        const a = (j * POINTS + i) * 3, b = a + 3, c = a + POINTS * 3, d = c + 3;
-        // the facet's normal from its diagonals, the way to the eye, and the normal the tube would have without pleats
-        const px = P[d] - P[a], py = P[d + 1] - P[a + 1], pz = P[d + 2] - P[a + 2];
-        const qx = P[c] - P[b], qy = P[c + 1] - P[b + 1], qz = P[c + 2] - P[b + 2];
-        let nx = pz * qy - py * qz, ny = px * qz - pz * qx, nz = py * qx - px * qy;
-        const mx = (P[a] + P[b] + P[c] + P[d]) / 4, my = (P[a + 1] + P[b + 1] + P[c + 1] + P[d + 1]) / 4;
-        const mz = (P[a + 2] + P[b + 2] + P[c + 2] + P[d + 2]) / 4;
-        const ex = EYE[0] - mx, ey = EYE[1] - my, ez = EYE[2] - mz;
-        let tx = mx - (S[j * 3] + S[j * 3 + 3]) / 2, ty = my - (S[j * 3 + 1] + S[j * 3 + 4]) / 2;
-        let tz = mz - (S[j * 3 + 2] + S[j * 3 + 5]) / 2;
-        const upright = Math.sqrt(1 - out * out) / (Math.sqrt(tx * tx + ty * ty + tz * tz) + 1e-6);
-        tx = tx * upright - (axis[j * 3] + axis[j * 3 + 3]) * out / 2;
-        ty = ty * upright - (axis[j * 3 + 1] + axis[j * 3 + 4]) * out / 2;
-        tz = tz * upright - (axis[j * 3 + 2] + axis[j * 3 + 5]) * out / 2;
-        const towards = (tx * ex + ty * ey + tz * ez) / EYE[2];
-        if (j < neck && towards < -0.7) continue;
-        const size = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-9), facing = (nx * ex + ny * ey + nz * ez) * size;
-        // Which side of the paper this is. Deep in the mouth, and on a tightly gathered neck, a facet seen almost edge
-        // on says little, so the tube decides.
-        const outside = facing > (towards < 0 ? 1.5 : 0) || (gathered && towards > 0.1);
-        // Deep pleats catch light with their ridges, not their flanks: turn the normal towards that of the tube.
-        const own = (facing < 0 ? -size : size) * (1 - round), tube = outside ? round : -round;
-        nx = nx * own + tx * tube; ny = ny * own + ty * tube; nz = nz * own + tz * tube;
-        const sun = (nx * SUNWARD[0] + ny * SUNWARD[1] + nz * SUNWARD[2]) * day * tone[i];
-        const key = sun > 0 ? sun : 0, behind = sun < 0 ? -sun : 0, sky = (0.62 + 0.38 * ny) * (0.35 + 0.65 * day) * tone[i];
-        const side = outside ? OUTER : INNER, other = outside ? INNER : OUTER;
-        // Cut each facet along the diagonal that suits its twist, or pleats poke through each other.
-        const flip = wring.at[j + 1] + unroll * (i / SIDES - 0.5) < 0 ? 1 : 0, at = n * 64 + 12;
-        for (let q = 0; q < 4; q++) {
-          const p = i + ((q & 1) ^ flip), top = q > 1, from = (top ? c : a) + (p - i) * 3, w = n * 16 + q * 4, o = at + q * 16;
-          pos[w] = P[from]; pos[w + 1] = P[from + 1]; pos[w + 2] = P[from + 2];
-          // Which crease is the bottom of the pleat depends on the side we're looking at.
-          const bottom = (p & 1) === (outside ? 1 : 0), dd = bottom ? (top ? deep1 * deep1 : deep0 * deep0) : 0;
-          const ao = 1 - (outside ? 0.72 : 0.5) * dd, warm = top ? lamp1 : lamp0;
-          let ambient, direct, inner, through;
-          if (outside) {
-            ambient = sky * ao; direct = key * (0.45 + 0.55 * ao); inner = warm * 0.35; through = behind * 0.2 * ao;
-          } else {
-            const open = roomy[top ? j + 1 : j];
-            ambient = sky * ao * open; direct = key * sunny[(top ? j + 1 : j) * POINTS + p] * (0.5 + 0.5 * ao);
-            inner = warm * (0.5 + 0.5 * ao); through = behind * 0.5 * ao * open;
-          }
-          for (let h = 0; h < 3; h++) {
-            const sum = side[h] * (ambient * SKY[h] + (direct + other[h] * through) * SUN[h] + inner * LAMP[h]);
-            tint[o + h] = Math.min(255, Math.sqrt(sum / (0.94 + 0.16 * sum)) * 255);
-          }
-          tint[o + 3] = 255 * (1 - (outside ? 0.9 : 0.78) * dd);
+    if (!reducedMotion && idle > 0.01) riffle();
+    touch();
+    // Along a ring a push runs through half of the pleats in about half a second, and from the rim to the throat in a third.
+    const round = 50 * 50 * h, up = 34 * 34 * h, back = 60 * h, backL = 95 * h, drag = 6.5 * h;
+    for (let n = 0; n < steps; n++) {
+      for (let f = 2, k = 2 * KNOTS; f < FIELD; f++) {
+        const lower = f > 2 ? KNOTS : 0, upper = f < FIELD - 1 ? KNOTS : 0;
+        for (let i = 0; i < KNOTS; i++, k++) {
+          const l = i ? k - 1 : k, r = i < PLEATS ? k + 1 : k, a = apart[k], b = lift[k];
+          apartV[k] += (apart[l] + apart[r] - 2 * a) * round + (apart[k - lower] + apart[k + upper] - 2 * a) * up * 0.5 - a * back - apartV[k] * drag + pushA[k] * h;
+          liftV[k] += (lift[l] + lift[r] - 2 * b) * round * 0.35 + (lift[k - lower] + lift[k + upper] - 2 * b) * up - b * backL - liftV[k] * drag + pushL[k] * h;
         }
-        // Creases to draw: the ridge between two pleats in the brighter of its two colours, and the sheet's own edges.
-        const left = at + flip * 16, right = at + 16 - flip * 16, ridge = (i & 1) === (outside ? 1 : 0) ? 1 : 0;
-        const colour = ridge ? right : left, r = j * POINTS + i;
-        const known = best[r + ridge];
-        if (Math.abs(facing) > 0.5 && (known < 0 || tint[colour + 1] > tint[known + 1])) best[r + ridge] = colour;
-        if (i === 0 && best[r] < 0) best[r] = left;
-        if (i === SIDES - 1 && best[r + 1] < 0) best[r + 1] = right;
-        if (j === ROWS - 1) best[ROWS * POINTS + i] = left + 32;
-        n++;
+      }
+      for (let k = 2 * KNOTS; k < knots; k++) { apart[k] += apartV[k] * h; lift[k] += liftV[k] * h; }
+    }
+  }
+  // Now and then a riffle runs along the rim while it waits.
+  function riffle() {
+    const u = clock * 0.145, at = (u % 1) * 7 - 5.6 + hash(Math.floor(u)) * 0.8;
+    if (at > -0.2 && at < 1.2) for (let f = FIELD - 5; f < FIELD; f++) for (let i = 0; i < KNOTS; i++) pushL[f * KNOTS + i] += 9 * idle * LOOSE[f] * ease(0.6, 1, f / (FIELD - 1)) * bump((i / PLEATS - at) * 8);
+  }
+
+  // A finger or a pointer: the sheet leans to it a little, and the pleats under it part.
+  const toward = { on: 0, x: 0, y: 0, dx: 0, dy: 0 }, spot = new Float32Array(knots * 3), base = new Float32Array(3);
+  function notice(steps, pointer) {
+    const h = steps / HZ, there = pointer ? pointer.on ?? 1 : 0;
+    if (there && toward.on < 0.02) { toward.x = pointer.x; toward.y = pointer.y; }
+    toward.on += (there - toward.on) * (1 - Math.exp(-h * (there > toward.on ? 7 : 3)));
+    if (there) { const k = 1 - Math.exp(-h * 16); toward.x += (pointer.x - toward.x) * k; toward.y += (pointer.y - toward.y) * k; }
+    // Where it is, seen from the middle of the sheet, in the sheet's own measure
+    const [w, high] = painter.size, unit = painter.unit || 1, m = (RINGS >> 1) + 20, c = painter.cam, x = spine[m * 3], y = spine[m * 3 + 1], z = spine[m * 3 + 2], d = c[3] * x + c[7] * y + c[11] * z + c[15] || 1;
+    const dx = (toward.x * w - ((c[0] * x + c[4] * y + c[8] * z + c[12]) / d * 0.5 + 0.5) * w) / unit, dy = (toward.y * high - (0.5 - (c[1] * x + c[5] * y + c[9] * z + c[13]) / d * 0.5) * high) / unit;
+    const near = toward.on * Math.exp(-(dx * dx + dy * dy) / 9);
+    toward.dx = near * Math.tanh(dx * 1.2); toward.dy = near * Math.tanh(dy * 1.2);
+  }
+  function touch() {
+    if (toward.on < 0.01 || !started) return;
+    const c = painter.cam, [w, high] = painter.size, unit = painter.unit, px = toward.x * w, py = toward.y * high;
+    let nearest = 1e9;
+    for (let f = 2; f < FIELD; f++) for (let i = 0; i < KNOTS; i++) {
+      const j = RING[f], o = j * 4, angle = roll.at[j] * (i / PLEATS - 0.5) + frame[2 * RINGS * 4 + o + 3], cs = -Math.cos(angle), sn = Math.sin(angle), r = width[j] * (1 + frame[3 * RINGS * 4 + o + 3] * (i / PLEATS - 0.5)), k = (f * KNOTS + i) * 3;
+      for (let h = 0; h < 3; h++) base[h] = frame[o + h] + (frame[RINGS * 4 + o + h] * sn + frame[2 * RINGS * 4 + o + h] * cs) * r;
+      const d = c[3] * base[0] + c[7] * base[1] + c[11] * base[2] + c[15];
+      spot[k] = ((c[0] * base[0] + c[4] * base[1] + c[8] * base[2] + c[12]) / d * 0.5 + 0.5) * w; spot[k + 1] = (0.5 - (c[1] * base[0] + c[5] * base[1] + c[9] * base[2] + c[13]) / d * 0.5) * high; spot[k + 2] = d;
+      if (Math.hypot(spot[k] - px, spot[k + 1] - py) < unit * 0.3 && d < nearest) nearest = d;
+    }
+    if (nearest > 1e8) return;
+    const force = toward.on * (reducedMotion ? 0.4 : 1);
+    for (let f = 2; f < FIELD; f++) for (let i = 0; i < KNOTS; i++) {
+      const k = f * KNOTS + i, x = (spot[k * 3] - px) / unit, y = (spot[k * 3 + 1] - py) / unit, g = Math.exp(-(x * x + y * y) / 0.1 - Math.max(0, spot[k * 3 + 2] - nearest) * 5) * force;
+      if (g < 0.004) continue;
+      const l = Math.max(f * KNOTS, k - 1) * 3, r = Math.min(f * KNOTS + PLEATS, k + 1) * 3, tx = spot[r] - spot[l], ty = spot[r + 1] - spot[l + 1], len = Math.hypot(tx, ty) + 1e-3;
+      pushA[k] += (x * tx + y * ty) / len * g * 9000;
+      // In under the finger: away from the eye, whichever side of the paper that is.
+      const j = RING[f], o = j * 4, angle = roll.at[j] * (i / PLEATS - 0.5) + frame[2 * RINGS * 4 + o + 3], out = (frame[RINGS * 4 + o + 2] * Math.sin(angle) - frame[2 * RINGS * 4 + o + 2] * Math.cos(angle));
+      pushL[k] -= clamp(out * 2, -1, 1) * g * 38;
+    }
+  }
+
+  // ---------------------------------------------------------------- folding: from numbers to rings in space
+
+  const frame = new Float32Array(RINGS * 4 * ROWS), net = new Float32Array(knots * 4), spine = new Float32Array(RINGS * 3), axis = new Float32Array(RINGS * 3), stalk = new Float32Array(STALK * 4);
+  const t = new Float32Array(3), u = new Float32Array(3), v = new Float32Array(3);   // along the sheet, to its right, to its front
+  const tilt = (a, angle) => { const c = Math.cos(angle), s = Math.sin(angle); for (let h = 0; h < 3; h++) { const q = t[h]; t[h] = q * c + a[h] * s; a[h] = a[h] * c - q * s; } };
+  const radius = new Float32Array(RINGS), rises = new Float32Array(RINGS), bendF = new Float32Array(RINGS), bendS = new Float32Array(RINGS), CREST = along(s => Math.max(0, s * 2 - 1)), WRAP = rise(0.35, 0.8), RUFFLE = along(s => 0.085 * Math.pow(ease(0.45, 1, s), 1.6)), PETAL = along(s => Math.pow(ease(0.45, 1, s), 1.5)), SOFT = along(s => 0.75 * ease(0.35, 1, s));
+  let fastest = 0;
+
+  function fold(steps) {
+    const turn = now('turn'), crest = now('crest'), wrap = now('wrap'), petal = now('petal');
+    t[0] = 0; t[1] = 1; t[2] = 0; u[0] = Math.cos(turn); u[1] = 0; u[2] = -Math.sin(turn); v[0] = Math.sin(turn); v[1] = 0; v[2] = Math.cos(turn);
+    // It hops to a new place rather than sliding there.
+    let x = now('x'), z = now('z'), y = 0.09 * (1 - Math.exp(-(whole.v[W.x] ** 2 + whole.v[W.z] ** 2) * 0.12)), wrung = 0; fastest = 0;
+    // Never so wide that its pleats are pulled flat.
+    for (let j = 0; j < RINGS; j++) { const lim = 7 / roll.at[j], a = width[j] / lim, b = a * a, c = b * b; radius[j] = width[j] * Math.pow(1 + c * c, -0.125); }
+    // It can only bend as sharply as it's narrow, or its rings would run through each other. What a ring can't take, the
+    // ones below it do, where there's a waist to bend in.
+    let overF = 0, overS = 0;
+    for (let j = RINGS - 1; j >= 0; j--) {
+      const r = radius[j], next = Math.min(j + 1, RINGS - 1), dr = radius[next] - r, da = (radius[next] + r) / 2 * wring.at[next]; rises[j] = Math.sqrt(Math.max(STEP * STEP * 0.02, STEP * STEP - dr * dr - da * da));
+      const f = nod.at[j] + toward.dy * 0.10 * B.reach[j] + overF, s = lean.at[j] + toward.dx * 0.17 * B.reach[j] + overS, most = 0.9 * rises[j] / (r + 0.03), x = Math.hypot(f, s) / most, k = Math.pow(1 + x * x * x * x, -0.25);
+      bendF[j] = f * k; bendS[j] = s * k; overF = f - bendF[j]; overS = s - bendS[j];
+    }
+    for (let j = 0; j < RINGS; j++) {
+      const s = UP[j], front = bendF[j], side = bendS[j], o = j * 4;
+      tilt(v, front / 2); tilt(u, side / 2); wrung += wring.at[j];
+      const r = radius[j], a = Math.max(0, j - 1), b = Math.min(RINGS - 1, j + 1), full = roll.at[j], half = full / SIDES / 2, chord = 2 * r * Math.sin(half);
+      const depth = Math.min(0.93 * r, Math.sqrt(Math.max(1e-6, EDGE * EDGE - chord * chord)) * 0.49), flow = clamp((radius[b] - radius[a]) / ((b - a) * STEP), -0.97, 0.97);
+      // How far two layers of it have to stay apart, pleats and all, where the sheet goes round more than once
+      const clear = (2.3 * depth + 0.012 + 1.6 * RUFFLE[j]) * full / TAU * ease(0, 0.35, full - TAU);
+      let k = o; frame[k] = x; frame[k + 1] = y; frame[k + 2] = z; frame[k + 3] = r;
+      k += RINGS * 4; frame[k] = u[0]; frame[k + 1] = u[1]; frame[k + 2] = u[2]; frame[k + 3] = full;
+      k += RINGS * 4; frame[k] = v[0]; frame[k + 1] = v[1]; frame[k + 2] = v[2]; frame[k + 3] = wrung;
+      k += RINGS * 4; frame[k] = depth; frame[k + 1] = flow; frame[k + 2] = crest * CREST[j]; frame[k + 3] = wrap * WRAP[j];
+      k += RINGS * 4; frame[k] = RUFFLE[j]; frame[k + 1] = petal * PETAL[j] * (1 - ease(0, 0.4, -flow)); frame[k + 2] = SOFT[j]; frame[k + 3] = clear;
+      k += RINGS * 4; for (let h = 0; h < 3; h++) frame[k + h] = (v[h] * front + u[h] * side) / rises[j];
+      k += RINGS * 4; frame[k] = (roll.at[b] - roll.at[a]) / ((b - a) * STEP); frame[k + 1] = wring.at[j] / STEP;
+      const q = j * 3; fastest = Math.max(fastest, Math.hypot(x - spine[q], y - spine[q + 1], z - spine[q + 2]) + Math.abs(wide.v[j]) * steps / HZ);
+      spine[q] = x; spine[q + 1] = y; spine[q + 2] = z; axis[q] = t[0]; axis[q + 1] = t[1]; axis[q + 2] = t[2];
+      tilt(v, front / 2); tilt(u, side / 2);
+      // Whatever paper goes outwards or around doesn't go up.
+      x += t[0] * rises[j]; y = Math.max(0, y + t[1] * rises[j]); z += t[2] * rises[j];
+    }
+    // The stalk it stands on, for the rim to go around: its middle and its width at a few heights
+    for (let n = 0, j = 0; n < STALK; n++) {
+      const h = n / (STALK - 1) * 0.9; while (j < RINGS * 0.42 && spine[j * 3 + 1] < h) j++;
+      const over = spine[j * 3 + 1] < h - 0.02; stalk[n * 4] = spine[j * 3]; stalk[n * 4 + 1] = spine[j * 3 + 2]; stalk[n * 4 + 2] = over ? 0 : radius[j] + frame[3 * RINGS * 4 + j * 4];
+    }
+    for (let f = 0; f < FIELD; f++) {
+      const j = RING[f], pitch = roll.at[j] / PLEATS, chord = 2 * radius[j] * Math.sin(pitch / 4), free = Math.max(EDGE * EDGE * 0.06, EDGE * EDGE - chord * chord);
+      for (let i = 0; i < KNOTS; i++) {
+        const k = f * KNOTS + i, l = i ? k - 1 : k, r = i < PLEATS ? k + 1 : k, open = 1 + clamp((apart[r] - apart[l]) / (r - l || 1), -0.8, 2.5), rest = Math.max(EDGE * EDGE * 0.03, EDGE * EDGE - chord * chord * open * open);
+        net[k * 4] = apart[k] * pitch; net[k * 4 + 1] = lift[k]; net[k * 4 + 2] = 1 - Math.sqrt(rest / free);
+        if (f > 1) fastest = Math.max(fastest, Math.abs(liftV[k]) * steps / HZ);
       }
     }
-    facets.count = n;
   }
 
   // ---------------------------------------------------------------- words, as slips of paper
 
-  // They leave in file, evenly, and rise. Scattered or falling ones look like something breaking, and ones that fly in
-  // while you speak look, for a moment, like it is the one talking.
-  const slips = Array.from({ length: SLIPS }, () => ({ age: 1, life: 1, seed: 0, at: new Float32Array(3), from: new Float32Array(3), over: new Float32Array(3), to: new Float32Array(3), v: new Float32Array(3) }));
-  const RISE = [0.1, 1.15, 0.9];                   // where they turn to, from the way the mouth points
-  let made = 0, brewing = 0;
+  // They leave in file, one with each syllable, and rise. Scattered or falling ones look like something breaking, and
+  // ones that fly in while you speak look, for a moment, like it is the one talking. The air carries them: they slow
+  // down, drift, rock, and bend with it.
+  const slips = Array.from({ length: SLIPS }, () => ({ age: 9, life: 1, seed: 0, at: new Float32Array(3), v: new Float32Array(3), l: new Float32Array(3), rock: 0, rockV: 0 }));
+  const sent = new Float32Array(SLIPS * 16);
+  let made = 0, brewing = 0, wasLoud = 0, slipCount = 0;
 
-  function speakUp(dt) {
-    const loud = state === 'speaking' ? shout() : 0, m = ROWS * 3, slow = reducedMotion ? 2 : 1;
-    brewing = loud > 0.12 ? brewing + dt * 8 / slow : Math.min(brewing, 0.9);
-    for (; brewing >= 1; brewing--) {
-      const slip = slips[made % SLIPS], n = slip.seed = ++made;
-      slip.age = 0; slip.life = 1.3 * slow;
-      for (let h = 0; h < 3; h++) {
-        slip.at[h] = slip.from[h] = spine[m + h] - axis[m + h] * 0.25;
-        slip.over[h] = spine[m + h] + axis[m + h] * 1.1;
-        slip.to[h] = slip.over[h] + axis[m + h] * 0.5 + RISE[h];
-      }
+  function speakUp(steps) {
+    const h = 1 / HZ, m = (RINGS - 1) * 3, slow = reducedMotion ? 0.55 : 1;
+    const loud = state === 'speaking' ? shout() : 0, rising = loud > wasLoud + 0.002; wasLoud = loud;
+    brewing += steps * h * slow;
+    if (loud > 0.12 && radius[RINGS - 1] > 0.42 && (brewing > 0.30 || (brewing > 0.15 && rising && loud > 0.35))) {
+      brewing = 0;
+      const slip = slips[made % SLIPS], n = slip.seed = ++made; slip.age = 0; slip.life = (2.1 + 0.5 * hash(n)) / slow; slip.rock = 0.7 * (hash(n + 0.3) - 0.5); slip.rockV = 0;
+      for (let k = 0; k < 3; k++) { slip.at[k] = spine[m + k] - axis[m + k] * 0.42 + (hash(n + k * 0.17) - 0.5) * 0.10; slip.v[k] = axis[m + k] * (2.3 + 0.4 * loud) * slow; slip.l[k] = axis[m + k]; }
     }
+    slipCount = 0;
     for (const slip of slips) {
       if (slip.age >= slip.life) continue;
-      slip.age += dt;
-      const q = Math.min(1, slip.age / slip.life), r = 1 - q;
-      for (let h = 0; h < 3; h++) {
-        const x = r * r * slip.from[h] + 2 * r * q * slip.over[h] + q * q * slip.to[h];
-        slip.v[h] = (x - slip.at[h]) / Math.max(dt, 1e-3); slip.at[h] = x;
+      const { at, v: go, l, seed } = slip;
+      for (let n = 0; n < steps; n++) {
+        slip.age += h;
+        // Out of the mouth at first, then up and over to you, on air that isn't quite still.
+        const u_ = slip.age / slip.life, jet = Math.exp(-slip.age * 3.2) * 2.4 * slow, a = slip.age * 2.1 + seed * 2.4, gust = 0.22 * slow, carry = (2.6 + 1.1 * Math.sin(a * 1.9)) * h;
+        go[0] += (axis[m] * (jet + 0.30 * slow) + 0.10 * slow + gust * Math.sin(a) - go[0]) * carry; go[1] += (axis[m + 1] * (jet + 0.30 * slow) + (0.62 + 0.25 * u_) * slow + gust * 0.5 * Math.sin(a * 1.7 + 1) - go[1]) * carry; go[2] += (axis[m + 2] * (jet + 0.30 * slow) + 0.55 * slow + gust * 0.6 * Math.cos(a * 0.8) - go[2]) * carry;
+        slip.rockV += (-(slip.rock - 0.42 * Math.sin(a * 1.3)) * 30 - slip.rockV * 3.2) * h; slip.rock += slip.rockV * h;
+        for (let k = 0; k < 3; k++) { at[k] += go[k] * h; l[k] += (go[k] - l[k]) * h * 5; }
       }
+      const q = slip.age / slip.life, size = 0.135 * (0.85 + 0.3 * hash(seed + 0.9)) * ease(0, 0.22, slip.age) * (1 - ease(0.80, 1, q)); if (size < 0.004) continue;
+      // It flies along its crease with its flat side to you, and rocks.
+      let nx = l[0], ny = l[1], nz = l[2]; const s = 1 / (Math.hypot(nx, ny, nz) + 1e-6); nx *= s; ny *= s; nz *= s;
+      let ex = EYE[0] - at[0], ey = EYE[1] - at[1], ez = EYE[2] - at[2], wx = ny * ez - nz * ey, wy = nz * ex - nx * ez, wz = nx * ey - ny * ex; const ws = 1 / (Math.hypot(wx, wy, wz) + 1e-6); wx *= ws; wy *= ws; wz *= ws;
+      const kx = wy * nz - wz * ny, ky = wz * nx - wx * nz, kz = wx * ny - wy * nx, cs = Math.cos(slip.rock), sn = Math.sin(slip.rock), o = slipCount++ * 16;
+      const speed = Math.hypot(go[0], go[1], go[2]), flutter = Math.sin(slip.age * 7 + seed);
+      sent.set([at[0], at[1], at[2], size, nx, ny, nz, 0.15 + 0.55 * hash(seed + 0.3), wx * cs + kx * sn, wy * cs + ky * sn, wz * cs + kz * sn, 0.15 + 0.55 * hash(seed - 0.3), 0.42 + 0.05 * flutter, 0.14 * speed - 0.28 + 0.16 * flutter, seed, 0.17 * Math.sin(slip.age * 3.7 + seed * 1.7)], o);
     }
   }
 
-  // Each is creased down the middle, flies along its crease with its flat side to you, and rocks a little.
-  const l = new Float32Array(3), w = new Float32Array(3), k = new Float32Array(3);
-  const cross = (out, a, b, size) => { out[0] = (a[1] * b[2] - a[2] * b[1]) * size; out[1] = (a[2] * b[0] - a[0] * b[2]) * size; out[2] = (a[0] * b[1] - a[1] * b[0]) * size; };
-  const toEye = new Float32Array(3), bend = 0.45;
-  function drawSlips() {
-    const { pos, tint } = facets, day = 0.35 + 0.65 * whole.at[DAY];
-    for (const { age, life, at, v: fly, seed } of slips) {
-      if (age >= life) continue;
-      const size = 0.15 * ease(0, 0.15, age) * (1 - ease(0.85, 1, age / life)) * (0.8 + 0.4 * hash(seed + 0.9));
-      const speed = 1 / (Math.hypot(fly[0], fly[1], fly[2]) + 1e-6), rock = 0.5 * Math.sin(seed * 2.4 + age * 6.3), c = Math.cos(rock), sn = Math.sin(rock);
-      for (let h = 0; h < 3; h++) { l[h] = fly[h] * speed; toEye[h] = EYE[h] - at[h]; }
-      cross(w, l, toEye, 1); cross(k, l, w, 1 / (Math.hypot(w[0], w[1], w[2]) + 1e-6));
-      cross(w, k, l, 1);
-      for (let h = 0; h < 3; h++) w[h] = w[h] * c + k[h] * sn;
-      cross(k, l, w, 1);
-      for (const s of [-1, 1]) {
-        const first = facets.count++ * 16;
-        let facing = 0, sun = 0;
-        for (let h = 0; h < 3; h++) { const n = k[h] - w[h] * s * bend; facing += n * toEye[h]; sun += n * SUNWARD[h]; }
-        const lit = Math.max(0, facing < 0 ? -sun : sun) / 1.1;
-        // A wing of paper, and a line of ink on it, as long as a word.
-        facets.count++;
-        for (let q = 0; q < 8; q++) {
-          const ink = q > 3, end = ink ? 0.45 + 0.35 * hash(seed + s * 0.3) : 1, along = q & 1 ? size * end : -size * (ink ? 0.8 : 1);
-          const across = size * (ink ? (q & 2 ? 0.42 : 0.22) : q & 2 ? 0.62 : 0), corner = first + q * 4, o = corner * 4 + 12;
-          for (let h = 0; h < 3; h++) {
-            pos[corner + h] = at[h] + l[h] * along + (w[h] * s + k[h] * bend) * across + (ink ? toEye[h] * 0.0012 : 0);
-            tint[o + h] = ink ? INK[h] * 255 * day : Math.min(255, Math.sqrt(OUTER[h] * day * (0.42 + 0.72 * lit * SUN[h])) * 255);
-          }
-          tint[o + 3] = 255;
-        }
-      }
-    }
-  }
+  // ---------------------------------------------------------------- light
 
-  // ---------------------------------------------------------------- creases
-
-  let hairline = 0.005;                            // half the width of a strip, set by resize()
-
-  function strip(a, b, colourA, colourB, gain) {
-    const { pos, tint } = strips, x = point[b] - point[a], y = point[b + 1] - point[a + 1], z = point[b + 2] - point[a + 2];
-    const ex = EYE[0] - point[a], ey = EYE[1] - point[a + 1], ez = EYE[2] - point[a + 2], closer = 0.0016;
-    const nx = y * ez - z * ey, ny = z * ex - x * ez, nz = x * ey - y * ex;
-    const l = hairline / (Math.sqrt(nx * nx + ny * ny + nz * nz) + 1e-9);
-    for (let q = 0; q < 4; q++) {
-      const w = strips.count * 16 + q * 4, o = w * 4 + 12, s = q & 1 ? l : -l;
-      const p = q > 1 ? b : a, from = q > 1 ? colourB : colourA;
-      pos[w] = point[p] + nx * s + ex * closer;
-      pos[w + 1] = point[p + 1] + ny * s + ey * closer;
-      pos[w + 2] = point[p + 2] + nz * s + ez * closer;
-      for (let h = 0; h < 3; h++) tint[o + h] = Math.min(255, facets.tint[from + h] * gain);
-      tint[o + 3] = q & 1 ? 255 : 0;
-    }
-    strips.count++;
-  }
-
-  function drawCreases() {
-    strips.count = 0;
-    let k = 0;
-    for (; k < ROWS * POINTS; k++) if (best[k] >= 0) strip(k * 3, (k + POINTS) * 3, best[k], best[k] + 32, 1.08);
-    // The rim shows the cut edge of the paper, which is paler than either side.
-    for (let i = 0; i < SIDES; i++, k++) if (best[k] >= 0) {
-      const right = best[k] + (best[k] & 16 ? -16 : 16);     // the facet's other corner: left and right may be swapped
-      strip(k * 3, k * 3 + 3, best[k], right, 1.3);
-    }
-  }
-
-  // ---------------------------------------------------------------- camera and drawing
-
-  const cam = new Float32Array(16);
-
-  function resize(w, h) {
-    // Words take the bottom quarter of a portrait screen and the bottom fifth of a landscape one; the foot stands
-    // just above them and the figure fills what is left.
-    const tall = h > w, ground = tall ? 0.69 : 0.76, unit = Math.min(w / 2.7, h * (tall ? 0.6 : 0.7) / 2.95);
-    const far = Math.hypot(EYE[1] - AIM, EYE[2]), s = (EYE[1] - AIM) / far, c = EYE[2] / far;
-    const scaleX = unit * far * 2 / w, scaleY = unit * far * 2 / h, zn = 4, zf = 16;
-    // Depth in front of the eye and height in the view, both as (x, y, z, 1) rows; the lens is shifted, not tilted,
-    // to put the table at `ground`.
-    const depth = [0, -s, -c, far + AIM * s], rise = [0, c, -s, -AIM * c];
-    const shift = 1 - 2 * ground - rise[3] / depth[3] * scaleY;
-    for (let k = 0; k < 4; k++) {
-      cam[k * 4] = k === 0 ? scaleX : 0;
-      cam[k * 4 + 1] = rise[k] * scaleY + depth[k] * shift;
-      cam[k * 4 + 2] = depth[k] * (zf + zn) / (zf - zn) - (k === 3 ? 2 * zf * zn / (zf - zn) : 0);
-      cam[k * 4 + 3] = depth[k];
-    }
-    hairline = Math.max(1.5 / unit, 0.0055);
-    gl.viewport(0, 0, w, h);
-  }
-
-  const upload = (buffer, data) => { gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferSubData(gl.ARRAY_BUFFER, 0, data); };
-  const drawQuads = q => {
-    gl.bindBuffer(gl.ARRAY_BUFFER, q.buffer);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, true, 16, 12);
-    gl.drawElements(gl.TRIANGLES, q.count * 6, gl.UNSIGNED_SHORT, 0);
+  const light = {
+    at: [0, 1, 0], wide: 1.6, keyLamp: { from: [0, 0, 0], to: [0, 0, 0], color: [0, 0, 0], radius: 0.55, edge: 0.9095 }, backLamp: { from: [3.1, 3.6, -3.3], to: [0, 0, 0], color: [0, 0, 0], radius: 0.35, edge: 0.9285 },
+    bulbs: new Float32Array(21), ember: new Float32Array(21), foot: [0, 0, 0.3], airColor: [0, 0, 0], airSlip: [0, 0, 0], coal: [0, 0, 0], coalTo: [0, -1, 0], coalColor: [0, 0, 0],
+    key: 0, rim: 0, fill: 0, wall: 0, air: 1, spill: 0, ev: 1, thin: 0.3, satin: 1,
   };
-
-  function draw() {
-    shadeMouth(); lookOut(); light(); drawCreases(); drawSlips();
-    for (let q = 0, o = 0; q < CAST.length; q++) for (let k = 0, p = CAST[q] * POINTS * 3; k < POINTS * 3; k++) cast[o++] = point[p++];
-    // Everything is uploaded before the first draw: an upload in between can split the pass on a tile-based GPU.
-    upload(facets.buffer, facets.parts[facets.count]); upload(strips.buffer, strips.parts[strips.count]); upload(castBuffer, cast);
-
-    gl.clearColor(BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.enableVertexAttribArray(0);
-
-    const day = whole.at[DAY];
-    gl.useProgram(table); gl.uniformMatrix4fv(tableCam, false, cam);
-    gl.uniform3f(tableLit, TABLE[0] * day, TABLE[1] * day, TABLE[2] * day);
-    gl.disable(gl.DEPTH_TEST); gl.disableVertexAttribArray(1);
-    gl.uniform1f(tableShade, 0);
-    gl.bindBuffer(gl.ARRAY_BUFFER, discBuffer); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.drawArrays(gl.TRIANGLE_FAN, 0, ROUND + 2);
-    gl.uniform1f(tableShade, 0.8);
-    gl.bindBuffer(gl.ARRAY_BUFFER, castBuffer); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, castCorners); gl.drawElements(gl.TRIANGLES, CASTS * 6, gl.UNSIGNED_SHORT, 0);
-
-    gl.enable(gl.DEPTH_TEST); gl.enableVertexAttribArray(1); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ownCorners);
-    gl.useProgram(paper); gl.uniformMatrix4fv(paperCam, false, cam);
-    drawQuads(facets);
-    gl.useProgram(crease); gl.uniformMatrix4fv(creaseCam, false, cam);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-    drawQuads(strips);
-    gl.disable(gl.BLEND); gl.depthMask(true);
+  function shine() {
+    let x = 0, y = 0, z = 0, n = 0; for (let j = 0; j < RINGS; j += 8) { x += spine[j * 3]; y += spine[j * 3 + 1]; z += spine[j * 3 + 2]; n++; } x /= n; y /= n; z /= n;
+    const m = (RINGS - 1) * 3, side = now('side'), key = now('key'), back = now('back');
+    // The box around the sheet: what the lights have to look at
+    let across = 0;
+    for (let h = 0; h < 3; h++) {
+      let lo = 9, hi = -9; for (let j = 3; j < RINGS; j += 4) { const out = (radius[j] * (1 + 0.5 * frame[(3 * RINGS + j) * 4 + 3]) + 0.06) * Math.sqrt(Math.max(0, 1 - axis[j * 3 + h] ** 2)) + 0.14 * UP[j], at = spine[j * 3 + h]; lo = Math.min(lo, at - out); hi = Math.max(hi, at + out); }
+      light.at[h] = (lo + hi) / 2; across += (hi - lo) ** 2;
+    }
+    light.wide = clamp(Math.sqrt(across) / 2, 0.9, 2.1);
+    const { keyLamp, backLamp } = light; keyLamp.from[0] = -5.2 + 0.6 * side; keyLamp.from[1] = 4.5 + 0.4 * side; keyLamp.from[2] = 4.7 + 0.9 * side; keyLamp.to[0] = x * 0.6; keyLamp.to[1] = 0.95; keyLamp.to[2] = z * 0.5;
+    backLamp.to[0] = x + 0.25; backLamp.to[1] = 1.35; backLamp.to[2] = z;
+    for (let h = 0; h < 3; h++) { keyLamp.color[h] = key * [0.98, 0.784, 0.568][h] / (2 * TAU); backLamp.color[h] = back * [1, 0.74, 0.50][h] / (2 * TAU); }
+    const glow = Math.max(0, now('glow') + 1.8 * talks * Math.max(0, level) + 0.8 * hears * held), spot = now('spot');
+    for (let k = 0; k < 7; k++) {
+      const j = Math.round(clamp(spot + (k - 3) * 0.075, 0.12, 0.97) * (RINGS - 1)), w = glow * Math.exp(-(((k - 3) / 2.2) ** 2)) / 3.2 / (2 * TAU);
+      for (let h = 0; h < 3; h++) { light.bulbs[k * 3 + h] = spine[j * 3 + h]; light.ember[k * 3 + h] = w * [1, 0.40, 0.15][h]; }
+    }
+    // How much of each of those small lamps gets to a ring, past the narrowest place on the way
+    for (let k = 0; k < 7; k++) {
+      const from = Math.round(clamp(spot + (k - 3) * 0.075, 0.12, 0.97) * (RINGS - 1)), o = (7 + (k >> 2)) * RINGS * 4 + (k & 3);
+      for (const way of [-1, 1]) for (let j = from, least = 9; j >= 0 && j < RINGS; j += way) {
+        least = Math.min(least, radius[j] - 0.6 * frame[(3 * RINGS + j) * 4]); const x = least / (0.05 + 0.42 * Math.abs(j - from) * STEP); frame[o + j * 4] = x > 1 ? 1 : x * x;
+      }
+    }
+    light.key = key; light.rim = now('rim'); light.fill = now('fill'); light.wall = now('wall'); light.ev = now('ev'); light.thin = now('thin'); light.satin = now('satin');
+    light.foot[0] = spine[0]; light.foot[1] = spine[2]; light.foot[2] = radius[0] + 0.06;
+    const j = Math.round(clamp(spot, 0.12, 0.9) * (RINGS - 1)) * 3, open = clamp((TAU - roll.at[RINGS - 1]) / 2.5, 0, 1), spill = Math.max(0, glow - 1.6) * (2.4 + 0.6 * drowsy) / (2 * TAU);
+    for (let h = 0; h < 3; h++) { light.coal[h] = spine[j + h] + axis[m + h] * 0.20; light.coalTo[h] = axis[m + h] * 0.5 - (h === 1 ? 1 : 0); light.coalColor[h] = spill * [1, 0.37, 0.05][h]; }
+    light.spill = glow * (0.02 + 0.035 * drowsy) * open;
+    const air = [0.031, 0.039, 0.036], fill = light.fill * 0.0041; for (let h = 0; h < 3; h++) { light.airColor[h] = air[h] + fill * 0.55; light.airSlip[h] = air[h] * 2 + fill + light.rim * 0.0014 * [0.9, 0.95, 0.92][h] + key * [0.00005, 0.00004, 0.00003][h]; }
   }
+
+  const scene = { rings: frame, field: net, stalk, slips: sent, slipCount: 0, light, scale: 1, fresh: true, busy: true };
+  let skipped = true;
 
   return {
-    resize,
+    resize: painter.resize,
+    // `time` and `dt` in seconds. `input` says what it's doing and how loud the voices are, and may say where a pointer
+    // is (0 to 1 across and down), how fine to draw (`scale`, 1: every point of the screen, and `most`, what that may come to)
+    // and to be `lean` with light.
+    // Answers how far anything moved, in points of the screen.
     frame(time, dt, input) {
-      dt = Math.min(dt, 0.1);
-      clock += dt;
-      state = Object.prototype.hasOwnProperty.call(poses, input.state) ? input.state : 'ready';
+      dt = Math.min(dt, 0.1); clock += dt; due += dt * HZ; const steps = Math.floor(due); due -= steps;
+      state = STATES.includes(input.state) ? input.state : 'ready';
       breath = 0.6 * Math.sin(clock * (state === 'asleep' ? 0.9 : 1.5)) + 0.4 * wander(clock * 0.4, 1);
-      riffle = state === 'ready' && !reducedMotion ? (clock * 0.145 % 1) * 8 - 6.6 + hash(Math.floor(clock * 0.145)) : -1;
-      listen(dt, input);
-      for (const c of channels) c.to.fill(0);
-      poses[state]();
-      if (!started) { for (const c of channels) c.at.set(c.to); started = true; }
-      settle(dt); breathe(); fold(); speakUp(dt);
-      if (input.draw !== false) draw();
+      if (!started) { const k = STATES.indexOf(state); mood[k] = 1; for (let i = 0; i < PAST; i++) moods[i * 6 + k] = 1; turnLate = openLate = 0.06; }
+      if (steps) {
+        idle += ((state === 'ready') - idle) * Math.min(1, dt * 2);
+        listen(steps, input); change(steps); weigh();
+        if (!started) { for (const c of [...channels, whole]) c.at.set(c.to); }
+        settle(steps); breathe(); notice(steps, input.pointer); push(steps); fold(steps); speakUp(steps); started = true;
+      }
+      if (input.draw === false) { skipped = true; return 0; }
+      shine(); scene.slipCount = slipCount; scene.scale = input.scale ?? 1; scene.most = Math.max(scene.scale, input.most ?? 1); scene.lean = input.lean; scene.busy = state === 'hearing' || state === 'speaking' || state === 'thinking' || fastest > 0.004; scene.fresh = skipped;
+      if (painter.draw(scene)) skipped = false;
+      return fastest * painter.unit;
     },
-    destroy() {
-      for (const b of buffers) gl.deleteBuffer(b);
-      for (const p of [paper, crease, table]) gl.deleteProgram(p);
-    },
+    soft: painter.soft, get unit() { return painter.unit; }, get chip() { return painter.chip; }, drawn: painter.drawn,
+    destroy: painter.destroy,
+    painter, rings: frame, net,
   };
 }

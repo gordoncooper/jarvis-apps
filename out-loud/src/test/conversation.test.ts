@@ -95,10 +95,16 @@ describe("tools", () => {
   });
   test("asked for without end, it stops offering them", async () => {
     const it = made({ tools, says: [call("time_elsewhere", '{"zone":"Asia/Tokyo"}')] }); await it.turn(1); await tick(30);
-    expect(it.asked).toHaveLength(4); expect(it.asked[3].tools).toEqual([]); expect(it.does("line").at(-1).name).toBe("again"); expect(it.does("end")).toHaveLength(1);
+    expect(it.asked).toHaveLength(6); expect(it.asked[5].tools).toEqual([]); expect(it.does("line").at(-1).name).toBe("again"); expect(it.does("end")).toHaveLength(1);
   });
   test("the cluster is offered only where there is one", () => { expect(createTools({ cluster: null }).map(({ name }) => name)).toEqual(["time_elsewhere"]); });
   test("the time somewhere else", async () => { expect(await tools[0].run({ zone: "Asia/Tokyo" }, { now: new Date("2026-06-01T12:00:00Z"), signal: AbortSignal.timeout(100) })).toBe("Monday, nine at night"); });
+  test("recent read-tool calls stay in conversation history for follow-up turns", async () => {
+    const it = made({ tools, says: [call("look_at_machines", '{"about":"node3"}'), "Node three is fine.", "All good."] });
+    it.say({ t: "say", id: 1, text: "How is node 3?" }); await tick(20);
+    it.say({ t: "say", id: 2, text: "And node 4?" }); await tick(20);
+    expect(it.asked[2].messages.some((m) => m.role === "tool" && m.content === "5 machines, all up. node3")).toBe(true);
+  });
 });
 
 describe("when something's missing", () => {
@@ -234,7 +240,7 @@ test("the prompt stays small however long they talk, and starts the same each ti
   const it = made({ says: ["This is a sentence of about the usual length, and here is one more to go with it, for good measure."] });
   for (let id = 1; id <= 30; id++) { it.say({ t: "say", id, text: "Tell me something else about that, would you?" }); await tick(4); }
   const sizes = it.asked.map(({ messages }) => JSON.stringify(messages).length);
-  expect(Math.max(...sizes)).toBeLessThan(4500); expect(new Set(it.asked.map(({ messages }) => messages[0].content)).size).toBe(1);
+  expect(Math.max(...sizes)).toBeLessThan(19000); expect(new Set(it.asked.map(({ messages }) => messages[0].content)).size).toBe(1);
   const roles = it.asked.at(-1)!.messages.map(({ role }) => role); expect(roles.slice(1)).toEqual(roles.slice(1).map((_, n) => (n % 2 ? "assistant" : "user")));
 });
 test("a page that comes back brings what was said, and it's used", async () => {
@@ -261,4 +267,100 @@ test("a long time talking is written down once, not over and over", async () => 
   it.say({ t: "open", id: 1 }); for (let i = 0; i < 700; i++) it.talk.sound(pcm); it.say({ t: "pause", id: 1 }); await tick(); it.say({ t: "resume", id: 1 }); it.talk.sound(pcm); it.say({ t: "pause", id: 1 }); await tick();
   expect(it.heard.at(-1)!.length).toBe(512); expect(it.does("heard").at(-1).text).toBe("So the first part is this, and the second is that.");
   expect(it.heard.length).toBeLessThan(5);
+});
+
+test("a tool brief is read when the conversation opens, never holds up answers, and refreshes in the background", async () => {
+  let calls = 0, apps = "Apps on this cluster: notes, out-loud (you).";
+  const cluster = Object.assign(async () => "All up.", { brief: async () => { calls++; return apps; } });
+  const it = made({ tools: createTools({ cluster }), waits: { brief: 35 } });
+  await tick(5);
+  expect(calls).toBe(1);
+  for (let id = 1; id <= 2; id++) { it.say({ t: "say", id, text: "How are things?" }); await tick(5); }
+  expect(it.asked[0].messages[0].content).toContain("Apps on this cluster: notes, out-loud (you).");
+  expect(new Set(it.asked.map(({ messages }) => messages[0].content)).size).toBe(1);
+  // App added while page stays open: next background refresh updates the brief
+  apps = "Apps on this cluster: notes, out-loud (you), recall.";
+  await tick(45);
+  it.say({ t: "say", id: 3, text: "How are things?" }); await tick(5);
+  expect(calls).toBeGreaterThanOrEqual(2);
+  expect(it.asked[2].messages[0].content).toContain("recall");
+  it.talk.close();
+  const afterClose = calls;
+  await tick(50);
+  expect(calls).toBe(afterClose);
+});
+
+test("a slow or failing tool brief never delays the first or later answers", async () => {
+  const hanging = Object.assign(async () => "All up.", {
+    brief: async (_signal: AbortSignal) => new Promise<string>(() => {}),
+  });
+  const it = made({ tools: createTools({ cluster: hanging }) });
+  const t0 = performance.now();
+  it.say({ t: "say", id: 1, text: "Is everything okay?" }); await tick(15);
+  const firstMs = performance.now() - t0;
+  const t1 = performance.now();
+  it.say({ t: "say", id: 2, text: "What about now?" }); await tick(15);
+  const secondMs = performance.now() - t1;
+  expect(firstMs).toBeLessThan(200);
+  expect(secondMs).toBeLessThan(200);
+  expect(it.answer()).toContain("Right you are.");
+  it.talk.close();
+});
+
+test("everyday questions always receive the full tool list, and raw text tool calls never reach speech", async () => {
+  let looked = "";
+  const tools = createTools({ cluster: async (about) => { looked = about; return "All five machines are up."; } });
+  // 1. Everyday question gets both tools, and a known raw call from model.ts is run instead of spoken
+  const known = made({
+    tools,
+    says: [
+      [{ call: { id: "", name: "look_at_machines", args: '{"about":"overview"}', raw: true } }],
+      "Everything is up and running smoothly.",
+    ],
+  });
+  known.say({ t: "say", id: 1, text: "Is everything okay?" }); await tick(20);
+  expect(known.asked[0].tools.map((t: any) => t.function.name)).toEqual(["time_elsewhere", "look_at_machines"]);
+  expect(looked).toBe("overview");
+  expect(known.answer()).toBe("Everything is up and running smoothly.");
+  expect(known.spoken.join(" ")).not.toContain("tool call");
+  expect(known.spoken.join(" ")).not.toContain("function");
+  known.talk.close();
+
+  // 2. Unknown raw call (and malformed badCall) from model.ts asks once more with no tools
+  for (const rawDelta of [[{ call: { id: "", name: "search_web", args: '{"q":"cats"}', raw: true } }], [{ badCall: true }]] as Delta[][]) {
+    const unknown = made({ tools, says: [rawDelta, "Cats purr when they are content."] });
+    unknown.say({ t: "say", id: 1, text: "Why do cats purr?" }); await tick(20);
+    expect(unknown.asked).toHaveLength(2);
+    expect(unknown.asked[1].tools).toEqual([]);
+    expect(unknown.answer()).toBe("Cats purr when they are content.");
+    expect(unknown.spoken.join(" ")).not.toContain("tool call");
+    unknown.talk.close();
+  }
+
+  // 3. Raw call on the last round (round 5, after 5 tool calls) asks once more with no tools
+  const rawLook: Delta[] = [{ call: { id: "", name: "look_at_machines", args: '{"about":"apps"}', raw: true } }];
+  const lastRound = made({
+    tools,
+    says: [
+      [{ call: { id: "1", name: "look_at_machines", args: "{}" } }],
+      [{ call: { id: "2", name: "look_at_machines", args: "{}" } }],
+      [{ call: { id: "3", name: "look_at_machines", args: "{}" } }],
+      [{ call: { id: "4", name: "look_at_machines", args: "{}" } }],
+      [{ call: { id: "5", name: "look_at_machines", args: "{}" } }],
+      rawLook,
+      "All five machines are healthy.",
+    ],
+  });
+  lastRound.say({ t: "say", id: 1, text: "Check everything." }); await tick(30);
+  expect(lastRound.asked).toHaveLength(7);
+  expect(lastRound.asked[5].tools).toEqual([]);
+  expect(lastRound.asked[6].tools).toEqual([]);
+  expect(lastRound.answer()).toBe("All five machines are healthy.");
+  expect(lastRound.spoken.join(" ")).not.toContain("tool call");
+  lastRound.talk.close();
+});
+test("cutting a sentence never drops a number after node", async () => {
+  const it = made({ says: ["Paperless is running smoothly on node 1. It has been up for two days."] });
+  it.say({ t: "say", id: 1, text: "How is Paperless?" }); await tick(20);
+  expect(it.answer()).toBe("Paperless is running smoothly on node 1. It has been up for two days.");
 });
