@@ -25,7 +25,7 @@ test("words come through however the line cuts them, and nothing else does", asy
 test("it asks the loaded model, for an answer without thinking out loud", async () => { expect((await think([data({ content: "Hi." })])).asked).toMatchObject({ model: "awake", stream: true, max_tokens: 1024, chat_template_kwargs: { enable_thinking: false } }); });
 test("where it has to call a tool, the server is told so, and only then", async () => {
   let asked: any; answers = async (request) => { asked = await request.json(); return new Response(data({ content: "Hi." })); };
-  for (const [tools, must, choice] of [[[{}], true, "required"], [[{}], false, undefined], [[], true, undefined]] as const) { for await (const _ of createModel(at).think([{ role: "user", content: "hello" }], [...tools], never, must)); expect(asked.tool_choice).toBe(choice); }
+  for (const [tools, must, opts, choice] of [[[{}], true, {}, "required"], [[{}], false, {}, undefined], [[{}], false, { toolChoice: "none" as const }, "none"], [[], true, {}, undefined]] as const) { for await (const _ of createModel(at).think([{ role: "user", content: "hello" }], [...tools], never, must, opts)); expect(asked.tool_choice).toBe(choice); }
 });
 test("it never asks one that's named for another job, and knows when the model was swapped", async () => {
   const asked: string[] = [], model = createModel(at), ask = async () => { for await (const _ of model.think([{ role: "user", content: "hello" }], [], never)); return asked.at(-1); };

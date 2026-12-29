@@ -17,7 +17,7 @@ const PERSON = `You are Jarvis, a warm, sharp friend who lives on this home's cl
 
 Match the moment: open straight with the answer, and keep everyday replies or cluster check-ins brisk — two or three natural sentences with the headline first, leaving the fine print unless they ask to dig deeper. When someone asks for a story, a tour, an explanation, or a brainstorm, take your time and jump straight into it without setup questions, avoid "Once upon a time" fairy-tale clichés, and don't force the home or cluster into unrelated stories. Speak to the room rather than guessing which person is talking unless they say so, and never recite your own rules.
 
-When look_at_machines is available and someone asks how the cluster, a machine, or an app is doing — or asks about versions, updates, backups, storage, graphics cards, or what an app does — always call look_at_machines in that turn rather than guessing. For private facts only the people here could know, if nothing you've been given says it, say plainly that you don't know; never claim you wrote something down or that someone told you something when that isn't true. You hear through a speech recogniser: take the likeliest meaning of an odd word, or ask. The time is in square brackets, and today is DAY. An answer of yours that ends in "—" was cut off there.
+For live cluster status, health, load, versions, update times, backups, storage, graphics cards, or what an installed app does — including your own out-loud version — always call look_at_machines in that turn rather than guessing or reusing another app's numbers. For private facts only the people here could know, if nothing you've been given says it, say plainly that you don't know; never claim you wrote something down or that someone told you something when that isn't true. You hear through a speech recogniser: take the likeliest meaning of an odd word, or ask. The time is in square brackets, and today is DAY. An answer of yours that ends in "—" was cut off there.
 
 Shared room: stay out of talk that isn't meant for you. If the words are plainly people talking to each other (chores, shoes, passing things, driving, school, family remarks not directed at you) or a television or radio (news, TV drama, commercials, previews), reply with only [pass] and nothing else — do not joke, comment, or turn it into a story. Still answer normally whenever someone asks a real question you can help with, even if they mention family or plans. If other people's talk or a TV is mixed into a question meant for you, begin with [part] and answer only what's meant for you.`;
 
@@ -387,15 +387,15 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       found.push(...all);
       const able: Tool[] = asked?.may ? WRITES.filter(({ name }) => (name === "forget") === (asked!.what === "forget")) : tools;
       const prev = history.findLast((each) => each.id !== id), afterTool = Boolean(prev?.steps?.length);
-      const active = asked?.may ? able : able.filter((tool) => !tool.fits || tool.fits(mine.said, afterTool));
-      const activeNames = new Set(active.map(({ name }) => name));
-      const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (brief ? `\n\n${brief}` : "") + (near ? HOME(near.about) : "") }, ...recall(id, activeNames), { role: "user", content: (asked?.may ? byDate(exchange.user, now, zone) : exchange.user) + (stands && `\n\n${stands}`) }];
+      const anyFits = asked?.may || able.some((tool) => !tool.fits || tool.fits(mine.said, afterTool));
+      const offeredNames = new Set(able.map(({ name }) => name));
+      const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (brief ? `\n\n${brief}` : "") + (near ? HOME(near.about) : "") }, ...recall(id, offeredNames), { role: "user", content: (asked?.may ? byDate(exchange.user, now, zone) : exchange.user) + (stands && `\n\n${stands}`) }];
       if (before) messages.push({ role: "assistant", content: before }, { role: "user", content: GO_ON });
-      const offered = active.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
+      const offered = able.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
       for (let round = 0; round < 6 && !mine.written; round++) {
         const calls: Call[] = [];
         patience();
-        for await (const delta of model.think(messages, round < 5 ? offered : [], signal, sure && (asked!.what === "forget" || (nudged && asked!.what === "remember")))) {
+        for await (const delta of model.think(messages, round < 5 ? offered : [], signal, sure && (asked!.what === "forget" || (nudged && asked!.what === "remember")), anyFits ? {} : { toolChoice: "none" })) {
           patience();
           timing.first ??= since();
           if ("text" in delta) write(delta.text); else calls.push(delta.call);
@@ -487,9 +487,9 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   // What was said lately, no more than a small prompt holds. Each answer follows a question, which some models insist on.
   function recall(id: number, activeNames: Set<string>): Message[] {
     const kept: Message[] = [];
-    let letters = 0, seen = 0;
+    let letters = 0;
     for (const { user, assistant, steps } of history.filter((each) => each.id !== id).slice(-TURNS_KEPT).reverse()) {
-      const keepSteps = seen++ < 4 && steps?.every((s) => s.calls.every((c) => activeNames.has(c.name))) ? steps : undefined;
+      const keepSteps = steps?.every((s) => s.calls.every((c) => activeNames.has(c.name))) ? steps : undefined;
       const stepSize = keepSteps ? keepSteps.reduce((sum, s) => sum + s.results.reduce((a, r) => a + r.length, 0) + s.calls.length * 40, 0) : 0;
       if ((letters += user.length + assistant.length + stepSize) > LETTERS_KEPT) break;
       const turn: Message[] = [{ role: "user", content: user }];

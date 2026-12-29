@@ -19,6 +19,7 @@ export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
       name: "time_elsewhere",
       description: "The time and day now in another place.",
       parameters: { type: "object", properties: { zone: { type: "string", description: "IANA time zone, like Asia/Tokyo" } }, required: ["zone"] },
+      fits: (said) => /\b(?:time|clock|hour|minute|morning|afternoon|evening|night|late|early|day|date|today|tomorrow|yesterday|zone|utc|gmt|pst|pdt|est|edt|cst|mst|cet|bst|jst|aest)\b/i.test(said),
       async run({ zone }, { now }) {
         try {
           const parts = new Intl.DateTimeFormat("en-GB", { timeZone: String(zone), weekday: "long", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
