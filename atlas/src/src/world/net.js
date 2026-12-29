@@ -10,6 +10,8 @@
 //
 // Text here says what was read and where, in Kubernetes' own terms. It does not explain products (see data/analyze.js).
 import { selMatch, selText, pstr, stamp } from '../data/analyze.js';
+import { up } from '../data/incidents.js';
+import { groupBy } from '../core/util.js';
 
 // Path colors say how much risk a path carries. Contained paths (inside the cluster, the platform, and the registries
 // its images name) stay cool or muted, with mint for
@@ -107,10 +109,14 @@ const ties=v=>v.read?[['Tied to',v.free?'no machine: the PersistentVolume names 
 /** Asked to run nothing: a choice someone or something made, so it is no problem. */
 const rests=w=>w.want===0&&w.kind!=='DaemonSet'||w.paused;
 const restText=w=>w.kind+' '+w.name+', '+(w.want===0?(w.kind==='DaemonSet'?'which matches no node':'scaled to 0'):w.paused?'suspended':'with no pod now');
+/* every one by name, those that say the same of the same address together */
+const notReady=fs=>[...groupBy(fs,f=>[f.kind,f.addr||f.id,f.kept,f.msg].join('|')).values()].map(g=>{const f=g[0],n=g.length,msg=f.msg?up(f.msg):'';
+ if(!f.addr)return f.kind+' '+f.name+(f.msg?': '+f.msg:'');
+ return n+' '+(n===1?f.kind:f.kind.replace(/y$/,'ie')+'s')+(f.repo?' of '+f.repo:'')+': '+g.map(x=>x.name).join(', ')+(f.kept?(n===1?'. It has its':'. Each has its')+' last copy':'')+(msg?'. '+msg:'')}).join('\n');
 function describe0(id){const r=A.R[id],R=A.R;if(id.startsWith('edge:'))return describeEdge(id);
  if(id.startsWith('det:')){const d=A.detect[id.slice(4)];if(!d)return{k:'',t:id,rows:[]};return{k:'Detected',t:d.t,made:'Read because these objects are present. Nothing here is assumed.',rows:[['Evidence',d.ev.join('\n')],['What it adds',d.adds]]}}
  if(id.startsWith('flux:')){const ns=id.slice(5),fs=A.fx.filter(f=>(f.ns||'flux-system')===ns),by={};fs.forEach(f=>by[f.kind]=(by[f.kind]||0)+1);const bad=fs.filter(f=>f.bad),off=fs.filter(f=>f.paused),last=Math.max(0,...fs.map(f=>f.checked));
-  return{k:'Flux objects',t:'Flux in '+ns,made:'Read from Flux\'s own objects. Source URLs are never shown.',rows:[['Objects',Object.entries(by).map(([a,b])=>b+' '+a).join('\n')],['Not Ready',bad.map(f=>f.kind+' '+f.name+(f.msg?': '+f.msg:'')).join('\n')||'none'],...(off.length?[['Paused',off.map(f=>f.kind+' '+f.name).join('\n')]]:[]),...(last?[['Kustomizations','last checked '+stamp(last)]]:[]),['Alert Providers',fs.filter(f=>f.kind==='Provider').map(f=>f.name+(f.ptype?' ('+f.ptype+')':'')).join('\n')||'none']],cmd:'flux get all -n '+ns}}
+  return{k:'Flux objects',t:'Flux in '+ns,made:'Read from Flux\'s own objects. A source\'s address is never shown, only the last name in it.',rows:[['Objects',Object.entries(by).map(([a,b])=>b+' '+a).join('\n')],['Not Ready',notReady(bad)||'none'],...(off.length?[['Paused',off.map(f=>f.kind+' '+f.name).join('\n')]]:[]),...(last?[['Kustomizations','last checked '+stamp(last)]]:[]),['Alert Providers',fs.filter(f=>f.kind==='Provider').map(f=>f.name+(f.ptype?' ('+f.ptype+')':'')).join('\n')||'none']],cmd:'flux get all -n '+ns}}
  if(id.startsWith('pin:')){const p=pinInfo(id);if(!p)return{k:'',t:id,rows:[]};const n=p.node;
   if(p.sys)return{k:'A port on the node itself',t:n.ip+':'+p.port+'/'+p.proto,made:'The '+p.what+'\'s port on this node. It is not a pod\'s, so no NetworkPolicy selects it.',rows:[['Node',n.name],['Read from',p.what==='API server'?'EndpointSlice of default/kubernetes':'Node status.daemonEndpoints.kubeletEndpoint']],cmd:'kubectl get node '+n.name+' -o yaml'};
   const v={lb:'a LoadBalancer Service\'s port, published at this node\'s address',np:'a NodePort, open on every node',host:'a port of a host-network pod',hostport:'a pod\'s hostPort'}[p.via];

@@ -252,7 +252,7 @@ test('analyze recognizes Jarvis rendered grants (env-need-*, env-internet, env-l
       },
     },
     {
-      apiVersion: 'hosting.jarvis.io/v1alpha1', kind: 'App',
+      apiVersion: 'hosting.jarvis.io/v1', kind: 'App',
       metadata: { name: 'demo', namespace: 'app-demo' },
       spec: {
         gpu: { memory: '8G' },

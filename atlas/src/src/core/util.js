@@ -4,6 +4,8 @@ export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&a
 /** Escape, and allow line breaks after . / : so long hostnames wrap. */
 export const wb = (v) => esc(v).replace(/([./:])/g, '$1<wbr>');
 /** A list's share of a long reason, cut at a word. The object's card has all of it. */
+/** Map: what f says of each, and those it says it of. */
+export const groupBy = (xs, f) => { const m = new Map(); for (const x of xs) { const k = f(x); m.has(k) ? m.get(k).push(x) : m.set(k, [x]); } return m; };
 export const clip = (t, n = 140) => (t && t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + ' …' : t);
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 

@@ -56,11 +56,11 @@ export const frame = `${rig}
 <aside class="ctl" data-panel aria-label="Controls"><div class="scroll" id="leftBody"></div></aside>
 
 <section class="board pl" id="tl" data-panel aria-label="Timeline">
-  <div class="tapeh"><h3><button type="button" class="tfold" data-fold="timeline" aria-expanded="true" title="Collapse the timeline, or open it again"><b>Last 5 min <span data-tl="metric"></span></b>${icon('<path d="m4 6 4 4 4-4"/>')}</button></h3><small data-tl="note"></small><div data-slot="replay"></div><i class="slots" aria-hidden="true"></i></div>
+  <div class="tapeh"><h3><button type="button" class="tfold" data-fold="timeline" aria-expanded="true" title="Collapse the timeline, or open it again"><b>Last 15 min <span data-tl="metric"></span></b>${icon('<path d="m4 6 4 4 4-4"/>')}</button></h3><small data-tl="note"></small><div data-slot="replay"></div><i class="slots" aria-hidden="true"></i></div>
   <div class="names" data-tl="names"></div>
   <div class="glass"><div class="track" data-tl="cvw"><canvas></canvas><div class="ph now" data-tl="head"></div><div class="hov" data-tl="hov" hidden></div></div></div>
-  <div class="ticks" aria-hidden="true"><span>−5:00</span><span>−4:00</span><span>−3:00</span><span>−2:00</span><span>−1:00</span><span>now</span></div>
+  <div class="ticks" aria-hidden="true"><span>−15:00</span><span>−12:00</span><span>−9:00</span><span>−6:00</span><span>−3:00</span><span>now</span></div>
   <div class="run"><span class="big pl"><button type="button" class="live" id="live" data-act="live" aria-pressed="true" title="Pause or resume live data (Space)"><span id="liveText">Live</span></button></span>
-    <div><button type="button" class="key" data-tl="back" title="Step back 5 s (,)" aria-label="Step back 5 seconds">−5 s</button><button type="button" class="key" data-tl="fwd" title="Step forward 5 s (.)" aria-label="Step forward 5 seconds">+5 s</button><button type="button" class="key" data-tl="live" aria-pressed="true" title="Back to now (End)">Now</button></div></div>
+    <div><button type="button" class="key" data-tl="back" title="Step back 15 s (,)" aria-label="Step back 15 seconds">−15 s</button><button type="button" class="key" data-tl="fwd" title="Step forward 15 s (.)" aria-label="Step forward 15 seconds">+15 s</button><button type="button" class="key" data-tl="live" aria-pressed="true" title="Back to now (End)">Now</button></div></div>
 </section>
 ` + dialogs;

@@ -1,10 +1,12 @@
-// shell/timeline.js: the last five minutes of every machine as one heat strip, and a playhead.
+// shell/timeline.js: the last fifteen minutes of every machine as one heat strip, and a playhead.
 //
-// One row per device, one column per second, colored by the metric the world shows (CPU, temperature,
+// One row per device, one column per second, now at the right: what was not read yet stays empty at the left, so a
+// place on the strip is always the same time ago. Colored by the metric the world shows (CPU, temperature,
 // network, power). Drag across it and the whole world replays that moment: LEDs, heat pads, bars,
 // labels and the inspector all read the telemetry at the playhead (store.at). Double-click, or Live,
 // returns to now. The theme's frame holds its markup (themes/contract.js, TIMELINE).
 import { rampRGB, esc, clamp } from '../core/util.js';
+import { HISTORY } from '../data/sim.js';
 
 const fmt = (s) => { s = Math.max(0, Math.round(s)); return `−${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
@@ -12,14 +14,17 @@ const fmt = (s) => { s = Math.max(0, Math.round(s)); return `−${Math.floor(s /
     this far apart, each the mean of its seconds, lamps: draw a cell as this many by this many
     round lamps, where there is room to tell them apart, names: the names' largest size }, in pixels. --rows on el is
     how many rows there are, for a frame that gives each a height of its own.
-    rows() → [{ id, key, name }]; value(m, i, mode) → 0..1 for device metrics m at history index i. */
+    rows() → [{ id, key, name }]; value(m, i, mode) → 0..1 for device metrics m at history index i, null without a reading. */
 export function createTimeline(el, store, { rows, value, describe, mode, onSelect, colors, look = {} }) {
   const at = (k) => el.querySelector(`[data-tl=${k}]`);
   const cvw = at('cvw'), cv = cvw.querySelector('canvas'), head = at('head'), hov = at('hov'), names = at('names'), note = at('note');
   const off = document.createElement('canvas');
-  let R = [], n = 0, dirty = true;
+  const n = HISTORY;
+  let R = [], read = 0, dirty = true;
 
   const hist = () => { const m = store.metrics; if (!m) return 0; const d = Object.values(m.dev)[0]; return d ? d.h.net.length : 0; };
+  /** A device's reading in a column: its history ends now, however long it is. */
+  const val = (d, col, md, text) => value(d, col - n + d.h.net.length, md, text);
   function draw() {
     const m = store.metrics;
     R = rows(); el.style.setProperty('--rows', R.length);
@@ -31,21 +36,21 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
     cv.width = Math.round(W * pr); cv.height = Math.round(H * pr);
     const g = cv.getContext('2d');
     g.fillStyle = colors.track; g.fillRect(0, 0, cv.width, cv.height);
-    n = hist();
-    if (!m || !n || !R.length) { head.hidden = true; return; }
+    read = hist();
+    if (!m || !read || !R.length) { head.hidden = true; return; }
     const cols = look.cells ? Math.max(1, Math.min(n, Math.round(W / look.cells))) : n;
     off.width = cols; off.height = R.length;
     const ox = off.getContext('2d'), img = ox.createImageData(cols, R.length);
     /** The mean of a cell's readings, or null without any. */
     const cell = (d, c) => {
       let t = 0, k = 0;
-      for (let i = Math.floor(c * n / cols); i < Math.floor((c + 1) * n / cols); i++) { const x = value(d, i, md); if (x != null) { t += x; k++; } }
+      for (let i = Math.floor(c * n / cols); i < Math.floor((c + 1) * n / cols); i++) { const x = val(d, i, md); if (x != null) { t += x; k++; } }
       return k ? t / k : null;
     };
     R.forEach((r, j) => {
       const d = m.dev[r.key];
       for (let i = 0; i < cols; i++) {
-        const o = (j * cols + i) * 4, x = !d ? null : look.cells ? cell(d, i) : value(d, i, md);
+        const o = (j * cols + i) * 4, x = !d ? null : look.cells ? cell(d, i) : val(d, i, md);
         if (x == null) { img.data.set([...colors.none, 255], o); continue; }
         const [a, b, c] = rampRGB(x), k = 0.35 + 0.65 * clamp(x * 1.6, 0, 1);       // quiet seconds stay dark
         img.data[o] = a * k; img.data[o + 1] = b * k; img.data[o + 2] = c * k; img.data[o + 3] = 255;
@@ -75,10 +80,10 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
     dirty = false;
   }
   function placeHead() {
-    const m = store.metrics; head.hidden = !m || !n;
+    const m = store.metrics; head.hidden = !m || !read;
     if (head.hidden) { note.textContent = m ? 'Nothing to replay yet' : 'No telemetry for this cluster'; return; }
     const live = store.playT == null, i = live ? n - 1 : clamp(n - 1 - (m.t - store.playT), 0, n - 1);
-    head.style.left = (i / Math.max(1, n - 1)) * cvw.clientWidth + 'px';
+    head.style.left = (i / (n - 1)) * cvw.clientWidth + 'px';
     head.classList.toggle('now', live);
     head.dataset.t = live ? '' : fmt(m.t - store.playT);
     at('live').setAttribute('aria-pressed', String(live));
@@ -87,14 +92,14 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
   }
   const colAt = (e) => { const r = cvw.getBoundingClientRect(); return clamp(Math.round(((e.clientX - r.left) / r.width) * (n - 1)), 0, n - 1); };
   const rowAt = (e) => { const r = cvw.getBoundingClientRect(); return clamp(Math.floor(((e.clientY - r.top) / r.height) * R.length), 0, R.length - 1); };
-  const seek = (e) => { const m = store.metrics; if (!m || !n) return; const i = colAt(e); store.setPlay(i >= n - 1 ? null : m.t - (n - 1 - i)); };
+  const seek = (e) => { const m = store.metrics; if (!m || !read) return; const i = colAt(e); store.setPlay(i >= n - 1 ? null : m.t - (n - 1 - i)); };
   let drag = false;
   cvw.addEventListener('pointerdown', (e) => { drag = true; cvw.setPointerCapture(e.pointerId); seek(e); });
   cvw.addEventListener('pointermove', (e) => {
     if (drag) seek(e);
-    const m = store.metrics; if (!m || !n || !R.length) return;
-    const i = colAt(e), r = R[rowAt(e)], d = m.dev[r.key], x = d ? value(d, i, mode(), true) : null;
-    hov.hidden = false; hov.style.left = (i / Math.max(1, n - 1)) * cvw.clientWidth + 'px';
+    const m = store.metrics; if (!m || !read || !R.length) return;
+    const i = colAt(e), r = R[rowAt(e)], d = m.dev[r.key], x = d ? val(d, i, mode(), true) : null;
+    hov.hidden = false; hov.style.left = (i / (n - 1)) * cvw.clientWidth + 'px';
     hov.textContent = `${fmt(n - 1 - i)} · ${r.name}${x != null ? ' · ' + x : ''}`;
   });
   cvw.addEventListener('pointerup', () => { drag = false; });
@@ -103,8 +108,8 @@ export function createTimeline(el, store, { rows, value, describe, mode, onSelec
   el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-tl]');
     if (b?.dataset.tl === 'live') store.setPlay(null);
-    if (b?.dataset.tl === 'back') step(-5);
-    if (b?.dataset.tl === 'fwd') step(5);
+    if (b?.dataset.tl === 'back') step(-15);
+    if (b?.dataset.tl === 'fwd') step(15);
     const nm = e.target.closest('[data-id]'); if (nm) onSelect(nm.dataset.id);
   });
   function step(s) { const m = store.metrics; if (!m) return; store.setPlay((store.playT ?? m.t) + s); }
