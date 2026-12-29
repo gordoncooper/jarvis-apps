@@ -37,6 +37,20 @@ export function createHouse(address: string) {
     },
     /** What was told last, the latest first. */
     async told(signal: AbortSignal): Promise<Line[]> { return (await ask<{ docs: Line[] }>("list", { source: "Told to Jarvis" }, signal)).docs; },
+    /** Notes written in the Notes app, newest first (gracefully empty if no Notes source exists yet). */
+    async notes(signal: AbortSignal): Promise<Line[]> {
+      try { return (await ask<{ docs: Line[] }>("list", { source: "Notes" }, signal)).docs; } catch { return []; }
+    },
+    /** Read a short excerpt of a document by id (for listing Notes-app contents when asked). */
+    async read(id: string, signal: AbortSignal): Promise<string> {
+      try {
+        const late = AbortSignal.timeout(SOON);
+        const response = await fetch(address, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read", arguments: { id } } }), signal: AbortSignal.any([signal, late]) });
+        const text = String((await response.json())?.result?.content?.[0]?.text ?? "");
+        const m = /<<<[^\n]+\n([\s\S]*?)\n[^\n]+>>>/.exec(text);
+        return (m?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
+      } catch { return ""; }
+    },
     remember: (text: string, heard: string, instead?: number) => call<{ id: number; text: string; instead: string }>("remember", { text, heard, ...(instead === undefined ? {} : { instead }) }, 5000),
     forget: (id: number) => call<{ text: string }>("forget", { id }, 5000),
   };
