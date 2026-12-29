@@ -77,14 +77,18 @@ describe("asking", () => {
     const it = talk(), other = talk({ house: null }); await it.hear("Tell me something about the sky."); await other.hear("Tell me something about the sky."); const [told, plain] = [it, other].map(({ asked }) => asked[0]!.messages);
     expect(told!.at(-1)!.content).toBe(plain!.at(-1)!.content!); expect(told![0]!.content!.replace(plain![0]!.content!, "")).toBe(`\n\nAbout this home, by the people who live here:\n${ABOUT}\n\nYou can't tell which of them is speaking, if any.`);
   });
-  test("beside a question that nothing was found for stands that it isn't to guess, and that it may be anyone's", async () => {
-    const nothing = "\n\n(If only the people here could know this, and nothing you've been told says it, say that you don't know. Anything else, answer as you would anyone.)", it = talk({ tools: createTools({ cluster: async () => "All up." }) });
-    for (const [question, stands] of [["Where's the ladder?", true], ["Jarvis, do we have a ladder?", true], ["Do you know where the ladder is?", true], ["What do we need for soup in winter?", true], ["Why is the sky blue?", true], ["What should we have for dinner tonight?", false], ["Can you help me with my homework?", false], ["Do you know any jokes?", false], ["What time is it?", false], ["What's the time?", false], ["My daughter wants to be a vet.", false], ["How are our machines doing?", false]] as const) { await it.hear(question); expect([question, it.asked.at(-1)!.messages.at(-1)!.content!.endsWith(nothing)]).toEqual([question, stands]); }
-    await it.hear("Where's the spare car key?"); expect(it.asked.at(-1)!.messages.at(-1)!.content).not.toContain("only the people here");
+  test("questions with no matching note stay clean, while honesty lives in the system prompt", async () => {
+    const it = talk({ tools: createTools({ cluster: async () => "All up." }) });
+    for (const question of ["Where's the ladder?", "How is Paperless doing?", "Why is the sky blue?"]) {
+      await it.hear(question);
+      expect(it.asked.at(-1)!.messages.at(-1)!.content).toMatch(/^\[.*?\] /);
+      expect(it.asked.at(-1)!.messages.at(-1)!.content).not.toContain("\n\n(");
+    }
+    expect(it.asked[0]!.messages[0]!.content).toContain("private facts only the people here could know");
   });
   test("in a house with nothing in it, as everyone's is at first, there's no word of notes", async () => {
     const { start } = await import("../../../recall/src/test/stage.ts"), bare = await start({}), it = talk({ house: createHouse(bare.house.at) }), plain = talk({ house: null });
-    await it.hear("When do the bins go out?"); await plain.hear("When do the bins go out?"); const [system, question] = it.asked[0]!.messages; expect(system).toEqual(plain.asked[0]!.messages[0]!); expect(question!.content).toEndWith("answer as you would anyone.)"); expect(question!.content).not.toMatch(/written|note|library/);
+    await it.hear("When do the bins go out?"); await plain.hear("When do the bins go out?"); const [system, question] = it.asked[0]!.messages; expect(system).toEqual(plain.asked[0]!.messages[0]!); expect(question!.content).toBe(plain.asked[0]!.messages[1]!.content); expect(question!.content).not.toMatch(/written|note|library/);
     expect(await it.hear("Jarvis, forget the one about the bins.")).toBe("I don’t have a line about that, so nothing has changed."); await bare.stop();
   });
   test("where something is from is only said if it stands there", async () => {
@@ -93,6 +97,7 @@ describe("asking", () => {
       ["What's for dinner?", "You told me on Tuesday that we had roast chicken.", unsure], ["He keeps waking up. What should we do?", "Try an earlier dinner. You told me on Thursday that he sleeps badly.", "Try an earlier dinner."],
       ["What's for dinner?", "The note says it's at half past six. Shall I think of something?", "Shall I think of something?"], ["What helps with a cough?", "According to the manual, honey.", unsure], ["What helps with a cough?", "It's in the note about colds that honey helps.", unsure],
       ["What does E5 mean on an oven?", "Look in the oven's manual, it's a sensor as a rule.", "Look in the oven's manual, it's a sensor as a rule."], ["What helps with a cough?", "It's not in my notes, but honey helps.", "It's not in my notes, but honey helps."],
+      ["What is the Notes app?", "You can keep plain text in the Notes app on this cluster.", "You can keep plain text in the Notes app on this cluster."],
       ["Where's the spare car key?", "You told me today that it's in the blue bowl. You told me on Friday that you like jazz.", "You told me today that it's in the blue bowl."], ["The boiler says F22. What do I do?", "It's in the boiler's manual: open the filling tap. The dentist's note says so too.", "It's in the boiler's manual: open the filling tap."],
       // It's right, and it's in a note: only that they told it isn't so.
       ["What time is the ferry to Vesterholm?", "You told me on Tuesday that the ferry leaves at ten past nine.", "The ferry leaves at ten past nine."], ["What time is the ferry to Vesterholm?", "It leaves at ten past nine, you told me on Tuesday. Be there at eight.", "It leaves at ten past nine, Be there at eight."],

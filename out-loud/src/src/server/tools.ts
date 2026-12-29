@@ -1,5 +1,5 @@
 // Everything Jarvis can do besides talk. A tool is one entry in this list: the model is told of it, and picks it.
-import type { createCluster } from "./cluster.ts";
+import type { Cluster } from "./cluster.ts";
 import { clock } from "./say.ts";
 
 export interface Tool {
@@ -8,10 +8,11 @@ export interface Tool {
   parameters: Record<string, unknown>;
   aside?: "look";                       // a recorded line that fills the wait, if nothing has been said yet
   asks?: RegExp;                        // what's plainly asked of this tool isn't looked for in the home's library
+  brief?(signal: AbortSignal): Promise<string>;   // static background loaded once per conversation into the system prompt
   run(args: Record<string, unknown>, about: { now: Date; signal: AbortSignal }): Promise<string>;
 }
 
-export function createTools({ cluster }: { cluster: ReturnType<typeof createCluster> | null }): Tool[] {
+export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
   const tools: Tool[] = [
     {
       name: "time_elsewhere",
@@ -31,9 +32,19 @@ export function createTools({ cluster }: { cluster: ReturnType<typeof createClus
   if (cluster) {
     tools.push({
       name: "look_at_machines",
-      description: "How this home's machines, graphics cards and apps are doing right now. Name one to hear more about it.",
-      parameters: { type: "object", properties: { about: { type: "string", description: "one machine or app; leave out for all" } } },
-      aside: "look", asks: /\b(?<!washing )(?:machines|nodes|servers|cluster)\b/i,
+      description: "Inspect this cluster's live state: machines, graphics cards, apps, versions, processor, memory, storage, backups, updates, traffic, and any problems or warning events. Always check here instead of guessing; call more than once if you need details on several things.",
+      parameters: {
+        type: "object",
+        properties: {
+          about: {
+            type: "string",
+            description: "Leave empty for an overview, or pass a machine (like node7), an app (like paperless, hermes-factory, atlas, out-loud), or a topic: apps, graphics, backups, storage, updates, problems, memory, traffic.",
+          },
+        },
+      },
+      aside: "look",
+      asks: /\b(?<!washing )(?:machines|nodes|servers|cluster)\b/i,
+      ...(cluster.brief ? { brief: cluster.brief } : {}),
       run: ({ about }, { signal }) => cluster(typeof about === "string" ? about : "", signal),
     });
   }

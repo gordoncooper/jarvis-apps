@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { describe as tell, shape } from "../src/server/cluster.ts";
+import { brief, describe as tell, shape } from "../src/server/cluster.ts";
 import { say } from "../src/server/say.ts";
 import { CLUSTER } from "./standin.ts";
 
@@ -54,3 +54,46 @@ test("a big cluster is still a few lines", () => {
 });
 test("an empty snapshot isn't an error", () => { expect(tell(shape([]), {})).toContain("0 machines"); });
 test("every line of it can be said", () => { expect(say(tell(shape(cluster.items), stats))).not.toMatch(/[%\d/]/); });
+
+test("brief lists machines, GPUs vs CPU-only, and app roles without volatile numbers", () => {
+  const rich = shape([
+    ...cluster.items,
+    { kind: "Node", metadata: { name: "node1", labels: { "node-role.kubernetes.io/control-plane": "" } }, status: { nodeInfo: { kubeletVersion: "v1.37.4+k3s1" } } },
+    { kind: "App", metadata: { name: "paperless", namespace: "app-paperless" }, spec: { network: { needs: ["model"] } } },
+    { kind: "App", metadata: { name: "hermes-factory", namespace: "app-hermes-factory" }, spec: {} },
+    { kind: "Kustomization", metadata: { name: "app-hermes-factory-wiring", namespace: "flux-system" }, spec: { postBuild: { substitute: { app_folder: "hermes", app_ref: "refs/tags/hermes/v0.2.4" } } } },
+  ]);
+  const text = brief(rich, stats);
+  expect(text).toContain("node1 (control plane");
+  expect(text).toContain("Only node2, node4 have graphics cards");
+  expect(text).toContain("paperless (scans bills, manuals, and warranties");
+  expect(text).toContain("hermes-factory (Hermes coding factory");
+  expect(text).not.toMatch(/\d+%/);
+});
+
+test("topic views and app details cover versions, backups, storage, problems, graphics and aliases", () => {
+  const recent = new Date(Date.now() - 45 * 60_000).toISOString();
+  const rich = shape([
+    ...cluster.items,
+    { kind: "App", metadata: { name: "paperless", namespace: "app-paperless" }, spec: { network: { needs: ["model"] } } },
+    { kind: "Pod", metadata: { namespace: "app-paperless", name: "paperless-0", creationTimestamp: recent }, spec: { nodeName: "node1" }, status: { phase: "Running", startTime: recent, conditions: [{ type: "Ready", status: "True" }], containerStatuses: [{ ready: true, restartCount: 0 }] } },
+    { kind: "Kustomization", metadata: { name: "app-paperless", namespace: "flux-system" }, spec: { path: "./paperless/deploy" }, status: { lastAppliedRevision: "refs/tags/paperless/v0.1.0@sha1:abcdef1", history: [{ firstReconciled: recent, metadata: { revision: "refs/tags/paperless/v0.1.0@sha1:abcdef1" } }] } },
+    { kind: "PersistentVolumeClaim", metadata: { namespace: "app-paperless", name: "data" }, status: { phase: "Bound", capacity: { storage: "20Gi" } } },
+    { kind: "ReplicationSource", metadata: { namespace: "app-paperless", name: "paperless-data" }, spec: { sourcePVC: "data" }, status: { lastSyncTime: recent, lastSyncDuration: "6.2s" } },
+    { kind: "CronJob", metadata: { namespace: "platform-backups", name: "etcd-snapshots" }, status: { lastSuccessfulTime: recent } },
+    { kind: "App", metadata: { name: "hermes-factory", namespace: "app-hermes-factory" }, spec: {} },
+    { kind: "Pod", metadata: { namespace: "app-hermes-factory", name: "hermes-0", creationTimestamp: recent }, spec: { nodeName: "node3" }, status: { phase: "Running", startTime: recent, conditions: [{ type: "Ready", status: "True" }], containerStatuses: [{ ready: true, restartCount: 0 }] } },
+    { kind: "Kustomization", metadata: { name: "app-hermes-factory-wiring", namespace: "flux-system" }, spec: { postBuild: { substitute: { app_folder: "hermes", app_ref: "refs/tags/hermes/v0.2.4" } } } },
+  ]);
+  expect(tell(rich, stats, "backups")).toContain("etcd-snapshots");
+  expect(tell(rich, stats, "backups")).toContain("paperless volume data: last ran");
+  expect(tell(rich, stats, "storage")).toContain("paperless data");
+  expect(tell(rich, stats, "updates")).toContain("paperless: v0.1.0");
+  expect(tell(rich, stats, "problems")).toContain("Everything is healthy");
+  expect(tell(rich, stats, "apps")).toContain("paperless v0.1.0");
+  expect(tell(rich, stats, "graphics")).toContain("RTX 4070");
+  expect(tell(rich, stats, "memory")).toContain("Most memory:");
+  expect(tell(rich, stats, "paperless")).toContain("Version v0.1.0");
+  expect(tell(rich, stats, "paperless")).toContain("last backed up");
+  expect(tell(rich, stats, "factory")).toStartWith("hermes-factory: running, on node3.");
+});
