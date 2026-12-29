@@ -63,7 +63,7 @@ vec3 film(vec3 x) {
   x = log2(max(mat3(.080792, .016396, .024913, .047735, .14643, .06167, .038983, .01334, .089806) * x, 1e-6));
   x = 1.67653 / pow(1. + exp((-3.92271 - x) * 1.10422), vec3(.42085));
   x = max(mat3(1.0246, -.16612, -.66456, .30865, .7508, -.09072, -.78093, -.047956, 1.3142) * x - vec3(.03888, .02568, .0303), 1e-6);
-  x = min(x * x / (x + vec3(.00235, .01743, .03152)), 1.); x.b = max(0., x.b - .06 * ease(.35, .75, (x.r - x.g) / (x.r + 1e-4)) * ease(.88, .78, x.r));      // red stays free of blue, until it's very bright
+  x = min(x * x / (x + vec3(.00235, .01743, .03152)), 1.); x.b = max(0., x.b - .06 * ease(.52, .74, (x.r - x.g) / (x.r + 1e-4)) * ease(.88, .78, x.r));      // red stays free of blue, until it's very bright
   return x;
 }`;
 
@@ -174,7 +174,7 @@ vec3 inside(float s, float cloud) {
   vec3 c = mix(vec3(.13, .008, .014), vec3(.33, .018, .018), ease(0., .32, w)); c = mix(c, vec3(.68, .050, .024), ease(.32, .58, w));
   c = mix(c, vec3(.84, .105, .044), ease(.58, .82, w)); return mix(c, vec3(.90, .165, .075), ease(.82, 1., w));
 }
-vec3 outside(float cloud, float ridge) { return vec3(1.15, 1., .95) * mix(mix(vec3(.80, .68, .52), vec3(.90, .80, .66), cloud * .55), vec3(.97, .91, .81), ease(.6, 1., ridge) * .42); }
+vec3 outside(float cloud, float ridge) { return vec3(1.15, 1., .95) * mix(mix(vec3(.80, .68, .52), vec3(.90, .80, .66), cloud * .55), vec3(.97, .91, .81), ease(.6, 1., ridge) * .32); }
 const vec3 THROUGH = vec3(.92, .17, .07);
 `;
 const AGAIN = `${HEAD}${LAMP.replace(/uniform ivec2 taps[^]*/, '')}${CORNER}${PAINT}
@@ -188,7 +188,7 @@ void main() {
   // The tip of a pleat looks out into the room. Hardly anything of what it's lit by goes into the fold beside it.
   float high = texelFetch(facing, k, 0).w * .5 + .5, deep = texelFetch(rings, ivec2(k.y, 3), 0).x * 2. / EDGE;
   a = vec4((1. - thin) * MATT * inside(uv.y, .5) * i_ + thin * THROUGH * o_, 1.) * (1. - TIP * deep * (1. - high) * (1. - high));
-  b = vec4((1. - thin) * MATT * vec3(.90, .72, .57) * o_ + thin * THROUGH * i_, 1.) * (1. - TIP * deep * high * high);
+  b = vec4((1. - thin) * MATT * vec3(.92, .76, .62) * o_ + thin * THROUGH * i_, 1.) * (1. - TIP * deep * high * high);
 }`;
 
 const LIGHT = `${HEAD}${LAMP}${CORNER}${PAINT}
@@ -215,8 +215,8 @@ void main() {
   float ph = (floor(gl_FragCoord.x) / (size.x - 1.)) * SIDES, deep = texelFetch(rings, ivec2(k.y, 3), 0).x * 2. / EDGE, near = .15 + .5 * deep;
   vec2 a_ = vec2((4. * floor(ph * .5 + .5) - ph) / SIDES, uv.y), b_ = vec2((4. * floor(ph * .5) + 2. - ph) / SIDES, uv.y);
   float roomy = ease(.13, .33, texelFetch(rings, ivec2(k.y, 0), 0).w);
-  i_ += mix(.55, 1.35, roomy) * shut.x * mix(round_(innerAgain, uv), textureLod(innerAgain, a_, 0.).rgb, near);
-  o_ += shut.y * mix(textureLod(outerAgain, uv, 2.).rgb, textureLod(outerAgain, b_, 0.).rgb, .3 + .6 * deep);
+  i_ += mix(1.1, 1.6, roomy) * shut.x * mix(round_(innerAgain, uv), textureLod(innerAgain, a_, 0.).rgb, near);
+  o_ += shut.y * mix(textureLod(outerAgain, uv, 2.).rgb, textureLod(outerAgain, b_, 0.).rgb, .3 + .6 * deep) * 1.5;
   // Deep between two pleats that nearly touch, hardly any of it is left.
   float high = texelFetch(facing, k, 0).w * .5 + .5, tight_ = deep * deep * deep; o_ *= 1. - tight_ * .85 * (1. - high) * (1. - high * .5); i_ *= 1. - tight_ * .4 * high * high;
   // The ember: a row of small lamps along the middle of the sheet, which only its lining sees. figure.js says how much of
@@ -224,7 +224,7 @@ void main() {
   vec4 passA = texelFetch(rings, ivec2(k.y, 7), 0), passB = texelFetch(rings, ivec2(k.y, 8), 0); float inside_ = GLOW * (1. - .5 * deep * high);
   for (int q = 0; q < 7; q++) { vec3 d = bulbs[q] - p; float z = dot(d, d) + .004; i_ += ember[q] * (q < 4 ? passA[q] : passB[q - 4]) * inside_ * max(0., -dot(n, d) / sqrt(z) * .5 + .05) / z; }
   // Lying over its own foot, it lights that too.
-  if (uv.y < .22) { vec3 d = coal - p; float z = dot(d, d) + .05; o_ += coalColor * max(0., dot(n, d) / sqrt(z)) / z * ease(.22, .12, uv.y) * .5; }
+  if (uv.y < .22) { vec3 d = coal - p; float z = dot(d, d) + .05; o_ += coalColor * max(0., dot(n, d) / sqrt(z)) / z * ease(.22, .12, uv.y) * high * high * .42; }
   vec3 a = key.from - p, b = back.from - p; float x = dot(n, normalize(a)), y = dot(n, normalize(b));
   inner = vec4(i_, lit(keyDeep, keyCut, key, p + n * (x < 0. ? -.003 : .003), 0., .0035, REACH));
   outer = vec4(o_, lit(backDeep, backCut, back, p + n * (y < 0. ? -.005 : .005), 0., .006, REACH));
@@ -326,7 +326,7 @@ void main() {
   vec3 A = key.color * (cone(key, p) * li.a), B = back.color * (cone(back, p) * lo.a); float x = dot(N, normalize(a)), y = dot(N, normalize(b));
   vec3 near = (side > 0. ? lo.rgb : li.rgb) + A * max(0., x) + B * max(0., y), far = (side > 0. ? li.rgb : lo.rgb) + A * max(0., -x) + B * max(0., -y);
   vec3 c = side > 0. ? vec3(.92, .84, .72) : inside(uv.y, .5) * 1.1, sum = (c * near * MATT * (1. - thin) + THROUGH * far * thin) / PI;
-  float o_ = .75 * uv.w * ease(1., .15, abs(uv.z)); o = vec4(film(sum * ev), 1.) * o_;
+  float o_ = .5 * uv.w * ease(1., .15, abs(uv.z)); o = vec4(film(sum * ev), 1.) * o_;
 }`;
 
 const SLIPV = `${HEAD}${SLIP}${GRID} uniform mat4 cam; out vec3 p; out vec3 n; out vec2 g; flat out vec4 more;
@@ -460,7 +460,7 @@ export function createPainter(canvas) {
     }
   };
   const run = {
-    fold: program(FULL, FOLD), deep: program(DEEP, NOTHING), deepSlip: program(DEEPSLIP, NOTHING), seen: program(FULL, SEEN), again: program(FULL, AGAIN, '#define TIP .55'),
+    fold: program(FULL, FOLD), deep: program(DEEP, NOTHING), deepSlip: program(DEEPSLIP, NOTHING), seen: program(FULL, SEEN), again: program(FULL, AGAIN, '#define TIP .4'),
     light: program(FULL, LIGHT, '#define GLOW 1.9\n#define REACH .45'), along: program(FULL, ALONG, '#define SMOOTH 1.3'), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .18'), edge: program(EDGEV, EDGEF), ridge: program(RIDGEV, RIDGEF), slip: program(SLIPV, SLIPF),
     mirror: program(MIRRORV, MIRRORF), room: program(FULL, ROOM, '#define GLEAM .045'), print: program(FULL, PRINT, '#define GRAIN .0062'),
   };

@@ -413,7 +413,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     light.foot[0] = spine[0]; light.foot[1] = spine[2]; light.foot[2] = radius[0] + 0.06;
     const j = Math.round(clamp(spot, 0.12, 0.9) * (RINGS - 1)) * 3, open = clamp((TAU - roll.at[RINGS - 1]) / 2.5, 0, 1), spill = Math.max(0, glow - 1.6) * (2.4 + 0.6 * drowsy) / (2 * TAU);
     for (let h = 0; h < 3; h++) { light.coal[h] = spine[j + h] + axis[m + h] * 0.20; light.coalTo[h] = axis[m + h] * 0.5 - (h === 1 ? 1 : 0); light.coalColor[h] = spill * [1, 0.37, 0.05][h]; }
-    light.spill = glow * (0.02 + 0.07 * drowsy) * open;
+    light.spill = glow * (0.02 + 0.035 * drowsy) * open;
     const air = [0.031, 0.039, 0.036], fill = light.fill * 0.0041; for (let h = 0; h < 3; h++) { light.airColor[h] = air[h] + fill * 0.55; light.airSlip[h] = air[h] * 2 + fill + light.rim * 0.0014 * [0.9, 0.95, 0.92][h] + key * [0.00005, 0.00004, 0.00003][h]; }
   }
 
