@@ -8,15 +8,15 @@ Add one of these entries to `apps:` in `envs/<env>/values/apps.yaml`, then rende
 
 On a card, the env needs the feature `gpu`, and `<node>` is the card's node, by its name in the inventory. A copy takes a whole card, so speech and pictures need one each. On a CPU, a copy needs the grant `gpu` too, because the app's file asks for a card, but it never takes one.
 
-### Speech on an 8 GB card
+### Speech on a card
 
-Parakeet v3 (by NVIDIA, CC BY 4.0) and Qwen3-Embedding 0.6B on the card, Kokoro on the CPU.
+A card of 8 GB is enough. Parakeet v3 (by NVIDIA, CC BY 4.0) and Qwen3-Embedding 0.6B on the card, Kokoro on the CPU.
 
 ```yaml
 apps:
   localai-voice:
     app: localai
-    version: v0.1.1
+    version: v0.1.2
     resources: {cpu: "1", memory: 8Gi}
     grants:
       - gpu 8G <node>
@@ -71,15 +71,15 @@ apps:
               sha256: 06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439
 ```
 
-### Pictures on an 8 GB card
+### Pictures on a card
 
-FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what the card isn't using. A picture larger than 512×512 is finished in tiles, so that a large one fits the card too. Upstream warns that tiles can leave faint seams.
+A card of 8 GB is enough. FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what the card isn't using. A picture larger than 512×512 is finished in tiles, so that a large one fits the card too. Upstream warns that tiles can leave faint seams.
 
 ```yaml
 apps:
   localai-studio:
     app: localai
-    version: v0.1.1
+    version: v0.1.2
     resources: {cpu: "1", memory: 10Gi}
     grants:
       - gpu 8G <node>
@@ -129,7 +129,7 @@ Qwen3.5 2B to chat with, and the speech and embeddings above.
 ```yaml
 apps:
   localai:
-    version: v0.1.1
+    version: v0.1.2
     resources: {cpu: "1", memory: 8Gi}
     grants:
       - gpu
@@ -261,7 +261,7 @@ kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-localai-studio exec deploy
 
 ## How fast it is on a CPU
 
-The small entry, on two cores of a busy one-node test env, measured from another pod:
+The small entry, on two cores with other work going on, measured from another pod:
 
 | What | Time |
 | --- | --- |
