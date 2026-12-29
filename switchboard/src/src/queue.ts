@@ -160,15 +160,9 @@ export function stopJobs(server: Server) {
   for (const call of [...server.running]) if (call.lane !== "chat") giveWay(call);
 }
 
-let release: Timer;
-
-// Until then, only chats run. A time that's past lets the background go on.
+// Until then, only chats run. A time that's past lets the background go on. When it comes, the next look does.
 export function hold(until: number) {
   heldUntil = until;
-  clearTimeout(release);
-  if (until > Date.now()) {
-    release = setTimeout(fill, until - Date.now() + 1);
-    servers.forEach(stopJobs);
-  }
+  if (until > Date.now()) servers.forEach(stopJobs);
   fill();
 }

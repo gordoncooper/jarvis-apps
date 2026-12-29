@@ -115,7 +115,9 @@ for (const [on, width, height] of [["desk", 1280, 860], ["phone", 390, 844]] as 
   await change("Magpie");
   await page.locator("#change").click();
   await page.locator('[data-server="main"].ready h2', { hasText: "Magpie" }).waitFor();
-  await Promise.all([meanwhile, work, own]);
+  assert.match(await page.locator('[data-server="main"] .pace').innerText(), /tokens a second\s+–/, "the old model's speed isn't the new one's");
+  await Promise.all([meanwhile, work, own, call(1, "quick", 20, "x/1")]);
+  await page.waitForTimeout(1100);
   assert.match(await page.locator('[data-server="main"] .pace').innerText(), /tokens a second\s+\d+/);
 
   await page.locator("#hold").click();

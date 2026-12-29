@@ -390,7 +390,7 @@ function choose(server) {
   $("#which").textContent = last.servers.length > 1 ? `Which model for the ${server.name} server?` : "Which model answers?";
   $("dialog fieldset").innerHTML = `<legend class="spoken">Models</legend>${server.models.map((model) => {
     const note = model === server.model ? (server.state === "ready" ? "Answers now" : "Picked now") : model === server.failed?.model ? `Didn't load at ${time(server.failed.at)}` : "";
-    return `<label><input type="radio" name="model" value="${html(model)}"${model === server.model ? " checked" : ""}><span><b>${called(model)}</b>${note && `<br><small>${note}</small>`}</span></label>`;
+    return `<label><input type="radio" name="model" value="${html(model)}"${model === server.model ? " checked" : ""}><span><b>${html(model)}</b>${note && `<br><small>${note}</small>`}</span></label>`;
   }).join("")}`;
   set($("#cost"), cost(server, last));
   offer();

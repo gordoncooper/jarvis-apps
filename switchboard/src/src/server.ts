@@ -4,7 +4,7 @@
 
 import { appAt, learn } from "./callers.ts";
 import { again, Call, forChats, heldUntil, hold, isAway, join, type Lane, leave, room, type Turn, use, waiting } from "./queue.ts";
-import { about, keepLooking, lost, pick, type Server, servers, under } from "./servers.ts";
+import { about, keepLooking, listed, lost, pick, type Server, servers, under } from "./servers.ts";
 
 const PAGE = Number(process.env.PORT ?? 8080);
 const PING_MS = Number(process.env.PING_MS ?? 15_000);
@@ -79,6 +79,7 @@ function answered({ lane, arrived }: Call, { server, tail, tokens, firstToken }:
   const count = Number(last("predicted_n|completion_tokens|output_tokens") ?? tokens);
   use[lane].answered++;
   use[lane].tokens += count;
+  if (server!.state !== "ready") return; // another model was picked meanwhile, and what follows is about the new one
   // Of the latest answers, for the page. A short one says little of the speed.
   const speed = Number(last("predicted_per_second") ?? (firstToken && ((tokens - 1) * 1000) / (Date.now() - firstToken)));
   if (count > 10 && speed) server!.speeds = [...server!.speeds, speed].slice(-20);
@@ -118,7 +119,6 @@ async function chat(call: Call, send: Send): Promise<Response> {
         leave(call);
       }
     },
-    cancel: () => hangUp(call), // or the next piece would find no caller, which looks like a server that broke off
   });
   return new Response(relay, { status: first.answer.status, headers: passed(first.answer.headers) });
 }
@@ -188,7 +188,9 @@ async function handle(lane: Lane, req: Request, address: string): Promise<Respon
   const bytes = Number(req.headers.get("content-length") ?? 0);
   const call = new Call(lane, req.headers.get("user-agent")?.split(" ")[0] ?? "", address, pathname, bytes);
   room.held += bytes;
-  req.signal.addEventListener("abort", () => hangUp(call));
+  req.signal.addEventListener("abort", () => {
+    if (leave(call)) use[lane].hungUp++;
+  });
   try {
     const body = await read(req, call);
     req.signal.throwIfAborted();
@@ -209,20 +211,14 @@ async function handle(lane: Lane, req: Request, address: string): Promise<Respon
   }
 }
 
-function hangUp(call: Call) {
-  if (leave(call)) use[call.lane].hungUp++;
-}
-
 // What takes no slot doesn't wait. It goes where the lane's next call would.
 async function straight(lane: Lane, req: Request, pathname: string, ask: Ask): Promise<Response> {
   const body = req.body ? await req.arrayBuffer() : undefined;
   for (;;) {
     const server = lane === "chat" ? forChats() : servers.find((each) => each.lane === lane)!;
-    // The picked model alone, as many a caller takes the first of a router's list. A job that will wait for a
-    // server that's away gets the name it needs first.
+    // A job that will wait for a server that's away gets the name it asks for first.
     const known = isAway(server) ? lane !== "chat" && servers.length > 1 && server.model : server.picked;
-    if (known && /^(\/v1)?\/models$/.test(pathname))
-      return Response.json({ object: "list", data: [server.list.find(({ id }) => id === known) ?? { id: known, object: "model" }] });
+    if (known && /^(\/v1)?\/models$/.test(pathname)) return Response.json(listed(server, known));
     try {
       const answer = await ask(server, body, req.signal);
       return new Response(answer.body, { status: answer.status, headers: passed(answer.headers) });

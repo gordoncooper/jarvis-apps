@@ -6,7 +6,7 @@ import { type Call, fill, stopJobs } from "./queue.ts";
 const LOOK_MS = Number(process.env.LOOK_MS ?? 5_000);
 const RETRY_MS = Number(process.env.RETRY_MS ?? 30_000);
 
-type Listed = { id: string; status?: { value: string; preset?: string } };
+type Listed = { id: string; meta?: object; status?: { value: string; preset?: string } };
 
 export class Server {
   // ready: it takes calls. loading: its router has the picked model on the way, and calls wait for that.
@@ -166,6 +166,13 @@ async function follow(server: Server, picked: string, going: NonNullable<Server[
         if (model === picked && stages) going.share = (stages.indexOf(current) + value) / stages.length;
       }
   } catch {} // the page then shows the time alone
+}
+
+// What a lane lists: this model alone, since many a caller takes the first, and as a server with one model does.
+// A caller that sees a router counts on the name it asks for.
+export function listed({ list }: Server, model: string): object {
+  const { status, ...entry }: Listed = list.find(({ id }) => id === model) ?? { id: model };
+  return { object: "list", data: [{ object: "model", ...entry, meta: entry.meta ?? null }] };
 }
 
 // Which model a question without a body is about. It mustn't load one.

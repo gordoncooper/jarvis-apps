@@ -38,6 +38,7 @@ describe("a model's name", () => {
   test("a lane lists the picked one alone, and asks about no other", async () => {
     await start(ROUTER);
     expect([await listed("chat"), await listed("background")]).toEqual([["Beta"], ["Beta"]]);
+    expect(await (await fetch(`http://127.0.0.1:${lanes.chat}/models`)).json()).toEqual({ object: "list", data: [{ id: "Beta", object: "model", meta: null }] }); // with no `status`, which says "router"
     for (const query of ["", "?model=Alpha", "?model=Alpha&autoload=true"])
       expect(((await (await fetch(`http://127.0.0.1:${lanes.chat}/props${query}`)).json()) as any).model_alias).toBe("Beta");
     expect(model.log).toEqual([]);
