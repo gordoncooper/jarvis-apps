@@ -12,6 +12,7 @@ Add one of these entries to `apps:` in `envs/<env>/values/apps.yaml`, then rende
 apps:
   llama-cpp:
     version: v0.2.0
+    resources: {cpu: "1", memory: 12Gi}
     grants:
       - gpu 8G
       - internet
@@ -35,6 +36,7 @@ apps:
 apps:
   llama-cpp:
     version: v0.2.0
+    resources: {cpu: "1", memory: 12Gi}
     grants:
       - gpu 8G
       - internet

@@ -17,10 +17,10 @@ spec:
   # One GPU of at least 8 GB (8x10^9 bytes, as cards are sold). The env's gpu grant names the size its models want.
   gpu:
     memory: 8G
-  # Namespace quota covering the single pod (strategy: Recreate, no backup mover).
+  # The one pod: the core it requests and its memory limit, below.
   resources:
-    cpu: "8"
-    memory: 16Gi
+    cpu: "1"
+    memory: 12Gi
   # Downloaded model cache: re-downloadable, so backup stays off (PVC carries backup: none).
   volumes:
     - name: models
