@@ -19,7 +19,9 @@ const RISKS = {
 const GAP = /<[^<>\n]+>/;
 
 const list = (value) => (Array.isArray(value) ? value : []);
-const isBig = (size) => Object.keys(DEFAULT_SIZE).some((key) => quantity(size[key]) > quantity(DEFAULT_SIZE[key]));
+/** Whether a size has room for another. */
+export const holds = (size, other) => Object.keys(DEFAULT_SIZE).every((key) => quantity(size[key]) >= quantity(other[key]));
+const isBig = (size) => !holds(DEFAULT_SIZE, size);
 
 /** The app file's asks, with every default filled in. */
 export function asksOf(spec) {
@@ -56,7 +58,7 @@ export function inWords(asks, extras = []) {
   if (asks.gpu) add('gpu', 'Use a graphics card', `${asks.gpu === 'any' ? 'Any size.' : `At least ${gigabytes(floorOf(asks.gpu))}.`} While it runs, no other app can have that card.`);
   for (const port of asks.ports) add(`port ${port.name}`, `Serve other apps its “${port.name}”`, 'Only the apps you name, and your network only at a number you give it.');
   for (const volume of asks.volumes) add(`volume ${volume.name}`, `Keep files in “${volume.name}”`, volume.backup ? 'Backed up with the cluster\'s own backups.' : 'Not backed up: it can be made or downloaded again.');
-  if (asks.big) add('size', `Take up to ${cores(asks.size.cpu)} and ${asks.size.memory.replace(/([KMG]i)$/, ' $1B')} of memory`, 'All its parts together.');
+  if (asks.big) add('size', `Take up to ${inSize(asks.size)}`, 'All its parts together.');
   return rows;
 }
 
@@ -64,6 +66,7 @@ const cores = (cpu) => {
   const count = quantity(cpu);
   return count === 1 ? '1 processor core' : `${Math.round(count * 100) / 100} processor cores`;
 };
+export const inSize = ({ cpu, memory }) => `${cores(cpu)} and ${memory.replace(/([KMG]i)$/, ' $1B')} of memory`;
 
 /** What stays shut because the app never asks, as a sentence. */
 export function staysShut(asks) {

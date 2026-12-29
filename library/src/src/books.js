@@ -35,8 +35,8 @@ export function books(env, shelf) {
   }).sort((a, b) => a.title.localeCompare(b.title));
 }
 
-/** Whether every word looked for is somewhere in what the book says of itself. */
-export function matches(book, looked) {
-  const text = [book.title, book.name, book.tagline, book.about, book.category, ...book.copies.map((copy) => copy.name)].join(' ').toLowerCase();
+/** Whether every word looked for is somewhere in what the shelf says of a book, or in what's told of it besides. */
+export function matches(book, looked, told = '') {
+  const text = [book.title, book.name, book.tagline, told, book.category, ...book.copies.map((copy) => copy.name)].join(' ').toLowerCase();
   return looked.toLowerCase().split(/\s+/).every((word) => text.includes(word));
 }

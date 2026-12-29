@@ -68,7 +68,8 @@ export function cover({ name, title, icon }, { copies = 1 } = {}) {
   const roll = dice(`6671 ${name}`);
   const [ground, a, b, letters] = PRINTS[Math.floor(roll() * PRINTS.length)];
   const cut = Object.values(CUTS)[Math.floor(roll() * Object.keys(CUTS).length)];
-  const low = roll() < 0.4;
+  // Nothing uses this one any more, but without it every print would change.
+  roll();
   const art = s('svg', { viewBox: '0 0 200 200', class: 'cover-art' });
   if (icon) {
     art.append(s('circle', { cx: 100, cy: 100, r: 80, fill: a }), s('circle', { cx: 100, cy: 100, r: 66, fill: PAPER }));
@@ -76,7 +77,7 @@ export function cover({ name, title, icon }, { copies = 1 } = {}) {
     art.append(...cut(roll, a, b));
   }
   const longest = Math.max(...title.split(/\s+/).map(widthOf));
-  const element = h('div', { class: `cover${low ? ' cover-low' : ''}${copies > 1 ? ' cover-many' : ''}${copies > 2 ? ' cover-more' : ''}`, 'aria-hidden': 'true' },
+  const element = h('div', { class: `cover${copies > 1 ? ' cover-many' : ''}${copies > 2 ? ' cover-more' : ''}`, 'aria-hidden': 'true' },
     h('div', { class: 'cover-front' },
       h('div', { class: 'cover-title' }, title),
       h('div', { class: 'cover-pane' }, art, icon ? h('img', { class: 'cover-icon', src: iconAddress(icon), alt: '' }) : null)));

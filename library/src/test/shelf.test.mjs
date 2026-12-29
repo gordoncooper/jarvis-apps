@@ -30,6 +30,15 @@ test('an app says of itself in its catalog.yaml, and an icon may sit where its p
   assert.deepEqual(apps.map(({ name, tagline, icon }) => [name, tagline, icon]), [['a', 'its own', '<svg/>'], ['b', '', ''], ['c', '', '']]);
 });
 
+test('a tagline comes whole, however long, and where an earlier release of this app kept half of it too', async () => {
+  const tagline = `One place to find anything you've written or saved, ${'on this shelf or the next, '.repeat(6)}at home.`;
+  const files = { 'a/app.yaml': file('a'), 'a/VERSION': '1.0.0', 'a/catalog.yaml': `tagline: "${tagline}"` };
+  const visit = async (kept) => (await shelf(APPS, { fetcher: github(files, ['a/v1.0.0']), store: kept, now: 1000 })).apps[0].tagline;
+  const now = store();
+  assert.equal(await visit(now), tagline);
+  assert.equal(await visit(store({ [`library.shelf.1 ${APPS}`]: Object.values(now.kept)[0].replace(tagline, tagline.slice(0, 140)) })), tagline);
+});
+
 test('an app file nobody can read leaves the rest of the shelf standing', async () => {
   const { apps } = await readShelf(APPS, github({ 'a/app.yaml': 'spec: [', 'b/app.yaml': file('b') }));
   assert.deepEqual(apps.map(({ name, spec }) => [name, spec]), [['a', null], ['b', { volumes: [] }]]);

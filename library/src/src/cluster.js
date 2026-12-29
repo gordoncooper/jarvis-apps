@@ -118,6 +118,7 @@ function readApp(wiring, { all, within, flux, cards, now }) {
   const spec = within('App', space)[0]?.spec ?? null;
   const applied = flux('Kustomization', `${space}-file`)?.status?.lastAppliedRevision ?? '';
   const [, appliedVersion, appliedCommit] = /(?:\/(v[^/@]+))?@sha1:([0-9a-f]+)$/.exec(applied) ?? [];
+  const { 'requests.cpu': cpu, 'limits.memory': memory } = within('ResourceQuota', space).find((item) => nameOf(item) === 'env-quota')?.spec?.hard ?? {};
   const app = {
     name,
     folder,
@@ -148,6 +149,8 @@ function readApp(wiring, { all, within, flux, cards, now }) {
       })),
     },
     cards: cards.filter((card) => card.heldBy === name),
+    // What its env caps it at, or null: cluster-read hands that over since core v0.14.1.
+    size: cpu && memory ? { cpu, memory } : null,
     backups: backupsOf(list(spec?.volumes), within('ReplicationSource', space)),
   };
   return { ...app, health: health(app, { wiring, all, within, flux, now }) };
