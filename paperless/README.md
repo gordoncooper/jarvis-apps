@@ -41,7 +41,7 @@ jarvis secrets encrypt --env <env> --folder app-paperless --name paperless-crede
 ```yaml
   paperless:
     version: v0.1.1
-    resources: {cpu: 2300m, memory: 3328Mi}
+    resources: {cpu: 500m, memory: 3328Mi}
 ```
 
 **3.** `jarvis secrets mint --env <env>` makes its backup credential. Then `jarvis render --env <env>`, `jarvis validate`, commit and push.
@@ -155,5 +155,5 @@ A newer Paperless changes the database, and an older one may not read it. So tak
 - **It reads two documents at a time,** and AI work from workflows and `embeddings` takes its turn among them. While a model server hangs, each new document with the "Apply AI Suggestions" workflow holds up one of the two for half an hour, so a pile of uploads can wait for hours. Nothing is lost.
 - **A scan gets half an hour,** some 300 pages, and is then given up. Split a longer one.
 - **A download of many documents is put together in memory.** Keep one under about 1 GB, or Paperless restarts.
-- **Leave `resources` as they are.** More makes nothing faster, and the exact fit keeps a second pod from starting on the same database while the first is still stopping.
+- **Leave `memory` as it is.** More makes nothing faster, and the exact fit keeps a second pod from starting on the same database while the first is still stopping.
 - **`data` can't be on a network share,** if your env uses its own storage class: SQLite's write-ahead log doesn't work there.

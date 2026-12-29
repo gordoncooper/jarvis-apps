@@ -15,9 +15,9 @@ spec:
       internet: true
   # Any card. A copy uses it only when the env's values ask for nvidia.com/gpu.
   gpu: {}
-  # The one pod, at the limits below.
+  # The one pod: the core it requests and its memory limit, below.
   resources:
-    cpu: "2"
+    cpu: "1"
     memory: 8Gi
   volumes:
     # Downloads only, all of them pinned: nothing here is worth a backup.
@@ -147,7 +147,6 @@ spec:
                 requests:
                   cpu: 100m
                 limits:
-                  cpu: "1"
                   memory: 256Mi
           containers:
             localai:

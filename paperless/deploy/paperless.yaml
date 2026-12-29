@@ -67,7 +67,6 @@ spec:
               cpu: 10m
               memory: 128Mi
             limits:
-              cpu: 150m
               memory: 128Mi
           volumeMounts: &db
             - name: app
@@ -188,7 +187,6 @@ spec:
               cpu: 200m
               memory: 3Gi
             limits:
-              cpu: "2"
               memory: 3Gi
           volumeMounts:
             - name: data

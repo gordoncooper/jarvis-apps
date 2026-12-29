@@ -52,7 +52,6 @@ spec:
               cpu: 25m
               memory: 64Mi
             limits:
-              cpu: 500m
               memory: 64Mi
           volumeMounts:
             - name: bundle
@@ -114,7 +113,6 @@ spec:
               cpu: 100m
               memory: 1Gi
             limits:
-              cpu: "2"
               memory: 1Gi
           volumeMounts:
             - name: app

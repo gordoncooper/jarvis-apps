@@ -17,7 +17,7 @@ apps:
   localai-voice:
     app: localai
     version: v0.1.1
-    resources: {cpu: "4", memory: 8Gi}
+    resources: {cpu: "1", memory: 8Gi}
     grants:
       - gpu 8G <node>
       - internet
@@ -80,7 +80,7 @@ apps:
   localai-studio:
     app: localai
     version: v0.1.1
-    resources: {cpu: "4", memory: 10Gi}
+    resources: {cpu: "1", memory: 10Gi}
     grants:
       - gpu 8G <node>
       - internet
@@ -130,7 +130,7 @@ Qwen3.5 2B to chat with, and the speech and embeddings above.
 apps:
   localai:
     version: v0.1.1
-    resources: {cpu: "2", memory: 8Gi}
+    resources: {cpu: "1", memory: 8Gi}
     grants:
       - gpu
       - internet
