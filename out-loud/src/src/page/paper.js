@@ -63,7 +63,8 @@ vec3 film(vec3 x) {
   x = log2(max(mat3(.080792, .016396, .024913, .047735, .14643, .06167, .038983, .01334, .089806) * x, 1e-6));
   x = 1.67653 / pow(1. + exp((-3.92271 - x) * 1.10422), vec3(.42085));
   x = max(mat3(1.0246, -.16612, -.66456, .30865, .7508, -.09072, -.78093, -.047956, 1.3142) * x - vec3(.03888, .02568, .0303), 1e-6);
-  return min(x * x / (x + vec3(.00235, .01743, .03152)), 1.);
+  x = min(x * x / (x + vec3(.00235, .01743, .03152)), 1.); x.b = max(0., x.b - .06 * ease(.35, .75, (x.r - x.g) / (x.r + 1e-4)) * ease(.88, .78, x.r));      // red stays free of blue, until it's very bright
+  return x;
 }`;
 
 // ---------------------------------------------------------------- the sheet
@@ -305,7 +306,7 @@ void main() {
   vec3 v = normalize(vec3(${EYE}) - p), N = normalize(across * uv.z + v * sqrt(max(0., 1.05 - uv.z * uv.z))), la = normalize(key.from - p), lb = normalize(back.from - p);
   vec4 li = texture(inner, lay(uv.xy)), lo = texture(outer, lay(uv.xy));
   vec3 A = key.color * (cone(key, p) * li.a), B = back.color * (cone(back, p) * lo.a);
-  vec3 sum = (li.rgb * .15 + lo.rgb * .6 + A * (.12 + .88 * max(0., dot(N, la))) + B * (.12 + .88 * max(0., dot(N, lb)))) * vec3(.90, .80, .66) / PI;
+  vec3 sum = (li.rgb * .3 + lo.rgb * .6 + A * (.12 + .88 * max(0., dot(N, la))) + B * (.12 + .88 * max(0., dot(N, lb)))) * vec3(.90, .80, .66) / PI;
   o = vec4(film(sum * ev), 1.) * min(1., uv.w);
 }`;
 
