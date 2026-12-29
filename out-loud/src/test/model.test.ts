@@ -1,7 +1,7 @@
 // What comes down the line from the model and the voice, in every shape it comes in.
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { createModel, createUnthink } from "../src/server/model.ts";
+import { createModel, createUnthink, createUntool, type Delta } from "../src/server/model.ts";
 import { createVoice, trim, unwav, wav } from "../src/server/voice.ts";
 import { createEcho, SAME } from "../src/page/echo.js";
 
@@ -22,7 +22,7 @@ test("words come through however the line cuts them, and nothing else does", asy
   const whole = `: keep-alive\n\n${data({ role: "assistant", content: null })}${data({ reasoning_content: "hmm" })}${data({ content: "Ten past " })}: keep-alive\r\n\r\n${data({ content: "nine, café." })}data: [DONE]\n\n`;
   for (const size of [1, 7, 50, 10_000]) { const { text } = await think(whole.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"))!); expect(text).toBe("Ten past nine, café."); }
 });
-test("it asks the loaded model, for a short answer without thinking out loud", async () => { expect((await think([data({ content: "Hi." })])).asked).toMatchObject({ model: "awake", stream: true, max_tokens: 260, chat_template_kwargs: { enable_thinking: false } }); });
+test("it asks the loaded model, for an answer without thinking out loud", async () => { expect((await think([data({ content: "Hi." })])).asked).toMatchObject({ model: "awake", stream: true, max_tokens: 1024, chat_template_kwargs: { enable_thinking: false } }); });
 test("where it has to call a tool, the server is told so, and only then", async () => {
   let asked: any; answers = async (request) => { asked = await request.json(); return new Response(data({ content: "Hi." })); };
   for (const [tools, must, choice] of [[[{}], true, "required"], [[{}], false, undefined], [[], true, undefined]] as const) { for await (const _ of createModel(at).think([{ role: "user", content: "hello" }], [...tools], never, must)); expect(asked.tool_choice).toBe(choice); }
@@ -89,4 +89,53 @@ test("two real voices at once are no echo, however long they go on, and a real e
   const ahead = (heard: (slice: number) => number) => { const echo = createEcho(); let most = 0, now = 0; for (let n = 0; n < 125 * 40; n += 4) { const mic = [0, 1, 2, 3].map((i) => heard(n + i)), alike = echo.frame(Float32Array.from(mic), Float32Array.from([0, 1, 2, 3], (i) => own(n + i))); if (Math.max(...mic) > 0.02) most = Math.max(most, (now = Math.max(0, now + (alike >= SAME ? 1 : -1)))); } return most; };
   for (const name of ["news", "long", "tv-letter", "tv-rain", "time"]) { const theirs = [...slices(name), ...Array(44).fill(0.002)]; for (const from of [0, 211]) expect([name, ahead((slice) => theirs[(slice + from) % theirs.length]) < 20]).toEqual([name, true]); }
   const news = slices("news"); for (const [loud, others] of [[0.6, 0], [0.2, 0], [0.4, 0.3]]) expect(ahead((slice) => Math.hypot(slice < 11 ? 0 : loud * own(slice - 11), others * news[slice % news.length], 0.002))).toBeGreaterThan(100);
+});
+
+test("raw tool-call markup in streamed text never leaks as speech and is recovered as calls", async () => {
+  const xml = "<tool_call>\n<function=look_at_machines>\n<parameter=about>apps</parameter>\n</function>\n</tool_call>";
+  const json = '<tool_call>{"name":"time_elsewhere","arguments":{"zone":"Asia/Tokyo"}}</tool_call>';
+  const bare = "<function=look_at_machines></function>";
+
+  for (const [sample, expected] of [
+    [xml, { name: "look_at_machines", args: '{"about":"apps"}', raw: true }],
+    [json, { name: "time_elsewhere", args: '{"zone":"Asia/Tokyo"}', raw: true }],
+    [bare, { name: "look_at_machines", args: "{}", raw: true }],
+  ] as const) {
+    const u = createUntool();
+    let out = "";
+    for (let i = 0; i < sample.length; i += 3) out += u.push(sample.slice(i, i + 3));
+    const end = u.end();
+    expect(out + end.text).toBe("");
+    expect(end.sawCall).toBe(true);
+    expect(end.calls).toEqual([{ id: "", ...expected }]);
+  }
+
+  // Malformed/unclosed tool call never leaks text and signals sawCall
+  const bad = createUntool();
+  expect(bad.push("Sure. <tool_call><function=broken")).toBe("Sure. ");
+  const badEnd = bad.end();
+  expect(badEnd.text).toBe("");
+  expect(badEnd.calls).toEqual([]);
+  expect(badEnd.sawCall).toBe(true);
+
+  // Normal angle brackets pass through untouched
+  const normal = createUntool();
+  const prose = normal.push("Two < five and x <") + normal.end().text;
+  expect(prose).toBe("Two < five and x <");
+
+  // End-to-end SSE stream through createModel()
+  const chunks = ["<tool_", "call><function=look_at_machines><parameter=about>", "backups</parameter></function></tool_call>"];
+  const srv = Bun.serve({
+    port: 0,
+    fetch(req) {
+      const path = new URL(req.url).pathname;
+      if (path === "/v1/models") return Response.json({ data: [{ id: "qwen" }] });
+      return new Response(chunks.map((c) => `data: ${JSON.stringify({ choices: [{ delta: { content: c } }] })}\n\n`).join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  try {
+    const got: Delta[] = [];
+    for await (const d of createModel(`http://127.0.0.1:${srv.port}`).think([{ role: "user", content: "Are backups okay?" }], [], never)) got.push(d);
+    expect(got).toEqual([{ call: { id: "", name: "look_at_machines", args: '{"about":"backups"}', raw: true } }]);
+  } finally { srv.stop(true); }
 });
