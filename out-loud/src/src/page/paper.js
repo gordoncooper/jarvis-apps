@@ -189,6 +189,8 @@ void main() {
   float high = texelFetch(facing, k, 0).w * .5 + .5, deep = texelFetch(rings, ivec2(k.y, 3), 0).x * 2. / EDGE;
   a = vec4((1. - thin) * MATT * inside(uv.y, .5) * i_ + thin * THROUGH * o_, 1.) * (1. - TIP * deep * (1. - high) * (1. - high));
   b = vec4((1. - thin) * MATT * vec3(.92, .76, .62) * o_ + thin * THROUGH * i_, 1.) * (1. - TIP * deep * high * high);
+  // One bad point must not spread from here over all of it, and stay.
+  if (!all(lessThan(a + b, vec4(40.)))) a = b = vec4(0., 0., 0., 1.);
 }`;
 
 const LIGHT = `${HEAD}${LAMP}${CORNER}${PAINT}
@@ -215,8 +217,9 @@ void main() {
   float ph = (floor(gl_FragCoord.x) / (size.x - 1.)) * SIDES, deep = texelFetch(rings, ivec2(k.y, 3), 0).x * 2. / EDGE, near = .15 + .5 * deep;
   vec2 a_ = vec2((4. * floor(ph * .5 + .5) - ph) / SIDES, uv.y), b_ = vec2((4. * floor(ph * .5) + 2. - ph) / SIDES, uv.y);
   float roomy = ease(.13, .33, texelFetch(rings, ivec2(k.y, 0), 0).w);
-  i_ += mix(1.1, 1.6, roomy) * shut.x * mix(round_(innerAgain, uv), textureLod(innerAgain, a_, 0.).rgb, near);
-  o_ += shut.y * mix(textureLod(outerAgain, uv, 2.).rgb, textureLod(outerAgain, b_, 0.).rgb, .3 + .6 * deep) * 1.5;
+  // This goes round and round, frame after frame. So neither factor may be much over 1, or the light would grow for ever.
+  i_ += mix(1., 1.2, roomy) * shut.x * mix(round_(innerAgain, uv), textureLod(innerAgain, a_, 0.).rgb, near);
+  o_ += shut.y * mix(textureLod(outerAgain, uv, 2.).rgb, textureLod(outerAgain, b_, 0.).rgb, .3 + .6 * deep) * 1.15;
   // Deep between two pleats that nearly touch, hardly any of it is left.
   float high = texelFetch(facing, k, 0).w * .5 + .5, tight_ = deep * deep * deep; o_ *= 1. - tight_ * .85 * (1. - high) * (1. - high * .5); i_ *= 1. - tight_ * .4 * high * high;
   // The ember: a row of small lamps along the middle of the sheet, which only its lining sees. figure.js says how much of
@@ -499,7 +502,7 @@ export function createPainter(canvas) {
 
   // ---- what depends on how fine it is
 
-  let points = 0, sheet = null, lean = null, anew = 0;   // the sheet's own textures, and whether they're empty
+  let points = 0, sheet = null, lean = null, anew = false;   // the sheet's own textures, and whether they're empty
   const grids = new Map();
   // `per` points to one side of a pleat, and light worked out for every one of them, but only every `rows`th ring.
   function weave(per, rows) {
@@ -512,7 +515,7 @@ export function createPainter(canvas) {
     s.inner = texture(s.w, s.h, gl.RGBA16F, { linear: true }); s.outer = texture(s.w, s.h, gl.RGBA16F, { linear: true }); s.light = target([s.inner, s.outer]);
     s.rawInner = texture(s.w, s.h, gl.RGBA16F); s.rawOuter = texture(s.w, s.h, gl.RGBA16F); s.raw = target([s.rawInner, s.rawOuter]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, s.light.gl); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    anew = 4;
+    anew = true;
   }
   // Two triangles a cell, leaving out all but every `x`th and `y`th line. Seen from outside they turn left.
   function grid(x, y) {
@@ -687,16 +690,17 @@ export function createPainter(canvas) {
       if (fresh < WAYS) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 0.7); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); }
       cover(); gl.disable(gl.BLEND); gl.colorMask(true, true, true, true);
     }
-    for (let turns = scene.fresh ? 4 : Math.max(1, anew); turns > 0; turns--) {
-      onto(again); at = use(run.again); corners(at); bind(at.inner, sheet.inner); bind(at.outer, sheet.outer); lampTo(at, 'key', key); lampTo(at, 'back', back); gl.uniform1f(at.thin, light.thin); gl.uniform2f(at.size, again.w, again.h); cover();
-      bind(0, innerAgain); gl.generateMipmap(gl.TEXTURE_2D); bind(0, outerAgain); gl.generateMipmap(gl.TEXTURE_2D);
+    for (let turns = scene.fresh ? 12 : 1; turns > 0; turns--) {
+      if (anew) anew = false; else {
+        onto(again); at = use(run.again); corners(at); bind(at.inner, sheet.inner); bind(at.outer, sheet.outer); lampTo(at, 'key', key); lampTo(at, 'back', back); gl.uniform1f(at.thin, light.thin); gl.uniform2f(at.size, again.w, again.h); cover();
+        bind(0, innerAgain); gl.generateMipmap(gl.TEXTURE_2D); bind(0, outerAgain); gl.generateMipmap(gl.TEXTURE_2D);
+      }
       onto(sheet.raw); at = use(run.light); corners(at); bind(at.seen, seen); bind(at.innerAgain, innerAgain); bind(at.outerAgain, outerAgain);
       bind(at.keyDeep, lamps.key); bind(at.keyCut, lamps.key, cut); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); lampTo(at, 'key', key); lampTo(at, 'back', back);
       gl.uniform2f(at.size, sheet.w, sheet.h); gl.uniform2f(at.coarse, SEEN_W, SEEN_H); gl.uniform3fv(at.ways, ways); gl.uniform3fv(at.sky, sky); gl.uniform3fv(at.bulbs, light.bulbs); gl.uniform3fv(at.ember, light.ember); gl.uniform3fv(at.coal, light.coal); gl.uniform3fv(at.coalColor, light.coalColor); gl.uniform2i(at.taps, lean ? 5 : 12, lean ? 6 : 16); cover();
       onto(sheet.light); at = use(run.along); bind(at.inner, sheet.rawInner); bind(at.outer, sheet.rawOuter); bind(at.rings, rings); cover();
     }
 
-    anew = 0;
 
     // The room, with the sheet upside down in it.
     onto(mirrorFrame); gl.enable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); at = use(run.mirror); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, cam); mesh(x * 2, 4); bind(0, mirror); gl.generateMipmap(gl.TEXTURE_2D);

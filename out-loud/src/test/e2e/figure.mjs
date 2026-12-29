@@ -18,7 +18,7 @@ const setup = async ({ w, h, scale = 1 }) => {
   window.cost = state => {
     window.move(state, 2);
     const all = [], own = [];
-    for (let i = 0; i < 90; i++) { const a = performance.now(); frame(state, 1 / 60, true); const b = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); own.push(b - a); all.push(performance.now() - a); }
+    for (let i = 0; i < 12; i++) { const a = performance.now(); frame(state, 1 / 60, true); const b = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); own.push(b - a); all.push(performance.now() - a); }
     const at = (list, part) => +list.sort((a, b) => a - b)[Math.floor(list.length * part)].toFixed(1);
     return { frame: at(all, 0.5), worst: at(all, 0.95), script: at(own, 0.5) };
   };

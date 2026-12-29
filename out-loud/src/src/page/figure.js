@@ -390,7 +390,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     // The box around the sheet: what the lights have to look at
     let across = 0;
     for (let h = 0; h < 3; h++) {
-      let lo = 9, hi = -9; for (let j = 3; j < RINGS; j += 4) { const out = (radius[j] * (1 + 0.5 * frame[(3 * RINGS + j) * 4 + 3]) + 0.06) * Math.sqrt(1 - axis[j * 3 + h] ** 2) + 0.14 * UP[j], at = spine[j * 3 + h]; lo = Math.min(lo, at - out); hi = Math.max(hi, at + out); }
+      let lo = 9, hi = -9; for (let j = 3; j < RINGS; j += 4) { const out = (radius[j] * (1 + 0.5 * frame[(3 * RINGS + j) * 4 + 3]) + 0.06) * Math.sqrt(Math.max(0, 1 - axis[j * 3 + h] ** 2)) + 0.14 * UP[j], at = spine[j * 3 + h]; lo = Math.min(lo, at - out); hi = Math.max(hi, at + out); }
       light.at[h] = (lo + hi) / 2; across += (hi - lo) ** 2;
     }
     light.wide = clamp(Math.sqrt(across) / 2, 0.9, 2.1);
