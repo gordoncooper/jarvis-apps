@@ -26,7 +26,7 @@ PYTHON_PACKAGES = ("pytest==9.2.0", "PyYAML==6.0.3")
 BUN = "1.5.0"
 # A change here runs every app's checks, but for the files no app's checks use.
 SHARED = ("ci/*", ".github/*")
-NO_APP_USES = ("ci/check-versions", "ci/test_*.py")
+NO_APP_USES = ("ci/check-versions", "ci/look*", "ci/test_*.py")
 
 
 def git(*args: str) -> str:

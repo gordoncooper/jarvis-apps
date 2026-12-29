@@ -19,6 +19,12 @@ ci/check --since origin/main
 jarvis app check $(ls -d */ | grep -vx ci/)
 ```
 
+If your change shows on a page, look at it. This puts the parts you changed beside what they were, on a desk and on a phone, and prints where the pictures are and what else changed size (`--help` has the rest):
+
+```bash
+ci/look <app>
+```
+
 To see an app run before a cluster has it, start its pod in Docker from its own `deploy/`, held to the limits it states (Linux only; `--help` has the rest):
 
 ```bash
