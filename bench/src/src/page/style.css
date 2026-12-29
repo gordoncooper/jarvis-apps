@@ -175,7 +175,7 @@ header button { border: 0; background: none; font: inherit; font-size: 15px; col
 .go pre, .go .prose { margin-top: 6px; }
 .mark .ok::before { content: '✓ '; }
 .mark .no::before { content: '✗ '; }
-.values .right { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; margin-top: 18px; }
+.values .right { display: grid; align-content: start; grid-template-columns: minmax(0,1fr); gap: 16px; margin-top: 18px; }
 .code { background: var(--sheet); padding: 14px 16px 18px; }
 .code pre { white-space: pre; overflow-x: auto; padding-bottom: 6px; }
 .code .btn { margin-top: 14px; min-height: 44px; }
