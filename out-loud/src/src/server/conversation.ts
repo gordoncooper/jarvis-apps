@@ -6,7 +6,7 @@ import { type Aloud, createAloud } from "./aloud.ts";
 import { bare, called, type Heard, understand } from "./heard.ts";
 import { createDesk, known, SAYS, shares } from "./desk.ts";
 import { dated, drawn, type House, type Line as Told, NOWHERE, type Passage, shown, telling, written } from "./house.ts";
-import { type Call, createUntool, type Message, type Model, ModelError } from "./model.ts";
+import { type Call, type Message, type Model, ModelError } from "./model.ts";
 import { createPieces } from "./pieces.ts";
 import { plain, say } from "./say.ts";
 import { ahead, byDate, goesOn, lookup, nameless, recites, unattributed, unrelated, type Wish, wish } from "./told.ts";
@@ -410,7 +410,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       const offered = able.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
       let retriedCall = false;
       for (let round = 0; round < (retriedCall ? 7 : 6) && !mine.written; round++) {
-        const calls: Call[] = [], untool = createUntool();
+        const calls: Call[] = [];
         let sawBadCall = false;
         const canCall = round < 5 && !retriedCall;
         patience();
@@ -418,14 +418,10 @@ export function createConversation({ voice, model, tools, house = null, send, wa
           patience();
           timing.first ??= since();
           if ("badCall" in delta) sawBadCall = true;
-          else if ("text" in delta) { const safe = untool.push(delta.text); if (safe) write(safe); }
+          else if ("text" in delta) write(delta.text);
           else calls.push(delta.call);
         }
         if (signal.aborted) break;
-        const tail = untool.end();
-        if (tail.text) write(tail.text);
-        if (tail.calls.length) calls.push(...tail.calls);
-        if (tail.sawCall && !tail.calls.length) sawBadCall = true;
         // Raw tool-call markup (or any call on the last round where no tools were offered) never reaches speech:
         // run it if the tool is known and tools are allowed, else ask once more in plain words.
         const rawCalls = calls.filter((call) => call.raw);

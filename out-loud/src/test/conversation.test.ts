@@ -310,11 +310,11 @@ test("a slow or failing tool brief never delays the first or later answers", asy
 test("everyday questions always receive the full tool list, and raw text tool calls never reach speech", async () => {
   let looked = "";
   const tools = createTools({ cluster: async (about) => { looked = about; return "All five machines are up."; } });
-  // 1. Everyday question gets both tools, and a known raw <tool_call> in text is run instead of spoken
+  // 1. Everyday question gets both tools, and a known raw call from model.ts is run instead of spoken
   const known = made({
     tools,
     says: [
-      "<tool_call><function=look_at_machines><parameter=about>overview</parameter></function></tool_call>",
+      [{ call: { id: "", name: "look_at_machines", args: '{"about":"overview"}', raw: true } }],
       "Everything is up and running smoothly.",
     ],
   });
@@ -326,23 +326,19 @@ test("everyday questions always receive the full tool list, and raw text tool ca
   expect(known.spoken.join(" ")).not.toContain("function");
   known.talk.close();
 
-  // 2. Unknown raw <tool_call> in text is never spoken and asks the model once more with no tools
-  const unknown = made({
-    tools,
-    says: [
-      "<tool_call><function=search_web><parameter=q>cats</parameter></function></tool_call>",
-      "Cats purr when they are content.",
-    ],
-  });
-  unknown.say({ t: "say", id: 1, text: "Why do cats purr?" }); await tick(20);
-  expect(unknown.asked).toHaveLength(2);
-  expect(unknown.asked[1].tools).toEqual([]);
-  expect(unknown.answer()).toBe("Cats purr when they are content.");
-  expect(unknown.spoken.join(" ")).not.toContain("tool call");
-  unknown.talk.close();
+  // 2. Unknown raw call (and malformed badCall) from model.ts asks once more with no tools
+  for (const rawDelta of [[{ call: { id: "", name: "search_web", args: '{"q":"cats"}', raw: true } }], [{ badCall: true }]] as Delta[][]) {
+    const unknown = made({ tools, says: [rawDelta, "Cats purr when they are content."] });
+    unknown.say({ t: "say", id: 1, text: "Why do cats purr?" }); await tick(20);
+    expect(unknown.asked).toHaveLength(2);
+    expect(unknown.asked[1].tools).toEqual([]);
+    expect(unknown.answer()).toBe("Cats purr when they are content.");
+    expect(unknown.spoken.join(" ")).not.toContain("tool call");
+    unknown.talk.close();
+  }
 
-  // 3. Raw <tool_call> on the last round (round 5, after 5 tool calls) is never spoken and asks once more
-  const rawLook = "<tool_call><function=look_at_machines><parameter=about>apps</parameter></function></tool_call>";
+  // 3. Raw call on the last round (round 5, after 5 tool calls) asks once more with no tools
+  const rawLook: Delta[] = [{ call: { id: "", name: "look_at_machines", args: '{"about":"apps"}', raw: true } }];
   const lastRound = made({
     tools,
     says: [
