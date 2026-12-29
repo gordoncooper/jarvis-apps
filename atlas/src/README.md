@@ -83,11 +83,8 @@ Keep hardware models generic and adopter-friendly (`minipc-2`, `rack-1u-1`, `swi
 - **Terminology:** use `"LAN"` for local networks, `"elevation"` for the three camera layers (`Hardware` / `Floor` / `Network`), and `"LIVE CLUSTER"` / `"SAMPLE CLUSTER"` for the data-source indicator.
 - **Take in a second snapshot:** no Node test runs the 3D side. After a change under `src/world/`, `src/gfx/` or to the store, open `?source=sample&debug` and run `__atlas.store.setCluster(structuredClone(__atlas.store.items), __atlas.store.source, { preserve: true })` in the console: no error, and nothing moves. A live page does this every few minutes.
 - **Versioning:** bump both `atlas/VERSION` and `atlas/src/package.json` (`ci/check-versions` fails if `atlas/v<VERSION>` is already tagged). Keep `atlas/deploy/bundle/` in sync whenever `atlas/src/src/` changes, and never commit uncompressed `src/drop-ins/*/model.glb`, `node_modules/`, or `dist/`.
-- **Checks before pushing** (from repo root, with `<core>` a Jarvis checkout):
+- **Checks before pushing** (from the repository's root; [CONTRIBUTING.md](../../CONTRIBUTING.md) says what each needs):
   ```bash
-  docker run --rm -v "$PWD/atlas/src:/work:ro" -w /work node:22-alpine node --test test/*.test.mjs
-  mise -C <core> exec -- <core>/.venv/bin/python -m jarvis.features.app_hosting.check --repo "$PWD" --exclude ci
-  python3 ci/check-versions origin/main
-  python3 ci/pack --check atlas
-  pytest ci
+  ci/check atlas
+  jarvis app check atlas
   ```

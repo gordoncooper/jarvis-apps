@@ -171,7 +171,7 @@ export function sampleCluster(){
   if(k==='NetworkPolicy'){if(n==='app-web')return KY(o,'app-derive');return KS(o,ns+'-wiring')}
   if(k==='PersistentVolumeClaim'){m.managedFields=[{manager:'k3s',operation:'Update',time:T0}];return}
   if(/^(Service|Deployment|StatefulSet)$/.test(k)){if(n.startsWith('lan-'))KS(o,ns+'-wiring');else if(a.deploy)KS(o,'app-'+id);else HRl(o,'app-'+id)}});
- APP.forEach(a=>I.push({apiVersion:'hosting.jarvis.io/v1alpha1',kind:'App',metadata:{namespace:'app-'+a.id,name:a.id,labels:{'kustomize.toolkit.fluxcd.io/name':'app-'+a.id+'-file','kustomize.toolkit.fluxcd.io/namespace':'flux-system'}},
+ APP.forEach(a=>I.push({apiVersion:'hosting.jarvis.io/v1',kind:'App',metadata:{namespace:'app-'+a.id,name:a.id,labels:{'kustomize.toolkit.fluxcd.io/name':'app-'+a.id+'-file','kustomize.toolkit.fluxcd.io/namespace':'flux-system'}},
   spec:{network:{web:a.web.map(([sv,port,e])=>Object.assign(e?{name:e}:{},{service:sv,port})),ports:a.ports.map(([nm,sv,port,tp,pr])=>({name:nm,service:sv,port,protocol:pr})),needs:[...a.pa.map(x=>x[0]),...a.pl.map(x=>x[0]),...(a.unmet||[])],
    egress:Object.assign({},a.net?{internet:true}:{},a.lanall?{lan:true}:{})},risky:a.host?{hostNetwork:true}:undefined,gpu:a.gpu?{memory:a.gpu[0]}:undefined}}));
  Object.entries(GPUS).forEach(([n,ds])=>I.push({apiVersion:'resource.k8s.io/v1',kind:'ResourceSlice',metadata:{name:n+'-gpus'},spec:{nodeName:n,driver:'gpu.example.com',pool:{name:n},
