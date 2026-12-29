@@ -186,15 +186,13 @@ describe('manners', () => {
   }, 30_000);
 
   beside('it waits while someone else is using the server', async ({ folder, server, bench }) => {
-    const s = server({}), r = bench(folder(), s.where);
-    void s.busy(400);
-    await Bun.sleep(20);
+    const s = server({}), r = bench(folder(), s.where), leave = s.busy();
     await r.b.start(once);
-    await until(() => r.runner.now.waiting === 'busy', 2000);
+    await until(() => r.runner.now.waiting === 'busy');
     expect(s.seen.length).toBe(0);
-    await until(() => s.seen.length > 3, 5000);
-    expect(r.runner.now.waiting).toBeNull();
-  }, 20_000);
+    leave();
+    await until(() => s.seen.length > 3 && !r.runner.now.waiting);
+  }, 60_000);
 
   beside('it waits for a model that is loading or gone, and counts nothing against it', async ({ folder, server, bench }) => {
     const s = server({}), r = bench(folder(), s.where);

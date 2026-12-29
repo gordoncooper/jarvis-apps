@@ -183,7 +183,7 @@ def made_up_env(dice: random.Random, root: Path, count: dict[str, int]) -> None:
 
     def place(env: Env, name: str) -> None:
         (env.apps / name).mkdir(exist_ok=True)
-        app = {"apiVersion": "hosting.jarvis.io/v1alpha1", "kind": "App", "metadata": {"name": values.folder(env.data, name)}, "spec": spec_of(env, name)}
+        app = {"apiVersion": "hosting.jarvis.io/v1", "kind": "App", "metadata": {"name": values.folder(env.data, name)}, "spec": spec_of(env, name)}
         (env.apps / name / "app.yaml").write_text(yaml.safe_dump(app))
 
     cards = {node: dice.choice(["8188Mi", "16311Mi", "24564Mi"]) for node in dice.sample(NODES, dice.randint(0, 3))}

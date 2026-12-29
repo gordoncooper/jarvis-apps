@@ -23,7 +23,7 @@ One model server is enough. Measure the model you run, put another one in `llama
 ```yaml
 apps:
   bench:
-    version: v0.1.1
+    version: v0.1.2
     grants:
       - provide baseline llama-cpp:api
 ```

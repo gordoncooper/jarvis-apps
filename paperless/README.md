@@ -26,7 +26,7 @@ stringData:
 ```
 
 ```bash
-jarvis encrypt --env <env> --folder app-paperless --name paperless-credentials <file>
+jarvis secrets encrypt --env <env> --folder app-paperless --name paperless-credentials <file>
 ```
 
 | Key | What it is |
@@ -40,11 +40,11 @@ jarvis encrypt --env <env> --folder app-paperless --name paperless-credentials <
 
 ```yaml
   paperless:
-    version: v0.1.0
+    version: v0.1.1
     resources: {cpu: 2300m, memory: 3328Mi}
 ```
 
-**3.** `jarvis secrets --env <env>` makes its backup credential. Then `jarvis render --env <env>`, `jarvis validate`, commit and push.
+**3.** `jarvis secrets mint --env <env>` makes its backup credential. Then `jarvis render --env <env>`, `jarvis validate`, commit and push.
 
 It's at `https://paperless.apps.<dns suffix>`, about a minute after its pod starts. Your devices reach it as they do [any name of your env](https://github.com/gordoncooper/jarvis/blob/main/docs/quickstart.md#7-reach-it).
 
@@ -69,7 +69,7 @@ Where Switchboard runs, make the first one `provide model switchboard:background
 - **Questions:** the speech bubble at the top. Documents from before the grant are read in the following night, or at once with `python3 manage.py document_llmindex update` in the `paperless` container.
 - **A model server that checks names** needs the model's name under Configuration → AI Settings → LLM Model. Leave the endpoints and keys there empty: what you type wins over the grants.
 - **After the model behind `embeddings` changes,** answers come from the wrong documents or fail, and Paperless doesn't notice. Run `python3 manage.py document_llmindex rebuild` in the `paperless` container.
-- **A server on your LAN** can be granted too, but Paperless isn't told its address. Type that under LLM Endpoint, as `http://<address>:<port>/v1`, and switch AI on there.
+- **A server on your LAN** can be granted too, by its one address: `provide model <address>/32 <port>/TCP`.
 
 ### Hear about a new document
 

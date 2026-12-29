@@ -4,7 +4,7 @@ import { newer, readShelf, shelf } from '../src/shelf.js';
 import { github } from './made.mjs';
 
 const APPS = 'https://github.com/someone/apps';
-const file = (name, spec = 'volumes: []') => `apiVersion: hosting.jarvis.io/v1alpha1\nkind: App\nmetadata: {name: ${name}}\nspec: {${spec}}\n`;
+const file = (name, spec = 'volumes: []', version = 'v1') => `apiVersion: hosting.jarvis.io/${version}\nkind: App\nmetadata: {name: ${name}}\nspec: {${spec}}\n`;
 const store = (kept = {}) => ({ kept, getItem: (key) => kept[key] ?? null, setItem: (key, value) => { kept[key] = value; } });
 
 test('an app is read at the release its VERSION names, with one call to GitHub\'s API', async () => {
@@ -16,6 +16,13 @@ test('an app is read at the release its VERSION names, with one call to GitHub\'
     icon: '<svg xmlns="x"/>', picture: 'https://raw.githubusercontent.com/someone/apps/refs/tags/chess/v1.2.0/chess/picture.webp', url: 'https://github.com/someone/apps/tree/chess/v1.2.0/chess' }]);
   assert.equal(hub.asked.filter((url) => url.startsWith('https://api.github.com/')).length, 1);
   assert.ok(hub.asked.includes('https://raw.githubusercontent.com/someone/apps/refs/tags/chess/v1.2.0/chess/app.yaml'));
+});
+
+test('an app file reads the same at v1alpha1, which an env may hold beside v1 until core drops it', async () => {
+  const spec = 'network: {web: [{service: w, port: 80}], needs: [model]}, volumes: []';
+  const { apps: [now, before] } = await readShelf(APPS, github({ 'a/app.yaml': file('a', spec), 'b/app.yaml': file('b', spec, 'v1alpha1') }, ['a/v1.0.0', 'b/v1.0.0']));
+  assert.deepEqual(before.spec, now.spec);
+  assert.deepEqual(before.spec.network.needs, ['model']);
 });
 
 test('a repository with no VERSION files, or one ahead of its tags, gives the newest release there is', async () => {

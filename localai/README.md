@@ -16,7 +16,7 @@ Parakeet v3 (by NVIDIA, CC BY 4.0) and Qwen3-Embedding 0.6B on the card, Kokoro 
 apps:
   localai-voice:
     app: localai
-    version: v0.1.0
+    version: v0.1.1
     resources: {cpu: "4", memory: 8Gi}
     grants:
       - gpu 8G <node>
@@ -79,7 +79,7 @@ FLUX.2 klein 4B (Apache 2.0), in four steps. It keeps in the pod's memory what t
 apps:
   localai-studio:
     app: localai
-    version: v0.1.0
+    version: v0.1.1
     resources: {cpu: "4", memory: 10Gi}
     grants:
       - gpu 8G <node>
@@ -129,7 +129,7 @@ Qwen3.5 2B to chat with, and the speech and embeddings above.
 ```yaml
 apps:
   localai:
-    version: v0.1.0
+    version: v0.1.1
     resources: {cpu: "2", memory: 8Gi}
     grants:
       - gpu
