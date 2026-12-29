@@ -239,8 +239,11 @@ spec:
                     return
                   fi
                   rm "$part"
-                  # What was cut on the way gets another try. Anything else isn't downloaded again until its lines change.
-                  [ $resumed = 0 ] || echo "$1 $2 $found" > "$3.wrong"
+                  if [ $resumed = 0 ]; then
+                    echo "$3: the parts it came in don't add up, so it starts over"
+                    return 1
+                  fi
+                  echo "$1 $2 $found" > "$3.wrong"
                 fi
                 echo "$3: $2 has sha256 $found, and $1 is pinned. Once either changes, it's downloaded again"
                 return 1

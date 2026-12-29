@@ -136,7 +136,8 @@ def render(values):
 
 
 def pod(*models, env=None):
-    llama = {"env": env or {}, "resources": {"limits": {"cpu": str(os.cpu_count()), "memory": "2Gi"}}}
+    # One thread: llama.cpp's threads wait for each other in a loop, which a busy machine makes endless.
+    llama = {"env": {"LLAMA_ARG_THREADS": "1", **(env or {})}, "resources": {"limits": {"cpu": str(os.cpu_count()), "memory": "2Gi"}}}
     objects = render({"models": list(models), "controllers": {"llama-cpp": {"containers": {"llama": llama}}}})
     return podrun.Pod(APP, STATE, objects, [], {}) if isinstance(objects, list) else sys.exit(objects)
 
@@ -286,16 +287,18 @@ def wrong(a, b):
     check("a wrong value, or what only the card can judge, is the server's to say", fetch(running)[0] and fetch(pod({"name": "a", "files": [a], "settings": {"device": "CUDA0"}}))[0])
     for more in ([], [{"name": "b", "files": [a]}]):
         running = pod({"name": "a", "files": [a], "settings": {"ctx-size": "big"}}, *more)
+        stops = False
         try:
             running.up(False)
         except SystemExit:
-            pass
-        check(f"and it stops the pod in a list of {len(more) + 1}", 'error while handling argument "--ctx-size": stoi' in said(running), said(running))
+            stops = True
+        check(f"and it stops the pod in a list of {len(more) + 1}", stops and 'error while handling argument "--ctx-size": stoi' in said(running), said(running))
     # A partial download of something else, as after a power cut or a changed address.
     shutil.rmtree(VOLUME)
     put(f"a/a.gguf.{a['sha256']}.part", b"x" * 5000)
     model = {"name": "a", "files": [a]}
-    check("a partial file gone bad mends itself at the next start", not fetch(pod(model))[0] and fetch(pod(model))[0], files())
+    good, text = fetch(pod(model))
+    check("a partial file gone bad mends itself at the next start", not good and "so it starts over" in text and fetch(pod(model))[0], text)
     (VOLUME / "a/a.gguf.sha256").unlink(), (VOLUME / "a/a.gguf").rename(VOLUME / f"a/a.gguf.{a['sha256']}.part")
     check("one that was whole already is kept", fetch(pod(model))[0], files())
     Files.ranges, Files.cut["/b/b.gguf"] = False, 5000
@@ -307,6 +310,7 @@ def wrong(a, b):
 def several(a, b):
     """A list of more: llama.cpp's router swaps between them."""
     shutil.rmtree(VOLUME, ignore_errors=True)
+    pod(env=HUGGING_FACE).up(False)  # What it leaves behind isn't offered.
     put("a/a.gguf", Files.held["/a/a.gguf"])
     Files.asked.clear()
     gate = Files.gate["/b/b.gguf"] = threading.Event()
@@ -372,7 +376,6 @@ def several(a, b):
 
 def main():
     global GATEWAY, PORT, HUGGING_FACE
-    podrun.LIMITS["cpu"] = str(os.cpu_count())  # Core sets no CPU limit where a container has none.
     if podrun.NETWORK not in podrun.run("docker", "network", "ls", "--format", "{{.Name}}").split():
         podrun.run("docker", "network", "create", "--internal", podrun.NETWORK)
     GATEWAY = json.loads(podrun.run("docker", "network", "inspect", podrun.NETWORK))[0]["IPAM"]["Config"][0]["Gateway"]
