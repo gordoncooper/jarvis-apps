@@ -6,8 +6,8 @@
   stop  <app> <state>    stop it as a kubelet does, with its grace period
   rm    <app> <state>    remove it. Its volumes stay in <state>/pvc, so the next up is a restart
 
-It holds each container to its user, capabilities, read-only root, memory without swap and CPU, starts init containers and
-sidecars in order, and gives the pod no way out of its network unless --internet says so. --secret takes the manifest you
+It holds each container to its user, capabilities, read-only root, memory without swap and the CPU limit it sets, if any, starts
+init containers and sidecars in order, and gives the pod no way out of its network unless --internet says so. --secret takes the manifest you
 would seal, --need stands in for a grant, and --image swaps a repository's image for one you have.
 
 Not here: admission (the app check has it), quotas, liveness probes, lifecycle hooks, and apps that ship a chart.
@@ -30,8 +30,8 @@ import yaml
 NETWORK = "podrun"
 # Holds the pod's network, as a cluster's pause container does. Any image with sleep in it would do.
 PAUSE = "ghcr.io/valkey-io/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c"
-# What core's LimitRange gives a container that sets no limits.
-LIMITS = {"cpu": "100m", "memory": "128Mi"}
+# What core's LimitRange gives a container that sets no memory limit. It sets none for CPU.
+MEMORY = "128Mi"
 
 
 def run(*command, check=True, **options):
@@ -113,14 +113,17 @@ class Pod:
         return {item["path"]: held[item["key"]] for item in volume["items"]} if "items" in volume else held
 
     def make_volumes(self):
-        """Where each volume is on this machine, or the size of one that is in memory."""
+        """Where each volume is on this machine, or the name of a Docker volume for one that is in memory."""
         self.volumes = {}
         for volume in self.spec.get("volumes") or []:
             name = volume["name"]
             if "persistentVolumeClaim" in volume:
                 place = self.state / "pvc" / volume["persistentVolumeClaim"]["claimName"]
             elif (volume.get("emptyDir") or {}).get("medium") == "Memory":
-                self.volumes[name] = volume["emptyDir"].get("sizeLimit", "64Mi")
+                self.volumes[name] = f"{self.name}-{name}"
+                size = int(amount(volume["emptyDir"].get("sizeLimit", "64Mi")))
+                options = ["type=tmpfs", "device=tmpfs", f"o=size={size},mode=1777,nosuid,nodev"]
+                run("docker", "volume", "create", *(part for each in options for part in ("--opt", each)), self.volumes[name])
                 continue
             else:
                 place = self.state / "pod" / name
@@ -168,7 +171,7 @@ class Pod:
         for mount in sorted(container.get("volumeMounts") or [], key=lambda each: each["mountPath"].count("/")):
             place = self.volumes[mount["name"]]
             if isinstance(place, str):
-                yield from ("--tmpfs", f"{mount['mountPath']}:rw,exec,nosuid,nodev,mode=1777,size={int(amount(place))}")
+                yield from ("-v", f"{place}:{mount['mountPath']}:nocopy" + (",ro" if mount.get("readOnly") else ""))
                 continue
             if "subPath" in mount:
                 place = place / mount["subPath"]
@@ -177,10 +180,12 @@ class Pod:
 
     def start(self, container, stays):
         security = {**self.user, **(container.get("securityContext") or {})}
-        limits = {**LIMITS, **((container.get("resources") or {}).get("limits") or {})}
-        memory = str(int(amount(limits["memory"])))
+        limits = (container.get("resources") or {}).get("limits") or {}
+        memory = str(int(amount(limits.get("memory", MEMORY))))
         command = ["docker", "run", "--name", self.docker_name(container), "--network", f"container:{self.name}"]
-        command += ["--memory", memory, "--memory-swap", memory, "--cpus", str(amount(limits["cpu"]))]
+        command += ["--memory", memory, "--memory-swap", memory]
+        if "cpu" in limits:
+            command += ["--cpus", str(amount(limits["cpu"]))]
         if "runAsUser" in security:
             command += ["--user", f"{security['runAsUser']}:{security.get('runAsGroup', 0)}"]
         if security.get("readOnlyRootFilesystem"):
@@ -237,10 +242,12 @@ class Pod:
         if not internet and NETWORK not in run("docker", "network", "ls", "--format", "{{.Name}}").split():
             run("docker", "network", "create", "--internal", NETWORK)
         self.rm()
-        run("docker", "run", "-d", "--name", self.name, "--network", "bridge" if internet else NETWORK, "--entrypoint", "sleep", PAUSE, "infinity")
+        self.make_volumes()
+        # Docker empties a volume in memory once no container has it, so the one that holds the network holds those too.
+        kept = [part for each in self.volumes.values() if isinstance(each, str) for part in ("-v", f"{each}:/{each}")]
+        run("docker", "run", "-d", "--name", self.name, "--network", "bridge" if internet else NETWORK, *kept, "--entrypoint", "sleep", PAUSE, "infinity")
         networks = json.loads(run("docker", "inspect", self.name))[0]["NetworkSettings"]["Networks"]
         self.address = next(iter(networks.values()))["IPAddress"]
-        self.make_volumes()
         for container in self.inits:
             self.start(container, container in self.sidecars)
             if container in self.sidecars:
@@ -270,6 +277,8 @@ class Pod:
     def rm(self):
         for name in [self.name, *(self.docker_name(each) for each in [*self.inits, *self.containers])]:
             subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True)
+        for volume in self.spec.get("volumes") or []:
+            subprocess.run(["docker", "volume", "rm", "-f", f"{self.name}-{volume['name']}"], capture_output=True)
         shutil.rmtree(self.state / "pod", ignore_errors=True)
 
 
