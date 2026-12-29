@@ -182,7 +182,7 @@ await visit('copies, and a newer release that asks for more', { address: '?sourc
   await page.getByRole('heading', { name: 'v2.1.0 is out' }).waitFor();
   assert.deepEqual(await page.locator('.reading > section h2').allTextContents(), ['v2.1.0 is out', 'What it may do']);
   assert.equal(await page.locator('.opening .status').textContent(), 'Runningv2.0.0v2.1.0 is out');
-  assert.equal(await page.locator('.ask', { hasText: 'Take up to 6 processor cores' }).locator('.answer').textContent(), 'Allowed');
+  assert.equal(await page.locator('.ask', { hasText: 'Reserve 6 processor cores' }).locator('.answer').textContent(), 'Allowed');
   assert.deepEqual(await page.locator('.box .command code').allTextContents(), ['version: v2.1.0', 'jarvis render --env home\njarvis validate --env home', 'jarvis up --env home']);
   await shoot('copies');
   await page.goto(`${base}?source=sample#/field-notes`);

@@ -90,7 +90,7 @@ test('a need nothing provides leaves no line, and names the app that would', () 
   const shelf = [chat, lone, queue, made('llm', { network: { ports: [port('api', 8080)] } })];
   assert.deepEqual(entry(chat, NONE, shelf), { chat: { version: 'v1.0.0' } });
   assert.deepEqual([missingProvider('model', chat, NONE, shelf), missingProvider('tea', lone, NONE, shelf)], [{ name: 'llm', folder: 'llm' }, null]);
-  assert.deepEqual([fit(chat, NONE, shelf).says, fit(lone, NONE, shelf).says], ['Needs llm first', 'Needs a “tea”; none here']);
+  assert.deepEqual([fit(chat, NONE, shelf).says, fit(lone, NONE, shelf).says], ['Needs llm first', 'Needs an app for “tea”; none here']);
   // What only passes a model on can't come before one, even for an app that names nothing else.
   assert.equal(missingProvider('model', made('jobs', {}, 'provide model queue:jobs, or provide model llm:api'), NONE, shelf).name, 'llm');
   assert.equal(fit({ ...lone, extras: ['tea'] }, NONE, shelf).ready, true);
@@ -232,6 +232,6 @@ test('an app with no release or a broken file isn\'t offered', () => {
 test('the steps mint a backup credential only for an app that keeps backed-up files, and send people to a README that speaks of a Secret', () => {
   const runs = (volumes, readme) => steps(made('a', { volumes }, readme), { env: 'home' }).map((step) => step.run ?? step.says.split(' ')[0]);
   assert.deepEqual(runs([{ name: 'd', backup: false }]), ['Paste', 'jarvis render --env home\njarvis validate --env home', 'Commit', 'jarvis up --env home']);
-  assert.deepEqual(runs([{ name: 'd', backup: true }]), ['Paste', 'jarvis secrets --env home', 'jarvis render --env home\njarvis validate --env home', 'Commit', 'jarvis up --env home']);
+  assert.deepEqual(runs([{ name: 'd', backup: true }]), ['Paste', 'jarvis secrets mint --env home', 'jarvis render --env home\njarvis validate --env home', 'Commit', 'jarvis up --env home']);
   assert.deepEqual(['Seal a Secret named `x` for its login.', 'Everyone in it has a secret. It sees all but your Secrets.'].map((readme) => runs([], readme)[0]), ['Read', 'Paste']);
 });

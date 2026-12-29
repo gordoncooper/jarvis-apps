@@ -2,11 +2,11 @@
 
 Hosted apps for a Jarvis cluster: one folder per app. Everything here is **untrusted**. A Jarvis env decides which of these apps it runs and what each may do, and the cluster holds every app to that. Nothing in this repository can switch an app on, grant it anything, or reach the cluster's core.
 
-The rules an app follows are in Jarvis's `core/feature/app-hosting/CONTRACT.md`, and the walkthrough is `docs/add-a-hosted-app.md`. This README is the short version.
+The rules an app follows are in Jarvis's `core/feature/app-hosting/CONTRACT.md`, and the walkthrough is `docs/write-a-hosted-app.md`. This README is the short version.
 
 ## What fits
 
-Most apps fit as they are: their own manifests, a vendor's Helm chart, or a bare image through a generic chart; web pages over HTTPS, kept data with backups, ports on the LAN, other apps, LAN devices and the internet, each opened by the env. Cluster-wide objects, per-node agents and an app's own Ingress or LoadBalancer belong in a core feature instead. NAS volumes aren't built yet. The full table, with what brings each missing piece and the way round today, is Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/add-a-hosted-app.md#what-fits).
+Most apps fit as they are: their own manifests, a vendor's Helm chart, or a bare image through a generic chart; web pages over HTTPS, kept data with backups, ports on the LAN, other apps, LAN devices and the internet, each opened by the env. Cluster-wide objects, per-node agents and an app's own Ingress or LoadBalancer belong in a core feature instead. NAS volumes aren't built yet. The full table, with what brings each missing piece and the way round today, is Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/write-a-hosted-app.md#what-fits).
 
 ## Layout
 
@@ -30,7 +30,7 @@ ci/               # this repository's own checks (not an app)
 
 - The folder name is the app's name: a lowercase DNS label of at most 59 characters. It must match `metadata.name` in `app.yaml`.
 - The app's namespace is `app-<name>`. Each web entry in `app.yaml` (a Service and its port) gets an address, and core makes its HTTPRoute on the apps door: `https://<name>.apps.<dns suffix>` for the entry with no name, `https://<name>-<entry>.apps.<dns suffix>` for a named one. An app ships no route and keeps its chart's Ingress off; the cluster refuses an Ingress. One whose routing a Service and port cannot express marks its entry `ownRoute: true` and ships that entry's HTTPRoute, with hostname `${app_host}`.
-- Defaults: 500m CPU and 512Mi memory for the whole app, nothing risky, and a closed network: no web address without `network.web`, no LAN port, no egress beyond DNS (no internet, no LAN, no other app), and no other app may call it.
+- Defaults: 500m CPU, counted by requests, and 512Mi memory for the whole app, nothing risky, and a closed network: no web address without `network.web`, no LAN port, no egress beyond DNS (no internet, no LAN, no other app), and no other app may call it.
 - The network section of `app.yaml` says what the app serves and what it must reach, in its own words. None of it opens anything: the env decides each opening ([How an app is turned on](#how-an-app-is-turned-on)). An app never names another app, a LAN address or a LAN port number.
 
   ```yaml
@@ -62,6 +62,8 @@ What an app is made from stays inside its `src/`: with one, nothing but the file
 ## Versions
 
 An env runs an app at a tag, never at `main`: the app's entry in its `values/apps.yaml` pins `version: v<version>`, and Flux reads `refs/tags/<name>/v<version>`. Each app's `VERSION` is its version. When a change to an app reaches `main`, `.github/workflows/tag-apps.yml` tags `<name>/v<VERSION>` if that tag is new; Renovate in the env repository then offers the bump. A change to an app whose `VERSION` is already tagged fails CI (`ci/check-versions`): bump `VERSION` in the same PR, so a tag never moves under an env that pins it.
+
+An app whose file says `hosting.jarvis.io/v1` needs Jarvis v0.15.0 or later.
 
 ## Apps
 
@@ -103,14 +105,14 @@ Not here. An env runs an app only when **both** of these are true, and both live
    repository: https://github.com/<owner>/jarvis-apps
    apps:
      notes:
-       version: v0.4.0
+       version: v0.4.2
      hello-web:
-       version: v0.4.0
+       version: v0.4.2
        grants:
          - internet
          - provide files notes:http
      lan-demo:
-       version: v0.3.0
+       version: v0.3.2
        grants:
          - lan-port http 8080
    ```

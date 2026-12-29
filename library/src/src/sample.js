@@ -178,7 +178,7 @@ export const cluster = () => ({
 function repositoryFiles() {
   const files = new Map([['README.md', '# home-apps\n']]);
   for (const [name, app] of Object.entries(SHELF)) {
-    files.set(`${name}/app.yaml`, JSON.stringify({ apiVersion: 'hosting.jarvis.io/v1alpha1', kind: 'App', metadata: { name }, spec: app.spec }));
+    files.set(`${name}/app.yaml`, JSON.stringify({ apiVersion: 'hosting.jarvis.io/v1', kind: 'App', metadata: { name }, spec: app.spec }));
     files.set(`${name}/README.md`, `# ${name}\n\n${app.readme}`);
     files.set(`${name}/VERSION`, `${app.version ?? '0.1.0'}\n`);
     if (app.card) files.set(`${name}/catalog.yaml`, JSON.stringify(app.card));

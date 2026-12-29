@@ -26,7 +26,7 @@ stringData:
 ```
 
 ```bash
-jarvis encrypt --env <env> --folder app-paperless --name paperless-credentials <file>
+jarvis secrets encrypt --env <env> --folder app-paperless --name paperless-credentials <file>
 ```
 
 | Key | What it is |
@@ -40,11 +40,11 @@ jarvis encrypt --env <env> --folder app-paperless --name paperless-credentials <
 
 ```yaml
   paperless:
-    version: v0.1.0
-    resources: {cpu: 2300m, memory: 3328Mi}
+    version: v0.1.1
+    resources: {cpu: 500m, memory: 3328Mi}
 ```
 
-**3.** `jarvis secrets --env <env>` makes its backup credential. Then `jarvis render --env <env>`, `jarvis validate`, commit and push.
+**3.** `jarvis secrets mint --env <env>` makes its backup credential. Then `jarvis render --env <env>`, `jarvis validate`, commit and push.
 
 It's at `https://paperless.apps.<dns suffix>`, about a minute after its pod starts. Your devices reach it as they do [any name of your env](https://github.com/gordoncooper/jarvis/blob/main/docs/quickstart.md#7-reach-it).
 
@@ -69,7 +69,7 @@ Where Switchboard runs, make the first one `provide model switchboard:background
 - **Questions:** the speech bubble at the top. Documents from before the grant are read in the following night, or at once with `python3 manage.py document_llmindex update` in the `paperless` container.
 - **A model server that checks names** needs the model's name under Configuration → AI Settings → LLM Model. Leave the endpoints and keys there empty: what you type wins over the grants.
 - **After the model behind `embeddings` changes,** answers come from the wrong documents or fail, and Paperless doesn't notice. Run `python3 manage.py document_llmindex rebuild` in the `paperless` container.
-- **A server on your LAN** can be granted too, but Paperless isn't told its address. Type that under LLM Endpoint, as `http://<address>:<port>/v1`, and switch AI on there.
+- **A server on your LAN** can be granted too, by its one address: `provide model <address>/32 <port>/TCP`.
 
 ### Hear about a new document
 
@@ -155,5 +155,5 @@ A newer Paperless changes the database, and an older one may not read it. So tak
 - **It reads two documents at a time,** and AI work from workflows and `embeddings` takes its turn among them. While a model server hangs, each new document with the "Apply AI Suggestions" workflow holds up one of the two for half an hour, so a pile of uploads can wait for hours. Nothing is lost.
 - **A scan gets half an hour,** some 300 pages, and is then given up. Split a longer one.
 - **A download of many documents is put together in memory.** Keep one under about 1 GB, or Paperless restarts.
-- **Leave `resources` as they are.** More makes nothing faster, and the exact fit keeps a second pod from starting on the same database while the first is still stopping.
+- **Leave `memory` as it is.** More makes nothing faster, and the exact fit keeps a second pod from starting on the same database while the first is still stopping.
 - **`data` can't be on a network share,** if your env uses its own storage class: SQLite's write-ahead log doesn't work there.

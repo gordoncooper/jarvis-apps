@@ -65,5 +65,5 @@ test('the sample shows every state the page has', async () => {
   assert.ok(env.apps.some((each) => each.health.state === 'trouble'), 'an app in trouble');
   assert.ok(env.cards.some((card) => card.heldBy) && env.cards.some((card) => !card.heldBy), 'a taken and a free card');
   const says = new Set(all.filter((book) => !book.copies.length).map((book) => fit(book.shelf, env, shelf).says));
-  for (const each of ['Ready to add', 'Needs voice-booth-songs first', 'Needs a “photos”; none here', 'Needs a 24 GB card; none here', 'Needs a 16 GB card; it\'s taken', 'Not released yet']) assert.ok(says.has(each), each);
+  for (const each of ['Ready to add', 'Needs voice-booth-songs first', 'Needs an app for “photos”; none here', 'Needs a 24 GB card; none here', 'Needs a 16 GB card; it\'s taken', 'Not released yet']) assert.ok(says.has(each), each);
 });

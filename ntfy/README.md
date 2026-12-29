@@ -31,14 +31,14 @@ stringData:
 ```
 
 ```bash
-jarvis encrypt --env <env> --folder app-ntfy --name ntfy-credentials <file>
+jarvis secrets encrypt --env <env> --folder app-ntfy --name ntfy-credentials <file>
 ```
 
 **3. List the app** in `envs/<env>/values/apps.yaml`:
 
 ```yaml
   ntfy:
-    version: v0.1.0
+    version: v0.1.1
     grants:
       - internet      # only if someone has an iPhone
 ```

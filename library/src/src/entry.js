@@ -54,11 +54,11 @@ export function inWords(asks, extras = []) {
   for (const grant of asks.risky) add(grant, RISKS[grant][1], RISKS[grant][2], true);
   if (asks.lan) add('lan', 'Reach everything on your network', 'Every device in the ranges your cluster lists: printers, storage, the router.', true);
   if (asks.internet) add('internet', 'Reach the internet', 'Any address and port out there. Never your network, nor the rest of the cluster.');
-  for (const need of asks.needs) add(`need ${need}`, `Use a “${need}”`, `From the one app or device you choose, and nothing else there.${extras.includes(need) ? ' It works without one, too.' : ''}`);
+  for (const need of asks.needs) add(`need ${need}`, `Use another app or device for “${need}”`, `The one you choose, and nothing else there.${extras.includes(need) ? ' It works without one, too.' : ''}`);
   if (asks.gpu) add('gpu', 'Use a graphics card', `${asks.gpu === 'any' ? 'Any size.' : `At least ${gigabytes(floorOf(asks.gpu))}.`} While it runs, no other app can have that card.`);
   for (const port of asks.ports) add(`port ${port.name}`, `Serve other apps its “${port.name}”`, 'Only the apps you name, and your network only at a number you give it.');
   for (const volume of asks.volumes) add(`volume ${volume.name}`, `Keep files in “${volume.name}”`, volume.backup ? 'Backed up with the cluster\'s own backups.' : 'Not backed up: it can be made or downloaded again.');
-  if (asks.big) add('size', `Take up to ${inSize(asks.size)}`, 'All its parts together.');
+  if (asks.big) add('size', `Reserve ${inSize(asks.size)}`, 'For all its parts together. It may use more of the processor while no other app needs it.');
   return rows;
 }
 
@@ -329,7 +329,7 @@ export function fit(app, env, shelf) {
   const unmet = asks.needs.filter((need) => !app.extras?.includes(need) && !candidates(need, app, env, shelf).some((each) => each.likely));
   if (unmet.length) {
     const first = missingProvider(unmet[0], app, env, shelf);
-    return { ready: false, says: first ? `Needs ${first.name} first` : `Needs a “${unmet[0]}”; none here`, first };
+    return { ready: false, says: first ? `Needs ${first.name} first` : `Needs an app for “${unmet[0]}”; none here`, first };
   }
   return { ready: true, says: 'Ready to add' };
 }
@@ -382,7 +382,7 @@ export function move(copy, app, env, shelf) {
 export function arrive({ env }, secrets) {
   const flag = `--env ${env || '<env>'}`;
   return [
-    ...(secrets ? [{ says: 'Give its backups a password of their own', run: `jarvis secrets ${flag}` }] : []),
+    ...(secrets ? [{ says: 'Give its backups a password of their own', run: `jarvis secrets mint ${flag}` }] : []),
     { says: 'Write what the cluster reads from it, and check it', run: `jarvis render ${flag}\njarvis validate ${flag}` },
     { says: 'Commit and push' },
     { says: 'Wait for it to arrive', run: `jarvis up ${flag}` },

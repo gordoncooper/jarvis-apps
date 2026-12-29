@@ -66,7 +66,7 @@ test('an app\'s page says what the env caps it at beside what it asks for, and n
     const [, article] = bookPage(books(env, [])[0], '', page(env, []));
     return article.querySelectorAll('.ask').map((ask) => ask.kids.map(words));
   };
-  const asked = 'Take up to 2 processor cores and 4 GiB of memoryAll its parts together.';
+  const asked = 'Reserve 2 processor cores and 4 GiB of memoryFor all its parts together. It may use more of the processor while no other app needs it.';
   assert.deepEqual(said({ 'requests.cpu': '2', 'limits.memory': '4096Mi' }), [[asked, 'Allowed']]);
   assert.deepEqual(said({ 'requests.cpu': '6', 'limits.cpu': '9', 'limits.memory': '4Gi', 'requests.memory': '1Gi' }), [[asked, 'Up to 6 processor cores and 4 GiB of memory']]);
   assert.deepEqual(said({ 'requests.cpu': '6', 'limits.memory': '2Gi' }), [[asked, 'Only 6 processor cores and 2 GiB of memory']]);

@@ -180,8 +180,8 @@ export function standIn(nature: Partial<Nature> = {}, port = 0) {
   });
   return {
     is, seen, where: `127.0.0.1:${web.port}`,
-    /** Someone else's chat takes the slot for this long. */
-    busy: (ms: number) => queue(() => Bun.sleep(ms)),
+    /** Someone else's chat takes the slot, until the function this gives is called. */
+    busy: () => { let leave!: () => void; const gone = new Promise<void>((ok) => { leave = ok; }); void queue(() => gone); return leave; },
     /** Someone else's chats in other slots, for as long as they're set. */
     set others(n: number) { others = n; },
     /** The most questions it ever worked on at once, and callers who hung up before the end. */

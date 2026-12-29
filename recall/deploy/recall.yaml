@@ -52,7 +52,6 @@ spec:
               cpu: 25m
               memory: 64Mi
             limits:
-              cpu: 500m
               memory: 64Mi
           volumeMounts:
             - name: bundle
@@ -114,6 +113,8 @@ spec:
               cpu: 100m
               memory: 1Gi
             limits:
+              # Bun starts its threads by this limit, not by the machine's cores, and the child that reads a file has to fit
+              # its own in the memory it's given.
               cpu: "2"
               memory: 1Gi
           volumeMounts:

@@ -11,10 +11,10 @@ An app's lane is the port the env provides it. No app changes, and none has to s
 ```yaml
 apps:
   llama-cpp:
-    version: v0.1.1
+    version: v0.1.3
     # as before
   switchboard:
-    version: v0.1.0
+    version: v0.1.2
     grants:
       - provide model llama-cpp:api
   my-chat:

@@ -11,7 +11,7 @@ Six games made by hand ship with it, so there's something to play from the first
 ```yaml
 apps:
   arcade:
-    version: v0.2.0
+    version: v0.2.1
     grants:
       - provide model llama-cpp:api
 ```

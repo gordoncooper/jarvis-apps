@@ -10,7 +10,7 @@ An echo server (`traefik/whoami`, pinned by digest) reachable on the LAN at the 
   ```yaml
   apps:
     lan-demo:
-      version: v0.3.1
+      version: v0.3.2
       grants:
         - lan-port http 8080
   ```

@@ -113,11 +113,10 @@ spec:
             periodSeconds: 30
           resources:
             requests:
-              cpu: 10m
+              # Every request signed with a password costs one bcrypt check, 75 ms of a core.
+              cpu: 50m
               memory: 256Mi
             limits:
-              # Every request signed with a password costs one bcrypt check.
-              cpu: 500m
               # It idles at 16Mi. A message sent in a header can be near 1 MB, and each phone that catches up reads them all.
               memory: 256Mi
           volumeMounts:

@@ -66,7 +66,7 @@ def render(values):
 def container(pod, kind, *options):
     """One container of the pod, as its user, with its limits, settings and mounts."""
     spec, user, limits = pod[kind][0], pod["securityContext"], pod[kind][0]["resources"]["limits"]
-    options += (f"--user={user['runAsUser']}:{user['runAsGroup']}", f"--cpus={limits['cpu']}")
+    options += (f"--user={user['runAsUser']}:{user['runAsGroup']}", *([f"--cpus={limits['cpu']}"] if "cpu" in limits else ()))
     options += (f"--memory={limits['memory'].removesuffix('i')}", *(f"-e={e['name']}={e['value']}" for e in spec["env"]))
     for mount in spec["volumeMounts"]:
         source = f"{NAME}-{mount['subPath']}" if "subPath" in mount else TMP

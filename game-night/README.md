@@ -28,7 +28,7 @@ You're a broke travelling theatre company, famous for one play. The goat has eat
 ```yaml
 apps:
   game-night:
-    version: v0.1.0
+    version: v0.1.1
     grants:
       - provide model llama-cpp:api
       - provide voice localai-voice:api
@@ -65,7 +65,6 @@ One SQLite file on the volume `data`: the 200 companies played last, with the na
 ## Limits
 
 - **No login.** Anybody on the LAN who opens the page can join a table by its four letters.
-- **A need the env provides from a LAN address isn't seen.** Core gives the app no address for one yet, so the app goes without.
 - **Phones warn about the certificate** the first time, because an env signs its own addresses. Tap past it, or install the env's `ca.crt` on the phone and it stops. An iPhone that doesn't trust it won't open a WebSocket even then, so a page whose socket has failed twice plays over ordinary requests. The TV says so under its code.
 - **The TV needs a browser from the last few years:** Samsung's sets from 2019, LG's from 2020, or a laptop on the cable. The page has been tried in Chromium 68, 80 and 85, which is about what those have inside, and never on a real set.
 - **A TV wants one click before it makes a sound.** That's the browser's rule. It says so in a corner until then.
