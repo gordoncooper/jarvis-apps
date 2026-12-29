@@ -150,7 +150,7 @@ export async function load(server: Server) {
 async function follow(server: Server, picked: string, going: NonNullable<Server["load"]>) {
   try {
     const events = await fetch(`${server.url}/models/sse`, { signal: going.stop.signal, timeout: false } as RequestInit);
-    for await (const chunk of events.body as any)
+    for await (const chunk of events.body ?? [])
       for (const [, event] of Buffer.from(chunk).toString().matchAll(/^data: (.+)$/gm)) {
         const { model, data } = JSON.parse(event!);
         const { stages, current, value } = data?.progress ?? {};

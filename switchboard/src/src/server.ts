@@ -62,7 +62,7 @@ async function begin(call: Call, send: Send): Promise<{ turn: Turn; answer: Resp
 
 // The answer as it comes, counted: one event is about one token. The model's own count, at the end, is exact.
 async function* pieces(call: Call, turn: Turn, answer: Response) {
-  for await (const chunk of (answer.body ?? []) as AsyncIterable<Uint8Array>) {
+  for await (const chunk of answer.body ?? []) {
     const text = latin1(chunk);
     const why = answer.ok && broken(text, turn.server!);
     if (why === "its model is gone" || (why && !turn.tokens)) throw new Broken(why, chunk);
