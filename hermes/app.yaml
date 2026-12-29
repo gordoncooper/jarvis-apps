@@ -113,7 +113,7 @@ spec:
                  voices, so one is named. It answers a request for raw sound with a WAV file, whose header would click
                  before each sentence, so no streaming: Hermes then unpacks a file for each. */}}
           {{- $config = merge $config (dict
-                "stt" (dict "provider" "localai" "providers" (dict "localai" (dict "type" "command" "command" (printf `curl -sSf --max-time 60 -F model=transcribe -F response_format=txt -F file=@{input_path} -o {output_dir}/heard http://%s/v1/audio/transcriptions && (grep . {output_dir}/heard | paste -sd' ' - | grep . || (echo empty transcript >&2; exit 1))` .))))
+                "stt" (dict "provider" "localai" "providers" (dict "localai" (dict "type" "command" "command" (printf `curl -sSf --connect-timeout 5 --max-time 60 -F model=transcribe -F response_format=txt -F file=@{input_path} -o {output_dir}/heard http://%s/v1/audio/transcriptions && (grep . {output_dir}/heard | paste -sd' ' - | grep . || (echo empty transcript >&2; exit 1))` .))))
                 "tts" (dict "provider" "openai" "streaming" (dict "provider" "none") "openai" (dict "base_url" (printf "http://%s/v1" .) "api_key" "none" "model" "speak" "voice" "af_heart"))
                 "voice" (dict "client_direct" false)) }}
           {{- end }}
