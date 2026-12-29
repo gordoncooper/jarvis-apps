@@ -59,9 +59,9 @@ export const recites = (text: string) => {
   if (/\b(?:about|of|on|regarding|concerning|for|with|from|when|where)\b/i.test(s) && SPECIFIC.test(s)) return false;
   return (
     /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b(?! (?:about|of|on|when|where|that))|(?:else )?(?:have|has|did) (?:i|we) (?:saved?|written down|write down|noted|jotted down|asked you to (?:remember|save|note|write down))\b|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|saved|noted|jotted down|got (?:saved|written down|noted)|have (?:saved|written down|noted))\b(?! (?:about|of|when|from)))/i.test(s) ||
-    /\b(?:what (?:saved )?(?:notes?|reminders?) (?:do (?:i|we|you) have|are (?:there|saved|in (?:my|our|your|the) (?:notes?|reminders?))|have (?:i|we|you) (?:saved|got|written down))|what(?:'s| is| are) (?:all )?(?:in )?(?:my|our|your|the) (?:saved )?(?:notes?|reminders?)|what was (?:that|the) (?:note|reminder) (?:i|we) (?:just )?(?:saved|made|added|left))\b/i.test(s) ||
-    /^(?:(?:hey |hi |ok(?:ay)? |please |can you |could you |would you |will you |jarvis[, ]*)*)(?:read|list|show(?: me)?|tell me|check|recite)(?: all(?: of)?)? (?:my|our|your|the) (?:saved )?(?:notes?|reminders?)\W*$/i.test(s) ||
-    /\b(?:do (?:you|i|we) have|are there|have (?:i|we) saved) any (?:saved )?(?:notes?|reminders?)\W*$/i.test(s)
+    /\b(?:what (?:other )?(?:(?:types?|kinds?) of )?(?:saved )?(?:notes?|reminders?) (?:(?:do )?(?:i|we|you) (?:have|see)|are (?:there|saved|in (?:my|our|your|the) (?:notes?|reminders?)|in recall)|have (?:i|we|you) (?:saved|got|written down))|what(?:'s| is| are) (?:all )?(?:saved )?(?:in (?:my|our|your|the) (?:saved )?(?:notes?|reminders?)|in recall)|what was (?:that|the) (?:note|reminder) (?:i|we) (?:just )?(?:saved|made|added|left))\b/i.test(s) ||
+    /^(?:(?:hey |hi |ok(?:ay)? |good[.!, ]*|please |can you |could you |would you |will you |jarvis[, ]*)*)(?:read|list|show(?: me)?|tell me|check|look up|recite)(?: all(?: of)?)? (?:my|our|your|the) (?:saved )?(?:notes?|reminders?)(?: in recall)?\W*$/i.test(s) ||
+    /\b(?:do (?:you|i|we) have|are there|have (?:i|we) saved) any (?:other )?(?:saved )?(?:notes?|reminders?)(?: in recall)?\W*$/i.test(s)
   );
 };
 
@@ -112,6 +112,7 @@ export function unattributed(sentence: string): string {
 /** A question of how something is, and not for advice, or of what Jarvis can do. */
 export const factual = (text: string) => { const last = nameless(text).split(SENTENCES).at(-1)!; return /\?$/.test(last) && !/\b(?:should|could|would|can|shall|might)\b|^(?:are|do|did|have|will) you\b(?! know (?:where|when|who|what|which|how|if|whether|about)\b)|\bwhat (?:time|day|date) is it\b|\bthe (?:time|date)\?$/i.test(last); };
 /** It may be about the answer before: then what was found for that is found again. */
-export const goesOn = (text: string) => /^\W*(?:(?:and|or|but|so|what about|how about)\b|\w+\W*$)/i.test(text) || (telling(text).size < 4 && /\b(?:they|them|their|she|he|her|his|him|that|those|these|ones?|there)\b|(?<!\btime is )\bit\b/i.test(text));
+const ACK = /^\W*(?:no|nope|nah|yes|yeah|yep|okay|ok|alright|all right|sure|fine|cool|great|thanks|thank you)(?:[,\s]+(?:that['’]s|it['’]s|i['’]m|you can)?\s*(?:okay|ok|fine|good|all right|alright|please|thanks|thank you|cool|never mind|go to sleep))*\W*$/i;
+export const goesOn = (text: string) => !ACK.test(text) && (/^\W*(?:(?:and|or|but|so|what about|how about)\b|\w+\W*$)/i.test(text) || (telling(text).size < 4 && /\b(?:they|them|their|she|he|her|his|him|that|those|these|ones?|there)\b|(?<!\btime is )\bit\b/i.test(text)));
 /** Nothing to look for in the library: news of their own, or a word or two that go on from an answer that wasn't from there. */
 export const unrelated = (text: string, fresh: boolean) => /^\W*did you know\b|\bit(?:['’]s| is) my\b/i.test(text) || (!fresh && /^\W*(?:and|or|but|what about|how about)\b/i.test(text) && telling(text).size < 2);

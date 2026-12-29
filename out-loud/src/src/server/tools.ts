@@ -32,7 +32,7 @@ export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
   if (cluster) {
     tools.push({
       name: "look_at_machines",
-      description: "Inspect this cluster's live health, load, machines, graphics cards, installed apps and what they do, versions, updates, storage, backups, or problems. Always call this for live cluster, machine, or app facts rather than guessing. Never use it for stories, the people here, or the home.",
+      description: "Inspect this cluster's live health, load, machines, graphics cards, installed apps and what they do, versions, updates, storage, backups, or problems. Always call this for live cluster, machine, or app facts rather than guessing. Never use it for stories, the people here, the home, or to read, list, or save notes in Recall.",
       parameters: {
         type: "object",
         properties: {
@@ -57,7 +57,7 @@ export const WRITES: Tool[] = [
   {
     name: "remember",
     description:
-      "Save a note, fact, or reminder for the people here. Call this whenever they ask you to save, note, remember, record, log, keep track of, add to a list, set a reminder, or correct something (or when they are answering your own question asking what to write down). If they ask to take a note without giving the content yet, ask what to write down instead of calling this. Do not call this for ordinary chat, feelings, complaints, stories, passing observations, or questions asking whether you know something.",
+      "Save a note, fact, or reminder directly into Recall (this home's shared 'The house' shelf, under Told to Jarvis). Call this whenever they ask you to save, note, remember, record, log, keep track of, add to a list, set a reminder, save to Recall, or correct something (or when they are answering your own question asking what to write down). If they ask to take a note without giving the content yet, ask what to write down instead of calling this. Do not call this for ordinary chat, feelings, complaints, stories, passing observations, or questions asking whether you know something.",
     parameters: {
       type: "object",
       properties: {
@@ -77,7 +77,7 @@ export const WRITES: Tool[] = [
   {
     name: "forget",
     description:
-      "Delete a previously saved note or reminder ONLY when they ask you to forget, delete, erase, scratch, or remove something that was written down.",
+      "Delete a previously saved note or reminder from Recall (Told to Jarvis) ONLY when they ask you to forget, delete, erase, scratch, or remove something that was written down.",
     parameters: {
       type: "object",
       properties: {

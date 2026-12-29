@@ -218,6 +218,11 @@ describe("telling", () => {
     expect(await at.lines()).toEqual(before);
     const cond = talk({ brain: () => "Nothing yet. If you want me to remember something, just say it and I'll remember it." });
     expect(await cond.hear("What have I told you?")).toBe("Nothing yet. If you want me to remember something, just say it and I'll remember it.");
+    const quoted = talk({ brain: () => "Sure thing — I'll save \"The shed roof needs new felt\" in Recall for you." });
+    expect(await quoted.hear("Jarvis, save that the shed roof needs new felt.")).toBe("Sorry, I couldn’t do that. Say it to me once more?");
+    expect(quoted.asked).toHaveLength(2);
+    const shelf = talk({ brain: () => "You have a Spare key note. It's saved in the house shelf so everyone can see it." });
+    expect(await shelf.hear("What other types of notes do you see there?")).toBe("You have a Spare key note. It's saved in the house shelf so everyone can see it.");
   });
 });
 
@@ -411,7 +416,8 @@ test("who is speaking to Jarvis, undo, reciting and lookup", () => {
     undoWish("Forget that. Remember Friday.", { wrote: true }),
   ]).toEqual(["undo", "undo", "undo", null, "nothing", { kind: "first", rest: "Remember Friday." }]);
   expect(["What have I told you?", "Jarvis, what did we tell you?", "What do you remember?", "What have you saved?", "What did she tell you?", "What have you been told about the boiler?", "What did I tell you about the drill?"].map(recites)).toEqual([true, true, true, true, false, false, false]);
-  for (const yes of ["What notes do I have?", "What notes do you have?", "What's in my notes?", "Read my notes.", "List my reminders.", "What have I saved?", "Do you have any notes?", "Check my notes."]) expect([yes, recites(yes)]).toEqual([yes, true]);
+  for (const yes of ["What notes do I have?", "What notes do you have?", "What's in my notes?", "Read my notes.", "List my reminders.", "What have I saved?", "Do you have any notes?", "Check my notes.", "Good. Can you look up what notes we have in recall?", "Okay, cool. What other types of notes do you see there?", "What's in Recall?"]) expect([yes, recites(yes)]).toEqual([yes, true]);
+  expect(["No, that's okay.", "Yes please.", "Okay, cool."].map(goesOn)).toEqual([false, false, false]);
   for (const no of ["What notes do I have about the boiler?", "Check my notes for the blue bowl.", "Do I have any note about the drill?"]) expect([no, recites(no)]).toEqual([no, false]);
   expect([lookup("Check what I saved about the blue bowl."), lookup("Do I have any note or reminder about the boiler?"), lookup("What did I tell you about the drill?"), lookup("Where's the spare car key?")]).toEqual(["the blue bowl", "the boiler", "the drill", "Where's the spare car key?"]);
 });
