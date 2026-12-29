@@ -203,7 +203,7 @@ export function values(c: Comparison): HTMLElement | null {
   show(first.w);
   return h('section.values', { id: 'values', 'aria-labelledby': 'vh' }, h('div.wrap',
     h('div.left', title,
-      h('p.b', 'These go in the ', h('code', 'llama-cpp'), ' entry in your env’s ', h('code', 'values/apps.yaml'), '. If it has ', h('code', 'values:'), ' already, change these lines inside it: of two, only the last counts.'),
+      h('p.b', 'These go in the ', h('code', 'llama-cpp'), ' entry in your env’s ', h('code', 'values/apps.yaml'), '. If it has ', h('code', 'values:'), ' already, change these lines inside it: of two, only the last counts. If the entry has a ', h('code', 'models:'), ' list, ', h('code', 'LLAMA_ARG_HF_REPO'), ' is refused beside it: the model goes into the list instead, as ', h('code', 'llama-cpp'), '’s README shows.'),
       h('p.b', h('code', 'LLAMA_ARG_CTX_SIZE'), ' is the room for a chat that it was measured with. It fits a card with as much free memory, and the same other settings. For a smaller one, leave that line out and the server works out what fits.')),
     h('div.right', runs.length > 1 && choose<Who>('Which model', runs.map((r) => [r.w, c[r.w].name]), first.w, show), h('div.code', code, copy))));
 }
