@@ -422,6 +422,8 @@ function card(id) {
   } else if (A.st[id]) c.status = { s: A.st[id], t: STATUS_TEXT[A.st[id]] };
   const a = W.st.alt, inc = incidentFor(id);
   if (inc && inc.sev !== 'info') c.incident = inc;
+  const also = inc ? store.incidents.filter((x) => x !== inc && x.id === id && x.where !== 'Machine') : [];      // a machine's alerts have their own list
+  if (also.length) c.sections.unshift({ h: 'Also here', blocks: [{ type: 'rows', items: also.map((x) => ({ id, t: x.title, sub: x.why, sev: x.sev })) }] });
   const off = ifOffline(id);
   if (off) c.offline = { t: 'If this goes offline', line: off.line, open: whatIf && off.groups.length > 0, groups: off.groups, note: offlineNote() };
   if (dv) {
@@ -864,7 +866,7 @@ const KEYS = () => [
   [['T'], 'trace an app, route, Service or pod end to end (ingress → backend → GPU)'],
   [['W'], 'what needs attention: each problem once, with its cause and what it takes down'],
   [['J', 'K'], 'next or previous machine'],
-  [[',', '.', 'End'], 'replay: step back or forward 5 seconds, back to live'],
+  [[',', '.', 'End'], 'replay: step back or forward 15 seconds, back to live'],
   [['R'], 'reset the camera'],
   [['Esc'], 'clear the selection, close dialogs'],
   [['Space'], 'pause or resume live data'],
@@ -975,8 +977,8 @@ on(window, 'keydown', (e) => {
   else if (k === 'l') { W.st.labels = !W.st.labels; renderLeft(); navUI(); }
   else if (k === '\\') togglePanels();
   else if (k === 'w') toggleAttention();
-  else if (k === ',') tl.step(-5);
-  else if (k === '.') tl.step(5);
+  else if (k === ',') tl.step(-15);
+  else if (k === '.') tl.step(15);
   else if (k === 'End') store.setPlay(null);
   else if (k === 'j' || k === 'k') {
     const ds = W.hw.devices.filter((d) => W.st.alt < 2 || d.kind === 'node'), i = ds.findIndex((d) => d.id === store.sel);

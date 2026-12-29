@@ -50,7 +50,7 @@ export interface LabLink {
   speed?: '100m' | '1g' | '2.5g' | '5g' | '10g';
 }
 
-/** One telemetry sample. Device keys are the layout's. History arrays hold the last 300 seconds, oldest first. */
+/** One telemetry sample. Device keys are the layout's. History arrays hold the last 900 seconds, oldest first. */
 export interface Telemetry {
   t: number;
   simulated?: boolean;

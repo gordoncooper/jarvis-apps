@@ -10,6 +10,8 @@
 //     n       how many findings it folds together
 // A: data/analyze.js; alerts: telemetry's { <device key>: [{ sev, t }] }; lab: the store's joined layout.
 
+import { groupBy } from '../core/util.js';
+
 /** A pod's workload: the Deployment, StatefulSet, DaemonSet, CronJob or Job it belongs to, or the pod itself. When the
     workloads were not read, by how Kubernetes names what they own. */
 export function workloadOf(p) {
@@ -21,7 +23,7 @@ export function workloadOf(p) {
 const CRASH = /CrashLoop|OOMKilled|Error|BackOff/;
 
 /** A sentence's first letter, unless a name starts it. */
-const up = (s) => (!s || /^\S+\//.test(s) ? s : s[0].toUpperCase() + s.slice(1));
+export const up = (s) => (!s || /^\S+\//.test(s) ? s : s[0].toUpperCase() + s.slice(1));
 
 export function incidents(A, alerts = {}, lab = null) {
   if (!A) return [];
@@ -30,7 +32,7 @@ export function incidents(A, alerts = {}, lab = null) {
   function rootOf(id, depth = 0) {
     const r = A.R[id];
     if (!r || depth > 5) return id;
-    if (r.flux) return fluxRoot(r);
+    if (r.flux) return shared(A.R[fluxRoot(r)]);
     if (r.kind === 'Pod') return r.node && !r.node.ready ? r.node.id : heldBy(r) ?? wlKey(r);
     if (r.want !== undefined) return r.pods.some((p) => !p.ready && !p.done) ? rootOf(r.pods.find((p) => !p.ready && !p.done).id, depth + 1) : id;
     if (r.kind === 'Service') {
@@ -49,16 +51,20 @@ export function incidents(A, alerts = {}, lab = null) {
   const empty = (s) => !!s.sel && !s.eps.length;
   /** What keeps a pod from any machine: its volume can be used on none that is here, or only on ones that are not Ready. */
   const heldBy = (p) => { const v = p.unfit && p.vols.find((x) => x.tied && !x.tied.some((n) => n.ready)); return v ? v.tied[0]?.id ?? v.id : null; };
-  /** A Flux object that isn't Ready, followed through what it waits on to the one that waits on nothing broken. */
+  /** A Flux object that isn't Ready, followed through what it waits on to the one that waits on nothing broken.
+      A source that still has its last copy holds nothing up: what fails beside it failed on its own. */
   function fluxRoot(f) {
     const path = [f];
     for (;;) {
-      const next = path.at(-1).waits.map((id) => A.R[id]).find((x) => x?.bad), i = path.indexOf(next);
+      const next = path.at(-1).waits.map((id) => A.R[id]).find((x) => x?.bad && !x.kept), i = path.indexOf(next);
       if (!next) return path.at(-1).id;
       if (i >= 0) return path.slice(i).map((x) => x.id).sort()[0];      // they wait on each other
       path.push(next);
     }
   }
+  /** The sources that fail at one address: the same spec.url, and nothing looser. */
+  const beside = (f) => A.fx.filter((x) => x.bad && x.addr === f.addr);
+  const shared = (f) => { const all = f.addr ? beside(f) : []; return all.length > 1 ? `at:${all[0].id}` : f.id; };
   /** What has not been checked comes down to the workload that does the checking, when that is what is down:
       its name ends the one that signs the object's status (managedFields). */
   const checker = (i) => { const p = A.pods.find((x) => !x.ready && !x.done && i.id === `flux:${x.ns}` && `-${i.by}`.endsWith(`-${workloadOf(x)}`)); return p ? rootOf(p.id) : i.of; };
@@ -127,9 +133,16 @@ export function incidents(A, alerts = {}, lab = null) {
       out.push({ ...base, id: r.id, title: `${r.kind} ${r.name} is scaled to 0`, why: refused ? `The API server refuses what ${refused === 1 ? '1 webhook covers' : `${refused} webhooks cover`}` : '', where: r.ns, node: null, impact: [...hosts, ...rest] });
       continue;
     }
-    if (r?.flux && r.bad) {
-      const mine = iss.find((i) => i.of === key), more = new Set(iss.map((i) => i.of)).size - 1;
-      out.push({ ...base, id: mine.id, title: `Flux ${r.kind} ${r.name} is not Ready`, why: [up(r.msg.replace(/[.\s]+$/, '')), more ? `${more} more ${more === 1 ? 'waits' : 'wait'} on it` : ''].filter(Boolean).join('. '), where: r.ns, node: null });
+    const f = r?.flux && r.bad ? r : A.R[key.replace(/^at:/, '')];
+    if (f?.flux && f.bad) {
+      const all = key === f.id ? [f] : beside(f), n = all.length, kept = all.filter((x) => x.kept).length, more = new Set(iss.map((i) => i.of)).size - n;
+      const said = [...groupBy(all, (x) => x.msg.replace(/[.\s]+$/, ''))].sort((a, b) => b[1].length - a[1].length), [msg, by] = said[0], rest = n - by.length;
+      out.push({ ...base, id: f.token, title: n > 1 ? `${n} Flux sources of ${f.repo || 'one address'} are not Ready` : `Flux ${f.kind} ${f.name} is not Ready`,
+        why: [!kept ? '' : n === 1 ? 'It still has the copy it last fetched' : kept === n ? 'Each still has the copy it last fetched' : `${kept} of ${n} still ${kept === 1 ? 'has the copy it' : 'have the copies they'} last fetched`,
+          /* the odd one out comes first: a list cuts a long text short */
+          !rest ? up(msg) : by.length === 1 ? `Their messages differ. One: ${msg || 'none'}` : `${rest === 1 ? '1 gives another message' : `${rest} give other messages`}. The other ${by.length}: ${msg || 'none'}`,
+          more ? `${more} more ${more === 1 ? 'waits' : 'wait'} on ${n > 1 ? 'them' : 'it'}` : ''].filter(Boolean).join('. '),
+        where: [...new Set(all.map((x) => x.ns))].join(', '), node: null });
       continue;
     }
     // anything else is its own cause: its worst finding, cut where the sentence turns to the reason
