@@ -58,7 +58,7 @@ export function inWords(asks, extras = []) {
   if (asks.gpu) add('gpu', 'Use a graphics card', `${asks.gpu === 'any' ? 'Any size.' : `At least ${gigabytes(floorOf(asks.gpu))}.`} While it runs, no other app can have that card.`);
   for (const port of asks.ports) add(`port ${port.name}`, `Serve other apps its “${port.name}”`, 'Only the apps you name, and your network only at a number you give it.');
   for (const volume of asks.volumes) add(`volume ${volume.name}`, `Keep files in “${volume.name}”`, volume.backup ? 'Backed up with the cluster\'s own backups.' : 'Not backed up: it can be made or downloaded again.');
-  if (asks.big) add('size', `Reserve ${inSize(asks.size)}`, 'For all its parts together. While the processor has time to spare, it may use more of that.');
+  if (asks.big) add('size', `Reserve ${inSize(asks.size)}`, 'For all its parts together. It may use more of the processor while no other app needs it.');
   return rows;
 }
 
