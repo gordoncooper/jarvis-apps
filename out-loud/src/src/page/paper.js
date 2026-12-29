@@ -28,6 +28,8 @@ precision highp float; precision highp int; precision highp sampler2D; precision
 #define EDGE ${11 / PLEATS / 2}
 float ease(float a, float b, float x) { x = clamp((x - a) / (b - a), 0., 1.); return x * x * (3. - 2. * x); }
 float hash(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453); }
+// The sheet's points stand closer together where it's creased, for that's where it bends and where light and shadow meet.
+float spread(float x) { x *= SIDES; return (x - .62 * sin(2. * PI * x) / (2. * PI)) / SIDES; }
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 `;
 const FULL = `${HEAD} void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }`;
@@ -36,7 +38,7 @@ const FULL = `${HEAD} void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_
 // is far away: look for that paper first, then blur by it.
 const LAMP = `
 struct Lamp { mat4 view; vec3 from; vec4 aim; vec3 color; vec4 lens; };      // aim: and how wide it shines; lens: zoom, near, far, radius
-float cone(Lamp l, vec3 p) { vec3 d = p - l.from; float z = dot(d, d); float c = dot(d, l.aim.xyz) / sqrt(z); return ease(l.aim.w, 1., c) / z; }
+float cone(Lamp l, vec3 p) { vec3 d = p - l.from; float z = dot(d, d); float c = dot(d, l.aim.xyz) / sqrt(z); return .97 * pow(ease(l.aim.w, 1., c), 11.6) / z; }   // soft at the edge, for the lamp is wide
 vec2 disc(int i, float n, float spin) { float a = float(i) * 2.39996 + spin; return sqrt((float(i) + .5) / n) * vec2(cos(a), sin(a)); }
 uniform ivec2 taps;                                // to find it, and to blur by it
 float lit(sampler2D deep, sampler2DShadow cut, Lamp l, vec3 p, float spin, float lift, float reach) {
@@ -45,7 +47,7 @@ float lit(sampler2D deep, sampler2DShadow cut, Lamp l, vec3 p, float spin, float
   float front = max(near, z - reach), size = l.lens.w * l.lens.x * .5, wide = size * (z - front) / (z * front), sum = 0., n = 0.;
   for (int i = 0; i < taps.x; i++) {
     float d = textureLod(deep, m.xy + disc(i, float(taps.x), spin) * wide, 0.).r, b = near * far / (far - d * (far - near));
-    if (d < 1. && b < z - lift) { float k = 1. / (.06 + z - b); sum += b * k; n += k; }
+    if (d < 1. && b < z - lift) { float k = 1. / (.2 + z - b); sum += b * k; n += k; }
   }
   if (n == 0.) return 1.;
   float b = sum / n, blur = max(size * (z - b) / (z * b), 1.3 / float(textureSize(deep, 0).x)), q = z - lift * .7 - blur * z / l.lens.x * .8;
@@ -116,7 +118,7 @@ uniform float across;
 layout(location = 0) out vec4 at; layout(location = 1) out vec4 facing;
 float value(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + 1.), f.x), f.y); }
 void main() {
-  int j = int(gl_FragCoord.y); float q = floor(gl_FragCoord.x) / across, h = .35 / across;
+  int j = int(gl_FragCoord.y); float q = spread(floor(gl_FragCoord.x) / across), h = .15 / across;
   Ring k = ring(j), lo = ring(j - 1), hi = ring(j + 1);
   vec3 c = texelFetch(rings, ivec2(j, 0), 0).xyz, p = point(k, q), below = texelFetch(rings, ivec2(max(j - 1, 0), 0), 0).xyz, above = texelFetch(rings, ivec2(min(j + 1, ${RINGS - 1}), 0), 0).xyz;
   p = clear(c + p, k.s) - c;
@@ -170,7 +172,7 @@ vec3 inside(float s, float cloud) {
   vec3 c = mix(vec3(.13, .008, .014), vec3(.33, .018, .018), ease(0., .32, w)); c = mix(c, vec3(.68, .050, .024), ease(.32, .58, w));
   c = mix(c, vec3(.84, .105, .044), ease(.58, .82, w)); return mix(c, vec3(.90, .165, .075), ease(.82, 1., w));
 }
-vec3 outside(float cloud, float ridge) { return mix(mix(vec3(.80, .68, .52), vec3(.90, .80, .66), cloud * .55), vec3(.97, .91, .81), ease(.6, 1., ridge) * .42); }
+vec3 outside(float cloud, float ridge) { return vec3(1.12, 1.04, 1.) * mix(mix(vec3(.80, .68, .52), vec3(.90, .80, .66), cloud * .55), vec3(.97, .91, .81), ease(.6, 1., ridge) * .42); }
 const vec3 THROUGH = vec3(.92, .17, .07);
 `;
 const AGAIN = `${HEAD}${LAMP.replace(/uniform ivec2 taps[^]*/, '')}${CORNER}${PAINT}
@@ -212,7 +214,7 @@ void main() {
   vec2 a_ = vec2((4. * floor(ph * .5 + .5) - ph) / SIDES, uv.y), b_ = vec2((4. * floor(ph * .5) + 2. - ph) / SIDES, uv.y);
   float roomy = ease(.13, .33, texelFetch(rings, ivec2(k.y, 0), 0).w);
   i_ += mix(.55, 1.35, roomy) * shut.x * mix(round_(innerAgain, uv), textureLod(innerAgain, a_, 0.).rgb, near);
-  o_ += shut.y * mix(textureLod(outerAgain, uv, 2.).rgb, textureLod(outerAgain, b_, 0.).rgb, .3 + .6 * deep) * 1.15;
+  o_ += shut.y * mix(textureLod(outerAgain, uv, 2.).rgb, textureLod(outerAgain, b_, 0.).rgb, .3 + .6 * deep);
   // Deep between two pleats that nearly touch, hardly any of it is left.
   float high = texelFetch(facing, k, 0).w * .5 + .5, tight_ = deep * deep * deep; o_ *= 1. - tight_ * .85 * (1. - high) * (1. - high * .5); i_ *= 1. - tight_ * .4 * high * high;
   // The ember: a row of small lamps along the middle of the sheet, which only its lining sees, and where that's gathered
@@ -220,8 +222,8 @@ void main() {
   float inside_ = mix(.2, 2., roomy);
   for (int q = 0; q < 7; q++) { vec3 d = bulbs[q] - p; float z = dot(d, d) + .004; i_ += ember[q] * inside_ * max(0., -dot(n, d) / sqrt(z) * .5 + .05) / z; }
   vec3 a = key.from - p, b = back.from - p; float x = dot(n, normalize(a)), y = dot(n, normalize(b));
-  inner = vec4(i_, lit(keyDeep, keyCut, key, p + n * (x < 0. ? -.004 : .004), 0., .007, 2.2));
-  outer = vec4(o_, lit(backDeep, backCut, back, p + n * (y < 0. ? -.009 : .009), 0., .012, 2.2));
+  inner = vec4(i_, lit(keyDeep, keyCut, key, p + n * (x < 0. ? -.003 : .003), 0., .0035, 2.2));
+  outer = vec4(o_, lit(backDeep, backCut, back, p + n * (y < 0. ? -.005 : .005), 0., .006, 2.2));
 }`;
 
 // ---------------------------------------------------------------- the paper itself, drawn once: fibres and hairs
@@ -243,8 +245,8 @@ void main() {
 
 // ---------------------------------------------------------------- the picture
 
-const SHEETV = `${HEAD}${CORNER} uniform mat4 cam; centroid out vec3 p; centroid out vec3 n; centroid out vec4 uv;
-void main() { ivec2 k = ivec2(gl_VertexID % points, gl_VertexID / points); vec4 f = texelFetch(facing, k, 0); p = place(k); n = f.xyz; uv = vec4(vec2(k) / vec2(points - 1, ${RINGS - 1}), f.w, texelFetch(at, k, 0).w); gl_Position = cam * vec4(p, 1.); }`;
+const SHEETV = `${HEAD}${CORNER} uniform mat4 cam; centroid out vec3 p; centroid out vec3 n; centroid out vec4 uv; centroid out float q;
+void main() { ivec2 k = ivec2(gl_VertexID % points, gl_VertexID / points); q = spread(float(k.x) / float(points - 1)); vec4 f = texelFetch(facing, k, 0); p = place(k); n = f.xyz; uv = vec4(vec2(k) / vec2(points - 1, ${RINGS - 1}), f.w, texelFetch(at, k, 0).w); gl_Position = cam * vec4(p, 1.); }`;
 const LOOK = `${HEAD}${LAMP.replace(/uniform ivec2 taps[^]*/, '')}${PAINT}${FILM}
 uniform Lamp key, back; uniform sampler2D inner, outer, fibres; uniform vec2 grid; uniform float thin, ev;
 vec2 lay(vec2 uv) { return (uv * (grid - 1.) + .5) / grid; }
@@ -253,9 +255,9 @@ float shine(vec3 n, vec3 l, vec3 v, float rough) {         // paper has next to 
   return .7 * a * a / (4. * k * k) * (.030 + .97 * f * f * (1. - max(0., dot(v, h)))) / max(.25, dot(l, h) * dot(l, h) * 2.);
 }
 out vec4 o;`;
-const SHEETF = `${LOOK} centroid in vec3 p; centroid in vec3 n; centroid in vec4 uv;
+const SHEETF = `${LOOK} centroid in vec3 p; centroid in vec3 n; centroid in vec4 uv; centroid in float q;
 void main() {
-  bool out_ = gl_FrontFacing; vec2 cell = uv.xy * vec2(11., 2.58); vec4 f = texture(fibres, cell); float brush = texture(fibres, cell.yx * vec2(.45, .9) + .37).x * .55 + texture(fibres, cell.yx * vec2(1.2, 2.3)).x * .45, s = uv.y, ridge = uv.z, cloud = uv.w;
+  bool out_ = gl_FrontFacing; vec2 cell = vec2(q, uv.y) * vec2(11., 2.58); vec4 f = texture(fibres, cell); float brush = texture(fibres, cell.yx * vec2(.45, .9) + .37).x * .55 + texture(fibres, cell.yx * vec2(1.2, 2.3)).x * .45, s = uv.y, ridge = uv.z, cloud = uv.w;
   // Fibres stand a little out of the surface.
   vec3 N = normalize(n), one = normalize(cross(N, vec3(.2, .97, .1))), g = (vec3(f.zw, .5) - .5) * GRAIN; N = normalize(N + (one * g.x + cross(N, one) * g.y) * (out_ ? 1. : -1.));
   vec3 v = normalize(vec3(${EYE}) - p), a = key.from - p, b = back.from - p, la = normalize(a), lb = normalize(b);
@@ -266,9 +268,9 @@ void main() {
   else {
     c = inside(s, cloud); c = mix(c, vec3(.93, .16, .06), .30 * ease(-.4, -1., ridge)); c = mix(c, vec3(.46, .020, .014), .05 + f.x * .16); c = mix(c, vec3(.97, .30, .14), f.y * .22);
     // The pigment was laid on by hand, and stops just short of the edge.
-    float dry = s + (brush - .55) * .034 * ease(.38, .62, cloud) + (cloud - .5) * .012; c = mix(c, vec3(.95, .80, .62), ease(.986, .993, dry) * .85);
+    float dry = s + (brush - .55) * .05 * ease(.3, .6, cloud) + (cloud - .5) * .012; c = mix(c, vec3(.95, .52, .36), .55 * ease(.950, .990, dry)); c = mix(c, vec3(.95, .80, .62), ease(.984, .996, dry) * .85);
   }
-  float t = thin * (.8 + .4 * cloud);
+  float t = thin * (.8 + .4 * cloud) * (out_ ? .75 : 1.);
   vec3 sum = (c * near * MATT * (1. - t) + mix(THROUGH, vec3(.55, .06, .03), .1 + f.x * .4) * far * t) / PI, m = N * side;
   float rough = mix(.54, .66, f.x), edge = 1. - max(0., dot(m, v)); edge *= edge;
   sum += A * max(0., x * side) * shine(m, la, v, rough) + B * max(0., y * side) * shine(m, lb, v, rough) + near * edge * edge * vec3(.10, .086, .074) / PI;
@@ -311,7 +313,7 @@ void main() {
   vec3 A = key.color * (cone(key, p) * li.a), B = back.color * (cone(back, p) * lo.a); float x = dot(N, normalize(a)), y = dot(N, normalize(b));
   vec3 near = (side > 0. ? lo.rgb : li.rgb) + A * max(0., x) + B * max(0., y), far = (side > 0. ? li.rgb : lo.rgb) + A * max(0., -x) + B * max(0., -y);
   vec3 c = side > 0. ? vec3(.92, .84, .72) : inside(uv.y, .5) * 1.1, sum = (c * near * MATT * (1. - thin) + THROUGH * far * thin) / PI;
-  float o_ = uv.w * ease(1., .15, abs(uv.z)); o = vec4(film(sum * ev), 1.) * o_;
+  float o_ = .75 * uv.w * ease(1., .15, abs(uv.z)); o = vec4(film(sum * ev), 1.) * o_;
 }`;
 
 const SLIPV = `${HEAD}${SLIP}${GRID} uniform mat4 cam; out vec3 p; out vec3 n; out vec2 g; flat out vec4 more;
@@ -322,7 +324,7 @@ void main() {
   vec4 f = texture(fibres, (g + more.x) * .21);
   // a line of ink on each half, as long as a word, drawn with a round nib
   float end = g.x < 0. ? more.z : more.w; vec2 q = vec2(abs(abs(g.x) - .5) * .56, g.y - clamp(g.y, -.62, end - .06)); float away = length(q) - .034 * (1. + .10 * sin(g.y * 7. + more.x)), ink = clamp(.5 - away / (fwidth(away) + 1e-4), 0., 1.);
-  vec3 c = mix(mix(vec3(.95, .87, .75), vec3(.86, .74, .58), .3 + f.x * .3), vec3(.36, .09, .05), ink * .92);
+  vec3 c = mix(mix(vec3(.97, .85, .73), vec3(.88, .72, .57), .3 + f.x * .3), vec3(.36, .09, .05), ink * .92);
   vec3 A = key.color * cone(key, p), B = back.color * cone(back, p); float x = dot(N, la), y = dot(N, lb);
   vec3 near = air * max(.12, .62 + .30 * N.y + .55 * dot(N, vec3(-.62, .25, .45))) + A * max(0., x) + B * max(0., y), far = air + A * max(0., -x) + B * max(0., -y);
   o = vec4(film((c * near * .68 + c * vec3(1., .82, .62) * far * .32) / PI * ev), 1.);
@@ -362,7 +364,7 @@ void main() {
   Lamp wide_ = back; wide_.lens.w *= 1.5;                  // two lights stand there, and the other is a wide one
   float behind = lit(backDeep, backCut, wide_, p, spin, .02, 9.); sum += back.color * (cone(back, p) * max(0., dot(n, normalize(back.from - p))) * behind);
   vec3 w = vec3(-.4, 7.4, -1.2) - p; float wz = dot(w, w), wide = max(0., dot(w, vec3(-.047, .752, .658)) / sqrt(wz)); sum += vec3(.72, .88, .80) * wall * max(0., dot(n, w) / sqrt(wz)) * pow(wide, 5.) / wz;
-  vec3 r = vec3(3.6, 4.4, -3.4) - p; float rz = dot(r, r); sum += vec3(.62, .80, .86) * rim * max(0., dot(n, r)) * max(0., dot(r, vec3(.60, .55, -.58))) / (rz * rz) * (.5 + .5 * behind);
+  vec3 r = vec3(3.6, 4.4, -3.4) - p; float rz = dot(r, r); sum += vec3(.62, .80, .86) * rim * max(0., dot(n, r)) * max(0., dot(r, vec3(.60, .55, -.58))) / (rz * rz) * (.2 + .8 * behind);
   // under and close around the foot less of the room gets in
   vec2 near = (p.xz - foot.xy) / foot.z; float under = p.y < .3 ? 1. / (1. + pow(dot(near, near), 2.) * 1.6) : 0.;
   sum += air * (1. - .75 * under) * (.7 + .3 * n.y);
@@ -376,8 +378,8 @@ void main() {
     // what stands close to the table is still clear in it, and what's high is a glow
     float far_ = low * low / (low + .010);
     for (int i = 0; i < 24; i++) {
-      float u = (float(i) + hash2(gl_FragCoord.xy)) / 24., g = (u * 2. - 1.); vec2 off = vec2(cos(float(i) * 2.4 + spin) * (.0010 + far_ * .25) / narrow, g * (.012 + far_ * 1.15));
-      float k = exp(-2.2 * g * g); vec4 x = textureLod(mirror, at + off, clamp(far_ * 60., 0., 4.)); seen += mix(vec3(.020, .024, .018) * dim, x.rgb, x.a) * k; all += k;
+      float u = (float(i) + hash2(gl_FragCoord.xy)) / 24., g = (u * 2. - 1.); vec2 off = vec2(cos(float(i) * 2.4 + spin) * (.0010 + far_ * .2 + far_ * far_ * .9) / narrow, g * (.012 + far_ * 1.15));
+      float k = exp(-2.2 * g * g); vec4 x = textureLod(mirror, at + off, clamp(far_ * 60., 0., 4.)); seen += mix(vec3(.022, .020, .014) * dim, x.rgb, x.a) * k; all += k;
     }
     // and it gleams a little towards the lights behind
     vec3 hb = normalize(normalize(back.from - p) - d), hr = normalize(normalize(vec3(3.6, 4.4, -3.4) - p) - d);
@@ -532,7 +534,7 @@ export function createPainter(canvas) {
       sky[k * 3 + 1] = share * (SKY[1] * 0.1 * l.air + warm * 0.205 * 0.80 + back * 0.9 + l.spill * down * pool * 0.10);
       sky[k * 3 + 2] = share * (SKY[2] * 0.1 * l.air + warm * 0.125 * 0.58 + back * 0.8 + l.spill * down * pool * 0.02);
     }
-    for (let k = 0; k < 4; k++) for (let h = 0; h < 3; h++) { sky[(OPEN + k) * 3 + h] = l.rim * 0.0088 * [0.62, 0.80, 0.86][h] / 4; sky[(OPEN + 4 + k) * 3 + h] = l.fill * 0.0041 * [0.90, 0.88, 0.86][h] / 4; }
+    for (let k = 0; k < 4; k++) for (let h = 0; h < 3; h++) { sky[(OPEN + k) * 3 + h] = l.rim * 0.0068 * [0.62, 0.80, 0.86][h] / 4; sky[(OPEN + 4 + k) * 3 + h] = l.fill * 0.0041 * [0.90, 0.88, 0.86][h] / 4; }
   }
 
   // ---- the page
@@ -643,7 +645,7 @@ export function createPainter(canvas) {
     }
     if (!furnished) furnish();
     const timing = ask();
-    if (lean) weave(4, 1, 2); else if (unit > 420) weave(12, 2, 1); else weave(10, 2, 1);
+    if (lean) weave(4, 1, 2); else weave(unit > 420 ? 12 : 10, 1, 1);
     const { light } = scene, x = points > 1000 ? 2 : 1, y = lean ? 2 : 1;      // how many points and rings the depth maps skip
     gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.depthMask(true); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0);
     bind(0, rings); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RINGS, ROWS, gl.RGBA, gl.FLOAT, scene.rings);
@@ -673,7 +675,7 @@ export function createPainter(canvas) {
       bind(0, innerAgain); gl.generateMipmap(gl.TEXTURE_2D); bind(0, outerAgain); gl.generateMipmap(gl.TEXTURE_2D);
       onto(sheet.light); at = use(run.light); corners(at); bind(at.seen, seen); bind(at.innerAgain, innerAgain); bind(at.outerAgain, outerAgain);
       bind(at.keyDeep, lamps.key); bind(at.keyCut, lamps.key, cut); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); lampTo(at, 'key', key); lampTo(at, 'back', back);
-      gl.uniform2f(at.size, sheet.w, sheet.h); gl.uniform2f(at.coarse, SEEN_W, SEEN_H); gl.uniform3fv(at.ways, ways); gl.uniform3fv(at.sky, sky); gl.uniform3fv(at.bulbs, light.bulbs); gl.uniform3fv(at.ember, light.ember); gl.uniform2i(at.taps, lean ? 5 : 12, lean ? 6 : 20); cover();
+      gl.uniform2f(at.size, sheet.w, sheet.h); gl.uniform2f(at.coarse, SEEN_W, SEEN_H); gl.uniform3fv(at.ways, ways); gl.uniform3fv(at.sky, sky); gl.uniform3fv(at.bulbs, light.bulbs); gl.uniform3fv(at.ember, light.ember); gl.uniform2i(at.taps, lean ? 5 : 8, lean ? 6 : 13); cover();
     }
 
     anew = 0;

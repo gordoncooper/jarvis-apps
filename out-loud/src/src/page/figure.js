@@ -372,14 +372,14 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
       let ex = EYE[0] - at[0], ey = EYE[1] - at[1], ez = EYE[2] - at[2], wx = ny * ez - nz * ey, wy = nz * ex - nx * ez, wz = nx * ey - ny * ex; const ws = 1 / (Math.hypot(wx, wy, wz) + 1e-6); wx *= ws; wy *= ws; wz *= ws;
       const kx = wy * nz - wz * ny, ky = wz * nx - wx * nz, kz = wx * ny - wy * nx, cs = Math.cos(slip.rock), sn = Math.sin(slip.rock), o = slipCount++ * 16;
       const speed = Math.hypot(go[0], go[1], go[2]), flutter = Math.sin(slip.age * 7 + seed);
-      sent.set([at[0], at[1], at[2], size, nx, ny, nz, 0.15 + 0.55 * hash(seed + 0.3), wx * cs + kx * sn, wy * cs + ky * sn, wz * cs + kz * sn, 0.15 + 0.55 * hash(seed - 0.3), 0.32 + 0.05 * flutter, 0.16 * speed - 0.28 + 0.16 * flutter, seed, 0.17 * Math.sin(slip.age * 3.7 + seed * 1.7)], o);
+      sent.set([at[0], at[1], at[2], size, nx, ny, nz, 0.15 + 0.55 * hash(seed + 0.3), wx * cs + kx * sn, wy * cs + ky * sn, wz * cs + kz * sn, 0.15 + 0.55 * hash(seed - 0.3), 0.42 + 0.05 * flutter, 0.14 * speed - 0.28 + 0.16 * flutter, seed, 0.17 * Math.sin(slip.age * 3.7 + seed * 1.7)], o);
     }
   }
 
   // ---------------------------------------------------------------- light
 
   const light = {
-    at: [0, 1, 0], wide: 1.6, keyLamp: { from: [0, 0, 0], to: [0, 0, 0], color: [0, 0, 0], radius: 0.55, edge: 0.969 }, backLamp: { from: [3.1, 3.6, -3.3], to: [0, 0, 0], color: [0, 0, 0], radius: 0.35, edge: 0.97815 },
+    at: [0, 1, 0], wide: 1.6, keyLamp: { from: [0, 0, 0], to: [0, 0, 0], color: [0, 0, 0], radius: 0.55, edge: 0.9095 }, backLamp: { from: [3.1, 3.6, -3.3], to: [0, 0, 0], color: [0, 0, 0], radius: 0.35, edge: 0.9285 },
     bulbs: new Float32Array(21), ember: new Float32Array(21), foot: [0, 0, 0.3], airColor: [0, 0, 0], airSlip: [0, 0, 0], coal: [0, 0, 0], coalTo: [0, -1, 0], coalColor: [0, 0, 0],
     key: 0, rim: 0, fill: 0, wall: 0, air: 1, spill: 0, ev: 1, thin: 0.3, satin: 1,
   };
