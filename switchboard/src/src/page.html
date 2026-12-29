@@ -7,13 +7,14 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23c9a45c'/%3E%3Ccircle cx='16' cy='16' r='9' fill='%230b2426'/%3E%3Cpath d='M16 16v16' stroke='%23ff7355' stroke-width='6'/%3E%3C/svg%3E">
 <style>
 /* The board of a 1950s telephone exchange: petrol enamel, brass jacks, ivory name strips, and a
-   braided cord from each call to the line it's on. Coral cords are chats, blue ones background jobs. */
+   braided cord from each call to the line it's on. Coral cords are chats, blue ones background jobs, and
+   green ones the second server's own. */
 @font-face { font-family: Jost; src: url(jost.woff2) format("woff2"); font-weight: 100 900; }
 :root {
   color-scheme: dark;
   --enamel: #174b50; --recess: #0e3539; --edge: #2c6a6f; --deep: #071d1f;
   --ivory: #f5edda; --strip: #ece1c6; --ink: #1d1b16; --soft: #bcd3cf; --brass: #cfa95e;
-  --chat: #ff7355; --background: #8ed2ec; --lit: #fff2bd;
+  --chat: #ff7355; --background: #8ed2ec; --second: #a6d99f; --lit: #fff2bd;
 }
 * { box-sizing: border-box; min-width: 0; margin: 0; }
 html { background: #113d41; }
@@ -24,11 +25,23 @@ body {
 main { position: relative; max-width: 1180px; margin: auto; padding: 20px clamp(16px, 4vw, 48px) 48px; }
 header { display: flex; flex-wrap: wrap; gap: 6px 24px; align-items: center; justify-content: space-between; }
 h1 { font-size: 21px; font-weight: 600; padding: 2px 14px 3px; border-radius: 4px; color: var(--ink); background: var(--brass); box-shadow: inset 0 1px #ffe9b8, 0 1px 2px #0008; }
-#model { display: flex; gap: 10px; align-items: center; color: var(--soft); overflow-wrap: anywhere; }
 .lamp { flex: none; width: 15px; height: 15px; border-radius: 50%; background: #55706d; box-shadow: 0 0 0 3px var(--deep), 0 0 0 4px var(--brass); }
 .ready .lamp { background: #a8f0b4; } .down .lamp { background: #ff4a36; box-shadow: 0 0 0 3px var(--deep), 0 0 0 4px var(--brass), 0 0 16px 6px #ff4a3688; }
-.loading .lamp, .waiting .lamp { background: var(--lit); box-shadow: 0 0 0 3px var(--deep), 0 0 0 4px var(--brass), 0 0 14px 5px #fff2bd77; animation: blink 1.6s ease-in-out infinite; }
+:is(.loading, .starting, .waiting, .holding) .lamp { background: var(--lit); box-shadow: 0 0 0 3px var(--deep), 0 0 0 4px var(--brass), 0 0 14px 5px #fff2bd77; }
+:is(.loading, .starting, .waiting) .lamp { animation: blink 1.6s ease-in-out infinite; }
 @keyframes blink { 50% { background: #a89b68; box-shadow: 0 0 0 3px var(--deep), 0 0 0 4px var(--brass); } }
+
+button { font: inherit; font-weight: 600; line-height: 1.15; min-height: 44px; padding: 8px 18px 9px; border: 0; border-radius: 4px; cursor: pointer; color: var(--ink); background: linear-gradient(#fbf5e6, var(--strip)); box-shadow: 0 3px #a8976b, 0 5px 7px #0008; }
+button:active { transform: translateY(2px); box-shadow: 0 1px #a8976b, 0 2px 3px #0008; } button:disabled { opacity: 0.55; cursor: default; }
+:focus-visible { outline: 3px solid var(--lit); outline-offset: 4px; }
+::view-transition { pointer-events: none; } /* or a press while a call moves is lost */
+
+/* A lever switch on a plate. It throws the background off the lines. */
+#hold { display: flex; gap: 14px; align-items: center; min-height: 0; padding: 4px 0; text-align: left; font-weight: 400; color: var(--soft); background: none; box-shadow: none; transform: none; }
+#hold small { display: block; font-size: 15px; } #hold b { font-weight: 500; font-size: 18px; color: var(--ivory); }
+#hold .lever { flex: none; position: relative; width: 58px; height: 32px; border-radius: 16px; background: linear-gradient(#04171a, #0a2b2f); box-shadow: 0 0 0 3px var(--brass), 0 2px 5px 3px #0007; }
+#hold .lever::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: radial-gradient(circle at 40% 32%, #fff, #e6d9b8 55%, #9c8a5c); transition: left 0.18s; }
+#hold.holding .lever { background: linear-gradient(#c7963a, #ffe39a); } #hold.holding .lever::after { left: 29px; } #hold.holding b { color: var(--lit); }
 
 .top { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 24px 48px; align-items: center; margin: clamp(20px, 4vw, 44px) 0 clamp(20px, 3vw, 36px); }
 #now { font-size: clamp(28px, 4.6vw, 50px); font-weight: 500; line-height: 1.08; text-wrap: balance; }
@@ -37,18 +50,34 @@ h1 { font-size: 21px; font-weight: 600; padding: 2px 14px 3px; border-radius: 4p
 .spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #needle { transform-origin: 130px 126px; transition: transform 0.9s cubic-bezier(0.3, 1.5, 0.5, 1); }
 
-#lines { list-style: none; padding: 16px 12px 26px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px clamp(12px, 5vw, 64px); border: 1px solid var(--edge); border-radius: 10px; box-shadow: inset 0 3px 10px #0007;
+/* One panel for each server */
+#servers { display: grid; gap: 24px; } #servers:has(.server + .server) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.server { padding: 20px 30px 26px; display: grid; gap: 0 24px; align-items: end; grid-template: "notice notice notice" auto "model lines pace" auto / minmax(0, 1fr) auto minmax(0, 1fr); border: 1px solid var(--edge); border-radius: 10px; box-shadow: inset 0 3px 10px #0007;
   --screw: radial-gradient(circle 5px, #7d6230 0 1px, var(--brass) 1.5px 4px, #0000 5px); background: var(--screw) 8px 8px / 16px 16px no-repeat, var(--screw) calc(100% - 8px) 8px / 16px 16px no-repeat,
   var(--screw) 8px calc(100% - 8px) / 16px 16px no-repeat, var(--screw) calc(100% - 8px) calc(100% - 8px) / 16px 16px no-repeat, var(--recess); }
-#lines li { width: 104px; text-align: center; line-height: 1.2; }
-#lines small { display: block; margin-inline: -8px; font-size: 14px; white-space: nowrap; color: var(--soft); }
+.server + .server, .server:has(+ .server) { grid-template: "notice notice" auto "model pace" 1fr "lines lines" auto / minmax(0, 1fr) auto; align-items: start; }
+.model { grid-area: model; display: grid; gap: 4px 14px; justify-items: start; }
+.model h2 { gap: 13px; align-items: center; font-size: 23px; color: var(--ivory); overflow-wrap: anywhere; padding-left: 4px; }
+.model h2 small { flex: none; font-size: 15px; }
+.model p { color: var(--soft); line-height: 1.3; } .model button { margin: 8px 0 4px; }
+.bulbs { width: 256px; max-width: 100%; height: 14px; margin: 6px 0 2px; background: radial-gradient(circle at 8px 7px, #235055 0 4.5px, #0000 5.5px) 0 0 / 16px 14px; }
+.bulbs i { display: block; height: 100%; background: radial-gradient(circle at 8px 7px, #fffbe6 0 2px, #ffe08a 4.5px, #ffe08a44 6.5px, #0000 8px) 0 0 / 16px 14px; }
+.notice { grid-area: notice; margin: 12px 0 16px; padding: 11px 14px 13px; border-radius: 3px; border-left: 6px solid #d1351b; color: var(--ink); background: linear-gradient(#fbf5e6, var(--strip)); box-shadow: 0 2px 5px #0007; }
+.notice button { min-height: 40px; margin: 9px 0 2px; box-shadow: 0 0 0 1px #a8976b, 0 2px 3px #0004; }
+.lines { grid-area: lines; margin-top: 16px; list-style: none; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px clamp(12px, 3vw, 40px); }
+.lines li { width: 104px; text-align: center; line-height: 1.2; }
+.lines small { display: block; margin-inline: -8px; font-size: 14px; white-space: nowrap; color: var(--soft); }
 .jack { display: block; width: clamp(48px, 5vw, 60px); aspect-ratio: 1; margin: 12px auto 0; border-radius: 50%; background: radial-gradient(circle, #020a0b 0 32%, #7d6230 33% 38%, #f3d894 44%, var(--brass) 56%, #8b6c34 69%); box-shadow: 0 2px 4px #0009; }
-#lines:has(li:nth-child(7)) { gap: 12px 8px; } #lines:has(li:nth-child(7)) li { width: 72px; } /* so their cords cover no name */
+.lines:has(li:nth-child(5)) { gap: 12px 8px; } .lines:has(li:nth-child(5)) li { width: 72px; } /* so their cords cover no name */
 .kept .jack { outline: 3px dashed var(--chat); outline-offset: 4px; }
+.pace { grid-area: pace; display: flex; gap: 10px 26px; justify-content: end; text-align: right; line-height: 1.15; color: var(--soft); font-size: 15px; }
+.pace dd { font-size: 25px; font-weight: 500; color: var(--ivory); } .pace div { display: flex; flex-direction: column-reverse; }
+.server + .server .pace, .server:has(+ .server) .pace { flex-direction: column; padding-top: 4px; }
 
-.lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; margin-top: 84px; }
-.lane { display: grid; grid-template-rows: auto 1fr auto; padding-left: 46px; }
-.chat { --cord: var(--chat); } .background { --cord: var(--background); }
+.lanes { display: grid; grid-template: auto 1fr auto / repeat(2, minmax(0, 1fr)); gap: 0 40px; margin-top: 84px; }
+.lanes:has(.second) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; }
+.lane { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; padding-left: 46px; }
+.chat { --cord: var(--chat); } .background { --cord: var(--background); } .second { --cord: var(--second); }
 h2 { display: flex; align-items: baseline; gap: 12px; font-size: 27px; font-weight: 600; line-height: 1.1; color: var(--cord); }
 h2 small { font-size: 16px; font-weight: 400; color: var(--soft); }
 .calls { list-style: none; padding: 14px 0 28px; display: grid; gap: 12px; align-content: start; }
@@ -62,28 +91,48 @@ h2 small { font-size: 16px; font-weight: 400; color: var(--soft); }
 .waiting .from { color: var(--soft); } .waiting .lamp { width: 13px; height: 13px; margin: 0 2px; }
 .none { color: var(--soft); padding: 4px 0; }
 
-.use { display: flex; flex-wrap: wrap; gap: 14px 22px; padding-top: 16px; border-top: 1px solid var(--edge); }
+.use { display: flex; flex-wrap: wrap; align-content: start; gap: 14px 22px; padding-top: 16px; border-top: 1px solid var(--edge); }
 .use dt { font-size: 15px; color: var(--soft); }
 .use .reels { display: flex; gap: 2px; margin-top: 3px; }
 .use i { font-style: normal; font-size: 21px; line-height: 27px; padding: 0 5px; border-radius: 2px; background: linear-gradient(#000, #2c2c2a 48%, #111 52%, #000); }
 .use u { text-decoration: none; padding: 0 2px; line-height: 27px; }
-footer { margin-top: 28px; font-size: 15px; color: var(--soft); padding-left: 46px; }
+footer, #sample { margin-top: 28px; font-size: 15px; color: var(--soft); padding-left: 46px; } #sample button { margin-left: 8px; }
 #cords { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; filter: drop-shadow(0 5px 4px #0007); }
 #cords path { fill: none; stroke-linecap: round; }
 
+/* The choice of a model: a card from the exchange's drawer */
+dialog { color-scheme: light; margin: auto; width: min(520px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 24px 26px 28px; border: 0; border-radius: 6px; color: var(--ink); background: linear-gradient(#fdf8ea, var(--strip)); box-shadow: 0 0 0 5px var(--brass), 0 24px 60px #000a; }
+dialog::backdrop { background: #04171ac0; }
+dialog h2 { font-size: 26px; color: inherit; } dialog p { margin-top: 12px; line-height: 1.38; } dialog small { color: #5b5443; font-size: 15px; }
+dialog fieldset { border: 0; padding: 0; margin: 14px 0 4px; display: grid; gap: 8px; }
+dialog label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 12px; align-items: center; min-height: 52px; padding: 7px 14px; border-radius: 4px; background: #fffdf6; box-shadow: 0 0 0 1px #cdbf97; cursor: pointer; }
+dialog label:has(:checked) { background: #1b555b; color: var(--ivory); box-shadow: 0 0 0 2px #1b555b; } dialog label:has(:checked) small { color: var(--soft); }
+dialog input { width: 20px; height: 20px; accent-color: var(--chat); } dialog label b { font-size: 19px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+dialog menu { display: flex; flex-wrap: wrap; gap: 14px; margin: 22px 0 0; padding: 0; } #change { background: linear-gradient(#e2bd74, var(--brass)); box-shadow: inset 0 1px #ffe9b8, 0 3px #856532, 0 5px 7px #0005; }
+dialog :focus-visible, .notice :focus-visible { outline-color: #1b555b; }
+
+@media (max-width: 1000px) {
+  .server, .server + .server, .server:has(+ .server) { padding: 20px 26px 24px; align-items: end; grid-template: "notice notice" auto "model model" 1fr "pace lines" auto / minmax(0, 1fr) auto; gap: 0 14px; }
+  .model { align-self: start; } .lines { gap: 12px 8px; } .lines li { width: 72px; }
+  .pace, .server + .server .pace, .server:has(+ .server) .pace { flex-direction: column; text-align: left; padding: 14px 0 0 4px; }
+  .server:has(li:nth-child(3)) { grid-template: "notice" auto "model" 1fr "pace" auto "lines" auto / minmax(0, 1fr); } .server:has(li:nth-child(3)) .pace { flex-direction: row; justify-content: start; }
+  .lanes:has(.second) { grid-template: none / minmax(0, 1fr); gap: 34px; } .lanes:has(.second) .lane { grid-row: auto; grid-template-rows: none; }
+}
 @media (max-width: 760px) {
-  #lines { gap: 12px 8px; } #lines li { width: 72px; }
-  #lines:has(li:nth-child(5)) li { width: 40px; font-size: 14px; } #lines:has(li:nth-child(5)) .jack { width: 36px; }
-  #lines:has(li:nth-child(5)) small { position: absolute; clip-path: inset(50%); }
+  #servers:has(.server + .server) { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .lines:has(li:nth-child(5)) li { width: 40px; font-size: 14px; } .lines:has(li:nth-child(5)) .jack { width: 36px; }
+  .lines:has(li:nth-child(5)) small { position: absolute; clip-path: inset(50%); }
   .top { grid-template-columns: minmax(0, 1fr); } #meter { max-width: 230px; margin: auto; }
-  .lanes { grid-template-columns: minmax(0, 1fr); gap: 34px; margin-top: 72px; } .lane, footer { padding-left: 38px; }
+  .lanes { grid-template: none / minmax(0, 1fr); gap: 34px; margin-top: 72px; } .lane { grid-row: auto; grid-template-rows: none; } .lane, footer, #sample { padding-left: 38px; }
+  dialog { padding: 20px 18px 24px; } dialog menu button { flex: 1 1 auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
 <main>
-  <header><h1>Switchboard</h1><p id="model"><i class="lamp"></i><span>Looking for the model</span></p></header>
+  <header><h1>Switchboard</h1>
+    <button id="hold" role="switch" aria-checked="false"><i class="lever"></i><span><b>Hold background work</b><small></small></span></button></header>
   <div class="top">
     <p id="now" role="status">Connecting</p>
     <div><svg id="meter" viewBox="0 0 260 144" aria-hidden="true">
@@ -93,17 +142,21 @@ footer { margin-top: 28px; font-size: 15px; color: var(--soft); padding-left: 46
       <circle cx="130" cy="126" r="9" fill="#1d1b16"/>
     </svg><p id="rate"></p></div>
   </div>
-  <ul id="lines" aria-label="Lines"></ul>
-  <div class="lanes">
-    <section class="lane chat"><h2>Chat <small>goes first</small></h2><ol class="calls"></ol><dl class="use"></dl></section>
-    <section class="lane background"><h2>Background <small>gives way to chats</small></h2><ol class="calls"></ol><dl class="use"></dl></section>
-  </div>
+  <div id="servers"></div>
+  <div class="lanes"></div>
   <footer id="since"></footer>
   <svg id="cords" aria-hidden="true"></svg>
 </main>
+<dialog aria-labelledby="which"><form method="dialog">
+  <h2 id="which">Which model answers?</h2>
+  <fieldset></fieldset>
+  <p id="cost"></p>
+  <menu><button id="change" value="change">Change</button><button value="">Leave it</button></menu>
+</form></dialog>
 <script type="module">
 const $ = (query) => document.querySelector(query);
-const LANES = ["chat", "background"];
+const LANES = { chat: ["Chat", "goes first"], background: ["Background", "gives way to chats"], second: ["Second", "the second server's own"] };
+const CORDS = { chat: ["#b8432b", "#ff7355", "#ffc0ae"], background: ["#3f87a3", "#8ed2ec", "#e2f6ff"], second: ["#4e8a52", "#a6d99f", "#e9f9e4"] };
 const html = (text) => String(text).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const n = (count, one) => `${count === 1 ? "a" : count} ${one}${count === 1 ? "" : "s"}`;
 const Say = (text) => text[0].toUpperCase() + text.slice(1);
@@ -111,30 +164,43 @@ const clock = (ms) => {
   const s = Math.max(0, Math.round(ms / 1000)), two = (x) => String(x).padStart(2, "0");
   return s < 3600 ? `${Math.floor(s / 60)}:${two(s % 60)}` : `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 };
+const time = (at) => new Date(at).toLocaleTimeString([], { timeStyle: "short" });
+const called = (model) => html(model.split("/").pop() || "The model");
 const rate = (call, now) => (call.tokens > 1 && now > call.firstToken ? ((call.tokens - 1) * 1000) / (now - call.firstToken) : 0);
+const forChats = (servers) => servers.find(({ state }) => state === "ready") ?? servers.find(({ state }) => state === "loading") ?? servers[0]; // as in queue.ts
 
 // In words
 
-function sentence({ model, running, waiting, slots }) {
-  if (model.state === "down") return "The model is off, or still loading.";
-  if (model.state === "loading") return "The model is loading.";
+function sentence({ servers, waiting, heldUntil, now }) {
+  const [main, second] = servers, at = forChats(servers), running = servers.flatMap((server) => server.running), held = now < heldUntil;
   const chats = running.filter((call) => call.lane === "chat").length;
   const on = [chats && n(chats, "chat"), running.length - chats && n(running.length - chats, "background job")].filter(Boolean);
-  const inLine = [waiting.chat.length && n(waiting.chat.length, "chat"), waiting.background.length && n(waiting.background.length, "background job")].filter(Boolean);
-  const count = waiting.chat.length + waiting.background.length, waits = count === 1 ? "waits" : "wait";
-  if (!on.length && !count) return "All quiet.";
+  const jobs = waiting.background.length + waiting.second.length, count = waiting.chat.length + (held ? 0 : jobs), waits = count === 1 ? "waits" : "wait";
+  const inLine = [waiting.chat.length && n(waiting.chat.length, "chat"), !held && jobs && n(jobs, "background job")].filter(Boolean);
   // "2 more wait" when they're the same kind as the one being answered
-  const same = on.length === 1 && inLine.length === 1 && (chats > 0) === waiting.chat.length > 0;
-  const line = same ? `${count === 1 ? "One" : count} more ${waits}.` : inLine.length ? `${Say(inLine.join(" and "))} ${waits}.` : "";
-  return `${on.length ? `Answering ${on.join(" and ")}.` : ""} ${line}`.trim();
+  const same = on.length === 1 && inLine.length === 1 && chats > 0 === waiting.chat.length > 0;
+  const does = { loading: main.changing ? "is changing its model" : "is loading its model", starting: "is starting", down: "is away" };
+  const words = [
+    at.state === "loading" ? (at.changing ? `Changing to ${called(at.model)}.` : `Loading ${called(at.model)}.`)
+      : at.state === "starting" ? "The model is loading."
+      : at.state === "down" ? (second ? "Neither server answers." : at.failed ? `${called(at.model)} won't load.` : "The model is off, or still loading.")
+      : main.state !== "ready" && `The main server ${does[main.state]}.`,
+    on.length && `Answering ${on.join(" and ")}.`,
+    same ? `${count === 1 ? "One" : count} more ${waits}.` : inLine.length && `${Say(inLine.join(" and "))} ${waits}.`,
+    held && (jobs ? `${Say(n(jobs, "background job"))} ${jobs === 1 ? "is" : "are"} held.` : "Background work is held."),
+  ].filter(Boolean);
+  return words.join(" ") || "All quiet.";
 }
 
-function why(call, place, state) {
-  const { running, waiting, kept } = state;
+function why(call, place, { servers, waiting, heldUntil, now }) {
+  const server = call.lane === "chat" ? forChats(servers) : servers.find(({ lane }) => lane === call.lane);
   const reason =
-    call.lane === "chat" ? "Every line is on another chat."
-    : kept ? "A line is kept a moment for the next chat."
-    : waiting.chat.length || running.every((other) => other.lane === "chat") ? "Chats go first."
+    call.lane !== "chat" && now < heldUntil ? `Held until ${time(heldUntil)}.`
+    : server.state === "loading" ? `Waits for ${called(server.model)} to load.`
+    : server.state !== "ready" ? `Waits for the ${server.name} server to come back.`
+    : call.lane === "chat" ? "Every line is on another chat."
+    : server.kept ? "A line is kept a moment for the next chat."
+    : (server === forChats(servers) && waiting.chat.length) || server.running.every((other) => other.lane === "chat") ? "Chats go first."
     : "Every line is taken.";
   const again = call.gaveWay ? ` Gave way ${["", "once", "twice"][call.gaveWay] ?? `${call.gaveWay} times`}, and will run again.` : "";
   return `${place ? `Number ${place + 1} in the queue.` : `Next up. ${reason}`}${again}`;
@@ -147,25 +213,74 @@ function doing(call, now) {
   return `${call.tokens.toLocaleString()} tokens${speed > 0 ? `, ${speed} a second` : ""}.${call.lane === "chat" ? "" : " Held until it's whole."}`;
 }
 
-function who(call) {
+function from(call) {
   const size = call.bytes < 1e6 ? `${Math.ceil(call.bytes / 1000)} KB` : `${(call.bytes / 1e6).toFixed(1)} MB`;
   const what = call.path.endsWith("/chat/completions") ? "" : ` to ${call.path}`;
-  return `${size}${what} from ${call.address.replace("::ffff:", "")}`;
+  return `${size}${what} from ${call.app && call.client ? `${call.client} at ` : ""}${call.address}`;
+}
+
+// What a change of model costs, before a person makes it.
+function cost(server, { servers }) {
+  const other = servers.find((each) => each !== server), s = Math.round(server.took / 1000), jobs = "one that's running starts over.";
+  const long = !s ? "about a minute" : s < 90 ? `about ${Math.max(5, Math.round(s / 5) * 5)} seconds, as the last one did` : `about ${Math.round(s / 60)} minutes, as the last one did`;
+  return `Any chat on its line is finished first. Then it takes ${long}. ${
+    server.name === "second" ? `Its own jobs wait until then, and ${jobs}`
+    : other?.state === "ready" ? `Until then ${called(other.model)} answers the chats, on the second server. Background jobs wait, and ${jobs}`
+    : `Chats and background jobs wait until then, and a job that's running starts over.`
+  } Each conversation is read again from its start once, so its next answer begins a little later.`;
 }
 
 // The board
 
-const onLine = []; // which call each line shows: a call keeps its line for as long as it runs
+const onLine = { main: [], second: [] }; // which call each line shows: a call keeps its line for as long as it runs
+
+function panel(server, { servers, now }) {
+  const { name, state, model, models, before, changing, since, share, failed, slots, kept, running, speed, firstWord } = server, two = servers.length > 1;
+  const lines = onLine[name];
+  for (let i = 0; i < lines.length; i++) if (!running.some((call) => call.id === lines[i])) lines[i] = 0;
+  for (const call of running) if (!lines.includes(call.id)) lines[(lines.findIndex((id) => !id) + 1 || lines.length + 1) - 1] = call.id;
+  lines.length = Math.max(slots, lines.findLastIndex((id) => id) + 1);
+  const free = [...lines.keys()].filter((i) => !lines[i]);
+
+  const says =
+    state === "loading" ? (running.length ? `It comes on once the ${running.length > 1 ? "answers" : "answer"} on the line ${running.length > 1 ? "have" : "has"} ended.` : `Loading${share ? `, ${Math.round(share * 100)}%` : ""}. ${clock(now - since)} so far.`)
+    : state === "starting" ? "Starting. It takes calls once its model is loaded."
+    : state === "down" ? (failed?.model === model ? "It won't load. Switchboard tries again twice a minute." : `No answer. Switchboard keeps looking${two ? "" : ", and tells callers so"}.`)
+    : !two ? "Ready"
+    : name === "main" ? "Answers chats and background jobs"
+    : servers[0].state === "ready" ? "Answers its own lane, and stands in for the main server"
+    : "Answers the chats until the main server is back";
+  const press =
+    state === "loading" && changing && before ? `<button data-pick="${html(before)}">Go back to ${called(before)}</button>`
+    : models.length > 1 ? `<button data-change aria-haspopup="dialog">Change model</button>` : "";
+  const notice = failed && failed.model !== model
+    ? `<div class="notice" role="alert"><p><b>${called(failed.model)} didn't load</b> at ${time(failed.at)}.${{ ready: ` ${called(model)} answers again.`, loading: ` ${called(model)} is on its way back.` }[state] ?? ""}</p>
+      <p>Its file may be damaged, or it may be too large for the machine. The model server's log says which.</p><button data-pick="${html(model)}">All right</button></div>` : "";
+  return `<section class="server ${state}" data-server="${name}" aria-label="The ${name} server">${notice}
+    <div class="model">${two ? `<p>${Say(name)} server</p>` : ""}<h2><i class="lamp"></i><span>${called(model)}</span></h2><p>${says}</p>
+      ${state === "loading" && !running.length ? `<div class="bulbs"><i style="width: ${Math.round(share * 16) * 16}px"></i></div>` : ""}${press}</div>
+    <dl class="pace"><div><dt>tokens a second</dt><dd>${speed ? speed.toFixed(0) : "–"}</dd></div><div><dt>to a chat's first word</dt><dd>${firstWord ? `${(firstWord / 1000).toFixed(1)} s` : "–"}</dd></div></dl>
+    <ul class="lines" aria-label="Lines">${lines.map((id, i) => {
+      const isKept = free.indexOf(i) >= 0 && free.indexOf(i) < kept;
+      return `<li class="${isKept ? "kept" : ""}">Line ${i + 1}<small>${id ? "in use" : isKept ? "kept for a chat" : "free"}</small><i class="jack"></i></li>`;
+    }).join("")}</ul></section>`;
+}
+
+function lane(name, state) {
+  const running = state.servers.flatMap((server) => server.running).filter((call) => call.lane === name), [title, rule] = LANES[name];
+  const calls = [...running.map((call) => card(call, 0, state)), ...state.waiting[name].map((call, place) => card(call, place, state))];
+  return `<section class="lane ${name}"><h2>${title} <small>${rule}</small></h2><ol class="calls">${calls.join("") || `<li class="none">Nobody on this lane.</li>`}</ol><dl class="use">${used(state.use[name], name, running, state.now)}</dl></section>`;
+}
 
 function card(call, place, state) {
   const { now } = state, on = call.started > 0;
   return `<li class="call ${on ? "on" : "waiting"}" data-id="${call.id}" style="view-transition-name: call-${call.id}">
-    <i class="${on ? "eyelet" : "lamp"}"></i><b>${html(call.client || "A caller with no name").replace("/", "/<wbr>")}</b><span class="time">${clock(now - (on ? call.started : call.arrived))}</span>
-    <p>${on ? doing(call, now) : why(call, place, state)}</p><p class="from">${html(who(call))}</p></li>`;
+    <i class="${on ? "eyelet" : "lamp"}"></i><b>${html(call.app || call.client || "A caller with no name").replace("/", "/<wbr>")}</b><span class="time">${clock(now - (on ? call.started : call.arrived))}</span>
+    <p>${on ? doing(call, now) : why(call, place, state)}</p><p class="from">${html(from(call))}</p></li>`;
 }
 
-function used({ answered, hungUp, gaveWay, lostMs, turnedAway, tokens, busyMs }, lane, { running, now }) {
-  const ms = running.filter((call) => call.lane === lane).reduce((sum, call) => sum + now - call.started, busyMs);
+function used({ answered, hungUp, gaveWay, lostMs, turnedAway, tokens, busyMs }, lane, running, now) {
+  const ms = running.reduce((sum, call) => sum + now - call.started, busyMs);
   const reel = (count, places) => [...String(count).padStart(places, "0")].map((digit) => `<i>${digit}</i>`).join("");
   const row = (name, count, reels) => `<div><dt>${name}</dt><dd><b class="spoken">${count}</b><span class="reels" aria-hidden="true">${reels}</span></dd></div>`;
   const time = (name, ms) => {
@@ -176,9 +291,9 @@ function used({ answered, hungUp, gaveWay, lostMs, turnedAway, tokens, busyMs },
     row("Answered", answered, reel(answered, 4)),
     row("Tokens", tokens, reel(tokens, 7)),
     time("Time on a line", ms),
-    lane === "background" ? row("Gave way", gaveWay, reel(gaveWay, 4)) + time("Time lost", lostMs) : "",
+    lane === "chat" ? "" : row("Gave way", gaveWay, reel(gaveWay, 4)) + time("Time lost", lostMs),
     row("Hung up", hungUp, reel(hungUp, 3)),
-    lane === "background" ? row("Turned away", turnedAway, reel(turnedAway, 3)) : "",
+    lane === "chat" ? "" : row("Turned away", turnedAway, reel(turnedAway, 3)),
   ].join("");
 }
 
@@ -204,32 +319,19 @@ function morph(old, fresh) {
 }
 
 function draw(state) {
-  const { model, slots, kept, running, waiting, use, since, now } = state;
-  for (let i = 0; i < onLine.length; i++) if (!running.some((call) => call.id === onLine[i])) onLine[i] = 0;
-  for (const call of running) if (!onLine.includes(call.id)) onLine[(onLine.findIndex((id) => !id) + 1 || onLine.length + 1) - 1] = call.id;
-  onLine.length = Math.max(slots, onLine.findLastIndex((id) => id) + 1);
-
-  $("#model").className = model.state;
-  const name = html(model.name.split("/").pop());
-  set($("#model span"), { ready: `${name || "The model"} is ready`, loading: "Callers are told it's loading", down: "Callers are told so, and Switchboard keeps looking" }[model.state]);
+  const { servers, heldUntil, since, now } = state, held = now < heldUntil;
   set($("#now"), sentence(state));
-
-  const free = [...onLine.keys()].filter((i) => !onLine[i]);
-  set($("#lines"), [...onLine].map((id, i) => {
-    const isKept = free.indexOf(i) >= 0 && free.indexOf(i) < kept;
-    return `<li class="${isKept ? "kept" : ""}">Line ${i + 1}<small>${id ? "in use" : isKept ? "kept for a chat" : "free"}</small><i class="jack"></i></li>`;
-  }).join(""));
-
-  for (const lane of LANES) {
-    const calls = [...running.filter((call) => call.lane === lane).map((call) => card(call, 0, state)), ...waiting[lane].map((call, place) => card(call, place, state))];
-    set($(`.${lane} .calls`), calls.join("") || `<li class="none">Nobody on this lane.</li>`);
-    set($(`.${lane} .use`), used(use[lane], lane, state));
-  }
+  $("#hold").className = held ? "holding" : "";
+  $("#hold").ariaChecked = held;
+  set($("#hold span"), held ? `<b>Background work is held</b><small>until ${time(heldUntil)}. Press to let it run</small>` : `<b>Hold background work</b><small>until ${time(morning(now))}</small>`);
+  set($("#servers"), servers.map((server) => panel(server, state)).join(""));
+  set($(".lanes"), Object.keys(LANES).slice(0, servers.length + 1).map((name) => lane(name, state)).join(""));
   set($("#since"), `Counted since Switchboard started, ${new Date(since).toLocaleString([], { dateStyle: "long", timeStyle: "short" })}.`);
 
+  const running = servers.flatMap((server) => server.running);
   const speed = running.reduce((sum, call) => sum + rate(call, now), 0);
   const full = [40, 100, 200, 400, 1000, 4000].find((top) => speed <= top) ?? 20000;
-  $("#rate").textContent = running.length && !running.some((call) => call.streams) ? "No tokens streaming" : `${speed.toFixed(0)} tokens a second`;
+  $("#rate").textContent = running.length && !running.some((call) => call.streams) ? "No tokens streaming" : `${speed.toFixed(0)} tokens a second now`;
   $("#needle").style.transform = `rotate(${-80 + 160 * Math.min(1, speed / full)}deg)`;
   set($("#scale"), [0, 1, 2, 3, 4].map((step) => {
     const turn = ((-80 + 40 * step) * Math.PI) / 180, at = (r) => `${(130 + r * Math.sin(turn)).toFixed(1)} ${(126 - r * Math.cos(turn)).toFixed(1)}`;
@@ -239,30 +341,31 @@ function draw(state) {
   cords();
 }
 
-// A cord hangs from its line's jack, down the edge of its lane, to its call.
+// A cord hangs from its line's jack, down the edge of its lane, to its call. It passes behind another server's panel.
 function cords() {
-  const board = $("main").getBoundingClientRect();
-  const jacks = document.querySelectorAll(".jack");
-  set($("#cords"), onLine.map((id, i) => {
-    const end = id && document.querySelector(`[data-id="${id}"] .eyelet`);
-    if (!end) return "";
-    const from = jacks[i].getBoundingClientRect(), to = end.getBoundingClientRect(), lane = end.closest(".lane");
-    const left = lane.getBoundingClientRect().left - board.left;
-    const x = from.left - board.left + from.width / 2, y = from.top - board.top + from.height / 2;
-    const down = left + 8 + (i % 3) * 10, ex = to.left - board.left + to.width / 2, ey = to.top - board.top + to.height / 2;
-    const color = lane.classList.contains("chat") ? ["#b8432b", "#ff7355", "#ffc0ae"] : ["#3f87a3", "#8ed2ec", "#e2f6ff"];
-    const top = $(".lanes").getBoundingClientRect().top - board.top;
-    const path = `M${x} ${y + 26}C${x} ${y + 100} ${down} ${top - 70} ${down} ${top}V${ey - 18}Q${down} ${ey} ${ex} ${ey}`;
-    return `<path d="${path}" stroke="${color[0]}" stroke-width="9"/><path d="${path}" stroke="${color[1]}" stroke-width="7"/><path d="${path}" stroke="${color[2]}" stroke-width="7" stroke-dasharray="2 7" stroke-linecap="butt"/>
-      <rect x="${x - 6}" y="${y - 7}" width="12" height="8" fill="#e8d3a0"/><rect x="${x - 9}" y="${y}" width="18" height="30" rx="5" fill="#15130f"/><rect x="${x - 6}" y="${y + 4}" width="3" height="21" rx="1.5" fill="#fff3"/>`;
+  const board = $("main").getBoundingClientRect(), panels = [...document.querySelectorAll(".server")];
+  const place = (element) => { const { left, top, width, height } = element.getBoundingClientRect(); return { x: left - board.left, y: top - board.top, width, height }; };
+  set($("#cords"), panels.map((panel, nth) => {
+    const name = panel.dataset.server, jacks = panel.querySelectorAll(".jack");
+    const others = panels.filter((other) => other !== panel).map(place).map(({ x, y, width, height }) => `M${x} ${y}h${width}v${height}h${-width}Z`);
+    return `<clipPath id="clear-${name}"><path clip-rule="evenodd" d="M0 0H${board.width}V${board.height}H0Z${others.join("")}"/></clipPath><g clip-path="url(#clear-${name})">${onLine[name].map((id, i) => {
+      const end = id && document.querySelector(`[data-id="${id}"] .eyelet`);
+      if (!end || !jacks[i]) return "";
+      const jack = place(jacks[i]), to = place(end), lane = end.closest(".lane"), color = CORDS[lane.classList[1]];
+      const x = jack.x + jack.width / 2, y = jack.y + jack.height / 2, ex = to.x + to.width / 2, ey = to.y + to.height / 2;
+      const down = place(lane).x + 8 + ((i + nth) % 3) * 10, top = place($(".lanes")).y;
+      const path = `M${x} ${y + 26}C${x} ${y + 100} ${down} ${top - 70} ${down} ${top}V${ey - 18}Q${down} ${ey} ${ex} ${ey}`;
+      return `<path d="${path}" stroke="${color[0]}" stroke-width="9"/><path d="${path}" stroke="${color[1]}" stroke-width="7"/><path d="${path}" stroke="${color[2]}" stroke-width="7" stroke-dasharray="2 7" stroke-linecap="butt"/>
+        <rect x="${x - 6}" y="${y - 7}" width="12" height="8" fill="#e8d3a0"/><rect x="${x - 9}" y="${y}" width="18" height="30" rx="5" fill="#15130f"/><rect x="${x - 6}" y="${y + 4}" width="3" height="21" rx="1.5" fill="#fff3"/>`;
+    }).join("")}</g>`;
   }).join(""));
 }
 
-let shape = "";
+let shape = "", last;
 function show(state) {
-  const { slots, kept, running, waiting } = state;
-  const next = JSON.stringify([slots, kept, ...[running, waiting.chat, waiting.background].map((calls) => calls.map((call) => call.id))]);
-  const moved = shape && shape !== next;
+  last = state;
+  const next = JSON.stringify([state.servers.map(({ slots, kept, running }) => [slots, kept, running.map(({ id }) => id)]), Object.values(state.waiting).map((calls) => calls.map(({ id }) => id))]);
+  const moved = shape && shape !== next && !$("dialog").open;
   shape = next;
   if (moved && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) document.startViewTransition(() => draw(state));
   else draw(state);
@@ -270,70 +373,157 @@ function show(state) {
 addEventListener("resize", cords);
 document.fonts.ready.then(cords);
 
-// A busy day with nothing behind it: ?source=sample runs the queue's rules on made-up callers.
+// What a person can do: pick a model, and hold background work until the morning
+
+function morning(now) {
+  const at = new Date(now);
+  at.setHours(6, 0, 0, 0);
+  if (at <= now) at.setDate(at.getDate() + 1);
+  return +at;
+}
+
+const dialog = $("dialog");
+let asked; // the server whose model is being picked
+
+function choose(server) {
+  asked = server;
+  $("#which").textContent = last.servers.length > 1 ? `Which model for the ${server.name} server?` : "Which model answers?";
+  $("dialog fieldset").innerHTML = `<legend class="spoken">Models</legend>${server.models.map((model) => {
+    const note = model === server.model ? (server.state === "ready" ? "Answers now" : "Picked now") : model === server.failed?.model ? `Didn't load at ${time(server.failed.at)}` : "";
+    return `<label><input type="radio" name="model" value="${html(model)}"${model === server.model ? " checked" : ""}><span><b>${called(model)}</b>${note && `<br><small>${note}</small>`}</span></label>`;
+  }).join("")}`;
+  set($("#cost"), cost(server, last));
+  offer();
+  dialog.returnValue = "";
+  dialog.showModal();
+}
+
+const picked = () => new FormData($("dialog form")).get("model");
+function offer() {
+  $("#change").disabled = picked() === asked.model;
+  $("#change").textContent = picked() === asked.model ? "Change" : `Change to ${picked().split("/").pop()}`;
+}
+dialog.addEventListener("change", offer);
+dialog.addEventListener("close", () => dialog.returnValue === "change" && act("pick", { server: asked.name, model: picked() }));
+document.addEventListener("click", ({ target }) => {
+  if (target === dialog) return dialog.close(); // beside the card
+  const button = target.closest("button"), server = last?.servers.find(({ name }) => name === target.closest(".server")?.dataset.server);
+  if (button?.id === "hold" && last) act("hold", { until: last.now < last.heldUntil ? 0 : morning(last.now) });
+  else if (button?.dataset.pick) act("pick", { server: server.name, model: button.dataset.pick });
+  else if (button && "change" in button.dataset) choose(server);
+});
+const act = (path, body) => ask(path, body).then(show, () => {}); // what goes wrong, the next look says
+
+// A busy evening with nothing behind it: ?source=sample runs the queue's rules on made-up callers and models. One
+// model can't be loaded, and the footer has a button that turns the main server off.
 
 function sample() {
-  const slots = 2, since = Date.now() - 9.4 * 3600000;
-  const use = { chat: { answered: 412, hungUp: 9, gaveWay: 0, turnedAway: 0, tokens: 186240, busyMs: 6420000 }, background: { answered: 1287, hungUp: 3, gaveWay: 64, turnedAway: 2, tokens: 1904416, busyMs: 41250000, lostMs: 4980000 } };
-  const running = [], waiting = { chat: [], background: [] }, keptUntil = [];
-  let id = 1700, nextChat = 0, nextJob = 0;
+  const start = Date.now(), waiting = { chat: [], background: [], second: [] };
+  const server = (name, lane, slots, speed, models) => ({ name, lane, slots, speed, models, model: models[0], state: "ready", before: "", changing: false, since: 0, took: 0, share: 0, kept: [], running: [], firstWord: 1e5 / speed / 3 });
+  const servers = [server("main", "background", 2, 41, ["Heron-35B", "Heron-35B-long", "Magpie-27B", "Albatross-120B"]), server("second", "second", 1, 23, ["Wren-8B", "Finch-4B"])];
+  const use = {
+    chat: { answered: 412, hungUp: 9, gaveWay: 0, turnedAway: 0, tokens: 186240, busyMs: 6420000, lostMs: 0 },
+    background: { answered: 1287, hungUp: 3, gaveWay: 64, turnedAway: 2, tokens: 1904416, busyMs: 41250000, lostMs: 4980000 },
+    second: { answered: 308, hungUp: 0, gaveWay: 5, turnedAway: 0, tokens: 402118, busyMs: 17460000, lostMs: 240000 },
+  };
+  const APPS = { chat: [["my-chat", "my-chat/2.1"], ["kitchen-tablet", "Bun/1.5.0"], ["homework", "OpenAI/JS"]], background: [["night-reader", "OpenAI/Python"], ["photo-diary", "python-requests/2.32"], ["recipes", "OpenAI/JS"]], second: [["paper-sorter", "OpenAI/Python"], ["proof-reader", "Go-http-client/1.1"]] };
+  let id = 1700, off = false, heldUntil = 0, before = start;
   const pick = (list) => list[Math.floor(Math.random() * list.length)];
-  const add = (lane, now, more = {}) => waiting[lane].push({
-    id: ++id, lane, arrived: now, started: 0, firstToken: 0, tokens: 0, gaveWay: 0, path: "/v1/chat/completions", streams: Math.random() < 0.85,
-    client: pick(lane === "chat" ? ["my-chat/2.1", "OpenAI/JS", "my-kitchen-tablet/1.0"] : ["my-jobs/1.4", "OpenAI/Python", "my-diary/0.9"]),
-    address: `10.0.${lane === "chat" ? 1 : 2}.${pick([14, 23, 31])}`, bytes: Math.random() * 90000 + 2000, need: lane === "chat" ? 150 + Math.random() * 450 : 700 + Math.random() * 1500, speed: 34 + Math.random() * 9, ...more,
-  });
-  const start = Date.now();
-  add("background", start - 74000, { client: "my-jobs/1.4", streams: true, bytes: 84200, need: 2600 });
-  add("chat", start - 11000, { client: "my-chat/2.1", streams: true, bytes: 18400, need: 800 });
-  add("background", start - 52000, { client: "my-diary/0.9", gaveWay: 2, streams: true });
-  add("background", start - 31000, { client: "OpenAI/Python", path: "/v1/completions", bytes: 2310000 });
-  for (const [lane, ago] of [["background", 42000], ["chat", 9500]]) {
-    const call = waiting[lane].shift();
-    running.push(Object.assign(call, { started: start - ago, firstToken: start - ago + 1500, tokens: Math.round(((ago - 1500) / 1000) * call.speed) }));
-  }
-  nextChat = start + 7000, nextJob = start + 16000;
-  return () => {
-    const now = Date.now();
-    if (now > nextChat) add("chat", now), (nextChat = now + 5000 + Math.random() * 14000);
-    if (now > nextJob && waiting.background.length < 4) add("background", now), (nextJob = now + 12000 + Math.random() * 14000);
-    for (const call of [...running]) {
-      const age = now - call.started - 1200;
-      if (age > 0) call.firstToken ||= now, (call.tokens = call.streams ? Math.round((age / 1000) * call.speed) : 0);
-      if ((age / 1000) * call.speed < call.need) continue;
-      running.splice(running.indexOf(call), 1);
-      use[call.lane].answered++, (use[call.lane].tokens += Math.round(call.need)), (use[call.lane].busyMs += now - call.started);
-      if (call.lane === "chat") keptUntil.push(now + 5000);
-    }
-    while (keptUntil[0] < now) keptUntil.shift();
-    for (;;) {
-      const lane = waiting.chat.length ? "chat" : "background";
-      if (!waiting[lane].length) break;
-      if (running.length + (lane === "chat" ? 0 : keptUntil.length) < slots) {
-        if (lane === "chat") keptUntil.shift();
-        running.push(Object.assign(waiting[lane].shift(), { started: now }));
-        continue;
+  const add = (lane, now, more = {}) => {
+    const [app, client] = pick(APPS[lane]);
+    waiting[lane].push({ id: ++id, lane, app, client, arrived: now, started: 0, firstToken: 0, tokens: 0, gaveWay: 0, path: "/v1/chat/completions", streams: Math.random() < 0.85, address: `10.0.${{ chat: 1, background: 2, second: 3 }[lane]}.${pick([14, 23, 31])}`, bytes: Math.random() * 90000 + 2000, need: lane === "chat" ? 150 + Math.random() * 450 : 700 + Math.random() * 1500, ...more });
+  };
+  const begin = (server, call, now, more = {}) => server.running.push(Object.assign(call, { started: now, pace: server.speed * (0.9 + Math.random() * 0.2), ...more }));
+  const goBack = (server, call, now, lost) => {
+    server.running.splice(server.running.indexOf(call), 1);
+    if (lost) use[call.lane].gaveWay++, (use[call.lane].lostMs += now - call.started), call.gaveWay++;
+    use[call.lane].busyMs += now - call.started;
+    waiting[call.lane].unshift(Object.assign(call, { started: 0, firstToken: 0, tokens: 0 }));
+  };
+  const stopJobs = (server, now) => [...server.running].reverse().forEach((call) => call.lane !== "chat" && goBack(server, call, now, true));
+  const next = { chat: start + 6000, background: start + 14000, second: start + 9000 };
+
+  add("background", start - 74000, { app: "night-reader", client: "OpenAI/Python", streams: true, bytes: 84200, need: 2600 });
+  add("chat", start - 11000, { app: "my-chat", client: "my-chat/2.1", streams: true, bytes: 18400, need: 800 });
+  add("background", start - 52000, { app: "photo-diary", gaveWay: 2, streams: true });
+  add("background", start - 31000, { app: "", path: "/v1/completions", bytes: 2310000 });
+  add("second", start - 63000, { streams: true, need: 1700 });
+  for (const [at, lane, ago] of [[0, "background", 42000], [0, "chat", 9500], [1, "second", 38000]])
+    begin(servers[at], waiting[lane].shift(), start - ago, { firstToken: start - ago + 1500, tokens: Math.round(((ago - 1500) / 1000) * servers[at].speed) });
+
+  function step(now) {
+    for (const lane in next) if (now > next[lane] && waiting[lane].length < 3) add(lane, now), (next[lane] = now + { chat: 5000, background: 12000, second: 20000 }[lane] + Math.random() * 14000);
+    for (const server of servers) {
+      for (const call of [...server.running]) {
+        const age = now - call.started - 1200;
+        if (age > 0) call.firstToken ||= now, (call.tokens = call.streams ? Math.round((age / 1000) * call.pace) : 0);
+        if ((age / 1000) * call.pace < call.need) continue;
+        server.running.splice(server.running.indexOf(call), 1);
+        use[call.lane].answered++, (use[call.lane].tokens += Math.round(call.need)), (use[call.lane].busyMs += now - call.started);
+        if (call.lane === "chat") server.kept.push(now + 5000);
       }
-      const job = lane === "chat" && running.findLast((call) => call.lane === "background");
-      if (!job) break;
-      running.splice(running.indexOf(job), 1);
-      use.background.gaveWay++, (use.background.busyMs += now - job.started), (use.background.lostMs += now - job.started);
-      waiting.background.unshift(Object.assign(job, { started: 0, firstToken: 0, tokens: 0, gaveWay: job.gaveWay + 1 }));
+      server.kept = server.kept.filter((until) => until > now);
+      if (server.state === "loading" && !server.running.length) {
+        server.share += (now - before) / 14000;
+        if (server.model.startsWith("Albatross") && server.share > 0.6) Object.assign(server, { failed: { model: server.model, at: now }, model: server.before, before: "", changing: false, share: 0, since: now });
+        if (server.share >= 1) Object.assign(server, { state: "ready", changing: false, share: 0, took: 14000 });
+      }
     }
-    return structuredClone({ now, since, model: { state: "ready", name: "my-model" }, slots, kept: keptUntil.length, running, waiting, use });
+    before = now;
+    for (const server of servers)
+      for (;;) {
+        const chat = server === forChats(servers) && waiting.chat[0], call = chat || (now >= heldUntil && waiting[server.lane][0]);
+        if (server.state !== "ready" || !call) break;
+        if (server.running.length + (chat ? 0 : server.kept.length) < server.slots) {
+          waiting[call.lane].shift();
+          if (chat) server.kept.shift();
+          begin(server, call, now);
+          continue;
+        }
+        const job = chat && server.running.findLast(({ lane }) => lane !== "chat");
+        if (!job) break;
+        goBack(server, job, now, true);
+      }
+  }
+
+  function power(now) {
+    off = !off;
+    const [main] = servers;
+    $("#power").textContent = off ? "Turn the main server on" : "Turn the main server off";
+    if (!off) return Object.assign(main, { state: "loading", since: now, share: 0 });
+    Object.assign(main, { state: "down", changing: false });
+    for (const call of [...main.running].reverse()) call.lane === "chat" && call.tokens ? main.running.splice(main.running.indexOf(call), 1) : goBack(main, call, now);
+  }
+  $("footer").insertAdjacentHTML("afterend", `<p id="sample">Everything here is made up. <button id="power">Turn the main server off</button></p>`);
+  $("#power").onclick = () => power(Date.now());
+
+  return async (path, body) => {
+    const now = Date.now(), server = servers.find(({ name }) => name === body?.server);
+    if (path === "hold") (heldUntil = body.until), now < heldUntil && servers.forEach((server) => stopJobs(server, now));
+    if (path === "pick" && body.model === server.model) server.failed = undefined;
+    else if (path === "pick") {
+      Object.assign(server, { before: server.state === "ready" ? server.model : "", model: body.model, failed: undefined, state: "loading", changing: true, since: now, share: 0 });
+      stopJobs(server, now);
+    }
+    step(now);
+    return structuredClone({ now, since: start - 9.4 * 3600000, heldUntil, servers: servers.map((server) => ({ ...server, kept: server.kept.length })), waiting, use });
   };
 }
 
-const read = new URLSearchParams(location.search).get("source") === "sample" ? sample() : () => fetch("state", { signal: AbortSignal.timeout(5000) }).then((res) => res.json());
+const ask = new URLSearchParams(location.search).get("source") === "sample"
+  ? sample()
+  : async (path, body) => {
+    const res = await fetch(path, { signal: AbortSignal.timeout(5000), ...(body && { method: "POST", body: JSON.stringify(body) }) });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  };
 
 for (;;) {
   if (!document.hidden)
     try {
-      show(await read());
+      show(await ask("state"));
     } catch {
-      set($("#now"), "Switchboard isn't answering this page.");
-      set($("#model span"), "What's below is the last it said");
-      $("#model").className = "down";
+      set($("#now"), "Switchboard isn't answering this page. Below is the last it said.");
     }
   await new Promise((go) => setTimeout(go, 1000));
 }

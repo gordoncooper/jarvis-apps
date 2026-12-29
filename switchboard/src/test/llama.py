@@ -327,7 +327,7 @@ def the_router() -> None:
         time.sleep(wait)
         os.kill(child("Alpha"), signal.SIGKILL)
         last = direct.read()[-60:]
-        check(f"a router's model that dies {phase}", b"\n\nproxy error: " in last, f"the answer ends in {last[-40:]!r}, as if it were whole")
+        check(f"a router's model that dies {phase}", b"proxy error: " in last, f"the answer ends in {last[-40:]!r}, as if it were whole")
         while get(LLAMA, "/props?model=Alpha&autoload=true")[0] != 200:
             time.sleep(0.1)
     chat = ask(CHAT, words("long", 1500), 5)

@@ -15,12 +15,13 @@ function check(what: string, good: boolean, detail: string) {
   if (!good) failed++;
 }
 
-/** Runs `work` against a fresh Switchboard and stand-in. */
-async function fresh(slots: number, work: (model: Model, pid: number) => Promise<void>, env: Record<string, string> = {}) {
+/** Runs `work` against a fresh Switchboard and stand-in: a router, if it's told which models it has. */
+async function fresh(slots: number, work: (model: Model, pid: number) => Promise<void>, list: string[] = []) {
   const model = new Model();
   model.slots = slots;
+  if (list.length) model.route(...list);
   const switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../src/server.ts`], {
-    env: { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: "30", LOOK_MS: "500", ...env },
+    env: { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: "30", LOOK_MS: "500" },
     stdout: "ignore",
     stderr: "ignore",
   });
@@ -31,7 +32,7 @@ async function fresh(slots: number, work: (model: Model, pid: number) => Promise
   await switchboard.exited;
 }
 
-const state = () => fetch(`http://127.0.0.1:${PORT}/state`).then((res) => res.json() as any);
+const state = () => fetch(`http://127.0.0.1:${PORT}/state`).then((res) => res.json()).then((all: any) => ({ ...all, ...all.servers[0] }));
 const call = (port: number, body: object) => fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: "POST", body: JSON.stringify(body) });
 const any = (below: number) => Math.floor(Math.random() * below);
 const pick = <T>(...list: T[]) => list[any(list.length)]!;
@@ -136,7 +137,7 @@ async function randomCallers(model: Model) {
 
 const memory = (pid: number) => Number(/VmHWM:\s+(\d+)/.exec(readFileSync(`/proc/${pid}/status`, "utf8"))![1]) / 1024;
 
-for (const pieces of [0, 65_536])
+for (const [pieces, list] of [[0, []], [65_536, []], [0, ["Alpha*"]]] as [number, string[]][])
   await fresh(1, async (_, pid) => {
     const chat = call(lanes.chat, { say: "chat", tokens: 300, every: 20, stream: true }).then((res) => res.text()).catch(() => "cut");
     await Bun.sleep(300);
@@ -147,10 +148,11 @@ for (const pieces of [0, 65_536])
     const status = (list: string[], code: number) => list.filter((got) => got.startsWith(`HTTP/1.1 ${code}`)).length;
     const [talk, big, small] = await Promise.all([chat, Promise.all(chats), Promise.all(jobs)]);
     const peak = memory(pid);
-    check(`80 jobs of 5 MB${pieces ? " in pieces" : ""}, and four chats of 20 MB`, talk.includes("[DONE]") && status(big, 200) === 4 && status(small, 200) + status(small, 503) === 80 && peak < POD_MIB * 0.9,
+    check(`80 jobs of 5 MB${pieces ? " in pieces" : ""}, and four chats of 20 MB${list.length ? ", each under another name" : ""}`, talk.includes("[DONE]") && status(big, 200) === 4 && status(small, 200) + status(small, 503) === 80 && peak < POD_MIB * 0.9,
       `the chat came through ${talk.includes("[DONE]") ? "whole" : "CUT"}; ${status(big, 200)} large chats answered; ${status(small, 200)} jobs answered, ${status(small, 503)} turned away; ${Math.round(peak)} MiB at most, of ${POD_MIB}`);
-  });
+  }, list);
 await fresh(4, delay);
 await fresh(4, inPieces);
 for (const slots of [1, 3]) await fresh(slots, randomCallers);
+await fresh(3, randomCallers, ["Alpha*"]);
 process.exit(failed ? 1 : 0);

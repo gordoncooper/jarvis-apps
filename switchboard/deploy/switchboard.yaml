@@ -37,7 +37,6 @@ spec:
               cpu: 25m
               memory: 32Mi
             limits:
-              cpu: 100m
               memory: 32Mi
           volumeMounts:
             - name: bundle
@@ -53,6 +52,10 @@ spec:
           env:
             - name: MODEL
               value: "${need_model:=model.invalid}"
+            - name: SECOND
+              value: "${need_second:=second.invalid}"
+            - name: CLUSTER
+              value: "${need_cluster:=cluster.invalid}"
           ports:
             - name: page
               containerPort: 8080
@@ -60,6 +63,8 @@ spec:
               containerPort: 8081
             - name: background
               containerPort: 8082
+            - name: second
+              containerPort: 8083
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -86,11 +91,8 @@ spec:
             requests:
               cpu: 50m
               memory: 512Mi
-            # With no CPU limit of its own it gets the namespace's 100m, which stops it for up to 90 ms
-            # of each 100 once that's used up. The memory is for calls in line: they wait with their images,
-            # up to server.ts's HOLD_BYTES for the background lane.
+            # For calls in line: they wait with their images, up to server.ts's HOLD_BYTES for background work.
             limits:
-              cpu: 500m
               memory: 512Mi
           volumeMounts:
             - name: app
@@ -118,3 +120,6 @@ spec:
     - name: background
       port: 8082
       targetPort: background
+    - name: second
+      port: 8083
+      targetPort: second

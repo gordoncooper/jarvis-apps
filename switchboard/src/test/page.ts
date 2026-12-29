@@ -9,9 +9,11 @@ const PORT = 18090;
 const shots = process.argv[2];
 if (shots) mkdirSync(shots, { recursive: true });
 
-const model = new Model();
-const env = { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: "2500", LOOK_MS: "200" };
-const switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../src/server.ts`], { env, stdout: "ignore", stderr: "ignore" });
+const run = (more: Record<string, string>) =>
+  Bun.spawn([process.execPath, `${import.meta.dir}/../src/server.ts`], { env: { ...process.env, PORT: `${PORT}`, KEEP_MS: "2500", LOOK_MS: "200", ...more }, stdout: "ignore", stderr: "ignore" });
+let model = new Model();
+let switchboard = run({ MODEL: `127.0.0.1:${model.port}` });
+process.on("exit", () => switchboard.kill());
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
 const broken: string[] = [];
@@ -30,8 +32,9 @@ const shot = async (name: string, on: Page = page) => {
 
 await page.goto(`http://127.0.0.1:${PORT}/`);
 await says("#now", "All quiet.");
-await says("#model", "stand-in is ready");
-await says("#lines", "free");
+await says(".model h2", "stand-in");
+await says(".lines", "free");
+assert.equal(await page.locator("[data-change], .lane.second").count(), 0, "one server with one model has nothing to change, and no second lane");
 await shot("1-quiet");
 
 const job = call(2, "job", 110, "my-jobs/1.4");
@@ -49,7 +52,7 @@ await says(".chat .waiting b", "<img");
 await shot("2-a-job-gave-way");
 
 await Promise.all([chat, second]);
-await says("#lines", "kept for a chat");
+await says(".lines", "kept for a chat");
 await says(".background .waiting", "A line is kept a moment for the next chat.");
 await shot("3-kept");
 await says(".background .on", "Held until it's whole.");
@@ -67,8 +70,70 @@ await says("#now", "The model is off, or still loading.");
 await shot("5-down");
 switchboard.kill();
 await says("#now", "Switchboard isn't answering this page.");
+await switchboard.exited;
 
-for (const [name, width, height] of [["6-sample", 1280, 860], ["7-sample-phone", 390, 844], ["8-sample-small-phone", 320, 640]] as const) {
+// A router with a second server behind it, on a desk and on a phone.
+const spare = new Model("other");
+spare.route("Wren*");
+const cluster = Bun.serve({ port: 0, fetch: () => Response.json({ items: [{ kind: "Pod", metadata: { namespace: "app-my-chat" }, spec: {}, status: { phase: "Running", podIP: "127.0.0.1" } }] }) });
+for (const [on, width, height] of [["desk", 1280, 860], ["phone", 390, 844]] as const) {
+  model = new Model();
+  model.route("Albatross", "Heron*", "Magpie");
+  Object.assign(model, { slots: 2, unloadable: "Albatross", loadMs: 2500 });
+  switchboard = run({ MODEL: `127.0.0.1:${model.port}`, SECOND: `127.0.0.1:${spare.port}`, CLUSTER: `127.0.0.1:${cluster.port}`, KEEP_MS: "300" });
+  await page.setViewportSize({ width, height });
+  await says('[data-server="main"] h2', "Heron");
+  await says('[data-server="second"] h2', "Wren");
+  const talk = call(1, "talk", 160, "x/1"), work = call(2, "work", 150, "x/1"), own = call(3, "own", 200, "x/1");
+  await says(".chat .on b", "my-chat");
+  await says("#now", "Answering a chat and 2 background jobs.");
+  await shot(`6-${on}-two-servers`);
+
+  const change = async (name: string) => {
+    await page.locator('[data-server="main"] [data-change]').click();
+    assert(await page.locator("#change").isDisabled(), "the one that answers is no change");
+    await page.locator("dialog label", { hasText: name }).click();
+  };
+  await change("Albatross");
+  await says("#cost", "Until then Wren answers the chats");
+  await shot(`7-${on}-picker`);
+  await page.locator("#change").click();
+  await says('[data-server="main"]', "It comes on once the answer on the line has ended.");
+  await says(".background .waiting", "Waits for Albatross to load. Gave way once");
+  await shot(`8-${on}-change`);
+  await talk;
+  await says('[data-server="main"]', "so far.");
+  await page.locator(".bulbs").waitFor();
+  const meanwhile = call(1, "meanwhile", 60, "x/1");
+  await says("#now", "The main server is changing its model. Answering a chat.");
+  await shot(`9-${on}-loading`);
+  await says(".notice", "Albatross didn't load");
+  await shot(`10-${on}-failed`);
+  await says(".notice", "Heron answers again.");
+  await page.locator(".notice button").click();
+  await page.locator(".notice").waitFor({ state: "detached" });
+  await change("Magpie");
+  await page.locator("#change").click();
+  await page.locator('[data-server="main"].ready h2', { hasText: "Magpie" }).waitFor();
+  await Promise.all([meanwhile, work, own]);
+  assert.match(await page.locator('[data-server="main"] .pace').innerText(), /tokens a second\s+\d+/);
+
+  await page.locator("#hold").click();
+  await says("#hold", "Background work is held");
+  const held = call(2, "held", 20, "x/1");
+  await says(".background .waiting", "Next up. Held until 6:00");
+  await says("#now", "A background job is held.");
+  await shot(`11-${on}-held`);
+  await page.locator("#hold").click();
+  await held;
+  model.close();
+  await says("#now", "The main server is away.");
+  await shot(`12-${on}-away`);
+  switchboard.kill();
+  await switchboard.exited;
+}
+
+for (const [name, width, height] of [["13-sample", 1280, 860], ["14-sample-tablet", 820, 1100], ["15-sample-phone", 390, 844], ["16-sample-small-phone", 320, 640]] as const) {
   const sample = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
   sample.on("pageerror", (error) => broken.push(error.message));
   await sample.goto(`file://${import.meta.dir}/../src/page.html?source=sample`);

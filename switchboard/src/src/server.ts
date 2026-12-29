@@ -76,11 +76,13 @@ async function* pieces(call: Call, turn: Turn, answer: Response) {
 function answered({ lane, arrived }: Call, { server, tail, tokens, firstToken }: Turn, status: number) {
   if (status >= 400) return;
   const last = (name: string) => [...tail.matchAll(new RegExp(`"(?:${name})":\\s*([\\d.]+)`, "g"))].at(-1)?.[1];
+  const count = Number(last("predicted_n|completion_tokens|output_tokens") ?? tokens);
   use[lane].answered++;
-  use[lane].tokens += Number(last("predicted_n|completion_tokens|output_tokens") ?? tokens);
-  const speed = Number(last("predicted_per_second") ?? ((tokens - 1) * 1000) / (Date.now() - firstToken));
-  if (tokens > 10) server!.speeds = [...server!.speeds, speed].slice(-20);
-  if (tokens && lane === "chat") server!.waits = [...server!.waits, firstToken - arrived].slice(-20);
+  use[lane].tokens += count;
+  // Of the latest answers, for the page. A short one says little of the speed.
+  const speed = Number(last("predicted_per_second") ?? (firstToken && ((tokens - 1) * 1000) / (Date.now() - firstToken)));
+  if (count > 10 && speed) server!.speeds = [...server!.speeds, speed].slice(-20);
+  if (firstToken && lane === "chat") server!.waits = [...server!.waits, firstToken - arrived].slice(-20);
 }
 
 // ── The lanes ──
@@ -116,6 +118,7 @@ async function chat(call: Call, send: Send): Promise<Response> {
         leave(call);
       }
     },
+    cancel: () => hangUp(call), // or the next piece would find no caller, which looks like a server that broke off
   });
   return new Response(relay, { status: first.answer.status, headers: passed(first.answer.headers) });
 }
@@ -171,7 +174,7 @@ async function handle(lane: Lane, req: Request, address: string): Promise<Respon
   const options = { method: req.method, redirect: "manual", keepalive: false, timeout: false, decompress: false };
   const ask: Ask = async (server, body, signal) => {
     const own = new Headers(headers);
-    const query = body ? search : about(server, search);
+    const query = body ? search : about(server.picked, search);
     return fetch(server.url + pathname + query, { ...options, headers: own, body: body && (await under(server, body, own)), signal } as RequestInit);
   };
 
@@ -180,14 +183,12 @@ async function handle(lane: Lane, req: Request, address: string): Promise<Respon
     const no = refusal(403, "Only Switchboard's page changes the model.");
     return new Response(no.body, no);
   }
-  if (req.method !== "POST" || !TAKES_A_SLOT.test(pathname)) return straight(lane, req, ask);
+  if (req.method !== "POST" || !TAKES_A_SLOT.test(pathname)) return straight(lane, req, pathname, ask);
 
   const bytes = Number(req.headers.get("content-length") ?? 0);
   const call = new Call(lane, req.headers.get("user-agent")?.split(" ")[0] ?? "", address, pathname, bytes);
   room.held += bytes;
-  req.signal.addEventListener("abort", () => {
-    if (leave(call)) use[lane].hungUp++;
-  });
+  req.signal.addEventListener("abort", () => hangUp(call));
   try {
     const body = await read(req, call);
     req.signal.throwIfAborted();
@@ -208,15 +209,19 @@ async function handle(lane: Lane, req: Request, address: string): Promise<Respon
   }
 }
 
+function hangUp(call: Call) {
+  if (leave(call)) use[call.lane].hungUp++;
+}
+
 // What takes no slot doesn't wait. It goes where the lane's next call would.
-async function straight(lane: Lane, req: Request, ask: Ask): Promise<Response> {
+async function straight(lane: Lane, req: Request, pathname: string, ask: Ask): Promise<Response> {
   const body = req.body ? await req.arrayBuffer() : undefined;
   for (;;) {
     const server = lane === "chat" ? forChats() : servers.find((each) => each.lane === lane)!;
     // The picked model alone, as many a caller takes the first of a router's list. A job that will wait for a
     // server that's away gets the name it needs first.
     const known = isAway(server) ? lane !== "chat" && servers.length > 1 && server.model : server.picked;
-    if (known && /^(\/v1)?\/models$/.test(new URL(req.url).pathname))
+    if (known && /^(\/v1)?\/models$/.test(pathname))
       return Response.json({ object: "list", data: [server.list.find(({ id }) => id === known) ?? { id: known, object: "model" }] });
     try {
       const answer = await ask(server, body, req.signal);
@@ -315,8 +320,8 @@ function state() {
     now: Date.now(),
     since,
     heldUntil,
-    servers: servers.map(({ name, lane, state, model, list, before, since, load, failed, slots, kept, running, speeds, waits }) => ({
-      name, lane, state, model, models: list.map(({ id }) => id), before, since, share: load?.share ?? 0, failed,
+    servers: servers.map(({ name, lane, state, model, list, before, changing, since, took, load, failed, slots, kept, running, speeds, waits }) => ({
+      name, lane, state, model, models: list.map(({ id }) => id), before, changing, since, took, share: load?.share ?? 0, failed,
       slots, kept: kept.length, running: running.map(seen), speed: middle(speeds), firstWord: middle(waits),
     })),
     waiting: { chat: waiting.chat.map(seen), background: waiting.background.map(seen), second: waiting.second.map(seen) },
@@ -328,7 +333,7 @@ const since = Date.now();
 // The page has no login. This only keeps another site's page from asking through a browser that can reach it.
 const fromPage = (act: (asked: any) => boolean) => async (req: Request) => {
   const origin = req.headers.get("origin");
-  if (origin && new URL(origin).host !== req.headers.get("host")) return new Response("Not from there.", { status: 403 });
+  if (origin && origin.replace(/^https?:\/\//, "") !== req.headers.get("host")) return new Response("Not from there.", { status: 403 });
   const asked = await req.json().catch(() => ({}));
   return act(asked) ? Response.json(state()) : new Response("There's no such thing.", { status: 400 });
 };
@@ -351,7 +356,7 @@ Bun.serve({
     },
     "/hold": {
       POST: fromPage(({ until }) => {
-        if (!(until >= 0 && until < Date.now() + 24 * 3600_000)) return false;
+        if (!(until >= 0 && until < Date.now() + 48 * 3600_000)) return false;
         hold(until);
         return true;
       }),

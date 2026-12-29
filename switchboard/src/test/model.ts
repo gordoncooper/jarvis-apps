@@ -16,6 +16,7 @@ export class Model {
   /** The router's, by the alphabet. The one marked * is loaded at the start. */
   list: string[] = [];
   loaded = "";
+  private first = "";
   loadMs = 60;
   /** What can't be loaded, and what takes the whole server down with it. */
   unloadable = "";
@@ -32,7 +33,7 @@ export class Model {
   private lost = new AbortController();
   private lastWords = "";
   private swap = Promise.resolve(true);
-  private progress = 0;
+  private coming = { model: "", value: 0 };
   private server: Bun.Server<undefined>;
   port: number;
 
@@ -43,9 +44,8 @@ export class Model {
 
   route(...list: string[]) {
     this.list = list.map((name) => name.replace("*", ""));
-    this.start = this.loaded = list.find((name) => name.endsWith("*"))!.replace("*", "");
+    this.first = this.loaded = list.find((name) => name.endsWith("*"))!.replace("*", "");
   }
-  private start = "";
 
   /** The process ends, and with it every connection. */
   close = () => this.server.stop(true);
@@ -75,7 +75,7 @@ export class Model {
     if (this.loaded === name) return true;
     this.log.push(`load ${name}`);
     this.loaded = "";
-    for (this.progress = 0; this.progress < 1; this.progress += 0.25) await Bun.sleep(this.loadMs / 4);
+    for (const value of [0, 0.25, 0.5, 0.75]) (this.coming = { model: name, value }), await Bun.sleep(this.loadMs / 4);
     if (name === this.fatal) return this.close(), false;
     if (this.unloadable.includes(name)) return this.failed.add(name), false;
     this.loaded = name;
@@ -85,21 +85,21 @@ export class Model {
   private error = (code: number, message: string, type: string) => Response.json({ error: { code, message, type } }, { status: code });
 
   /** The router's own answers, or nothing once the call can go on to the model. */
-  private async route1(req: Request, path: string, query: URLSearchParams, text: string): Promise<Response | undefined> {
+  private async routed(req: Request, path: string, query: URLSearchParams, text: string): Promise<Response | undefined> {
     if (path.endsWith("/models"))
       return Response.json({
         object: "list",
         data: [...this.list].sort().map((id) => ({
           id,
           object: "model",
-          status: { value: this.loaded === id ? "loaded" : "unloaded", failed: this.failed.has(id) || undefined, preset: `[${id}]\n${id === this.start ? "load-on-startup = true\n" : ""}` },
+          status: { value: this.loaded === id ? "loaded" : "unloaded", failed: this.failed.has(id) || undefined, preset: `[${id}]\n${id === this.first ? "load-on-startup = true\n" : ""}` },
         })),
       });
     if (path === "/models/sse") {
       const events = async function* (this: Model) {
-        for (;;) {
-          await Bun.sleep(10);
-          yield `data: ${JSON.stringify({ model: this.list.find((id) => id === "Beta"), event: "status_change", data: { status: "loading", progress: { stages: ["text_model"], current: "text_model", value: this.progress } } })}\n\n`;
+        for (;; await Bun.sleep(10)) {
+          const { model, value } = this.coming;
+          yield `data: ${JSON.stringify({ model, event: "status_change", data: { status: "loading", progress: { stages: ["text_model"], current: "text_model", value } } })}\n\n`;
         }
       }.bind(this);
       return new Response(events() as any, { headers: { "content-type": "text/event-stream" } });
@@ -125,7 +125,7 @@ export class Model {
     const text = req.body ? await req.text() : "";
     if (req.method !== "GET") this.requests.push({ path: path + search, headers: req.headers, body: text });
     if (this.list.length) {
-      const own = await this.route1(req, path, searchParams, text);
+      const own = await this.routed(req, path, searchParams, text);
       if (own) return own;
     }
     if (this.waking && path === "/props") return new Promise(() => {});

@@ -16,6 +16,7 @@ export class Server {
   running: Call[] = []; // the newest last
   kept: Timer[] = []; // one for each slot kept for the next chat
   missed = 0; // looks in a row that got no answer
+  news = 0; // goes up with what a look under way can't know yet
   speeds: number[] = []; // of its latest answers, in tokens a second
   waits: number[] = []; // from a chat's arrival to its first word, in ms
 
@@ -24,7 +25,9 @@ export class Server {
   list: Listed[] = []; // what a router can load; empty for a server with one model
   picked = ""; // from the list: every call here goes out under this name
   before = ""; // the pick before it, which worked: the way back
+  changing = false; // to a pick that hasn't answered yet
   since = 0; // when it began to load
+  took = 0; // how long the last load was, in ms
   load?: { stop: AbortController; share: number };
   failed?: { model: string; at: number };
 
@@ -49,13 +52,12 @@ export function keepLooking() {
 // /health tells whether the server is alive, even while a sleeping model wakes. /props waits for that, and has
 // the slots. A model server without it still answers calls: one at a time.
 async function look(server: Server) {
-  const ask = (path: string) => fetch(server.url + path, { signal: AbortSignal.timeout(LOOK_MS) });
-  const read = (path: string): Promise<any> => ask(path).then((res) => res.json()).catch(() => undefined);
+  const { news } = server;
   try {
-    const { status } = await ask("/health");
+    const { status } = await fetch(`${server.url}/health`, { signal: AbortSignal.timeout(LOOK_MS) });
     server.missed = 0;
     if (status === 503) server.state = "starting";
-    else await lookCloser(server, read);
+    else await lookCloser(server, news);
   } catch {
     server.state = "down";
     // A machine that loses power closes no connection, and its calls would hold their slots for good.
@@ -64,31 +66,28 @@ async function look(server: Server) {
   fill();
 }
 
-async function lookCloser(server: Server, read: (path: string) => Promise<any>) {
+async function lookCloser(server: Server, news: number) {
+  // Nothing, if there's no answer yet. The server then stays as it was.
+  const read = async (path: string): Promise<any> => {
+    const res = await fetch(server.url + path, { signal: AbortSignal.timeout(LOOK_MS) }).catch(() => undefined);
+    return res?.json().catch(() => ({}));
+  };
   let props = await read("/props");
-  const list: Listed[] | undefined = props?.role === "router" ? (await read("/v1/models"))?.data : props ? [] : server.list;
-  if (!list) return; // no answer yet: it stays as it was
-  server.list = list;
-  if (!list.length) {
-    server.picked = "";
-    server.state = "ready";
-  } else {
-    // At first, and when the env's list no longer has it: the one the router loads by itself.
-    if (!list.some(({ id }) => id === server.picked)) {
-      server.picked = (list.find(({ status }) => /^load-on-startup = (true|1|on|enabled)$/m.test(status?.preset ?? "")) ?? list.find(({ status }) => status?.value !== "unloaded") ?? list[0]!).id;
-      server.before = "";
-    }
-    const { picked } = server;
-    const status = list.find(({ id }) => id === picked)!.status?.value;
-    props = status === "loaded" ? await read(`/props${about(server, "")}`) : undefined;
-    if (picked !== server.picked) return; // someone picked another meanwhile
-    if (props?.total_slots || status === "sleeping") server.state = "ready";
-    else if (server.failed?.model !== picked || Date.now() > server.failed.at + RETRY_MS) loading(server);
-  }
-  if (!props) return;
-  server.model = server.picked || (props.model_alias ?? "");
-  server.slots = props.total_slots ?? 1;
-  server.refuses = props.chat_template_caps?.reasoning_effort_rejected ?? [];
+  const list: Listed[] = props?.role === "router" ? (await read("/v1/models"))?.data : props ? [] : server.list;
+  if (!list) return;
+  let { picked } = server;
+  // At first, and when the env's list no longer has it: the one the router loads by itself.
+  if (!list.some(({ id }) => id === picked))
+    picked = (list.find(({ status }) => /^load-on-startup = (true|1|on|enabled)$/m.test(status?.preset ?? "")) ?? list.find(({ status }) => status?.value !== "unloaded") ?? list[0])?.id ?? "";
+  const status = list.find(({ id }) => id === picked)?.status?.value;
+  if (status === "loaded" && !(props = await read(`/props${about(picked, "")}`))) return;
+  if (news !== server.news) return; // someone picked another meanwhile, or a call was lost here
+  if (picked !== server.picked) server.before = "";
+  Object.assign(server, { list, picked, model: picked || (props?.model_alias ?? server.model) });
+  if (!picked || status === "sleeping" || (status === "loaded" && props.total_slots)) Object.assign(server, { state: "ready", changing: false });
+  else if (server.failed?.model !== picked || Date.now() > server.failed.at + RETRY_MS) loading(server);
+  if (props && server.state === "ready" && status !== "sleeping")
+    Object.assign(server, { slots: props.total_slots ?? 1, refuses: props.chat_template_caps?.reasoning_effort_rejected ?? [] });
 }
 
 function loading(server: Server) {
@@ -99,17 +98,24 @@ function loading(server: Server) {
 // Nothing more goes to a server that lost a call, until a look finds it well. A router whose model died is still
 // there, and loads it again.
 export function lost(server: Server, gone: boolean) {
+  server.news++;
   if (server.list.length && !gone) loading(server);
   else server.state = "down";
   look(server);
 }
 
+function turnTo(server: Server, model: string) {
+  server.news++;
+  Object.assign(server, { picked: model, model, state: "loading", since: Date.now(), speeds: [], waits: [] });
+}
+
 // A person picks another model: background work gives way, the answers on the line end, and fill() has it loaded.
 export function pick(server: Server, model: string) {
-  if (model === server.picked) return;
+  if (model === server.picked) return void (server.failed = undefined); // so it stays, and the page has said enough
   const worked = server.state === "ready" ? server.picked : server.before;
   server.load?.stop.abort();
-  Object.assign(server, { picked: model, model, before: worked === model ? "" : worked, load: undefined, failed: undefined, state: "loading", since: Date.now() });
+  turnTo(server, model);
+  Object.assign(server, { before: worked === model ? "" : worked, load: undefined, failed: undefined, changing: true });
   stopJobs(server);
   fill();
 }
@@ -119,6 +125,7 @@ export function pick(server: Server, model: string) {
 // again and again.
 export async function load(server: Server) {
   const { picked } = server;
+  const began = Date.now();
   const going = (server.load = { stop: new AbortController(), share: 0 });
   const { signal } = going.stop;
   follow(server, picked, going);
@@ -137,11 +144,13 @@ export async function load(server: Server) {
   if (server.load !== going) return; // another was picked
   server.load = undefined;
   going.stop.abort();
+  if (worked && going.share) server.took = Date.now() - began; // else it was loaded already
   if (worked && server.failed?.model === picked) server.failed = undefined;
   if (!worked && (!died || server.before)) {
-    server.failed = { model: picked, at: Date.now() };
-    if (server.before) Object.assign(server, { picked: server.before, model: server.before, before: "" });
+    Object.assign(server, { failed: { model: picked, at: Date.now() }, changing: false });
+    if (server.before) turnTo(server, server.before);
     else server.state = "down";
+    server.before = "";
   }
   await look(server);
 }
@@ -160,33 +169,40 @@ async function follow(server: Server, picked: string, going: NonNullable<Server[
 }
 
 // Which model a question without a body is about. It mustn't load one.
-export function about(server: Server, search: string): string {
-  if (!server.picked) return search;
+export function about(model: string, search: string): string {
+  if (!model) return search;
   const query = new URLSearchParams(search);
-  query.set("model", server.picked);
+  query.set("model", model);
   query.set("autoload", "false");
   return `?${query}`;
 }
 
-// The call under the picked model's name, since a router refuses one it doesn't know, and without a thinking level
-// that the model refuses. One that has neither stays as it was sent. Changes the headers of a form.
-export async function under(server: Server, body: ArrayBuffer, headers: Headers): Promise<ArrayBuffer | string | FormData> {
-  const { picked, refuses } = server;
-  if (!picked && !refuses.length) return body;
+// The call under the picked model's name, since a router refuses one it doesn't know. llama-server takes the last
+// of two names, so this one goes at the end, and the rest stays as it was sent, however large. Changes the headers
+// of a form.
+export async function under({ picked, refuses }: Server, body: ArrayBuffer, headers: Headers): Promise<ArrayBuffer | Buffer | FormData> {
+  if (headers.get("content-type")?.startsWith("multipart/form-data")) {
+    const form = picked && (await new Response(body, { headers }).formData().catch(() => undefined));
+    if (!form) return body;
+    form.set("model", picked);
+    headers.delete("content-type"); // it brings its own
+    return form;
+  }
+  const json = refuses.length ? withoutRefused(Buffer.from(body), refuses) : Buffer.from(body);
+  const end = json.lastIndexOf("}");
+  return picked && end > 0 ? Buffer.concat([json.subarray(0, end), Buffer.from(`,"model":${JSON.stringify(picked)}}`)]) : json;
+}
+
+// Without a thinking level that the model takes for an error, in any of the places llama-server reads one from.
+function withoutRefused(json: Buffer, refuses: string[]): Buffer {
+  if (!json.includes('effort"')) return json;
   try {
-    if (headers.get("content-type")?.startsWith("multipart/form-data")) {
-      const form = await new Response(body, { headers }).formData();
-      if (picked) form.set("model", picked);
-      headers.delete("content-type"); // the new form brings its own
-      return form;
-    }
-    const call = JSON.parse(Buffer.from(body).toString());
-    let changed = false;
-    if (picked && call.model !== picked) (call.model = picked), (changed = true);
+    const call = JSON.parse(json.toString());
+    let found = false;
     for (const [part, key] of [[call, "reasoning_effort"], [call.reasoning, "effort"], [call.output_config, "effort"], [call.chat_template_kwargs, "reasoning_effort"]])
-      if (refuses.includes(part?.[key])) delete part[key], (changed = true);
-    return changed ? JSON.stringify(call) : body;
+      if (refuses.includes(part?.[key])) delete part[key], (found = true);
+    return found ? Buffer.from(JSON.stringify(call)) : json;
   } catch {
-    return body; // not what it says it is: the model says what's wrong with it
+    return json; // the model says what's wrong with it
   }
 }

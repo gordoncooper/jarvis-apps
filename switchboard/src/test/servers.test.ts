@@ -16,11 +16,11 @@ describe("a model's name", () => {
   test("every call goes out under the picked one, and is otherwise as it was sent", async () => {
     await start(ROUTER);
     for (const name of [undefined, "a-name-of-its-own", "Alpha"]) expect((await chat({ say: "é", model: name })).status).toBe(200);
-    const right = `{ "say": "x",  "model": "Beta", "seed": 12345678901234567890 }`;
-    await fetch(`http://127.0.0.1:${lanes.background}/v1/chat/completions`, { method: "POST", body: right });
+    const sent = `{ "say": "x",  "model": "y", "seed": 12345678901234567890 `;
+    await fetch(`http://127.0.0.1:${lanes.background}/v1/chat/completions`, { method: "POST", body: `${sent}}` });
     await fetch(`http://127.0.0.1:${lanes.chat}/tokenize`, { method: "POST", body: `{"content":"x"}` });
-    expect(model.requests.map(({ body }) => JSON.parse(body))).toEqual([{ say: "é", model: "Beta" }, { say: "é", model: "Beta" }, { say: "é", model: "Beta" }, JSON.parse(right), { content: "x", model: "Beta" }]);
-    expect(model.requests[3]!.body).toBe(right);
+    expect(model.requests.map(({ body }) => JSON.parse(body))).toEqual([{ say: "é", model: "Beta" }, { say: "é", model: "Beta" }, { say: "é", model: "Beta" }, { say: "x", model: "Beta", seed: 12345678901234567890 }, { content: "x", model: "Beta" }]);
+    expect(model.requests[3]!.body).toBe(`${sent},"model":"Beta"}`);
     expect(model.log.filter((line) => line.startsWith("load"))).toEqual([]);
   });
 
@@ -102,17 +102,13 @@ describe("another model", () => {
     expect(starts()).toEqual(["job", "back"]);
   });
 
-  test("the page can say how much of it is in", async () => {
+  test("the page can say how much of it is in, and how long it took", async () => {
     await start(ROUTER);
     model.loadMs = 400;
     await pick("Alpha");
-    await pick("Beta");
-    await pick("Gamma"), await pick("Beta");
+    await until(async () => (await state()).share >= 0.5);
     await until(async () => (await state()).state === "ready");
-    await pick("Alpha"), await until(async () => (await state()).state === "ready");
-    await pick("Beta");
-    await until(async () => (await state()).servers[0].share >= 0.5);
-    await until(async () => (await state()).state === "ready");
+    expect((await state()).took).toBeWithin(350, 1500);
   });
 
   test("one that can't be loaded: the old one is back, nobody fails, and the page knows which it was", async () => {
@@ -293,6 +289,21 @@ describe("the main server is away", () => {
     expect((await res).status).toBe(502);
     back.close();
   });
+});
+
+test("a chat whose caller hangs up isn't a server that broke off", async () => {
+  await start(TWO);
+  for (let i = 0; i < 30; i++) {
+    const hangUp = new AbortController();
+    const res = await chat({ say: `c${i}`, tokens: 500, every: 1, stream: true }, { signal: hangUp.signal });
+    const reader = res.body!.getReader();
+    for (let pieces = 0; pieces < i % 6; pieces++) await reader.read();
+    i % 2 ? hangUp.abort() : await reader.cancel();
+    await until(async () => (await state()).running.length === 0);
+  }
+  expect((await state()).state).toBe("ready");
+  expect((await state()).use.chat).toMatchObject({ hungUp: 30, answered: 0 });
+  expect(second!.log).toEqual([]);
 });
 
 describe("a router alone", () => {

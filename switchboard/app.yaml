@@ -8,8 +8,8 @@ spec:
     web:
       - service: switchboard
         port: 80
-    # The same model under two names. The env puts an app in a lane by the one it provides:
-    # provide model switchboard:chat, or provide model switchboard:background.
+    # A lane each. The env puts an app in one by the port it provides: provide model switchboard:chat,
+    # switchboard:background or switchboard:second.
     ports:
       - name: chat
         service: switchboard
@@ -19,6 +19,12 @@ spec:
         service: switchboard
         port: 8082
         protocol: TCP
-    # The model server behind the queue (provide model llama-cpp:api).
-    needs: [model]
+      - name: second
+        service: switchboard
+        port: 8083
+        protocol: TCP
+    # model: the model server behind the queue (provide model llama-cpp:api). second, an extra: another one, for
+    # chats while the first is away, and for a lane of its own. cluster, an extra: core's cluster-read, with which
+    # the page calls each caller by its app's name.
+    needs: [model, second, cluster]
   volumes: []
