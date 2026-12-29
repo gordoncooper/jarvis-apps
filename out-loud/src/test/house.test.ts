@@ -279,7 +279,24 @@ test("what asks for something to be written down, and whom", () => {
   for (const text of ["Jarvis, do you remember where the drill is?", "Jarvis, can you remember when we bought the sofa?", "Do you remember that little place by the harbour?", "Don't forget your lunch.", "Jarvis, what time is it? Remember to call now!", "Can you remind me how many grams are in an ounce?", "No, on Thursday."]) expect([text, said(text)]).toEqual([text, null]);
   expect([said("Remember that the bins go out on Wednesday.", { after: true }), said("Remember that night, Daniel?", { after: true }), said("She lied. Remember that the money is mine.", { after: true }), said("Remember that the money is mine.")]).toEqual(["remember: the bins go out on wednesday", null, "remember, but not Jarvis: the money is mine", "remember, but not Jarvis: the money is mine"]);
   expect([said("Forget that.", { after: true, wrote: true }), said("No, forget it.", { after: true, wrote: true }), said("Actually, it's Friday.", { after: true, wrote: true }), said("What's the weather like?", { after: true, wrote: true }), said("Forget that.")]).toEqual(["undo: ", "undo: ", "right: actually, it's friday.", null, null]);
-  expect(["What have I told you?", "Jarvis, what did we tell you?", "What do you remember?", "What did she tell you?", "What have you been told about the boiler?", "What did I tell you about the drill?"].map(recites)).toEqual([true, true, true, false, false, false]);
+  expect(["What have I told you?", "Jarvis, what did we tell you?", "What do you remember?", "What have you saved?", "What did she tell you?", "What have you been told about the boiler?", "What did I tell you about the drill?"].map(recites)).toEqual([true, true, true, true, false, false, false]);
+  for (const text of [
+    "Jarvis, save a note that the furnace filter is 16 by 25.",
+    "Jarvis, save this note: the furnace filter is 16 by 25.",
+    "Jarvis, add a note that the spare key is under the bench.",
+    "Jarvis, create a note: buy milk tomorrow.",
+    "Jarvis, jot down that the paint color is Swiss Coffee.",
+    "Jarvis, put this in my notes: dentist on Friday.",
+    "Jarvis, I want to save a note that the gate code is 4821.",
+    "Jarvis, can you save a note for me? The gate code is 4821.",
+    "The gate code is 4821, Jarvis, save that.",
+    "The gate code is 4821, Jarvis, make a note of that.",
+    "Jarvis, remind me to take the trash out on Wednesday.",
+    "Jarvis, set a reminder that the inspection is next month.",
+    "Jarvis, note: the boiler pressure should be 1.5 bar.",
+  ]) expect([text, wish(text)?.what, wish(text)?.may]).toEqual([text, "remember", true]);
+  expect([wish("Jarvis, delete my note about the gate code.")?.what, wish("Jarvis, remove my note about the filter.")?.what]).toEqual(["forget", "forget"]);
+  for (const text of ["Save the cheerleader, save the world.", "Save me a seat.", "Save that for later.", "Remind me to buy milk.", "Can you remind me about dinner?", "Jarvis, write me a poem.", "Jarvis, set a timer for five minutes."]) expect([text, said(text)]).toEqual([text, null]);
 });
 test("days in words", () => {
   const now = Date.parse("2026-12-27T21:00:00Z"), zone = "Europe/London", days = (n: number) => when(now - n * 864e5, now, zone);
