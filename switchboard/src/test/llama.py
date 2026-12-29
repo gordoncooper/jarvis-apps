@@ -7,8 +7,10 @@ with, for example, this command (the folder holds the model this script makes):
 
   docker run --rm --network host -v /tmp/switchboard-llama:/tmp/switchboard-llama ghcr.io/ggml-org/llama.cpp:server-v1.2.0
 
-The model is small and random, built on a vocabulary file from the source, so no download and no GPU. The times are
-this machine's; what has to hold is each line's OK. Needs numpy, and Bun as `bun` or in $BUN. Takes about ten minutes.
+The models are small and random, built on a vocabulary file from the source, so no download and no GPU. The times are
+this machine's; what has to hold is each line's OK. Needs numpy, and Bun as `bun` or in $BUN. It stops llama-server's
+processes by hand, so run it as the user they run as, or as root. Takes about ten minutes, and `--router` before the
+source checks the router alone, in one.
 """
 
 import http.client
@@ -43,7 +45,8 @@ def make_model(source: Path, path: Path) -> None:
             value, kind = field.contents(), field.types[0]
             out.add_array(name, value) if kind == gguf.GGUFValueType.ARRAY else out.add_key_value(name, value, kind)
     tokens = len(vocabulary.fields["tokenizer.ggml.tokens"].data)
-    out.add_chat_template("{% for m in messages %}<|{{m.role}}|>{{m.content}}\n{% endfor %}<|assistant|>")
+    refusal = "{% if reasoning_effort is defined and reasoning_effort == 'medium' %}{{ raise_exception('no such level') }}{% endif %}<{{reasoning_effort}}>"
+    out.add_chat_template(refusal + "{% for m in messages %}<|{{m.role}}|>{{m.content}}\n{% endfor %}<|assistant|>")
     out.add_block_count(layers), out.add_context_length(context), out.add_embedding_length(width)
     out.add_feed_forward_length(hidden), out.add_head_count(heads), out.add_head_count_kv(heads)
     out.add_layer_norm_rms_eps(1e-5), out.add_vocab_size(tokens), out.add_rope_dimension_count(width // heads)
@@ -65,13 +68,17 @@ def make_model(source: Path, path: Path) -> None:
     out.write_header_to_file(), out.write_kv_data_to_file(), out.write_tensors_to_file(), out.close()
 
 
+ONE = ("-m", str(FOLDER / "tiny.gguf"), "-c", "65536", "-np", "1")
+SEVERAL = ("--models-preset", str(FOLDER / "models.ini"), "--models-max", "1")
+
+
 class Running:
     """llama-server with one slot, and Switchboard in front of it, for as long as the block runs."""
 
-    def __init__(self, command: list[str], *flags: str) -> None:
-        self.command = [*command, "-m", str(FOLDER / "tiny.gguf"), "--host", "127.0.0.1", "--port", str(LLAMA), "-np", "1", "-c", "65536", "--jinja", *flags]
+    def __init__(self, command: list[str], *flags: str, models: tuple[str, ...] = ONE) -> None:
+        self.command = [*command, *models, "--host", "127.0.0.1", "--port", str(LLAMA), "--jinja", *flags]
 
-    def __enter__(self) -> None:
+    def __enter__(self) -> "Running":
         quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "start_new_session": True}
         self.llama = subprocess.Popen(self.command, **quiet)
         env = {**os.environ, "MODEL": f"127.0.0.1:{LLAMA}", "PORT": str(PAGE), "KEEP_MS": os.environ.get("KEEP_MS", "0")}
@@ -79,16 +86,21 @@ class Running:
         for _ in range(240):
             time.sleep(0.5)
             try:
-                if get(LLAMA, "/health")[0] == 200 and json.loads(get(PAGE, "/state")[1])["model"]["state"] == "ready":
-                    return
+                if get(LLAMA, "/health")[0] == 200 and main()["state"] == "ready":
+                    return self
             except OSError:
                 pass
         raise SystemExit("llama-server never got ready")
 
     def __exit__(self, *_: object) -> None:
-        for process in (self.switchboard, self.llama):
-            os.killpg(process.pid, signal.SIGTERM)
-            process.wait()
+        stop(self.switchboard)
+        stop(self.llama)
+
+
+def stop(process: subprocess.Popen) -> None:
+    if process.poll() is None:
+        os.killpg(process.pid, signal.SIGTERM)
+        process.wait()
 
 
 def get(port: int, path: str, timeout: float = 60) -> tuple[int, bytes]:
@@ -98,11 +110,19 @@ def get(port: int, path: str, timeout: float = 60) -> tuple[int, bytes]:
     return response.status, response.read()
 
 
-def ask(port: int, text: str | list, tokens: int, stream: bool = True, **headers: str) -> http.client.HTTPConnection:
+def main() -> dict:
+    return json.loads(get(PAGE, "/state")[1])["servers"][0]
+
+
+def ask(port: int, text: str | list, tokens: int, stream: bool = True, more: dict | None = None, **headers: str) -> http.client.HTTPConnection:
     messages = text if isinstance(text, list) else [{"role": "user", "content": text}]
-    body = {"stream": stream, "max_tokens": tokens, "ignore_eos": True, "messages": messages}
+    body = {"stream": stream, "max_tokens": tokens, "ignore_eos": True, "messages": messages, **(more or {})}
+    return post(port, "/v1/chat/completions", body, **headers)
+
+
+def post(port: int, path: str, body: dict, **headers: str) -> http.client.HTTPConnection:
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=600)
-    connection.request("POST", "/v1/chat/completions", json.dumps(body), {"content-type": "application/json", **headers})
+    connection.request("POST", path, json.dumps(body), {"content-type": "application/json", **headers})
     return connection
 
 
@@ -120,8 +140,8 @@ def words(name: str, count: int) -> str:
     return " ".join(f"{name}{number}" for number in range(count))
 
 
-def busy() -> bool:
-    return json.loads(get(LLAMA, "/slots")[1])[0]["is_processing"]
+def busy(query: str = "") -> bool:
+    return json.loads(get(LLAMA, f"/slots{query}")[1])[0]["is_processing"]
 
 
 def check(what: str, good: bool, detail: str) -> None:
@@ -225,17 +245,121 @@ def waking() -> None:
     check("/health while a sleeping model wakes", slowest["/health"] < 0.25, f"{slowest['/health']:.2f} s at worst; /props, {slowest['/props']:.2f} s")
 
 
-def main() -> None:
+def refusing_a_level() -> None:
+    """Rule 7: the server names the thinking levels its model refuses, and Switchboard leaves one out."""
+    refused = json.loads(get(LLAMA, "/props")[1])["chat_template_caps"]["reasoning_effort_rejected"]
+    check("the thinking levels a model refuses", refused == ["medium"], f"/props says {refused}")
+    for path, more in (
+        ("/v1/chat/completions", {"reasoning_effort": "medium"}),
+        ("/v1/chat/completions", {"chat_template_kwargs": {"reasoning_effort": "medium"}}),
+        ("/v1/responses", {"reasoning": {"effort": "medium"}}),
+        ("/v1/messages", {"output_config": {"effort": "medium"}}),
+    ):
+        body = {"max_tokens": 2, "max_output_tokens": 2, "input" if path.endswith("responses") else "messages": [{"role": "user", "content": "hi"}], **more}
+        direct, through = (post(port, path, body).getresponse().status for port in (LLAMA, CHAT))
+        check(f"{path} with {json.dumps(more)}", direct >= 400 and through == 200, f"{direct} from llama-server, {through} through Switchboard")
+
+
+def stopping(running: Running) -> None:
+    """A server told to stop says so in its answers, and ends them as if they were whole."""
+    answer = ask(LLAMA, words("long", 3000), 5).getresponse()
+    time.sleep(1)
+    threading.Timer(0.1, lambda: stop(running.llama)).start()
+    text = answer.read().decode()
+    check("a server told to stop while it reads", '"type":"unavailable_error"' in text, f"the answer ends in {text[-110:]!r}")
+
+
+def status() -> dict:
+    return {each["id"]: each["status"] for each in json.loads(get(LLAMA, "/v1/models")[1])["data"]}
+
+
+def child(name: str) -> int:
+    """The process that runs this model for the router."""
+    for folder in Path("/proc").glob("[0-9]*"):
+        try:
+            if f"--alias\0{name}\0".encode() in (folder / "cmdline").read_bytes():
+                return int(folder.name)
+        except OSError:
+            pass
+    raise RuntimeError(f"nothing runs {name}")
+
+
+def the_router() -> None:
+    """What a change of model rests on, and what callers get while one goes on."""
+    props = json.loads(get(LLAMA, "/props")[1])
+    check("a router's /props", props.get("role") == "router" and "total_slots" not in props, f"role is {props.get('role')}")
+    first = [name for name, each in status().items() if "load-on-startup = true" in each["preset"]]
+    check("the model it loads by itself", first == ["Beta"] and list(status()) == ["Alpha", "Beta", "Broken"], f"{first}, in a list by the alphabet")
+    code = get(LLAMA, "/props?model=Alpha&autoload=false")[0]
+    check("a question with autoload=false", code == 400 and status()["Alpha"]["value"] == "unloaded", f"{code}, and nothing was loaded")
+    direct, through = (post(port, "/v1/chat/completions", {"model": "x", "max_tokens": 2, "messages": []}).getresponse().status for port in (LLAMA, CHAT))
+    check("a name it doesn't know", direct == 400 and through == 200, f"{direct} from the router, {through} through Switchboard")
+
+    for phase, text, wait in (("while the prompt is read", words("long", 3000), 3), ("while tokens come", "hi", 1.5)):
+        connection = ask(LLAMA, text, 4000, True, {"model": "Beta"})
+        time.sleep(wait)
+        assert busy("?model=Beta"), "the call had already ended; make its prompt longer"
+        connection.close()
+        since = time.time()
+        while busy("?model=Beta") and time.time() - since < 15:
+            time.sleep(0.02)
+        check(f"hanging up on a router {phase}", not busy("?model=Beta"), f"the slot was free after {time.time() - since:.2f} s")
+
+    answer = ask(CHAT, "hi", 300).getresponse()
+    job = ask(BACKGROUND, words("job", 300), 5, False)
+    post(PAGE, "/pick", {"server": "main", "model": "Alpha"}).getresponse().read()
+    chat = ask(CHAT, "hi", 5, False)
+    whole = answer.read().endswith(b"data: [DONE]\n\n")
+    names = [json.loads(each.getresponse().read())["model"] for each in (chat, job)]
+    check("a swap", whole and names == ["Alpha", "Alpha"] and status()["Beta"]["value"] == "unloaded", f"the running answer {'ended whole' if whole else 'was CUT'}, and {names} answered the next two")
+
+    since = time.time()
+    code, body = get(LLAMA, "/props?model=Broken&autoload=true")
+    check("a model that can't load", code == 500 and b'"message":"model name=Broken failed to load"' in body and status()["Alpha"]["value"] == "unloaded", f"{code} after {time.time() - since:.1f} s, and the one before it is gone")
+    while main()["state"] != "ready":
+        time.sleep(0.1)
+    post(PAGE, "/pick", {"server": "main", "model": "Broken"}).getresponse().read()
+    code = ask(CHAT, "hi", 2, False).getresponse().status
+    check("picking it", code == 200 and main()["model"] == "Alpha" and main()["failed"]["model"] == "Broken", f"a chat got {code}, from {main()['model']}")
+
+    for phase, text, wait in (("while it writes", "hi", 1.5), ("while it reads", words("long", 3000), 3)):
+        direct = ask(LLAMA, text, 4000, True, {"model": "Alpha"}).getresponse()
+        time.sleep(wait)
+        os.kill(child("Alpha"), signal.SIGKILL)
+        last = direct.read()[-60:]
+        check(f"a router's model that dies {phase}", b"\n\nproxy error: " in last, f"the answer ends in {last[-40:]!r}, as if it were whole")
+        while get(LLAMA, "/props?model=Alpha&autoload=true")[0] != 200:
+            time.sleep(0.1)
+    chat = ask(CHAT, words("long", 1500), 5)
+    time.sleep(1)
+    os.kill(child("Alpha"), signal.SIGKILL)
+    text = chat.getresponse().read()
+    check("a chat whose model died while it read", text.endswith(b"data: [DONE]\n\n") and b"proxy" not in text, "answered once the router had loaded it again")
+
+
+def run() -> None:
     if "--" not in sys.argv or len(sys.argv) < 4:
         raise SystemExit(__doc__)
-    source, command = Path(sys.argv[1]), sys.argv[sys.argv.index("--") + 1:]
+    at = sys.argv.index("--")
+    source, command = Path(sys.argv[at - 1]), sys.argv[at + 1:]
     FOLDER.mkdir(exist_ok=True)
     if not (FOLDER / "tiny.gguf").exists():
         make_model(source, FOLDER / "tiny.gguf")
+    (FOLDER / "broken.gguf").write_bytes((FOLDER / "tiny.gguf").read_bytes()[:30_000_000])
+    settings = "ctx-size = 65536\nparallel = 1\n"
+    listed = {"Alpha": "tiny", "Beta": "tiny", "Broken": "broken"}
+    (FOLDER / "models.ini").write_text("".join(f"[{name}]\nmodel = {FOLDER}/{file}.gguf\n{settings}" + ("load-on-startup = true\n" if name == "Beta" else "") for name, file in listed.items()))
+    with Running(command, "-b", "256", "-ub", "256", models=SEVERAL):
+        the_router()
+    if sys.argv[1] == "--router":
+        finish()
     with Running(command, "-b", "256", "-ub", "256"):
         slots = json.loads(get(LLAMA, "/props")[1]).get("total_slots")
         check("/props", slots == 1, f"total_slots is {slots}")
+        refusing_a_level()
         hanging_up()
+    with Running(command, "-b", "256", "-ub", "256") as running:
+        stopping(running)
     os.environ["KEEP_MS"] = "5000"
     with Running(command, "-b", "256", "-ub", "256"):
         beside_a_worker()
@@ -251,8 +375,12 @@ def main() -> None:
             check(f"a conversation after a job, with {memory} MiB to put it aside", (read < 200) == kept, f"{read} tokens read again, in {took:.1f} s")
     with Running(command, "--sleep-idle-seconds", "3"):
         waking()
+    finish()
+
+
+def finish() -> None:
     raise SystemExit(f"\n{len(failed)} failed: {', '.join(failed)}" if failed else 0)
 
 
 if __name__ == "__main__":
-    main()
+    run()

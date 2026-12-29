@@ -12,6 +12,7 @@ export class Turn {
   started = 0; // 0 while it waits
   firstToken = 0;
   tokens = 0;
+  begun = false; // a chat's caller has read some of it
   tail = ""; // the end of the answer, where the model puts its own count
   begins = Promise.withResolvers<void>();
   stop = new AbortController();
@@ -108,13 +109,14 @@ function goBack(call: Call) {
 }
 
 // After a go that failed: true if the call is in line for another. One server alone, with one model, leaves the call
-// to its caller. So does a second failure: it may be this very call that brings the model down.
+// to its caller. So do an answer that has begun, which is never sent twice, and a second failure: it may be this
+// very call that brings the model down.
 export function again(call: Call, turn: Turn, gone: boolean): boolean {
   if (call.turn !== turn) return true; // it gave way, and is in line already
   const { server } = turn;
   if (call.over || !server || (servers.length === 1 && !server.list.length)) return false;
   lost(server, gone);
-  if (!gone && ++call.dropped > 1) return false;
+  if ((call.lane === "chat" && turn.begun) || (!gone && ++call.dropped > 1)) return false;
   if (call.lane === "chat" ? isAway(forChats()) : servers.length === 1 && gone) return false;
   goBack(call);
   fill();

@@ -65,9 +65,9 @@ async function* pieces(call: Call, turn: Turn, answer: Response) {
   for await (const chunk of answer.body ?? []) {
     const text = latin1(chunk);
     const why = answer.ok && broken(text, turn.server!);
-    if (why === "its model is gone" || (why && !turn.tokens)) throw new Broken(why, chunk);
+    if (why) throw new Broken(why, chunk);
     if (call.streams) turn.tokens += text.match(/^data: \{(?!.*"prompt_progress")/gm)?.length ?? 0;
-    if (turn.tokens) turn.firstToken ||= Date.now();
+    if (turn.tokens) (turn.firstToken ||= Date.now()), (turn.begun = true);
     turn.tail = (turn.tail + text).slice(-2048);
     yield chunk;
   }
@@ -88,6 +88,7 @@ function answered({ lane, arrived }: Call, { server, tail, tokens, firstToken }:
 async function chat(call: Call, send: Send): Promise<Response> {
   const first = await begin(call, send);
   call.streams = isStream(first.answer);
+  first.turn.begun = !call.streams;
   // Reads on even if the caller doesn't: a caller that stops reading must not hold the slot.
   const relay = new ReadableStream({
     async start(out) {
@@ -102,8 +103,7 @@ async function chat(call: Call, send: Send): Promise<Response> {
             answered(call, turn, answer.status);
             break;
           } catch (error) {
-            // An answer that has begun is never sent twice.
-            if (call.streams && !turn.tokens && again(call, turn, isGone(error))) continue;
+            if (again(call, turn, isGone(error))) continue;
             if (!(error instanceof Broken) || error.code !== "it takes no calls") throw error;
             out.enqueue(error.words);
             break;
@@ -142,8 +142,6 @@ async function whole(call: Call, send: Send): Promise<Answer> {
     try {
       const chunks: Uint8Array[] = [];
       for await (const chunk of pieces(call, turn, answer)) chunks.push(chunk);
-      const why = answer.ok && broken(turn.tail, turn.server!);
-      if (why) throw new Broken(why, new Uint8Array());
       answered(call, turn, answer.status);
       return { status: answer.status, headers: passed(answer.headers), body: Buffer.concat(chunks) };
     } catch (error) {
