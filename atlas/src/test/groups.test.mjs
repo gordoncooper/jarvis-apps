@@ -34,6 +34,43 @@ test('Flux: what waits on a failing object is counted under it; two causes are t
   assert.equal(says([fx('Kustomization', 'a', { dependsOn: [{ name: 'b' }] }, 'False', 'x'), fx('Kustomization', 'b', { dependsOn: [{ name: 'a' }] }, 'False', 'y')]).length, 1, 'a circle ends');
 });
 
+const at = (url, name, message = 'timed out', kept = true, more = {}) => fx(url.startsWith('oci') ? 'OCIRepository' : 'GitRepository', name, { url }, 'False', message, kept ? { artifact: { revision: 'v1@sha1:1' }, ...more } : more);
+const APPS = 'https://git.example/team/apps', CORE = 'https://git.example/team/core.git';
+
+test('Flux: sources of one address that fail together are one problem, and no name or message is lost', () => {
+  const items = [...['a', 'b', 'c'].map((n) => at(APPS, n)), at(CORE, 'core'), at(APPS, 'd', 'no such tag')], A = read(items), xs = incidents(A);
+  assert.deepEqual(xs.map((x) => [x.sev, x.title, x.why, x.n]), [
+    ['warn', '4 Flux sources of apps are not Ready', 'Each still has the copy it last fetched. 1 gives another message. The other 3: timed out', 4],
+    ['warn', 'Flux GitRepository core is not Ready', 'It still has the copy it last fetched. Timed out', 1]]);
+  const net = createNet(A, { state: { lens: 'health', layers: { ...START_LAYERS }, colorBy: 'kind', dnsEdges: true, physCount: 0 }, has: () => true, edges: () => [], pinInfo: () => null });
+  assert.equal(net.lensPanel('health').sections.find((s) => s.id === 'found').blocks[0].items.length, 5, 'Health still lists each one');
+  assert.deepEqual(Object.fromEntries(net.describe0('flux:flux').rows)['Not Ready'].split('\n'), [
+    '3 GitRepositories of apps: a, b, c. Each has its last copy. Timed out', '1 GitRepository of core: core. It has its last copy. Timed out', '1 GitRepository of apps: d. It has its last copy. No such tag']);
+});
+
+test('Flux: when no two say the same, it says so', () => {
+  assert.equal(says([at(APPS, 'a', 'x'), at(APPS, 'b', 'y')])[0][2], 'Each still has the copy it last fetched. Their messages differ. One: x');
+});
+
+test('Flux: two addresses are two problems, even on one host with one message', () => {
+  assert.deepEqual(says([at(APPS, 'a'), at(APPS, 'b'), at(CORE, 'c'), at(CORE, 'd')]).map((x) => x[1]), ['2 Flux sources of apps are not Ready', '2 Flux sources of core are not Ready']);
+  assert.equal(says([at('https://git.example', 'a'), at('https://git.example', 'b')])[0][1], '2 Flux sources of one address are not Ready', 'an address without a path has no name');
+});
+
+test('Flux: a source is broken without a copy, or once it has given up; with one it is at risk', () => {
+  assert.deepEqual(says([at(APPS, 'a', 'timed out', false)]), [['bad', 'Flux GitRepository a is not Ready', 'Timed out']]);
+  assert.deepEqual(says([at(APPS, 'a'), at(APPS, 'b', 'timed out', false)]), [['bad', '2 Flux sources of apps are not Ready', '1 of 2 still has the copy it last fetched. Timed out']]);
+  const gone = at(APPS, 'a', 'bad address'); gone.status.conditions.push({ type: 'Stalled', status: 'True' });
+  assert.deepEqual(says([gone]).map((x) => x[0]), ['bad']);
+  const state = (items) => read(items).st['flux:flux']; assert.deepEqual([state([at(APPS, 'a')]), state([at(APPS, 'a', 'x', false)])], ['warn', 'bad']);
+});
+
+test('Flux: what fails while its source still has a copy failed on its own; without one it waits', () => {
+  const k = fx('Kustomization', 'k', from('a'), 'False', 'health check failed');
+  assert.deepEqual(says([at(APPS, 'a'), k]), [['bad', 'Flux Kustomization k is not Ready', 'Health check failed'], ['warn', 'Flux GitRepository a is not Ready', 'It still has the copy it last fetched. Timed out']]);
+  assert.deepEqual(says([at(APPS, 'a', 'timed out', false), at(APPS, 'b', 'timed out', false), k]), [['bad', '2 Flux sources of apps are not Ready', 'Timed out. 1 more waits on them']]);
+});
+
 test('Flux: a paused object is no problem, and is listed as paused in Health', () => {
   const A = read([fx('Kustomization', 'a', { suspend: true }, 'False', 'old failure'), fx('Kustomization', 'b')]);
   assert.deepEqual(A.issues, []);

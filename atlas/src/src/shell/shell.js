@@ -422,6 +422,8 @@ function card(id) {
   } else if (A.st[id]) c.status = { s: A.st[id], t: STATUS_TEXT[A.st[id]] };
   const a = W.st.alt, inc = incidentFor(id);
   if (inc && inc.sev !== 'info') c.incident = inc;
+  const also = inc ? store.incidents.filter((x) => x !== inc && x.id === id && x.where !== 'Machine') : [];      // a machine's alerts have their own list
+  if (also.length) c.sections.unshift({ h: 'Also here', blocks: [{ type: 'rows', items: also.map((x) => ({ id, t: x.title, sub: x.why, sev: x.sev })) }] });
   const off = ifOffline(id);
   if (off) c.offline = { t: 'If this goes offline', line: off.line, open: whatIf && off.groups.length > 0, groups: off.groups, note: offlineNote() };
   if (dv) {
