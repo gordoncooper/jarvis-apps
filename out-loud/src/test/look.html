@@ -1,0 +1,1401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Jarvis out loud: its look</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Written by src/tools/look.mjs: do not edit. -->
+<style>
+
+:root {
+  --night: #141d1a; --paper: #f0dcc0; --persimmon: #ff7a5c;
+  --dim: #b9ae9a;
+  --edge: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
+  color-scheme: dark; accent-color: var(--persimmon);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--night); }
+body { color: var(--paper); font: 400 1rem/1.4 Atkinson, system-ui, sans-serif; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; overscroll-behavior: none; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; touch-action: manipulation; }
+:focus-visible { outline: 3px solid var(--persimmon); outline-offset: 3px; border-radius: .4rem; }
+[hidden] { display: none !important; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+#figure { position: fixed; inset: 0; }
+#figure canvas { width: 100%; height: 100%; display: block; }
+#touch { position: fixed; inset: 0; width: 100%; touch-action: none; }
+#touch:focus-visible { outline-offset: -8px; }
+
+/* The words stand on the lit table, under the figure, and above the buttons however many rows those take. */
+#foot { position: fixed; left: 0; right: 0; bottom: calc(.6rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: .9rem; pointer-events: none; }
+#words {
+  padding: 0 var(--edge); display: flex; flex-direction: column; align-items: center; gap: .35em; text-align: center; text-wrap: balance;
+  font-size: min(clamp(1.4rem, .7rem + 2.7vmin, 2.7rem), 8vmin); line-height: 1.25;
+}
+#words p { max-width: 30em; transition: opacity .5s; padding: 0 .4em; border-radius: .4em; background: #141d1abf; }
+#words p:empty { display: none; }
+#asked { font-size: .72em; color: var(--dim); }
+#answer { font-weight: 500; }
+#answer span { opacity: .6; transition: opacity .12s; }
+#answer .said { opacity: 1; }
+#words .gone { opacity: 0; }
+#from, #hint { font-size: .72em; color: var(--dim); }
+body[data-state="asleep"] #hint { opacity: .75; }
+
+#tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .2rem; transition: opacity .8s; }
+#tools button { pointer-events: auto; touch-action: none; min-height: 2.9rem; padding: 0 clamp(.5rem, 2.2vw, .9rem); border-radius: 1.5rem; color: var(--dim); font-size: .95rem; white-space: nowrap; }
+#tools button::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .5em; border-radius: 50%; border: .1em solid currentColor; }
+#tools #typing::before, #tools #read::before { display: none; }
+#tools button[aria-pressed="true"]::before { background: var(--persimmon); border-color: var(--persimmon); }
+#tools button:hover { color: var(--paper); }
+body.still #tools:not(:focus-within) { opacity: .7; }
+body[data-started="no"] #tools { visibility: hidden; }
+
+#type { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(.6rem + env(safe-area-inset-bottom)); width: min(36rem, calc(100% - 2 * var(--edge))); display: flex; gap: .4rem; z-index: 2; background: #22302b; border-radius: 1.6rem; padding: .25rem .3rem .25rem 1.1rem; }
+#type input { flex: 1; min-width: 0; min-height: 2.7rem; background: none; border: 0; outline: 0; font-size: 1.1rem; -webkit-user-select: text; user-select: text; }
+#type input::placeholder { color: var(--dim); }
+#type button { min-height: 2.7rem; padding: 0 1.1rem; border-radius: 1.4rem; background: var(--persimmon); color: #1c0f0b; font-weight: 600; }
+body.typing #tools { visibility: hidden; }
+
+#log { position: fixed; inset: 0; margin: auto; width: min(40rem, 100%); height: 100%; max-width: none; max-height: none; border: 0; padding: max(1rem, env(safe-area-inset-top)) var(--edge) calc(1rem + env(safe-area-inset-bottom)); background: #1b2723; color: var(--paper); -webkit-user-select: text; user-select: text; }
+#log[open] { display: flex; flex-direction: column; gap: 1rem; }
+#log::backdrop { background: #0c1210cc; }
+#log header { display: flex; align-items: center; justify-content: space-between; }
+#log h1 { font-size: 1.5rem; font-weight: 600; }
+#log header button { min-height: 2.75rem; padding: 0 .9rem; border-radius: 1.4rem; border: 1px solid #ffffff3a; }
+#log label { display: flex; gap: .6rem; align-items: center; min-height: 2.75rem; color: var(--dim); }
+#log input { width: 1.2rem; height: 1.2rem; }
+#lines { flex: 1; overflow-y: auto; list-style: none; padding: 0; display: flex; flex-direction: column; gap: .4rem; font-size: 1.2rem; }
+#lines .asked { color: var(--dim); margin-top: .9rem; }
+#lines .answer, #lines .from { padding-left: 1rem; border-left: 3px solid var(--persimmon); }
+#lines .from { margin-top: -.4rem; padding-top: .2rem; color: var(--dim); font-size: .95rem; }
+#kept { color: var(--dim); font-size: .95rem; }
+
+#timings { position: fixed; top: env(safe-area-inset-top); left: 0; padding: .6rem; font: 12px/1.5 ui-monospace, monospace; color: var(--dim); pointer-events: none; }
+
+/* A phone on its side: the figure beside the words. */
+@media (orientation: landscape) and (max-height: 30rem) {
+  #figure { right: 50%; }
+  #words { position: fixed; left: 48%; right: 0; bottom: 0; top: 0; justify-content: center; padding-bottom: 3rem; font-size: 1.3rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition-duration: .01s !important; } }
+
+#touch { cursor: default; }
+#tools button[aria-pressed="true"] { color: var(--paper); }
+#read-out { position: fixed; top: env(safe-area-inset-top); left: 0; padding: .7rem .9rem; font: 13px/1.5 ui-monospace, monospace; color: var(--dim); white-space: pre; }
+</style>
+</head>
+<body>
+<div id="figure"></div>
+<div id="touch"></div>
+<div id="foot">
+<section id="words"><p id="answer"></p><p id="hint"></p></section>
+<nav id="tools" aria-label="States"></nav>
+</div>
+<pre id="read-out"></pre>
+<script type="module">
+const paper_ = (() => {
+// Draws the sheet that figure.js folds: paper, light, the table it stands on and the wall behind.
+//
+// The sheet lives in textures, `across` points by RINGS, and the graphics chip folds it there. Light is worked out on
+// the paper too, point by point of the sheet and not of the screen: it can't shimmer, it costs the same on any screen,
+// and it can be spread over frames, since a point keeps its place when the paper moves.
+//
+//   fold     where each point is and which way it faces
+//   deep     depth, seen from the key light, from the one behind, and from a few of 32 directions each frame
+//   seen     for each point, which of those directions reach it: how light sinks into a fold
+//   again    what the paper throws back at itself, from the light of the frame before: how it reddens there
+//   light    all of that together, for both sides, with soft shadows
+//   room     the table and the wall, coarse, for there's nothing sharp in them
+//   sheet    the picture of the paper, as fine as the chip can keep up with
+//   print    everything onto the page, with a grain that keeps the dark from banding
+
+const PLEATS = 52, RINGS = 160, FIELD = 16, SLIPS = 24, ROWS = 7, STALK = 12;
+const WAYS = 32, OPEN = 24;                        // directions light comes from; the first OPEN are the whole sphere
+const TAU = Math.PI * 2;
+const EYE = [0, 2.1, 9], AIM = 0.6;         // the camera looks at a point this high above the table
+
+// ---------------------------------------------------------------- what the shaders share
+
+const HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DShadow;
+#define PI 3.14159265
+#define MATT .82
+#define SIDES ${PLEATS * 2}.
+#define EDGE ${11 / PLEATS / 2}
+float ease(float a, float b, float x) { x = clamp((x - a) / (b - a), 0., 1.); return x * x * (3. - 2. * x); }
+float hash(float n) { return fract(sin(n * 127.1 + 311.7) * 43758.5453); }
+float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+`;
+const FULL = `${HEAD} void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0., 1.); }`;
+
+// A small lamp and the depth map drawn from it. Its shadow is as soft as the lamp is wide and the paper that throws it
+// is far away: look for that paper first, then blur by it.
+const LAMP = `
+struct Lamp { mat4 view; vec3 from; vec4 aim; vec3 color; vec4 lens; };      // aim: and how wide it shines; lens: zoom, near, far, radius
+float cone(Lamp l, vec3 p) { vec3 d = p - l.from; float z = dot(d, d); float c = dot(d, l.aim.xyz) / sqrt(z); return ease(l.aim.w, 1., c) / z; }
+vec2 disc(int i, float n, float spin) { float a = float(i) * 2.39996 + spin; return sqrt((float(i) + .5) / n) * vec2(cos(a), sin(a)); }
+uniform ivec2 taps;                                // to find it, and to blur by it
+float lit(sampler2D deep, sampler2DShadow cut, Lamp l, vec3 p, float spin, float lift) {
+  vec4 h = l.view * vec4(p, 1.); vec3 m = h.xyz / h.w * .5 + .5; float z = h.w, near = l.lens.y, far = l.lens.z;
+  if (abs(m.x - .5) > .5 || abs(m.y - .5) > .5) return 1.;
+  float front = max(near, min(z, far) - 2.2), size = l.lens.w * l.lens.x * .5, wide = size * (z - front) / (z * front), sum = 0., n = 0.;
+  for (int i = 0; i < taps.x; i++) {
+    float d = textureLod(deep, m.xy + disc(i, float(taps.x), spin) * wide, 0.).r, b = near * far / (far - d * (far - near));
+    if (b < z - lift) { sum += b; n++; }
+  }
+  if (n < .5) return 1.;
+  float b = sum / n, blur = max(size * (z - b) / (z * b), 1.3 / float(textureSize(deep, 0).x)), q = z - lift * .7 - blur * z / l.lens.x * .8;
+  float c = min(.99999, far * (q - near) / (q * (far - near))), light = 0.;
+  for (int i = 0; i < taps.y; i++) light += textureLod(cut, vec3(m.xy + disc(i, float(taps.y), spin) * blur, c), 0.);
+  return light / float(taps.y);
+}`;
+
+// Scene light to screen colours: AgX with some contrast, which lets red go bright without going pink. Fitted.
+const FILM = `
+vec3 film(vec3 x) {
+  x = log2(max(mat3(.060281, .017504, .029583, .11707, .14056, .11323, -.03467, -.0026717, .00076066) * x, 1e-6));
+  x = 2.16206 / pow(1. + exp((-4.29712 - x) * .87395), vec3(.61276));
+  x = max(mat3(1.1439, -.12559, -1.1818, -.067681, .85383, .030437, -.6275, -.28858, 1.5934) * x, 1e-6);
+  return min(x * x / (x + .03621), 1.);
+}`;
+
+// ---------------------------------------------------------------- the sheet
+
+// One ring of the sheet, from figure.js, and the point at `q` (0 to 1, seam to seam) on it.
+const SHEET = `
+uniform sampler2D rings, field; uniform vec4 stalk[${STALK}];
+struct Ring { vec3 u, v, bend; float r, roll, wrung, depth, flow, slant, wrap, ruffle, petal, soft, apart, s; vec2 skew; };
+Ring ring(int j) {
+  j = clamp(j, 0, ${RINGS - 1});
+  vec4 a = texelFetch(rings, ivec2(j, 0), 0), b = texelFetch(rings, ivec2(j, 1), 0), c = texelFetch(rings, ivec2(j, 2), 0), d = texelFetch(rings, ivec2(j, 3), 0), e = texelFetch(rings, ivec2(j, 4), 0), f = texelFetch(rings, ivec2(j, 5), 0);
+  return Ring(b.xyz, c.xyz, f.xyz, a.w, b.w, c.w, d.x, d.y, d.z, d.w, e.x, e.y, e.z, e.w, float(j) / ${RINGS - 1}., texelFetch(rings, ivec2(j, 6), 0).xy);
+}
+// The field of pushes and pulls between the pleats, read smoothly.
+vec4 pushed(vec2 at) {
+  vec2 size = vec2(${PLEATS + 1}, ${FIELD}), p = at * (size - 1.), i = floor(p), f = p - i, g = f * f, h = g * f;
+  vec2 a = (1. - 3. * f + 3. * g - h) / 6., b = (4. - 6. * g + 3. * h) / 6., c = (1. + 3. * f + 3. * g - 3. * h) / 6., d = h / 6., lo = a + b, hi = c + d;
+  vec2 x = (i - .5 + b / lo) / size, y = (i + 1.5 + d / hi) / size;
+  return (textureLod(field, x, 0.) * lo.x + textureLod(field, vec2(y.x, x.y), 0.) * hi.x) * lo.y + (textureLod(field, vec2(x.x, y.y), 0.) * lo.x + textureLod(field, y, 0.) * hi.x) * hi.y;
+}
+float wave(float ph, float soft) { float w = sin(PI * (ph + .5)); return mix(.55 * asin(w * .985) / 1.39738 + .45 * w, w, soft); }
+vec3 point(Ring k, float q) {
+  float ph = q * ${PLEATS * 2}., s = k.s, fold = ph * .5, i = floor(fold), f = fold - i;
+  vec4 push = pushed(vec2(q, s));
+  // Folded by hand: no two pleats are quite as deep.
+  float deep = 1. + .13 * (mix(hash(i), hash(i + 1.), ease(0., 1., f)) * 2. - 1.), shift = sin(q * 23. + s * 5.) * sin(q * 9. - s * 7. + 2.);
+  float corner = max(0., 1. - q / .085) * max(0., 1. - q / .085) + max(0., 1. - (1. - q) / .085) * max(0., 1. - (1. - q) / .085);
+  float ruffle = k.ruffle * (.5 * sin(3. * ${TAU} * q + 6.0 + 1.3 * s) + .34 * sin(5. * ${TAU} * q + .3 + 1.3 * s) + .18 * sin(8. * ${TAU} * q + 4.4 + 1.3 * s)) + push.y;
+  float angle = k.roll * (q - .5) + k.wrung + .012 * shift * (1. - .5 * s) + push.x + sign(q - .5) * corner * .13 * ease(.3, .7, s);
+  float along = sqrt(1. - k.flow * k.flow), extra = k.slant * cos((q - .5) * ${TAU}) - k.petal * corner;
+  // A pleat that is pulled open gets shallow, and one that is squeezed gets deep.
+  float depth = k.depth * deep * (1. + .10 * shift) * clamp(1. - push.z, .15, 1.6) * (1. - .5 * corner * ease(.6, 1., s));
+  vec3 dir = k.u * sin(angle) - k.v * cos(angle);
+  // Which way is out just here, once the sheet flares and bends. Pleats stand up straight across, so that the rim is cut
+  // like a star, but where they run slantwise they stand up from the paper, or they'd fold over each other.
+  vec2 way = normalize(vec2(along * (1. - dot(dir, k.bend) * k.r), -k.flow));
+  vec2 stand = normalize(mix(vec2(1., 0.), way, ease(.0, 1.3, abs(k.r * (k.skew.x * (q - .5) + k.skew.y))) + 1e-5)) * wave(ph, k.soft) * depth;
+  float rr = k.r * (1. + k.wrap * (q - .5)) + stand.x + extra * k.flow + ruffle * along * .9, tt = extra * along - ruffle * k.flow * .6 + stand.y;
+  // Where the sheet goes round more than once, its layers keep clear of each other.
+  float gap = k.apart - k.wrap * k.r * way.x; gap = .5 * (gap + sqrt(gap * gap + 1e-4)) * min(1., k.apart * 40.) * (q - .5); rr += gap * way.x; tt += gap * way.y;
+  vec3 p = dir * rr + cross(k.v, k.u) * tt;
+  return p;
+}
+// Paper that hangs down beside its own stalk goes around it, not through.
+vec3 clear(vec3 p, float s) {
+  float h = p.y * ${(STALK - 1) / 0.9}, w = ease(.46, .62, s) * (1. - ease(${STALK - 2}., ${STALK - 1}., h)); if (w <= 0. || h >= ${STALK - 1}.) return p;
+  vec4 a = mix(stalk[int(h)], stalk[int(h) + 1], fract(h)); vec2 d = p.xz - a.xy; float l = length(d) + 1e-5, r = a.z + .035;
+  p.xz = a.xy + d / l * mix(l, r + .035 * log(1. + exp(min((l - r) / .035, 60.))), w); return p;
+}`;
+
+const FOLD = `${HEAD}${SHEET}
+uniform float across;
+layout(location = 0) out vec4 at; layout(location = 1) out vec4 facing;
+float value(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + 1.), f.x), f.y); }
+void main() {
+  int j = int(gl_FragCoord.y); float q = floor(gl_FragCoord.x) / across, h = .35 / across;
+  Ring k = ring(j), lo = ring(j - 1), hi = ring(j + 1);
+  vec3 c = texelFetch(rings, ivec2(j, 0), 0).xyz, p = point(k, q), below = texelFetch(rings, ivec2(max(j - 1, 0), 0), 0).xyz, above = texelFetch(rings, ivec2(min(j + 1, ${RINGS - 1}), 0), 0).xyz;
+  p = clear(c + p, k.s) - c;
+  vec3 up = clear(above + point(hi, q), hi.s) - clear(below + point(lo, q), lo.s), round = clear(c + point(k, q + h), k.s) - clear(c + point(k, q - h), k.s);
+  // The table is solid, and paper that is pressed on it gives way softly.
+  float y = c.y + p.y; p.y = (y > .02 ? y : .003 + .017 * exp((y - .02) / .017)) - c.y;
+  vec2 cell = vec2(q * 11., k.s * 2.58);
+  at = vec4(p, value(cell * 1.7) * .5 + value(cell * 3.9 + 7.) * .3 + value(cell * 8.3 + 3.) * .2);
+  facing = vec4(normalize(cross(up, round) + vec3(0., 1e-9, 0.)), wave(q * ${PLEATS * 2}., k.soft));
+}`;
+
+// A corner of the sheet is a number, across first and then up, and its place is looked up.
+const CORNER = `
+uniform sampler2D rings, at, facing; uniform int points;
+vec3 place(ivec2 k) { return texelFetch(rings, ivec2(k.y, 0), 0).xyz + texelFetch(at, k, 0).xyz; }
+`;
+// The slips of paper its words are written on: SLIPS times a grid of 9 by 13, bent and curled in the air.
+const SLIP = `
+uniform vec4 slips[${SLIPS * 4}];
+vec3 slip(int n, vec2 g, out vec3 normal) {        // g: -1 to 1 across and along
+  vec4 a = slips[n * 4], l = slips[n * 4 + 1], w = slips[n * 4 + 2], b = slips[n * 4 + 3]; vec3 k = cross(l.xyz, w.xyz);
+  float x = g.x * .56 * (1. + .03 * sin(g.y * 9. + b.z)) * (1. - .10 * g.y * g.y), ridge = sqrt(g.x * g.x + .010);
+  float h = ridge * b.x + b.y * (g.y * g.y - .3) + b.w * g.x * g.y, hx = g.x / ridge * b.x + b.w * g.y, hy = 2. * b.y * g.y + b.w * g.x;
+  normal = normalize(k - w.xyz * hx / .56 - l.xyz * hy);
+  return a.xyz + a.w * (w.xyz * x + l.xyz * g.y * (1. - .12 * b.y * b.y) + k * h);
+}`;
+const GRID = `vec2 cell(int id) { return vec2(id % 9, id / 9) / vec2(4., 6.) - 1.; }`;
+
+const DEEP = `${HEAD}${CORNER} uniform mat4 view; void main() { gl_Position = view * vec4(place(ivec2(gl_VertexID % points, gl_VertexID / points)), 1.); }`;
+const DEEPSLIP = `${HEAD}${SLIP}${GRID} uniform mat4 view; void main() { vec3 n; gl_Position = view * vec4(slip(gl_InstanceID, cell(gl_VertexID), n), 1.); }`;
+const NOTHING = `${HEAD} void main() {}`;
+
+// ---------------------------------------------------------------- light on the paper
+
+// Does this direction reach the point? On whichever side of the paper faces it.
+const SEEN = `${HEAD}${CORNER}
+uniform vec2 every; uniform int first; uniform mat4 view; uniform vec3 way; uniform sampler2DShadow cut; out vec4 o;
+void main() {
+  ivec2 k = ivec2((gl_FragCoord.xy - vec2(0, first)) * every); k = min(k, ivec2(points - 1, ${RINGS - 1}));
+  vec3 n = texelFetch(facing, k, 0).xyz, p = place(k) + n * (dot(n, way) < 0. ? -.016 : .016) + way * .012;
+  vec3 m = (view * vec4(p, 1.)).xyz * .5 + .5; float r = 1.6 / float(textureSize(cut, 0).x), see = 0.;
+  for (int i = 0; i < 4; i++) see += textureLod(cut, vec3(m.xy + vec2(i & 1, i >> 1) * r * 2. - r, m.z), 0.);
+  o = vec4(see * .25);
+}`;
+
+// What one side of the paper gives back, averaged over a pleat.
+const PAINT = `
+vec3 inside(float s, float cloud) {
+  float w = s + cloud * .05 - .025;
+  vec3 c = mix(vec3(.13, .008, .014), vec3(.33, .018, .018), ease(0., .32, w)); c = mix(c, vec3(.68, .050, .024), ease(.32, .58, w));
+  c = mix(c, vec3(.84, .105, .044), ease(.58, .82, w)); return mix(c, vec3(.90, .165, .075), ease(.82, 1., w));
+}
+vec3 outside(float cloud, float ridge) { return mix(mix(vec3(.80, .68, .52), vec3(.90, .80, .66), cloud * .55), vec3(.97, .91, .81), ease(.6, 1., ridge) * .42); }
+const vec3 THROUGH = vec3(.92, .17, .07);
+`;
+const AGAIN = `${HEAD}${LAMP.replace(/uniform ivec2 taps[^]*/, '')}${CORNER}${PAINT}
+uniform sampler2D inner, outer; uniform Lamp key, back; uniform float thin; uniform vec2 size;
+layout(location = 0) out vec4 a; layout(location = 1) out vec4 b;
+void main() {
+  a = b = vec4(0.);
+  {
+    vec2 uv = gl_FragCoord.xy / size; ivec2 k = ivec2(uv * vec2(points, ${RINGS}));
+    vec3 n = texelFetch(facing, k, 0).xyz, p = place(k); vec4 in_ = textureLod(inner, uv, 0.), out_ = textureLod(outer, uv, 0.);
+    float x = dot(n, normalize(key.from - p)) * in_.a * cone(key, p), y = dot(n, normalize(back.from - p)) * out_.a * cone(back, p);
+    vec3 i_ = in_.rgb + max(0., -x) * key.color + max(0., -y) * back.color, o_ = out_.rgb + max(0., x) * key.color + max(0., y) * back.color;
+    a.rgb = (1. - thin) * MATT * inside(uv.y, .5) * i_ + thin * THROUGH * o_; b.rgb = (1. - thin) * MATT * vec3(.85, .74, .60) * o_ + thin * THROUGH * i_;
+  }
+}`;
+
+const LIGHT = `${HEAD}${LAMP}${CORNER}${PAINT}
+uniform Lamp key, back; uniform sampler2D seen, innerAgain, outerAgain, keyDeep, backDeep; uniform sampler2DShadow keyCut, backCut;
+uniform vec2 size, coarse; uniform vec3 ways[${WAYS}], sky[${WAYS}], bulbs[7], ember[7];
+layout(location = 0) out vec4 inner; layout(location = 1) out vec4 outer;
+// What comes from all around the ring, and most of it from across
+vec3 round_(sampler2D again, vec2 uv) { return textureLod(again, uv, 5.).rgb * .22 + (textureLod(again, vec2(fract(uv.x + .3), uv.y), 6.).rgb + textureLod(again, vec2(fract(uv.x + .5), uv.y), 6.).rgb + textureLod(again, vec2(fract(uv.x + .7), uv.y), 6.).rgb) * .26; }
+void main() {
+  vec2 uv = gl_FragCoord.xy / size; ivec2 k = min(ivec2(floor(gl_FragCoord.xy) * (vec2(points, ${RINGS}) - 1.) / (size - 1.) + .5), ivec2(points - 1, ${RINGS - 1}));
+  vec3 n = texelFetch(facing, k, 0).xyz, p = place(k), i_ = vec3(0.), o_ = vec3(0.);
+  // The room's light, from the directions that reach this point. What doesn't is paper, and that is lit too.
+  vec2 at = clamp(uv * coarse, vec2(.5), coarse - .5) / vec2(textureSize(seen, 0)), all = vec2(1e-4), shut = vec2(0.);
+  for (int q = 0; q < ${WAYS / 4}; q++) {
+    vec4 see = textureLod(seen, at + vec2(0., float(q) * coarse.y / float(textureSize(seen, 0).y)), 0.);
+    for (int h = 0; h < 4; h++) {
+      int w = q * 4 + h; float d = dot(n, ways[w]);
+      if (d > 0.) { o_ += sky[w] * d * see[h]; if (w < ${OPEN}) { all.y += d; shut.y += d * (1. - see[h]); } }
+      else { i_ -= sky[w] * d * see[h]; if (w < ${OPEN}) { all.x -= d; shut.x -= d * (1. - see[h]); } }
+    }
+  }
+  shut /= all;
+  // Most of what a fold is lit by comes off its other flank, from as deep in it, so it darkens and reddens inwards.
+  float ph = (floor(gl_FragCoord.x) / (size.x - 1.)) * SIDES, deep = texelFetch(rings, ivec2(k.y, 3), 0).x * 2. / EDGE, near = .15 + .6 * deep;
+  vec2 a_ = vec2((4. * floor(ph * .5 + .5) - ph) / SIDES, uv.y), b_ = vec2((4. * floor(ph * .5) + 2. - ph) / SIDES, uv.y);
+  i_ += shut.x * mix(round_(innerAgain, uv), textureLod(innerAgain, a_, 0.).rgb, near);
+  o_ += shut.y * mix(round_(outerAgain, uv), textureLod(outerAgain, b_, 0.).rgb, near);
+  // The ember: a row of small lamps along the middle of the sheet, which only its lining sees.
+  for (int q = 0; q < 7; q++) { vec3 d = bulbs[q] - p; float z = dot(d, d) + .004; i_ += ember[q] * max(0., -dot(n, d) / sqrt(z) * .85 + .15) / z; }
+  float spin = hash2(vec2(k)) * 6.283;
+  vec3 a = key.from - p, b = back.from - p; float x = dot(n, normalize(a)), y = dot(n, normalize(b));
+  inner = vec4(i_, lit(keyDeep, keyCut, key, p + n * (x < 0. ? -.007 : .007), spin, .012));
+  outer = vec4(o_, lit(backDeep, backCut, back, p + n * (y < 0. ? -.009 : .009), spin, .016));
+}`;
+
+// ---------------------------------------------------------------- the paper itself, drawn once: fibres and hairs
+
+const FIBRES = `${HEAD} uniform float size; out vec4 o;
+float value(vec2 p, vec2 round) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); vec2 a = mod(i, round), b = mod(i + 1., round); return mix(mix(hash2(a), hash2(vec2(b.x, a.y)), f.x), mix(hash2(vec2(a.x, b.y)), hash2(b), f.x), f.y); }
+float cloth(vec2 p, vec2 round, int n) { float v = 0., a = .5, t = 0.; for (int i = 0; i < n; i++) { v += a * value(p + float(i) * 17., round); t += a; a *= .64; p *= 2.; round *= 2.; } return v / t; }
+float band(float x) { return clamp((x - .34) / .32, 0., 1.); }
+vec3 weave(vec2 u) {                               // repeats at 1 in both ways
+  vec2 bent = u + .012 * (vec2(cloth(u * 6., vec2(6), 3), cloth(u * 6. + 40., vec2(6), 3)) - .5);
+  float a = band(cloth(vec2(bent.x * 64. + bent.y * 3., bent.y * 9.), vec2(64, 9), 4)), b = band(cloth(vec2(bent.x * 12., bent.y * 52. - bent.x * 3.), vec2(12, 52), 4));
+  float h = 0.; for (int i = 0; i < 3; i++) { vec2 w = u + .10 * (vec2(cloth(u * 4. + float(i) * 9., vec2(4), 2), cloth(u * 4. + 60. + float(i) * 9., vec2(4), 2)) - .5); h = max(h, 1. - min(1., abs(cloth(w * vec2(9 + i * 4, 21 - i * 4) + float(i) * 31., vec2(9 + i * 4, 21 - i * 4), 2) - .5) * 46.)); }
+  return vec3(a, h * h * (3. - 2. * h), a * .45 + b * .35 + h * .15);
+}
+void main() {
+  vec2 u = gl_FragCoord.xy / size; vec3 c = weave(u); float e = 1. / size;
+  o = vec4(c.xy, clamp(.5 + (weave(u + vec2(e, 0)).z - weave(u - vec2(e, 0)).z) / e * .5 * .0045, 0., 1.), clamp(.5 + (weave(u + vec2(0, e)).z - weave(u - vec2(0, e)).z) / e * .5 * .0045, 0., 1.));
+}`;
+
+// ---------------------------------------------------------------- the picture
+
+const SHEETV = `${HEAD}${CORNER} uniform mat4 cam; centroid out vec3 p; centroid out vec3 n; centroid out vec4 uv;
+void main() { ivec2 k = ivec2(gl_VertexID % points, gl_VertexID / points); vec4 f = texelFetch(facing, k, 0); p = place(k); n = f.xyz; uv = vec4(vec2(k) / vec2(points - 1, ${RINGS - 1}), f.w, texelFetch(at, k, 0).w); gl_Position = cam * vec4(p, 1.); }`;
+const LOOK = `${HEAD}${LAMP.replace(/uniform ivec2 taps[^]*/, '')}${PAINT}${FILM}
+uniform Lamp key, back; uniform sampler2D inner, outer, fibres; uniform vec2 grid; uniform float thin, ev;
+vec2 lay(vec2 uv) { return (uv * (grid - 1.) + .5) / grid; }
+float shine(vec3 n, vec3 l, vec3 v, float rough) {
+  vec3 h = normalize(l + v); float a = rough * rough, d = dot(n, h), k = d * d * (a * a - 1.) + 1., f = 1. - max(0., dot(v, h)); f *= f;
+  return a * a / (4. * k * k) * (.030 + .97 * f * f * (1. - max(0., dot(v, h)))) / max(.25, dot(l, h) * dot(l, h) * 2.);
+}
+out vec4 o;`;
+const SHEETF = `${LOOK} centroid in vec3 p; centroid in vec3 n; centroid in vec4 uv;
+void main() {
+  bool out_ = gl_FrontFacing; vec2 cell = uv.xy * vec2(11., 2.58); vec4 f = texture(fibres, cell); float brush = texture(fibres, cell * vec2(.31, 1.7)).x, s = uv.y, ridge = uv.z, cloud = uv.w;
+  // Fibres stand a little out of the surface.
+  vec3 N = normalize(n), dx = dFdx(p), dy = dFdy(p), rx = cross(dy, N), ry = cross(N, dx); vec2 cx = dFdx(cell), cy = dFdy(cell); vec2 g = (f.zw - .5) * GRAIN;
+  float area = dot(dx, rx); vec3 slope = sign(area) * (rx * dot(g, cx) + ry * dot(g, cy)) / (abs(area) + 1e-12); slope *= min(1., 1. / (length(slope) + 1e-6) * .6);
+  N = normalize(N - slope * (out_ ? 1. : -1.));
+  vec3 v = normalize(vec3(${EYE}) - p), a = key.from - p, b = back.from - p, la = normalize(a), lb = normalize(b);
+  vec4 li = texture(inner, lay(uv.xy)), lo = texture(outer, lay(uv.xy));
+  vec3 A = key.color * (cone(key, p) * li.a), B = back.color * (cone(back, p) * lo.a); float x = dot(N, la), y = dot(N, lb), side = out_ ? 1. : -1.;
+  vec3 near = (out_ ? lo.rgb : li.rgb) + A * max(0., x * side) + B * max(0., y * side), far = (out_ ? li.rgb : lo.rgb) + A * max(0., -x * side) + B * max(0., -y * side), c;
+  if (out_) { c = outside(cloud, ridge); c = mix(c, vec3(.72, .57, .40), f.x * .30); c = mix(c, vec3(.99, .94, .86), f.y * .34); }
+  else {
+    c = inside(s, cloud); c = mix(c, vec3(.93, .16, .06), .30 * ease(-.4, -1., ridge)); c = mix(c, vec3(.46, .020, .014), f.x * .26); c = mix(c, vec3(.97, .30, .14), f.y * .22);
+    // The pigment was laid on by hand, and stops just short of the edge.
+    float dry = s + (brush - .5) * .030 + (cloud - .5) * .02; c = mix(c, vec3(.95, .80, .62), ease(.984, .994, dry) * .92);
+  }
+  float t = thin * (.8 + .4 * cloud);
+  vec3 sum = (c * near * MATT * (1. - t) + mix(THROUGH, vec3(.55, .06, .03), f.x * .6) * far * t) / PI, m = N * side;
+  float rough = mix(.44, .68, f.x), edge = 1. - max(0., dot(m, v)); edge *= edge;
+  sum += A * max(0., x * side) * shine(m, la, v, rough) + B * max(0., y * side) * shine(m, lb, v, rough) + near * edge * edge * vec3(.10, .086, .074) / PI;
+  o = vec4(film(sum * ev), 1.);
+}`;
+
+// The cut edge, a hair of pale paper along the rim and up both sides of the seam, never thinner than a pixel can show.
+const EDGEV = `${HEAD}${CORNER} uniform mat4 cam; uniform float view; uniform int line; out vec3 p; out vec4 uv; out vec3 across; out float r;
+void main() {
+  int i = gl_VertexID >> 1, last = line == 0 ? points - 1 : ${RINGS - 1}; float side = float(gl_VertexID & 1) * 2. - 1.;
+  ivec2 k = line == 0 ? ivec2(i, ${RINGS - 1}) : ivec2(line == 1 ? 0 : points - 1, i), step = line == 0 ? ivec2(1, 0) : ivec2(0, 1);
+  p = place(k); vec3 a = place(max(k - step, ivec2(0))), b = place(min(k + step, ivec2(points - 1, ${RINGS - 1}))), eye = normalize(vec3(${EYE}) - p), w = normalize(cross(b - a, eye));
+  float s = float(k.y) / ${RINGS - 1}., thick = (line == 0 ? .0042 : .0036 * ease(.55, .72, s)), pixel = (cam * vec4(p, 1.)).w / view;
+  float wide = max(thick, .62 * pixel); uv = vec4(vec2(k) / vec2(points - 1, ${RINGS - 1}), side, line == 0 ? 1. : ease(.55, .66, s) * thick / max(thick, wide * .5)); across = w; r = wide;
+  gl_Position = cam * vec4(p + w * side * wide + eye * (thick + .002), 1.);
+}`;
+const EDGEF = `${LOOK} in vec3 p; in vec4 uv; in vec3 across; in float r;
+void main() {
+  if (uv.w < .02) discard;
+  vec3 v = normalize(vec3(${EYE}) - p), N = normalize(across * uv.z + v * sqrt(max(0., 1.05 - uv.z * uv.z))), la = normalize(key.from - p), lb = normalize(back.from - p);
+  vec4 li = texture(inner, lay(uv.xy)), lo = texture(outer, lay(uv.xy));
+  vec3 A = key.color * (cone(key, p) * li.a), B = back.color * (cone(back, p) * lo.a);
+  vec3 sum = (mix(li.rgb, lo.rgb, .6) + A * (.12 + .88 * max(0., dot(N, la))) + B * (.12 + .88 * max(0., dot(N, lb)))) * vec3(.96, .86, .70) / PI;
+  o = vec4(film(sum * ev), 1.) * min(1., uv.w);
+}`;
+
+// Every ridge is worn a little paler, and gets a line of its own there: where the pleats are gathered so tightly that a
+// ridge is thinner than a point of the screen, the paper alone would break up into dots, and crawl as it moves.
+const RIDGEV = `${HEAD}${CORNER} uniform mat4 cam; uniform float view; out vec3 p; out vec4 uv; flat out float side; out vec3 n;
+void main() {
+  int i = gl_InstanceID + 1, j = gl_VertexID >> 1, per = (points - 1) / ${PLEATS * 2}; ivec2 k = ivec2(i * per, j); side = (i & 1) == 0 ? 1. : -1.;
+  p = place(k); vec3 eye = normalize(vec3(${EYE}) - p), a = place(ivec2(k.x, max(j - 1, 0))), b = place(ivec2(k.x, min(j + 1, ${RINGS - 1}))), w = normalize(cross(b - a, eye) + vec3(1e-7));
+  n = texelFetch(facing, k, 0).xyz * side; float pixel = (cam * vec4(p, 1.)).w / view, across = 2. * float(gl_VertexID & 1) - 1., apart = distance(p, place(ivec2(k.x + (i > ${PLEATS} ? -2 : 2) * per, j))) / pixel;
+  uv = vec4(vec2(k) / vec2(points - 1, ${RINGS - 1}), across, min(1., apart / 7.) * ease(.05, .4, dot(n, eye)) * ease(3.2, 1.2, .0045 / pixel) * ease(1., .93, uv.y));
+  gl_Position = cam * vec4(p + w * across * pixel * 1.35 + eye * .0025, 1.);
+}`;
+const RIDGEF = `${LOOK} in vec3 p; in vec4 uv; flat in float side; in vec3 n;
+void main() {
+  vec3 N = normalize(n), a = key.from - p, b = back.from - p; vec4 li = texture(inner, lay(uv.xy)), lo = texture(outer, lay(uv.xy));
+  vec3 A = key.color * (cone(key, p) * li.a), B = back.color * (cone(back, p) * lo.a); float x = dot(N, normalize(a)), y = dot(N, normalize(b));
+  vec3 near = (side > 0. ? lo.rgb : li.rgb) + A * max(0., x) + B * max(0., y), far = (side > 0. ? li.rgb : lo.rgb) + A * max(0., -x) + B * max(0., -y);
+  vec3 c = side > 0. ? vec3(.92, .84, .72) : inside(uv.y, .5) * 1.1, sum = (c * near * MATT * (1. - thin) + THROUGH * far * thin) / PI;
+  float o_ = uv.w * ease(1., .15, abs(uv.z)); o = vec4(film(sum * ev), 1.) * o_;
+}`;
+
+const SLIPV = `${HEAD}${SLIP}${GRID} uniform mat4 cam; out vec3 p; out vec3 n; out vec2 g; flat out vec4 more;
+void main() { g = cell(gl_VertexID); p = slip(gl_InstanceID, g, n); more = vec4(slips[gl_InstanceID * 4 + 3].z, slips[gl_InstanceID * 4].w, slips[gl_InstanceID * 4 + 1].w, slips[gl_InstanceID * 4 + 2].w); gl_Position = cam * vec4(p, 1.); }`;
+const SLIPF = `${LOOK} in vec3 p; in vec3 n; in vec2 g; flat in vec4 more; uniform vec3 air;
+void main() {
+  vec3 v = normalize(vec3(${EYE}) - p), N = normalize(n) * (gl_FrontFacing ? 1. : -1.), la = normalize(key.from - p), lb = normalize(back.from - p);
+  vec4 f = texture(fibres, (g + more.x) * .13);
+  float px = fwidth(g.x) + 1e-4, py = fwidth(g.y) + 1e-4, half_ = g.x < 0. ? more.z : more.w;
+  float ink = clamp((.085 - abs(abs(g.x) - .5)) / px + .5, 0., 1.) * clamp((g.y + .70 + .02 * sin(g.x * 40.)) / py + .5, 0., 1.) * clamp((half_ - g.y) / py + .5, 0., 1.);
+  vec3 c = mix(mix(vec3(.95, .87, .75), vec3(.86, .74, .58), f.x * .7), vec3(.36, .09, .05), ink * (.80 + .15 * f.x));
+  vec3 A = key.color * cone(key, p), B = back.color * cone(back, p); float x = dot(N, la), y = dot(N, lb);
+  vec3 near = air * (.75 + .25 * N.y) + A * max(0., x) + B * max(0., y), far = air + A * max(0., -x) + B * max(0., -y);
+  o = vec4(film((c * near * .68 + c * vec3(1., .82, .62) * far * .32) / PI * ev), 1.);
+}`;
+
+// ---------------------------------------------------------------- the room
+
+// The sheet upside down under the table, lit as it is: what a satin table shows of it.
+const MIRRORV = `${HEAD}${CORNER} uniform mat4 cam; uniform sampler2D inner, outer; out vec3 p; out vec3 n; out vec2 uv;
+void main() { ivec2 k = ivec2(gl_VertexID % points, gl_VertexID / points); p = place(k); n = texelFetch(facing, k, 0).xyz; uv = vec2(k) / vec2(points - 1, ${RINGS - 1}); gl_Position = cam * vec4(p.x, -p.y, p.z, 1.); }`;
+const MIRRORF = `${LOOK} in vec3 p; in vec3 n; in vec2 uv;
+void main() {
+  bool out_ = !gl_FrontFacing; float side = out_ ? 1. : -1.; vec4 li = texture(inner, lay(uv)), lo = texture(outer, lay(uv)); vec3 N = normalize(n);
+  vec3 A = key.color * (cone(key, p) * li.a), B = back.color * (cone(back, p) * lo.a); float x = dot(N, normalize(key.from - p)) * side, y = dot(N, normalize(back.from - p)) * side;
+  vec3 near = (out_ ? lo.rgb : li.rgb) + A * max(0., x) + B * max(0., y), far = (out_ ? li.rgb : lo.rgb) + A * max(0., -x) + B * max(0., -y);
+  o = vec4(((out_ ? vec3(.85, .74, .60) : inside(uv.y, .5)) * near * MATT * (1. - thin) + THROUGH * far * thin) / PI, 1.);
+}`;
+
+// One surface, table in front and wall behind with a wide bend between them, hit by each ray from the eye.
+const ROOM = `${HEAD}${LAMP}${FILM}
+uniform Lamp key, back, coal; uniform sampler2D keyDeep, backDeep, coalDeep, mirror; uniform sampler2DShadow keyCut, backCut, coalCut; uniform vec4 frame; uniform vec2 size; uniform vec3 rayX, rayY, rayZ, foot, air; uniform float ev, wall, rim, satin, narrow;
+out vec4 o;
+float value(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + 1.), f.x), f.y); }
+void main() {
+  vec2 at = gl_FragCoord.xy / size; vec3 eye = vec3(${EYE}), d = normalize(rayZ + rayX * (at.x * 2. - 1.) + rayY * (at.y * 2. - 1.)), p, n = vec3(0., 1., 0.);
+  // table to z = -3.2, then a quarter of a round of 2.2, then the wall
+  float t = d.y < -1e-4 ? -eye.y / d.y : 1e4; p = eye + d * t;
+  if (p.z < -3.2) {
+    vec2 c = eye.yz - vec2(2.2, -3.2); float B = dot(c, d.yz), A = dot(d.yz, d.yz), C = dot(c, c) - 4.84; t = (-B + sqrt(max(0., B * B - A * C))) / A; p = eye + d * t; n = vec3(0., (2.2 - p.y) / 2.2, (-3.2 - p.z) / 2.2);
+    if (p.y > 2.2) { t = (-5.4 - eye.z) / d.z; p = eye + d * t; n = vec3(0., 0., 1.); }
+  }
+  float far = ease(-.2, -3.4, p.z), grain = value(p.xz * vec2(1.1, 2.3) + p.y * 1.7) * .6 + value(p.xz * vec2(2.7, 5.1) + p.y * 3.1 + 9.) * .4;
+  vec3 c = mix(vec3(.30, .205, .125), vec3(.062, .092, .080), far) * (1. - .30 * grain);
+  // light: the key with the sheet's soft shadow in it, a wash of green on the wall, and the room
+  float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.283, shade = lit(keyDeep, keyCut, key, p, spin, .02);
+  vec3 a = key.from - p, l = normalize(a), sum = key.color * (cone(key, p) * max(0., dot(n, l)) * shade);
+  float behind = lit(backDeep, backCut, back, p, spin, .02); sum += back.color * (cone(back, p) * max(0., dot(n, normalize(back.from - p))) * behind);
+  vec3 w = vec3(-.4, 7.4, -1.2) - p; float wz = dot(w, w), wide = max(0., dot(w, vec3(-.047, .752, .658)) / sqrt(wz)); sum += vec3(.72, .88, .80) * wall * max(0., dot(n, w) / sqrt(wz)) * pow(wide, 5.) / wz;
+  vec3 r = vec3(3.6, 4.4, -3.4) - p; float rz = dot(r, r); sum += vec3(.62, .80, .86) * rim * max(0., dot(n, r)) * max(0., dot(r, vec3(.60, .55, -.58))) / (rz * rz) * (.35 + .65 * behind);
+  // under and close around the foot less of the room gets in
+  vec2 near = (p.xz - foot.xy) / foot.z; float under = p.y < .3 ? 1. / (1. + pow(dot(near, near), 1.5) * 1.6) : 0.;
+  sum += air * (1. - .75 * under) * (.7 + .3 * n.y);
+  // the ember's light falls out from under the sheet, and onto the table
+  if (coal.color.r > .01) { vec3 e = coal.from - p; float z = dot(e, e) + .03; sum += coal.color * max(0., dot(n, e) / sqrt(z)) / z * lit(coalDeep, coalCut, coal, p, spin, .03); }
+  vec3 color = c * sum / PI;
+  // satin: at this slant the table gives back a good part of what stands on it, the more smeared the higher that is
+  if (p.y < .05) {
+    float up = -d.y, fresnel = .036 + .964 * pow(1. - up, 5.), low = max(0., (frame.z - at.y)) ; vec3 seen = vec3(0.); float all = 0.;
+    for (int i = 0; i < 14; i++) {
+      float u = (float(i) + fract(spin * 3.)) / 14., g = (u * 2. - 1.); vec2 off = vec2(cos(float(i) * 2.4 + spin) * (.02 + low * .30) / narrow, g * (.02 + low * .95));
+      float k = exp(-2.2 * g * g); vec4 x = textureLod(mirror, at + off, 2.); seen += x.rgb * k; all += k;
+    }
+    color += seen / all * fresnel * satin * exp(-low * 2.2);
+  }
+  o = vec4(film(color * ev), 1.);
+}`;
+
+const PRINT = `${HEAD} uniform sampler2D room, sheet; uniform vec4 part; uniform vec2 size, used, texels; out vec4 o;
+vec3 smooth_(vec2 at) {                            // the coarse room, without a trace of its points
+  vec2 n = vec2(textureSize(room, 0)), p = at * n - .5, i = floor(p), f = p - i, g = f * f, h = g * f;
+  vec2 a = (1. - 3. * f + 3. * g - h) / 6., b = (4. - 6. * g + 3. * h) / 6., d = h / 6., lo = a + b, hi = 1. - lo, x = (i - .5 + b / lo) / n, y = (i + 1.5 + d / hi) / n;
+  return (textureLod(room, x, 0.).rgb * lo.x + textureLod(room, vec2(y.x, x.y), 0.).rgb * hi.x) * lo.y + (textureLod(room, vec2(x.x, y.y), 0.).rgb * lo.x + textureLod(room, y, 0.).rgb * hi.x) * hi.y;
+}
+void main() {
+  vec2 at = gl_FragCoord.xy / size; vec3 c = smooth_(at);
+  vec2 k = (gl_FragCoord.xy - part.xy) / part.zw; if (k.x > 0. && k.x < 1. && k.y > 0. && k.y < 1.) { vec4 s = textureLod(sheet, clamp(k * used, vec2(.5), used - .5) / texels, 0.); c = c * (1. - s.a) + s.rgb; }
+  float r = length(vec2((at.x - .5) * .9, .53 - at.y)); c *= 1. - .44 * pow(clamp(r - .32, 0., 1.), 1.3);
+  o = vec4(c + (hash2(gl_FragCoord.xy) + hash2(gl_FragCoord.xy + 71.7) - 1.) * GRAIN, 1.);
+}`;
+
+// ---------------------------------------------------------------- the painter
+
+const norm = a => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; };
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+// Looks from `eye` along `aim`: a lens of `zoom`, or none at all for light that comes from everywhere far.
+function look(out, eye, aim, zoom, near, far, flat) {
+  const x = norm(cross(aim, Math.abs(aim[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0])), y = cross(x, aim), a = -dot(x, eye), b = -dot(y, eye), c = -dot(aim, eye);
+  const k = flat ? 2 / (far - near) : (far + near) / (far - near), m = flat ? -(far + near) / (far - near) : -2 * far * near / (far - near);
+  for (let i = 0; i < 3; i++) { out[i * 4] = x[i] * zoom; out[i * 4 + 1] = y[i] * zoom; out[i * 4 + 2] = aim[i] * k; out[i * 4 + 3] = flat ? 0 : aim[i]; }
+  out[12] = a * zoom; out[13] = b * zoom; out[14] = c * k + m; out[15] = flat ? 1 : c;
+  return out;
+}
+
+function createPainter(canvas) {
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
+  if (!gl) throw new Error('no WebGL 2');
+  const fine = gl.getExtension('EXT_color_buffer_float'), half = fine ?? gl.getExtension('EXT_color_buffer_half_float');
+  if (!half) throw new Error('no drawing into textures finer than the screen');
+  const sharp = gl.getExtension('EXT_texture_filter_anisotropic'), side = gl.getExtension('KHR_parallel_shader_compile'), clock = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const textures = [], frames = [], programs = [], others = [];
+
+  // ---- programs, compiled beside the page where the browser can
+
+  const program = (vertex, fragment, defines = '') => {
+    const p = { gl: gl.createProgram(), at: null, shaders: [] };
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const s = gl.createShader(type); gl.shaderSource(s, source.replace('\n', `\n${defines}\n`)); gl.compileShader(s); gl.attachShader(p.gl, s); p.shaders.push(s);
+    }
+    gl.linkProgram(p.gl); programs.push(p);
+    return p;
+  };
+  const finish = p => {
+    if (!gl.getProgramParameter(p.gl, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p.gl) || p.shaders.map(s => gl.getShaderInfoLog(s)).join('\n') || 'context lost');
+    for (const s of p.shaders) gl.deleteShader(s);
+    p.at = {}; gl.useProgram(p.gl);
+    for (let i = 0, unit = 0, n = gl.getProgramParameter(p.gl, gl.ACTIVE_UNIFORMS); i < n; i++) {
+      const { name, type } = gl.getActiveUniform(p.gl, i), at = gl.getUniformLocation(p.gl, name), short = name.replace('[0]', '');
+      // Every texture keeps the unit it gets here.
+      if (type === gl.SAMPLER_2D || type === gl.SAMPLER_2D_SHADOW) { gl.uniform1i(at, unit); p.at[short] = unit++; } else p.at[short] = at;
+    }
+  };
+  const run = {
+    fold: program(FULL, FOLD), deep: program(DEEP, NOTHING), deepSlip: program(DEEPSLIP, NOTHING), seen: program(FULL, SEEN), again: program(FULL, AGAIN),
+    light: program(FULL, LIGHT), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .6'), edge: program(EDGEV, EDGEF), ridge: program(RIDGEV, RIDGEF), slip: program(SLIPV, SLIPF),
+    mirror: program(MIRRORV, MIRRORF), room: program(FULL, ROOM), print: program(FULL, PRINT, '#define GRAIN .0062'),
+  };
+  let ready = false;
+
+  // ---- textures and what is drawn into them
+
+  const texture = (w, h, format, { linear = false, mips = 0, repeat = false } = {}) => {
+    const t = { gl: gl.createTexture(), w, h }; textures.push(t); gl.bindTexture(gl.TEXTURE_2D, t.gl);
+    gl.texStorage2D(gl.TEXTURE_2D, mips || 1, format, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : linear ? gl.LINEAR : gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, linear || mips ? gl.LINEAR : gl.NEAREST);
+    for (const way of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, way, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
+    return t;
+  };
+  const target = (colors, depth) => {
+    const f = { gl: gl.createFramebuffer(), w: (colors[0] ?? depth).w, h: (colors[0] ?? depth).h }; frames.push(f); gl.bindFramebuffer(gl.FRAMEBUFFER, f.gl);
+    colors.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t.gl, 0));
+    if (depth) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth.gl, 0);
+    gl.drawBuffers(colors.length ? colors.map((_, i) => gl.COLOR_ATTACHMENT0 + i) : [gl.NONE]); if (!colors.length) gl.readBuffer(gl.NONE);
+    const state = gl.checkFramebufferStatus(gl.FRAMEBUFFER); if (state !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`cannot draw into a texture (${state})`);
+    return f;
+  };
+  const drop = (...list) => { for (const t of list) if (t) { gl.deleteTexture(t.gl); const at = textures.findIndex(each => each.gl === t.gl); if (at >= 0) textures.splice(at, 1); } };
+  const dropFrame = f => { if (f) { gl.deleteFramebuffer(f.gl); frames.splice(frames.indexOf(f), 1); } };
+  const depthMap = size => { const map = texture(size, size, gl.DEPTH_COMPONENT24), frame = target([], map); return { ...map, frame, view: new Float32Array(16) }; };
+  // The same depth, but asked "is this nearer?", with the answer blurred over four points.
+  const cut = gl.createSampler(); others.push(() => gl.deleteSampler(cut));
+  for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.samplerParameteri(cut, k, v);
+
+  const rings = texture(RINGS, ROWS, gl.RGBA32F), field = texture(PLEATS + 1, FIELD, gl.RGBA16F, { linear: true });
+  // What reaches where on the sheet, eight sheets of it over each other with four directions to each, and what it throws back.
+  const SEEN_W = PLEATS * 8, SEEN_H = 80, seen = texture(SEEN_W, SEEN_H * WAYS / 4, gl.RGBA8, { linear: true }), see = target([seen]);
+  const innerAgain = texture(PLEATS * 8, 64, gl.RGBA16F, { mips: 7 }), outerAgain = texture(PLEATS * 8, 64, gl.RGBA16F, { mips: 7 }), again = target([innerAgain, outerAgain]);
+  const nothing = gl.createVertexArray(); others.push(() => gl.deleteVertexArray(nothing));
+
+  // ---- what depends on how fine it is
+
+  let points = 0, sheet = null, lean = null, anew = 0;                    // the sheet's own textures and the order its corners are joined in
+  const grids = new Map();
+  // `per` points to one side of a pleat, and light worked out for every `skip`th of them.
+  function weave(per, skip, rows) {
+    const n = PLEATS * 2 * per + 1; if (n === points && sheet.h === RINGS / rows) return;
+    if (sheet) { drop(sheet.at, sheet.facing, sheet.inner, sheet.outer); [sheet.fold, sheet.light].forEach(dropFrame); for (const { buffer } of grids.values()) gl.deleteBuffer(buffer); grids.clear(); }
+    points = n;
+    const s = sheet = { at: texture(n, RINGS, fine ? gl.RGBA32F : gl.RGBA16F), facing: texture(n, RINGS, gl.RGBA16F) };
+    s.fold = target([s.at, s.facing]);
+    s.w = (n - 1) / skip + 1; s.h = RINGS / rows;
+    s.inner = texture(s.w, s.h, gl.RGBA16F, { linear: true }); s.outer = texture(s.w, s.h, gl.RGBA16F, { linear: true }); s.light = target([s.inner, s.outer]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, s.light.gl); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    anew = 4;
+  }
+  // Two triangles a cell, leaving out all but every `x`th and `y`th line. Seen from outside they turn left.
+  function grid(x, y) {
+    const name = `${x},${y}`; let g = grids.get(name); if (g) return g;
+    const across = [], up = []; for (let i = 0; i < points; i += x) across.push(i); if (across.at(-1) !== points - 1) across.push(points - 1); for (let j = 0; j < RINGS; j += y) up.push(j); if (up.at(-1) !== RINGS - 1) up.push(RINGS - 1);
+    const index = new Uint32Array((across.length - 1) * (up.length - 1) * 6); let n = 0;
+    // from the rim down: it's usually nearest, and hides the rest early
+    for (let j = up.length - 2; j >= 0; j--) for (let i = 0; i < across.length - 1; i++) { const a = up[j] * points + across[i], b = up[j] * points + across[i + 1], c = up[j + 1] * points + across[i], d = up[j + 1] * points + across[i + 1]; index[n++] = a; index[n++] = c; index[n++] = b; index[n++] = b; index[n++] = c; index[n++] = d; }
+    g = { buffer: gl.createBuffer(), n }; gl.bindVertexArray(nothing); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.buffer); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW); grids.set(name, g);
+    return g;
+  }
+  const slipGrid = gl.createBuffer(), SLIPN = 8 * 12 * 6; others.push(() => gl.deleteBuffer(slipGrid));
+  { const index = new Uint16Array(SLIPN); let n = 0; for (let y = 0; y < 12; y++) for (let x = 0; x < 8; x++) { const a = y * 9 + x; for (const c of [a, a + 1, a + 9, a + 9, a + 1, a + 10]) index[n++] = c; } gl.bindVertexArray(nothing); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, slipGrid); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW); }
+
+  const lamps = { key: null, back: null, way: null, coal: null };
+  let fibres = null, next = 0;
+
+  // ---- the directions the room's light comes from
+
+  const ways = new Float32Array(WAYS * 3), sky = new Float32Array(WAYS * 3), wayView = new Float32Array(16);
+  const cone = (to, angle, k, n) => { const x = norm(cross(to, [0, 1, 0])), y = cross(x, to), a = k / n * TAU, s = Math.sin(angle), c = Math.cos(angle); return [0, 1, 2].map(i => to[i] * c + (x[i] * Math.cos(a) + y[i] * Math.sin(a)) * s); };
+  const RIM = norm([3.6, 3.2, -3.4]), FILL = norm([0.8, 4.6, 7.5]);
+  for (let k = 0; k < OPEN; k++) { const y = 1 - (k + 0.5) / OPEN * 2, r = Math.sqrt(1 - y * y), a = k * 2.39996 + 0.7; ways.set([Math.cos(a) * r, y, Math.sin(a) * r], k * 3); }
+  for (let k = 0; k < 4; k++) { ways.set(cone(RIM, 0.15, k, 4), (OPEN + k) * 3); ways.set(cone(FILL, 0.26, k, 4), (OPEN + 4 + k) * 3); }
+  // Neighbours in time come from far apart.
+  const order = Array.from({ length: WAYS }, (_, k) => k * 11 % WAYS);
+
+  function weather(l) {
+    const table = l.key * 0.0002, SKY = [0.10, 0.125, 0.115];
+    for (let k = 0; k < OPEN; k++) {
+      const x = ways[k * 3], y = ways[k * 3 + 1], z = ways[k * 3 + 2], share = 2 * TAU / OPEN;
+      // Down there is the table, lit but for the sheet's own shadow, which falls away from the key; behind, the wall.
+      const down = y < 0 ? Math.min(1, -y * 3) : 0, hx = l.at[0] + x / Math.max(0.15, -y) * l.at[1], hz = l.at[2] + z / Math.max(0.15, -y) * l.at[1];
+      const pool = Math.exp(-(hx * hx + hz * hz) / 7), shadow = 1 - 0.75 * Math.exp(-(((hx - 0.9) / 1.1) ** 2 + ((hz + 1) / 1.1) ** 2)), warm = down * table * pool * shadow, back = z < 0 ? -z * l.wall * 0.00022 : 0;
+      sky[k * 3] = share * (SKY[0] * 0.1 * l.air + warm * 0.30 * 1.00 + back * 0.6 + l.spill * down * pool * 0.30);
+      sky[k * 3 + 1] = share * (SKY[1] * 0.1 * l.air + warm * 0.205 * 0.80 + back * 0.9 + l.spill * down * pool * 0.10);
+      sky[k * 3 + 2] = share * (SKY[2] * 0.1 * l.air + warm * 0.125 * 0.58 + back * 0.8 + l.spill * down * pool * 0.02);
+    }
+    for (let k = 0; k < 4; k++) for (let h = 0; h < 3; h++) { sky[(OPEN + k) * 3 + h] = l.rim * 0.0088 * [0.62, 0.80, 0.86][h] / 4; sky[(OPEN + 4 + k) * 3 + h] = l.fill * 0.0041 * [0.90, 0.88, 0.86][h] / 4; }
+  }
+
+  // ---- the page
+
+  let width = 0, height = 0, unit = 1, room = null, mirror = null, roomFrame = null, mirrorFrame = null, picture = null, pictureFrame = null, many = null, manyFrame = null;
+  const cam = new Float32Array(16), camPart = new Float32Array(16), part = [0, 0, 1, 1], rays = { x: [0, 0, 0], y: [0, 0, 0], z: [0, 0, 0] };
+  let ground = 0.7, samples = 4;
+  function resize(w, h, middle = 0.5) {
+    // Words take the bottom quarter of a portrait screen and the bottom fifth of a landscape one; the foot stands
+    // just above them and the figure fills what is left.
+    const room_ = w * Math.min(middle, 1 - middle) * 2, tall = h > w; ground = tall ? 0.69 : 0.76; unit = Math.min(room_ / 2.7, h * (tall ? 0.6 : 0.7) / 2.95);
+    const far = Math.hypot(EYE[1] - AIM, EYE[2]), s = (EYE[1] - AIM) / far, c = EYE[2] / far;
+    const scaleX = unit * far * 2 / w, scaleY = unit * far * 2 / h, zn = 4, zf = 16;
+    // Depth in front of the eye and height in the view, both as (x, y, z, 1) rows; the lens is shifted, not tilted,
+    // to put the table at `ground`.
+    const depth = [0, -s, -c, far + AIM * s], rise = [0, c, -s, -AIM * c];
+    const shift = 1 - 2 * ground - rise[3] / depth[3] * scaleY, over = middle * 2 - 1;
+    for (let k = 0; k < 4; k++) {
+      cam[k * 4] = (k === 0 ? scaleX : 0) + depth[k] * over;
+      cam[k * 4 + 1] = rise[k] * scaleY + depth[k] * shift;
+      cam[k * 4 + 2] = depth[k] * (zf + zn) / (zf - zn) - (k === 3 ? 2 * zf * zn / (zf - zn) : 0);
+      cam[k * 4 + 3] = depth[k];
+    }
+    for (let k = 0; k < 3; k++) { rays.x[k] = k === 0 ? 1 / scaleX : 0; rays.y[k] = rise[k] / scaleY; rays.z[k] = depth[k] - rise[k] * shift / scaleY - (k === 0 ? over / scaleX : 0); }
+    if (w === width && h === height) return;
+    width = w; height = h; allotted = 0;
+    furnished = false;
+  }
+  // The room, a few hundred points across, however large the screen.
+  let furnished = false;
+  function furnish() {
+    furnished = true; drop(room, mirror); dropFrame(roomFrame); dropFrame(mirrorFrame);
+    const share = Math.min(0.5, (lean ? 320 : 620) / Math.max(width, height)), rw = Math.max(16, Math.round(width * share)), rh = Math.max(16, Math.round(height * share));
+    room = texture(rw, rh, gl.RGBA16F, { linear: true }); roomFrame = target([room]);
+    const deep = depthBuffer(rw >> 1, rh >> 1); mirror = texture(rw >> 1, rh >> 1, gl.RGBA16F, { mips: 4 }); mirrorFrame = target([mirror]); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, deep);
+  }
+  let coarseDepth = null;
+  const depthBuffer = (w, h) => { if (coarseDepth) gl.deleteRenderbuffer(coarseDepth); coarseDepth = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, coarseDepth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); return coarseDepth; };
+
+  // The part of the page the sheet and its words can be in, and room for the picture of it, each point four times.
+  let allotted = 0;
+  function allot(scale, most) {
+    const x0 = Math.max(0, Math.floor((cam[12] / cam[15] * 0.5 + 0.5) * width - unit * 1.62)), x1 = Math.min(width, Math.ceil((cam[12] / cam[15] * 0.5 + 0.5) * width + unit * 2.1));
+    const y0 = Math.max(0, Math.floor(height * (1 - ground) - unit * 0.42));
+    part[0] = x0; part[1] = y0; part[2] = x1 - x0; part[3] = height - y0;
+    const w = Math.max(8, Math.round(part[2] * scale)), h = Math.max(8, Math.round(part[3] * scale));
+    // Room for the finest it may come to is taken once, so that a step up or down costs nothing.
+    if (allotted !== most) {
+      allotted = most; const W = Math.ceil(part[2] * most) + 1, H = Math.ceil(part[3] * most) + 1;
+      drop(picture); dropFrame(pictureFrame); dropFrame(manyFrame); if (many) many.forEach(b => gl.deleteRenderbuffer(b));
+      picture = texture(W, H, gl.RGBA8, { linear: true }); pictureFrame = target([picture]);
+      manyFrame = { gl: gl.createFramebuffer(), w: W, h: H }; frames.push(manyFrame); gl.bindFramebuffer(gl.FRAMEBUFFER, manyFrame.gl);
+      many = [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([format, place]) => {
+        const b = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, b); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, W, H); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, place, gl.RENDERBUFFER, b); return b;
+      });
+    }
+    // The page's camera, looking at that part alone.
+    const sx = width / part[2], sy = height / part[3], ox = (width - 2 * x0) / part[2] - 1, oy = (height - 2 * y0) / part[3] - 1;
+    for (let k = 0; k < 4; k++) { camPart[k * 4] = cam[k * 4] * sx + cam[k * 4 + 3] * ox; camPart[k * 4 + 1] = cam[k * 4 + 1] * sy + cam[k * 4 + 3] * oy; camPart[k * 4 + 2] = cam[k * 4 + 2]; camPart[k * 4 + 3] = cam[k * 4 + 3]; }
+    return [w, h];
+  }
+
+  // ---- one picture
+
+  const use = p => { gl.useProgram(p.gl); return p.at; };
+  const bind = (unit_, t, sampler = null) => { gl.activeTexture(gl.TEXTURE0 + unit_); gl.bindTexture(gl.TEXTURE_2D, t.gl); gl.bindSampler(unit_, sampler); };
+  const onto = (f, w = f.w, h = f.h, x = 0, y = 0) => { gl.bindFramebuffer(gl.FRAMEBUFFER, f.gl); gl.viewport(x, y, w, h); };
+  const cover = () => { gl.bindVertexArray(nothing); gl.disable(gl.DEPTH_TEST); gl.drawArrays(gl.TRIANGLES, 0, 3); };
+  const corners = at => { bind(at.rings, rings); bind(at.at, sheet.at); if (at.facing !== undefined) bind(at.facing, sheet.facing); gl.uniform1i(at.points, points); };
+  const mesh = (x, y) => { const g = grid(x, y); gl.bindVertexArray(nothing); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, g.buffer); gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_INT, 0); };
+  const lampTo = (at, name, l) => { gl.uniformMatrix4fv(at[`${name}.view`] ?? null, false, l.view); gl.uniform3fv(at[`${name}.from`], l.from); gl.uniform4fv(at[`${name}.aim`] ?? null, l.aim); gl.uniform3fv(at[`${name}.color`], l.color); gl.uniform4fv(at[`${name}.lens`] ?? null, l.lens); };
+  const drawSlips = n => { gl.bindVertexArray(nothing); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, slipGrid); gl.drawElementsInstanced(gl.TRIANGLES, SLIPN, gl.UNSIGNED_SHORT, 0, n); };
+
+  function deep(map, view, x, y, scene) {
+    onto(map.frame); gl.enable(gl.DEPTH_TEST); gl.clear(gl.DEPTH_BUFFER_BIT);
+    let at = use(run.deep); corners(at); gl.uniformMatrix4fv(at.view, false, view); mesh(x, y);
+    if (scene?.slipCount) { at = use(run.deepSlip); gl.uniform4fv(at.slips, scene.slips); gl.uniformMatrix4fv(at.view, false, view); drawSlips(scene.slipCount); }
+  }
+  // Points a lamp at the middle of the sheet, close enough around it to waste none of its map.
+  const lamp = (map, l, at, wide) => {
+    const to = [at[0] - l.from[0], at[1] - l.from[1], at[2] - l.from[2]], far = Math.hypot(...to), look_ = to.map(x => x / far), zoom = Math.sqrt(far * far - wide * wide) / wide;
+    look(map.view, l.from, look_, zoom, far - 2.3, far + 2.3, false);
+    return { view: map.view, from: l.from, aim: [...norm(l.to.map((x, i) => x - l.from[i])), l.edge], color: l.color, lens: [zoom, far - 2.3, far + 2.3, l.radius] };
+  };
+
+  // How long the chip took, in ms. The answer comes a few frames later.
+  let asked = null, chip = null;
+  const ask = () => {
+    if (!clock) return false;
+    if (asked) {
+      if (!gl.getQueryParameter(asked, gl.QUERY_RESULT_AVAILABLE)) return false;
+      const ms = gl.getQueryParameter(asked, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(asked); asked = null;
+      if (!gl.getParameter(clock.GPU_DISJOINT_EXT) && ms > 0) chip = chip === null ? ms : chip + (ms - chip) * 0.2;
+    }
+    asked = gl.createQuery(); gl.beginQuery(clock.TIME_ELAPSED_EXT, asked); return true;
+  };
+  function draw(scene) {
+    if (!ready) {
+      if (side && !programs.every(p => gl.getProgramParameter(p.gl, side.COMPLETION_STATUS_KHR))) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0.030, 0.050, 0.044, 1); gl.clear(gl.COLOR_BUFFER_BIT); return false; }
+      programs.forEach(finish); ready = true;
+      const size = Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE)), n = unit > 260 ? size : size / 2;
+      fibres = texture(n, n, gl.RGBA8, { mips: Math.log2(n) + 1, repeat: true });
+      const f = target([fibres]); onto(f); const at = use(run.fibres); gl.uniform1f(at.size, n); cover(); bind(0, fibres); gl.generateMipmap(gl.TEXTURE_2D); dropFrame(f);
+    }
+    if (lean !== Boolean(scene.lean)) {
+      lean = Boolean(scene.lean); furnished = false; bind(0, fibres); if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, lean ? 1 : Math.min(8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); for (const name in lamps) if (lamps[name]) { dropFrame(lamps[name].frame); drop(lamps[name]); }
+      const n = lean ? 1 : 2; lamps.key = depthMap(1024 * n); lamps.back = depthMap(512 * n); lamps.way = depthMap(192 * n); lamps.coal = depthMap(192 * n);
+    }
+    if (!furnished) furnish();
+    const timing = ask();
+    if (lean) weave(4, 1, 2); else if (unit > 420) weave(12, 2, 1); else weave(10, 2, 1);
+    const { light } = scene, x = points > 1000 ? 2 : 1, y = lean ? 2 : 1;      // how many points and rings the depth maps skip
+    gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.depthMask(true); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0);
+    bind(0, rings); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RINGS, ROWS, gl.RGBA, gl.FLOAT, scene.rings);
+    bind(0, field); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, PLEATS + 1, FIELD, gl.RGBA, gl.FLOAT, scene.field);
+
+    onto(sheet.fold); let at = use(run.fold); bind(at.rings, rings); bind(at.field, field); gl.uniform1f(at.across, points - 1); gl.uniform4fv(at.stalk, scene.stalk); cover();
+
+    const key = lamp(lamps.key, light.keyLamp, light.at, 1.62), back = lamp(lamps.back, light.backLamp, light.at, 1.62);
+    // The ember, as the table sees it: from inside the sheet, looking down and out. Where it hardly glows, nobody would see.
+    const coal = { view: look(lamps.coal.view, light.coal, norm(light.coalTo), 0.40, 0.04, 5, false), from: light.coal, aim: [0, -1, 0, -9], color: light.coalColor, lens: [0.40, 0.04, 5, 0.22] };
+    if (light.coalColor[0] > 0.01) deep(lamps.coal, coal.view, x * 2, y * 2);
+    deep(lamps.key, key.view, x, y, scene); deep(lamps.back, back.view, x, 2, scene);
+    weather(light);
+    // A few directions each frame, all of them when it hasn't been looked at for a while.
+    const fresh = scene.fresh ? WAYS : lean ? 1 : scene.busy ? 4 : 2;
+    for (let i = 0; i < fresh; i++) {
+      const k = order[next = (next + 1) % WAYS], way = [ways[k * 3], ways[k * 3 + 1], ways[k * 3 + 2]], eye = light.at.map((x, h) => x + way[h] * 2);
+      look(wayView, eye, way.map(x => -x), 1 / 1.6, 0.2, 3.8, true); deep(lamps.way, wayView, x * 2, y * 2);
+      const first = (k >> 2) * SEEN_H; onto(see, SEEN_W, SEEN_H, 0, first); at = use(run.seen); corners(at); bind(at.cut, lamps.way, cut);
+      gl.uniform2f(at.every, points / SEEN_W, RINGS / SEEN_H); gl.uniform1i(at.first, first); gl.uniformMatrix4fv(at.view, false, wayView); gl.uniform3fv(at.way, way);
+      gl.colorMask((k & 3) === 0, (k & 3) === 1, (k & 3) === 2, (k & 3) === 3);
+      if (fresh < WAYS) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 0.7); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); }
+      cover(); gl.disable(gl.BLEND); gl.colorMask(true, true, true, true);
+    }
+    for (let turns = scene.fresh ? 4 : Math.max(1, anew); turns > 0; turns--) {
+      onto(again); at = use(run.again); corners(at); bind(at.inner, sheet.inner); bind(at.outer, sheet.outer); lampTo(at, 'key', key); lampTo(at, 'back', back); gl.uniform1f(at.thin, light.thin); gl.uniform2f(at.size, again.w, again.h); cover();
+      bind(0, innerAgain); gl.generateMipmap(gl.TEXTURE_2D); bind(0, outerAgain); gl.generateMipmap(gl.TEXTURE_2D);
+      onto(sheet.light); at = use(run.light); corners(at); bind(at.seen, seen); bind(at.innerAgain, innerAgain); bind(at.outerAgain, outerAgain);
+      bind(at.keyDeep, lamps.key); bind(at.keyCut, lamps.key, cut); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); lampTo(at, 'key', key); lampTo(at, 'back', back);
+      gl.uniform2f(at.size, sheet.w, sheet.h); gl.uniform2f(at.coarse, SEEN_W, SEEN_H); gl.uniform3fv(at.ways, ways); gl.uniform3fv(at.sky, sky); gl.uniform3fv(at.bulbs, light.bulbs); gl.uniform3fv(at.ember, light.ember); gl.uniform2i(at.taps, lean ? 5 : 12, lean ? 6 : 20); cover();
+    }
+
+    anew = 0;
+
+    // The room, with the sheet upside down in it.
+    onto(mirrorFrame); gl.enable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); at = use(run.mirror); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, cam); mesh(x * 2, y * 2); bind(0, mirror); gl.generateMipmap(gl.TEXTURE_2D);
+    onto(roomFrame); at = use(run.room); lampTo(at, 'key', key); lampTo(at, 'back', back); bind(at.keyDeep, lamps.key); bind(at.keyCut, lamps.key, cut); bind(at.mirror, mirror);
+    gl.uniform2f(at.size, room.w, room.h); gl.uniform3fv(at.rayX, rays.x); gl.uniform3fv(at.rayY, rays.y); gl.uniform3fv(at.rayZ, rays.z); gl.uniform3fv(at.foot, light.foot); gl.uniform3fv(at.air, light.airColor);
+    lampTo(at, 'coal', coal); bind(at.coalDeep, lamps.coal); bind(at.coalCut, lamps.coal, cut); gl.uniform1f(at.ev, light.ev); gl.uniform1f(at.wall, light.wall * 0.105); gl.uniform1f(at.rim, light.rim * 0.318); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); gl.uniform1f(at.satin, light.satin); gl.uniform1f(at.narrow, width / height);
+    gl.uniform4f(at.frame, 0, 0, 1 - ground, 0); gl.uniform2i(at.taps, lean ? 6 : 16, lean ? 10 : 32); cover();
+
+    // The sheet itself.
+    const [w, h] = allot(scene.scale, scene.most); onto(manyFrame, w, h); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    at = use(run.sheet); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); mesh(1, y);
+    at = use(run.edge); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); gl.uniform1f(at.view, pixels(h)); gl.bindVertexArray(nothing);
+    for (let line = 0; line < 3; line++) { gl.uniform1i(at.line, line); gl.drawArrays(gl.TRIANGLE_STRIP, 0, (line ? RINGS : points) * 2); }
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    at = use(run.ridge); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); gl.uniform1f(at.view, pixels(h)); gl.bindVertexArray(nothing); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, RINGS * 2, PLEATS * 2 - 1);
+    gl.disable(gl.BLEND); gl.depthMask(true);
+    if (scene.slipCount) { at = use(run.slip); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); gl.uniform4fv(at.slips, scene.slips); gl.uniform3fv(at.air, light.airSlip); drawSlips(scene.slipCount); }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, manyFrame.gl); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, pictureFrame.gl); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, manyFrame.gl); gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, width, height); at = use(run.print); bind(at.room, room); bind(at.sheet, picture);
+    gl.uniform4fv(at.part, part); gl.uniform2f(at.size, width, height); gl.uniform2f(at.used, w, h); gl.uniform2f(at.texels, picture.w, picture.h); cover();
+    if (timing) gl.endQuery(clock.TIME_ELAPSED_EXT);
+    return true;
+  }
+  const pixels = h => h / part[3] * unit * Math.hypot(EYE[1] - AIM, EYE[2]);   // points to a unit at distance one
+  const looks = (at, { light }, key, back) => {
+    lampTo(at, 'key', key); lampTo(at, 'back', back);
+    if (at.inner !== undefined) bind(at.inner, sheet.inner); if (at.outer !== undefined) bind(at.outer, sheet.outer); if (at.fibres !== undefined) bind(at.fibres, fibres);
+    gl.uniform2f(at.grid ?? null, sheet.w, sheet.h); gl.uniform1f(at.thin ?? null, light.thin); gl.uniform1f(at.ev ?? null, light.ev);
+  };
+
+  return {
+    gl, cam, resize, draw,
+    get unit() { return unit; }, get chip() { return chip; }, get size() { return [width, height]; }, get points() { return points; }, get sheet() { return sheet; },
+    // How many points of the screen it draws, of those the paper is in.
+    drawn: scale => part[2] * part[3] * scale * scale,
+    destroy() {
+      for (const t of textures) gl.deleteTexture(t.gl); for (const f of frames) gl.deleteFramebuffer(f.gl); for (const p of programs) gl.deleteProgram(p.gl); for (const { buffer } of grids.values()) gl.deleteBuffer(buffer);
+      if (coarseDepth) gl.deleteRenderbuffer(coarseDepth); many?.forEach(b => gl.deleteRenderbuffer(b)); others.forEach(each => each());
+    },
+  };
+}
+return { createPainter, PLEATS, RINGS, FIELD, SLIPS, ROWS, STALK, EYE, AIM };
+})();
+const figure_ = (() => {
+const { AIM, createPainter, EYE, FIELD, PLEATS, RINGS, ROWS, SLIPS, STALK } = paper_;
+// Folded paper: one pleated sheet, cream outside and vermilion inside, that folds itself into what it is doing. When it
+// speaks, its words sail out of it on slips of the same paper, over to you: only talking looks like that.
+//
+// The sheet is a tube of pleats standing on a table, cut open down one side. A pose is a few numbers at every height (a
+// "ring"): how wide it stands, how far it bends forwards and sideways, how far it is wrung, and how far round the sheet
+// is rolled, which can be more than once. Paper doesn't stretch, so the rest follows: a narrow ring has deep pleats, a
+// wide one is nearly flat, and a sheet that flares gets shorter. paper.js draws it.
+//
+// It moves in two layers. A change of pose starts at the foot and runs up, and every ring follows it on a spring of its
+// own. Over the rings lies a net with a knot at every pleat, in which pushes travel as they do in paper: a syllable, a
+// finger, or the pleats' own weight when the sheet opens under them.
+
+const TAU = Math.PI * 2, SIDES = PLEATS * 2, KNOTS = PLEATS + 1;
+const LENGTH = 2.58, STEP = LENGTH / (RINGS - 1);  // paper from foot to rim, and from one ring to the next
+const EDGE = 11 / SIDES;                           // the paper is 11 across: the width of one side of a pleat
+const SHUT = 0.089;                                // the narrowest the pleats can be gathered
+const HZ = 120;                                    // steps a second of everything that moves
+
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const ease = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+const bump = x => Math.exp(-x * x);
+const hash = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+// Smooth seeded wandering between -1 and 1: breath and attention that never quite repeat.
+const wander = (x, seed) => {
+  const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  return (hash(i + seed * 57) * (1 - u) + hash(i + 1 + seed * 57) * u) * 2 - 1;
+};
+
+// ---------------------------------------------------------------- shapes along the sheet, worked out once
+
+const UP = Float32Array.from({ length: RINGS }, (_, j) => j / (RINGS - 1));   // how far up a ring is: 0 the foot, 1 the rim
+const along = shape => UP.map(shape);
+const foot = r => along(s => r * Math.pow(1 - ease(0, 0.17, s), 1.5));
+const rise = (a, b) => along(s => ease(a, b, s));
+const flare = (from, power) => along(s => Math.pow(clamp((s - from) / (1 - from), 0, 1), power));
+// A bend spread smoothly between two heights, adding up to 1.
+const bow = (a, b) => { const w = along(s => ease(a - 0.05, a + 0.07, s) * (1 - ease(b - 0.07, b + 0.05, s))), all = w.reduce((x, y) => x + y); return w.map(x => x / all); };
+
+const FOOT = foot(0.24), LOW = foot(0.18), BASE = foot(0.2);
+const BELLOWS = along(s => Math.sin((s * 15 - 3) * Math.PI / 2) * ease(0.04, 0.12, s) * (1 - ease(0.5, 0.62, s)));
+const PLINTH = along(s => (0.13 - 0.05 * ease(0.5, 0.66, s)) * ease(0, 0.085, s)), NECK = along(s => bump((s - 0.6) / 0.1));
+const CUP = flare(0.36, 1.7), BELL = flare(0.35, 1), MOUTH = flare(0.42, 1.6), OPENING = rise(0.45, 0.8);
+const COLUMN = along(s => ease(0.05, 0.2, s) * (1 - ease(0.9, 1, s))), LIP = rise(0.8, 1);
+const R = { a: rise(0.1, 0.75), b: rise(0.04, 0.5), c: rise(0.1, 0.3), d: rise(0.3, 1), e: rise(0.2, 0.7), f: rise(0.1, 0.4), g: rise(0.4, 0.6), h: rise(0.35, 0.7), i: rise(0.45, 0.95), j: rise(0.4, 0.8) };
+const B = {
+  under: bow(0.1, 0.42), over: bow(0.5, 1), heel: bow(0.05, 0.25), hood: bow(0.4, 0.95), hip: bow(0.1, 0.3), side: bow(0.35, 0.8), twist: bow(0.1, 0.6),
+  heel2: bow(0.05, 0.2), throat: bow(0.35, 0.7), turn: bow(0.3, 0.7), back: bow(0.2, 0.9), waist: bow(0.1, 0.5), neck: bow(0.5, 0.88), base: bow(0.02, 0.2), body: bow(0.12, 0.8), stem: bow(0.05, 0.35), broken: bow(0.38, 0.62), head: bow(0.4, 0.8), reach: bow(0.08, 0.6),
+};
+
+const STATES = ['asleep', 'ready', 'hearing', 'thinking', 'speaking', 'trouble'];
+// Numbers for the whole sheet and the light on it, each on a spring like the rest.
+const NAMES = ['turn', 'x', 'z', 'crest', 'wrap', 'petal', 'slack', 'spot', 'glow', 'key', 'back', 'rim', 'fill', 'wall', 'side', 'ev', 'thin', 'satin'];
+const W = Object.fromEntries(NAMES.map((name, k) => [name, k]));
+
+function createFigure(canvas, { reducedMotion = false } = {}) {
+  const painter = createPainter(canvas);
+
+  let state = 'asleep', started = false, clock = 0, breath = 0, idle = 0;
+  let level = 0, rush = 0, held = 0, hears = 0, talks = 0, hearsV = 0, talksV = 0, heardNow = 0, drowsy = 1;   // the voice now, how fast it rises, the voice with a slow fall, and whose turn it is
+
+  // ---------------------------------------------------------------- poses: where every number wants to be
+
+  const channel = () => ({ to: new Float32Array(RINGS), at: new Float32Array(RINGS), v: new Float32Array(RINGS) });
+  const wide = channel(), nod = channel(), lean = channel(), wring = channel(), roll = channel();
+  const channels = [wide, nod, lean, wring, roll], ONE = wide.to.length;
+  const whole = { to: new Float32Array(NAMES.length), at: new Float32Array(NAMES.length), v: new Float32Array(NAMES.length) };
+  const now = name => whole.at[W[name]];
+
+  // One pose is written here before it is weighed into where the rings want to be.
+  const p = { wide: new Float32Array(RINGS), nod: new Float32Array(RINGS), lean: new Float32Array(RINGS), wring: new Float32Array(RINGS), roll: new Float32Array(RINGS), whole: new Float32Array(NAMES.length) };
+  const add = (c, shape, by) => { for (let j = 0; j < RINGS; j++) c[j] += shape[j] * by; };
+  const set = values => { for (const name in values) p.whole[W[name]] = values[name]; };
+  const DAY = { key: 3400, back: 420, rim: 85, fill: 26, wall: 190, side: 0, ev: 1, thin: 0.34, satin: 1, petal: 0.34, crest: 0.36, glow: 1.5, spot: 0.6 };
+
+  const poses = {
+    // Bowed down over its own foot, like something asleep under a wing, with an ember breathing inside.
+    asleep() {
+      p.wide.fill(SHUT); add(p.wide, LOW, 1); add(p.wide, R.a, 0.62 + 0.02 * breath); p.roll.fill(TAU); add(p.roll, R.b, -2.7);
+      add(p.nod, B.under, 1.75); add(p.nod, B.over, 0.40 - 0.06 * breath);
+      set({ turn: 0.55, x: -0.52, z: -0.75, glow: 6.4 + 2.4 * breath, spot: 0.7, key: 190, back: 60, rim: 34, fill: 9, wall: 100, ev: 1.68, thin: 0.5, satin: 0.7 });
+    },
+    // Up on its foot, wrapped into a slim hood that shows you only a little of its lining, and leaves the opening for
+    // when you speak: your turn. Every few seconds its attention shifts, and now and then a riffle runs through it.
+    ready() {
+      const look = wander(clock * 0.31, 11) * 0.5, tip = wander(clock * 0.23, 12) * 0.2;
+      p.wide.fill(SHUT); add(p.wide, FOOT, 1); add(p.wide, R.c, 0.04); add(p.wide, R.d, 0.38 + 0.03 * breath); p.roll.fill(TAU); add(p.roll, R.e, 0.9);
+      add(p.nod, B.heel, -0.30); add(p.nod, B.hood, 1.12 + 0.08 * breath); add(p.lean, B.hip, 0.16 - tip * 0.6); add(p.lean, B.side, tip - 0.24); add(p.wring, B.twist, -0.9 + look * 0.5);
+      set({ turn: 0.12, x: 0, z: -0.1, glow: 1.56, crest: 0.5, wrap: 0.65, petal: 0.12, side: 1, key: 3000 });
+    },
+    // An ear trumpet: wrapped more than once round, so that one edge folds over the other, its mouth to you and its
+    // throat dark. It leans in, and never opens to a flat fan: from across a room that reads as a badge, not as an ear.
+    hearing() {
+      p.wide.fill(SHUT); add(p.wide, FOOT, 1); add(p.wide, R.f, 0.03); add(p.wide, R.g, 0.07); add(p.wide, CUP, 0.89); p.roll.fill(TAU); add(p.roll, R.h, 2.4 - 0.08 * breath - 0.6 * held);
+      add(p.nod, B.heel2, -0.35); add(p.nod, B.throat, 1.80 + 0.12 * held); add(p.lean, B.heel2, -0.1); add(p.lean, B.throat, 0.6 + 0.12 * wander(clock * 0.6, 3)); add(p.wring, B.turn, -1.2 + 0.16 * wander(clock * 0.45, 4));
+      set({ turn: 0, x: -0.35, z: -0.7, glow: 1.0, spot: 0.95, crest: 0.3, wrap: 0.55, side: 1, key: 3000, back: 1300 });
+    },
+    // Shut, and wringing itself out for the answer: one way, then the other, never evenly. Its seam gapes a little,
+    // so the lining winds up the column as a stripe.
+    thinking() {
+      const pace = reducedMotion ? 0.6 : 1.45, turn = Math.sin(clock * pace + 0.9 * wander(clock * 0.5, 8)), knot = 0.55 + 0.2 * wander(clock * 0.55, 9);
+      p.wide.fill(SHUT); add(p.wide, FOOT, 1); p.roll.fill(TAU - 0.05); add(p.roll, COLUMN, -1.15); add(p.wide, LIP, 0.03);
+      for (let j = 0; j < RINGS; j++) { const tight = bump((UP[j] - knot) / 0.16); p.wide[j] += COLUMN[j] * (0.20 - 0.12 * tight); p.wring[j] += 6.3 / RINGS * turn * COLUMN[j] * (0.7 + 0.8 * tight); }
+      add(p.nod, B.back, 0.35); add(p.lean, B.waist, 0.22 * turn); add(p.lean, B.neck, -0.42 * turn);
+      set({ glow: 5.4, spot: 0.5 + 0.2 * wander(clock * 0.8, 5), crest: 0.1, side: 1, key: 2700 });
+    },
+    // A bellows with a deep bell on it, turned to the room. The syllables themselves are in breathe().
+    speaking() {
+      p.wide.fill(SHUT); add(p.wide, BASE, 1); add(p.wide, PLINTH, 1); add(p.wide, BELL, 0.38); p.roll.fill(TAU);
+      add(p.lean, B.base, -0.15); add(p.nod, B.base, -0.2); add(p.lean, B.body, 0.82 + 0.09 * wander(clock * 0.55, 6)); add(p.nod, B.body, 1.05 + 0.09 * wander(clock * 0.5, 7));
+      set({ x: -0.42, z: -0.4, glow: 1.6, spot: 0.85, crest: 0.25, back: 1100, ev: 1.25 });
+    },
+    // Its neck has given way and the pleats of one side have come loose. It pulls itself straight, and slips back.
+    trouble() {
+      const u = clock * 0.19 % 1, pull = ease(0, 0.22, u) * (1 - ease(0.26, 0.31, u)) * (reducedMotion ? 0.4 : 1);
+      p.wide.fill(SHUT); add(p.wide, FOOT, 1); add(p.wide, R.i, 0.28); p.roll.fill(TAU); add(p.roll, R.j, -1.8);
+      add(p.lean, B.stem, 0.30 - 0.22 * pull); add(p.lean, B.broken, -1.9 + 0.45 * pull); add(p.nod, B.head, 0.5); add(p.wring, B.turn, -0.3);
+      set({ x: 0.5, glow: 0.52, spot: 0.7, crest: 0.2, slack: 1 - 0.3 * pull, petal: 0.2, ev: 1.19, key: 2600 });
+    },
+  };
+
+  // A new pose reaches the foot first, and each ring a little later. So the sheet keeps the last half second of what it
+  // was about to do, and a ring looks up what the foot was at a moment ago. Nothing jumps, whatever comes in between.
+  const PAST = 96, mood = new Float32Array(6), moodV = new Float32Array(6), moods = new Float32Array(PAST * 6), LATE = along(s => 0.26 * Math.pow(s, 1.2));
+  let moodAt = 0, turnLate = 0, openLate = 0, due = 0;
+  function change(steps) {
+    const h = 1 / HZ, w = reducedMotion ? 8 : 14;
+    for (let n = 0; n < steps; n++) {
+      moodAt = (moodAt + 1) % PAST;
+      for (let k = 0; k < 6; k++) { const to = STATES[k] === state ? 1 : 0; moodV[k] += ((to - mood[k]) * w * w - 2 * w * moodV[k]) * h; mood[k] += moodV[k] * h; moods[moodAt * 6 + k] = mood[k]; }
+      // Into listening it turns before it opens, and out of it it closes before it turns: a wide sheet standing upright
+      // is a flat fan, and it should never be seen as one.
+      const listening = state === 'hearing' ? 1 : 0; turnLate += ((listening ? 0 : 0.13) - turnLate) * h * 9; openLate += ((listening ? 0.13 : 0) - openLate) * h * 9;
+    }
+  }
+  function weigh() {
+    for (const c of channels) c.to.fill(0); whole.to.fill(0);
+    for (let k = 0; k < 6; k++) {
+      let any = false; for (let i = 0; i < PAST && !any; i++) any = Math.abs(moods[i * 6 + k]) > 1e-4;
+      if (!any) continue;
+      for (const name in p) p[name].fill(0); set(DAY); poses[STATES[k]]();
+      for (let j = 0; j < RINGS; j++) {
+        const slow = reducedMotion ? 0.4 : 1, a = then(k, (LATE[j] * slow + turnLate) * HZ), b = then(k, (LATE[j] * slow + openLate) * HZ);
+        nod.to[j] += a * p.nod[j]; lean.to[j] += a * p.lean[j]; wring.to[j] += a * p.wring[j]; wide.to[j] += b * p.wide[j]; roll.to[j] += b * p.roll[j];
+      }
+      for (let i = 0; i < NAMES.length; i++) whole.to[i] += mood[k] * p.whole[i];
+    }
+  }
+  const then = (k, ago) => { const i = Math.floor(ago), f = ago - i; return moods[((moodAt - i + PAST) % PAST) * 6 + k] * (1 - f) + moods[((moodAt - i - 1 + PAST * 2) % PAST) * 6 + k] * f; };
+
+  // Thick paper: the foot hardly swings, the rim is slower, goes a little too far and settles.
+  const PACE = along(s => 16 - 8.2 * s), DAMP = along(s => 0.95 - 0.47 * ease(0.2, 1, s));
+  function settle(steps) {
+    const h = 1 / HZ; drowsy += ((state === 'asleep') - drowsy) * steps * h * (state === 'asleep' ? 6 : 1.6);
+    const pace = (reducedMotion ? 0.6 : 1) * (1 - 0.3 * drowsy);                    // it wakes up slowly, and lies down slowly
+    for (const c of channels) for (let j = 0; j < RINGS; j++) {
+      const w = PACE[j] * pace, ww = w * w * h, d = 2 * (reducedMotion ? 1 : DAMP[j]) * w * h, to = c.to[j]; let at = c.at[j], v = c.v[j];
+      for (let n = 0; n < steps; n++) { v += (to - at) * ww - v * d; at += v * h; }
+      c.at[j] = at; c.v[j] = v;
+    }
+    for (let k = 0; k < NAMES.length; k++) for (let n = 0; n < steps; n++) { const w = (k < 7 ? 9 : 6) * pace; whole.v[k] += ((whole.to[k] - whole.at[k]) * w * w - 2 * 0.95 * w * whole.v[k]) * h; whole.at[k] += whole.v[k] * h; }
+  }
+
+  // ---------------------------------------------------------------- voices: straight onto the paper
+
+  const past = new Float32Array(64), width = new Float32Array(RINGS);   // the voice over the last half second, for its way up; how wide each ring stands with the voices in it
+  let head = 0, levelV = 0, around = 0;
+  const shout = () => Math.min(1, 1.5 * Math.max(0, level));            // ordinary speech already uses the whole range
+
+  function listen(steps, input) {
+    const h = 1 / HZ, quick = reducedMotion ? 5 : 16, voice = state === 'speaking' ? input.voice || 0 : input.user || 0, mine = state === 'speaking' || state === 'hearing' ? voice : 0;
+    for (let n = 0; n < steps; n++) {
+      hearsV += (((state === 'hearing') - hears) * quick * quick - 2 * quick * hearsV) * h; hears += hearsV * h; talksV += (((state === 'speaking') - talks) * quick * quick - 2 * quick * talksV) * h; talks += talksV * h;
+      // The voice has a little weight too, or it would rattle.
+      const w = reducedMotion ? 5 : 30; levelV += ((mine - level) * w * w - 1.5 * w * levelV) * h; level += levelV * h;
+      rush += (Math.max(0, voice - heardNow) - rush) * h * 40; heardNow += (voice - heardNow) * h * 9;
+      held += (Math.max(0, level) - held) * h * (level > held ? 16 - 7 * talks : 5 - 1.5 * talks);
+      around += (level - around) * h * 5;
+      // What travels is the syllables: for its own voice how loud they are, for yours how far they stand out.
+      past[head = (head + 1) & 63] = talks * Math.max(shout(), 0.10 + 0.10 * Math.sin((clock + n * h) * 3.1)) + hears * clamp((level - around) * 3.2, -1, 1);
+    }
+  }
+  const before = ago => { const i = Math.floor(ago), f = ago - i; return past[(head - i) & 63] * (1 - f) + past[(head - i - 1) & 63] * f; };
+
+  function breathe() {
+    for (let j = 0; j < RINGS; j++) {
+      const s = UP[j];
+      let out = 0, into = 0;
+      // Talking: the mouth opens as loud as it speaks, and each syllable folds the bellows up, from the foot to the neck,
+      // and goes out through the mouth.
+      if (talks > 0.001) { const push = before(s * 20); out = BELLOWS[j] * (0.05 + 0.045 * push) + (0.36 * held + 0.09 * before(10 * s)) * MOUTH[j] + 0.05 * push * NECK[j]; }
+      // Listening: it opens further the louder you are, and each syllable runs in from the rim to the throat.
+      if (hears > 0.001) into = OPENING[j] * (0.10 * held + (reducedMotion ? 0 : 0.055) * before((1 - s) * 44) * (0.35 + 0.65 * s));
+      width[j] = Math.max(SHUT * 0.9, wide.at[j] + talks * out + hears * into);
+    }
+  }
+
+  // ---------------------------------------------------------------- the net: what the pleats do to each other
+
+  const knots = KNOTS * FIELD, apart = new Float32Array(knots), apartV = new Float32Array(knots), lift = new Float32Array(knots), liftV = new Float32Array(knots);
+  const pushA = new Float32Array(knots), pushL = new Float32Array(knots), rollV = new Float32Array(FIELD), wideV = new Float32Array(FIELD);
+  const RING = Uint8Array.from({ length: FIELD }, (_, f) => Math.round(f / (FIELD - 1) * (RINGS - 1))), LOOSE = Float32Array.from({ length: FIELD }, (_, f) => ease(0.15, 0.75, f / (FIELD - 1)));
+  // Some pleats are stiffer than others, so they don't all open at once.
+  const HEAVY = Float32Array.from({ length: KNOTS }, (_, i) => 1 + 0.9 * (hash(i + 40) - 0.5) + 0.5 * Math.sin(i * 0.7 + 1));
+  // And in trouble some have come loose: a good many on one side, a few on the other.
+  const LIMP = Float32Array.from({ length: KNOTS }, (_, i) => { const q = i / PLEATS; return (bump((q - 0.24) / 0.10) + 0.6 * bump((q - 0.80) / 0.05)) * (0.6 + 0.8 * hash(i + 300)); });
+
+  function push(steps) {
+    const h = 1 / HZ, calm = reducedMotion ? 0.25 : 1, slack = now('slack');
+    pushA.fill(0); pushL.fill(0);
+    for (let f = 0; f < FIELD; f++) {
+      const j = RING[f], s = UP[j], loose = LOOSE[f];
+      // The sheet opens or turns under pleats that would rather stay where they are.
+      const spin = clamp((roll.v[j] - rollV[f]) * HZ / steps, -60, 60), swell = clamp((wide.v[j] - wideV[f]) * HZ / steps, -30, 30); rollV[f] = roll.v[j]; wideV[f] = wide.v[j];
+      const syllable = hears * rush * ease(0.7, 1, s) * 40 + talks * Math.max(0, levelV) * bump((s - 0.55) / 0.15) * 4.5 + (state === 'ready' ? rush * ease(0.75, 1, s) * 13 : 0);
+      for (let i = 0, k = f * KNOTS; i < KNOTS; i++, k++) {
+        const q = i / PLEATS - 0.5;
+        pushA[k] = (-spin * q * 3.2 * HEAVY[i] - swell * Math.sin(q * TAU) * 2.0 * HEAVY[i] + syllable * Math.sin(q * TAU * 2 + 0.6) * 5.5) * calm * loose;
+        pushL[k] = (-swell * 0.16 * HEAVY[i] + syllable * (0.45 + 0.55 * Math.cos(q * TAU * 3 + 0.8))) * calm * loose + slack * LIMP[i] * ease(0.55, 1, s) * 7;
+      }
+    }
+    if (!reducedMotion && idle > 0.01) riffle();
+    touch();
+    // Along a ring a push runs through half of the pleats in about half a second, and from the rim to the throat in a third.
+    const round = 50 * 50 * h, up = 34 * 34 * h, back = 60 * h, backL = 95 * h, drag = 6.5 * h;
+    for (let n = 0; n < steps; n++) {
+      for (let f = 2, k = 2 * KNOTS; f < FIELD; f++) {
+        const lower = f > 2 ? KNOTS : 0, upper = f < FIELD - 1 ? KNOTS : 0;
+        for (let i = 0; i < KNOTS; i++, k++) {
+          const l = i ? k - 1 : k, r = i < PLEATS ? k + 1 : k, a = apart[k], b = lift[k];
+          apartV[k] += (apart[l] + apart[r] - 2 * a) * round + (apart[k - lower] + apart[k + upper] - 2 * a) * up * 0.5 - a * back - apartV[k] * drag + pushA[k] * h;
+          liftV[k] += (lift[l] + lift[r] - 2 * b) * round * 0.35 + (lift[k - lower] + lift[k + upper] - 2 * b) * up - b * backL - liftV[k] * drag + pushL[k] * h;
+        }
+      }
+      for (let k = 2 * KNOTS; k < knots; k++) { apart[k] += apartV[k] * h; lift[k] += liftV[k] * h; }
+    }
+  }
+  // Now and then a riffle runs along the rim while it waits.
+  function riffle() {
+    const u = clock * 0.145, at = (u % 1) * 7 - 5.6 + hash(Math.floor(u)) * 0.8;
+    if (at > -0.2 && at < 1.2) for (let f = FIELD - 5; f < FIELD; f++) for (let i = 0; i < KNOTS; i++) pushL[f * KNOTS + i] += 9 * idle * LOOSE[f] * ease(0.6, 1, f / (FIELD - 1)) * bump((i / PLEATS - at) * 8);
+  }
+
+  // A finger or a pointer: the sheet leans to it a little, and the pleats under it part.
+  const toward = { on: 0, x: 0, y: 0, dx: 0, dy: 0 }, spot = new Float32Array(knots * 3), base = new Float32Array(3);
+  function notice(steps, pointer) {
+    const h = steps / HZ, there = pointer ? pointer.on ?? 1 : 0;
+    if (there && toward.on < 0.02) { toward.x = pointer.x; toward.y = pointer.y; }
+    toward.on += (there - toward.on) * (1 - Math.exp(-h * (there > toward.on ? 7 : 3)));
+    if (there) { const k = 1 - Math.exp(-h * 16); toward.x += (pointer.x - toward.x) * k; toward.y += (pointer.y - toward.y) * k; }
+    // Where it is, seen from the middle of the sheet, in the sheet's own measure
+    const [w, high] = painter.size, unit = painter.unit || 1, m = (RINGS >> 1) + 20, c = painter.cam, x = spine[m * 3], y = spine[m * 3 + 1], z = spine[m * 3 + 2], d = c[3] * x + c[7] * y + c[11] * z + c[15] || 1;
+    const dx = (toward.x * w - ((c[0] * x + c[4] * y + c[8] * z + c[12]) / d * 0.5 + 0.5) * w) / unit, dy = (toward.y * high - (0.5 - (c[1] * x + c[5] * y + c[9] * z + c[13]) / d * 0.5) * high) / unit;
+    const near = toward.on * Math.exp(-(dx * dx + dy * dy) / 9);
+    toward.dx = near * Math.tanh(dx * 1.2); toward.dy = near * Math.tanh(dy * 1.2);
+  }
+  function touch() {
+    if (toward.on < 0.01 || !started) return;
+    const c = painter.cam, [w, high] = painter.size, unit = painter.unit, px = toward.x * w, py = toward.y * high;
+    let nearest = 1e9;
+    for (let f = 2; f < FIELD; f++) for (let i = 0; i < KNOTS; i++) {
+      const j = RING[f], o = j * 4, angle = roll.at[j] * (i / PLEATS - 0.5) + frame[2 * RINGS * 4 + o + 3], cs = -Math.cos(angle), sn = Math.sin(angle), r = width[j] * (1 + frame[3 * RINGS * 4 + o + 3] * (i / PLEATS - 0.5)), k = (f * KNOTS + i) * 3;
+      for (let h = 0; h < 3; h++) base[h] = frame[o + h] + (frame[RINGS * 4 + o + h] * sn + frame[2 * RINGS * 4 + o + h] * cs) * r;
+      const d = c[3] * base[0] + c[7] * base[1] + c[11] * base[2] + c[15];
+      spot[k] = ((c[0] * base[0] + c[4] * base[1] + c[8] * base[2] + c[12]) / d * 0.5 + 0.5) * w; spot[k + 1] = (0.5 - (c[1] * base[0] + c[5] * base[1] + c[9] * base[2] + c[13]) / d * 0.5) * high; spot[k + 2] = d;
+      if (Math.hypot(spot[k] - px, spot[k + 1] - py) < unit * 0.3 && d < nearest) nearest = d;
+    }
+    if (nearest > 1e8) return;
+    const force = toward.on * (reducedMotion ? 0.4 : 1);
+    for (let f = 2; f < FIELD; f++) for (let i = 0; i < KNOTS; i++) {
+      const k = f * KNOTS + i, x = (spot[k * 3] - px) / unit, y = (spot[k * 3 + 1] - py) / unit, g = Math.exp(-(x * x + y * y) / 0.085 - Math.max(0, spot[k * 3 + 2] - nearest) * 5) * force;
+      if (g < 0.004) continue;
+      const l = Math.max(f * KNOTS, k - 1) * 3, r = Math.min(f * KNOTS + PLEATS, k + 1) * 3, tx = spot[r] - spot[l], ty = spot[r + 1] - spot[l + 1], len = Math.hypot(tx, ty) + 1e-3;
+      pushA[k] += (x * tx + y * ty) / len * g * 9000;
+      // In under the finger: away from the eye, whichever side of the paper that is.
+      const j = RING[f], o = j * 4, angle = roll.at[j] * (i / PLEATS - 0.5) + frame[2 * RINGS * 4 + o + 3], out = (frame[RINGS * 4 + o + 2] * Math.sin(angle) - frame[2 * RINGS * 4 + o + 2] * Math.cos(angle));
+      pushL[k] -= clamp(out * 2, -1, 1) * g * 26;
+    }
+  }
+
+  // ---------------------------------------------------------------- folding: from numbers to rings in space
+
+  const frame = new Float32Array(RINGS * 4 * ROWS), net = new Float32Array(knots * 4), spine = new Float32Array(RINGS * 3), axis = new Float32Array(RINGS * 3), stalk = new Float32Array(STALK * 4);
+  const t = new Float32Array(3), u = new Float32Array(3), v = new Float32Array(3);   // along the sheet, to its right, to its front
+  const tilt = (a, angle) => { const c = Math.cos(angle), s = Math.sin(angle); for (let h = 0; h < 3; h++) { const q = t[h]; t[h] = q * c + a[h] * s; a[h] = a[h] * c - q * s; } };
+  const radius = new Float32Array(RINGS), rises = new Float32Array(RINGS), bendF = new Float32Array(RINGS), bendS = new Float32Array(RINGS), CREST = along(s => Math.max(0, s * 2 - 1)), WRAP = rise(0.35, 0.8), RUFFLE = along(s => 0.085 * Math.pow(ease(0.45, 1, s), 1.6)), PETAL = along(s => Math.pow(ease(0.45, 1, s), 1.5)), SOFT = along(s => 0.75 * ease(0.35, 1, s));
+  let fastest = 0;
+
+  function fold(steps) {
+    const turn = now('turn'), crest = now('crest'), wrap = now('wrap'), petal = now('petal');
+    t[0] = 0; t[1] = 1; t[2] = 0; u[0] = Math.cos(turn); u[1] = 0; u[2] = -Math.sin(turn); v[0] = Math.sin(turn); v[1] = 0; v[2] = Math.cos(turn);
+    // It hops to a new place rather than sliding there.
+    let x = now('x'), z = now('z'), y = 0.09 * (1 - Math.exp(-(whole.v[W.x] ** 2 + whole.v[W.z] ** 2) * 0.12)), wrung = 0; fastest = 0;
+    // Never so wide that its pleats are pulled flat.
+    for (let j = 0; j < RINGS; j++) { const lim = 7 / roll.at[j], a = width[j] / lim, b = a * a, c = b * b; radius[j] = width[j] * Math.pow(1 + c * c, -0.125); }
+    // It can only bend as sharply as it's narrow, or its rings would run through each other. What a ring can't take, the
+    // ones below it do, where there's a waist to bend in.
+    let overF = 0, overS = 0;
+    for (let j = RINGS - 1; j >= 0; j--) {
+      const r = radius[j], next = Math.min(j + 1, RINGS - 1), dr = radius[next] - r, da = (radius[next] + r) / 2 * wring.at[next]; rises[j] = Math.sqrt(Math.max(STEP * STEP * 0.02, STEP * STEP - dr * dr - da * da));
+      const f = nod.at[j] + toward.dy * 0.10 * B.reach[j] + overF, s = lean.at[j] + toward.dx * 0.17 * B.reach[j] + overS, most = 0.9 * rises[j] / (r + 0.03), x = Math.hypot(f, s) / most, k = Math.pow(1 + x * x * x * x, -0.25);
+      bendF[j] = f * k; bendS[j] = s * k; overF = f - bendF[j]; overS = s - bendS[j];
+    }
+    for (let j = 0; j < RINGS; j++) {
+      const s = UP[j], front = bendF[j], side = bendS[j], o = j * 4;
+      tilt(v, front / 2); tilt(u, side / 2); wrung += wring.at[j];
+      const r = radius[j], a = Math.max(0, j - 1), b = Math.min(RINGS - 1, j + 1), full = roll.at[j], half = full / SIDES / 2, chord = 2 * r * Math.sin(half);
+      const depth = Math.min(0.93 * r, Math.sqrt(Math.max(1e-6, EDGE * EDGE - chord * chord)) * 0.49), flow = clamp((radius[b] - radius[a]) / ((b - a) * STEP), -0.97, 0.97);
+      // How far two layers of it have to stay apart, pleats and all, where the sheet goes round more than once
+      const clear = (2.3 * depth + 0.012 + 1.6 * RUFFLE[j]) * full / TAU * ease(0, 0.35, full - TAU);
+      let k = o; frame[k] = x; frame[k + 1] = y; frame[k + 2] = z; frame[k + 3] = r;
+      k += RINGS * 4; frame[k] = u[0]; frame[k + 1] = u[1]; frame[k + 2] = u[2]; frame[k + 3] = full;
+      k += RINGS * 4; frame[k] = v[0]; frame[k + 1] = v[1]; frame[k + 2] = v[2]; frame[k + 3] = wrung;
+      k += RINGS * 4; frame[k] = depth; frame[k + 1] = flow; frame[k + 2] = crest * CREST[j]; frame[k + 3] = wrap * WRAP[j];
+      k += RINGS * 4; frame[k] = RUFFLE[j]; frame[k + 1] = petal * PETAL[j] * (1 - ease(0, 0.4, -flow)); frame[k + 2] = SOFT[j]; frame[k + 3] = clear;
+      k += RINGS * 4; for (let h = 0; h < 3; h++) frame[k + h] = (v[h] * front + u[h] * side) / rises[j];
+      k += RINGS * 4; frame[k] = (roll.at[b] - roll.at[a]) / ((b - a) * STEP); frame[k + 1] = wring.at[j] / STEP;
+      const q = j * 3; fastest = Math.max(fastest, Math.hypot(x - spine[q], y - spine[q + 1], z - spine[q + 2]) + Math.abs(wide.v[j]) * steps / HZ);
+      spine[q] = x; spine[q + 1] = y; spine[q + 2] = z; axis[q] = t[0]; axis[q + 1] = t[1]; axis[q + 2] = t[2];
+      tilt(v, front / 2); tilt(u, side / 2);
+      // Whatever paper goes outwards or around doesn't go up.
+      x += t[0] * rises[j]; y = Math.max(0, y + t[1] * rises[j]); z += t[2] * rises[j];
+    }
+    // The stalk it stands on, for the rim to go around: its middle and its width at a few heights
+    for (let n = 0, j = 0; n < STALK; n++) {
+      const h = n / (STALK - 1) * 0.9; while (j < RINGS * 0.42 && spine[j * 3 + 1] < h) j++;
+      const over = spine[j * 3 + 1] < h - 0.02; stalk[n * 4] = spine[j * 3]; stalk[n * 4 + 1] = spine[j * 3 + 2]; stalk[n * 4 + 2] = over ? 0 : radius[j] + frame[3 * RINGS * 4 + j * 4];
+    }
+    for (let f = 0; f < FIELD; f++) {
+      const j = RING[f], pitch = roll.at[j] / PLEATS, chord = 2 * radius[j] * Math.sin(pitch / 4), free = Math.max(EDGE * EDGE * 0.06, EDGE * EDGE - chord * chord);
+      for (let i = 0; i < KNOTS; i++) {
+        const k = f * KNOTS + i, l = i ? k - 1 : k, r = i < PLEATS ? k + 1 : k, open = 1 + clamp((apart[r] - apart[l]) / (r - l || 1), -0.8, 2.5), rest = Math.max(EDGE * EDGE * 0.03, EDGE * EDGE - chord * chord * open * open);
+        net[k * 4] = apart[k] * pitch; net[k * 4 + 1] = lift[k]; net[k * 4 + 2] = 1 - Math.sqrt(rest / free);
+        if (f > 1) fastest = Math.max(fastest, Math.abs(liftV[k]) * steps / HZ);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- words, as slips of paper
+
+  // They leave in file, one with each syllable, and rise. Scattered or falling ones look like something breaking, and
+  // ones that fly in while you speak look, for a moment, like it is the one talking. The air carries them: they slow
+  // down, drift, rock, and bend with it.
+  const slips = Array.from({ length: SLIPS }, () => ({ age: 9, life: 1, seed: 0, at: new Float32Array(3), v: new Float32Array(3), l: new Float32Array(3), rock: 0, rockV: 0 }));
+  const sent = new Float32Array(SLIPS * 16);
+  let made = 0, brewing = 0, wasLoud = 0, slipCount = 0;
+
+  function speakUp(steps) {
+    const h = 1 / HZ, m = (RINGS - 1) * 3, slow = reducedMotion ? 0.55 : 1;
+    const loud = state === 'speaking' ? shout() : 0, rising = loud > wasLoud + 0.002; wasLoud = loud;
+    brewing += steps * h * slow;
+    if (loud > 0.12 && radius[RINGS - 1] > 0.32 && (brewing > 0.30 || (brewing > 0.15 && rising && loud > 0.35))) {
+      brewing = 0;
+      const slip = slips[made % SLIPS], n = slip.seed = ++made; slip.age = 0; slip.life = (2.1 + 0.5 * hash(n)) / slow; slip.rock = 0.7 * (hash(n + 0.3) - 0.5); slip.rockV = 0;
+      for (let k = 0; k < 3; k++) { slip.at[k] = spine[m + k] - axis[m + k] * 0.42 + (hash(n + k * 0.17) - 0.5) * 0.10; slip.v[k] = axis[m + k] * (2.3 + 0.4 * loud) * slow; slip.l[k] = axis[m + k]; }
+    }
+    slipCount = 0;
+    for (const slip of slips) {
+      if (slip.age >= slip.life) continue;
+      const { at, v: go, l, seed } = slip;
+      for (let n = 0; n < steps; n++) {
+        slip.age += h;
+        // Out of the mouth at first, then up and over to you, on air that isn't quite still.
+        const u_ = slip.age / slip.life, jet = Math.exp(-slip.age * 3.2) * 2.4 * slow, a = slip.age * 2.1 + seed * 2.4, gust = 0.22 * slow, carry = (2.6 + 1.1 * Math.sin(a * 1.9)) * h;
+        go[0] += (axis[m] * (jet + 0.30 * slow) + 0.10 * slow + gust * Math.sin(a) - go[0]) * carry; go[1] += (axis[m + 1] * (jet + 0.30 * slow) + (0.62 + 0.25 * u_) * slow + gust * 0.5 * Math.sin(a * 1.7 + 1) - go[1]) * carry; go[2] += (axis[m + 2] * (jet + 0.30 * slow) + 0.55 * slow + gust * 0.6 * Math.cos(a * 0.8) - go[2]) * carry;
+        slip.rockV += (-(slip.rock - 0.42 * Math.sin(a * 1.3)) * 30 - slip.rockV * 3.2) * h; slip.rock += slip.rockV * h;
+        for (let k = 0; k < 3; k++) { at[k] += go[k] * h; l[k] += (go[k] - l[k]) * h * 5; }
+      }
+      const q = slip.age / slip.life, size = 0.135 * (0.85 + 0.3 * hash(seed + 0.9)) * ease(0, 0.22, slip.age) * (1 - ease(0.80, 1, q)); if (size < 0.004) continue;
+      // It flies along its crease with its flat side to you, and rocks.
+      let nx = l[0], ny = l[1], nz = l[2]; const s = 1 / (Math.hypot(nx, ny, nz) + 1e-6); nx *= s; ny *= s; nz *= s;
+      let ex = EYE[0] - at[0], ey = EYE[1] - at[1], ez = EYE[2] - at[2], wx = ny * ez - nz * ey, wy = nz * ex - nx * ez, wz = nx * ey - ny * ex; const ws = 1 / (Math.hypot(wx, wy, wz) + 1e-6); wx *= ws; wy *= ws; wz *= ws;
+      const kx = wy * nz - wz * ny, ky = wz * nx - wx * nz, kz = wx * ny - wy * nx, cs = Math.cos(slip.rock), sn = Math.sin(slip.rock), o = slipCount++ * 16;
+      const speed = Math.hypot(go[0], go[1], go[2]), flutter = Math.sin(slip.age * 7 + seed);
+      sent.set([at[0], at[1], at[2], size, nx, ny, nz, 0.15 + 0.55 * hash(seed + 0.3), wx * cs + kx * sn, wy * cs + ky * sn, wz * cs + kz * sn, 0.15 + 0.55 * hash(seed - 0.3), 0.40 + 0.10 * flutter, 0.10 * speed - 0.16 + 0.13 * flutter, seed, 0.10 * Math.sin(slip.age * 4.3 + seed * 1.7)], o);
+    }
+  }
+
+  // ---------------------------------------------------------------- light
+
+  const light = {
+    at: [0, 1, 0], keyLamp: { from: [0, 0, 0], to: [0, 0, 0], color: [0, 0, 0], radius: 0.55, edge: 0.97237 }, backLamp: { from: [3.1, 3.6, -3.3], to: [0, 0, 0], color: [0, 0, 0], radius: 0.35, edge: 0.97815 },
+    bulbs: new Float32Array(21), ember: new Float32Array(21), foot: [0, 0, 0.3], airColor: [0, 0, 0], airSlip: [0, 0, 0], coal: [0, 0, 0], coalTo: [0, -1, 0], coalColor: [0, 0, 0],
+    key: 0, rim: 0, fill: 0, wall: 0, air: 1, spill: 0, ev: 1, thin: 0.3, satin: 1,
+  };
+  function shine() {
+    let x = 0, y = 0, z = 0, n = 0; for (let j = 0; j < RINGS; j += 8) { x += spine[j * 3]; y += spine[j * 3 + 1]; z += spine[j * 3 + 2]; n++; } x /= n; y /= n; z /= n;
+    const m = (RINGS - 1) * 3, side = now('side'), key = now('key'), back = now('back');
+    // The middle of what's to be lit: between the table and the far side of the mouth
+    light.at[0] = (x + spine[m]) / 2; light.at[1] = Math.max(0.55, (y + spine[m + 1]) / 2 + 0.12); light.at[2] = (z + spine[m + 2]) / 2;
+    const { keyLamp, backLamp } = light; keyLamp.from[0] = -5.2 + 0.6 * side; keyLamp.from[1] = 4.5 + 0.4 * side; keyLamp.from[2] = 4.7 + 0.9 * side; keyLamp.to[0] = x * 0.6; keyLamp.to[1] = 0.95; keyLamp.to[2] = z * 0.5;
+    backLamp.to[0] = x + 0.25; backLamp.to[1] = 1.35; backLamp.to[2] = z;
+    for (let h = 0; h < 3; h++) { keyLamp.color[h] = key * [1, 0.80, 0.58][h] / (2 * TAU); backLamp.color[h] = back * [1, 0.74, 0.50][h] / (2 * TAU); }
+    const glow = Math.max(0, now('glow') + 1.8 * talks * Math.max(0, level) + 0.8 * hears * held), spot = now('spot');
+    for (let k = 0; k < 7; k++) {
+      const j = Math.round(clamp(spot + (k - 3) * 0.075, 0.12, 0.97) * (RINGS - 1)), w = glow * Math.exp(-(((k - 3) / 2.2) ** 2)) / 3.2 / (2 * TAU);
+      for (let h = 0; h < 3; h++) { light.bulbs[k * 3 + h] = spine[j * 3 + h]; light.ember[k * 3 + h] = w * [1, 0.40, 0.15][h]; }
+    }
+    light.key = key; light.rim = now('rim'); light.fill = now('fill'); light.wall = now('wall'); light.ev = now('ev'); light.thin = now('thin'); light.satin = now('satin');
+    light.foot[0] = spine[0]; light.foot[1] = spine[2]; light.foot[2] = radius[0] + 0.06;
+    const j = Math.round(clamp(spot, 0.12, 0.9) * (RINGS - 1)) * 3, open = clamp((TAU - roll.at[RINGS - 1]) / 2.5, 0, 1), spill = Math.max(0, glow - 1.6) / (2 * TAU);
+    for (let h = 0; h < 3; h++) { light.coal[h] = spine[j + h]; light.coalTo[h] = axis[m + h] * 0.5 - (h === 1 ? 1 : 0); light.coalColor[h] = spill * [1, 0.40, 0.15][h]; }
+    light.spill = glow * 0.012 * open;
+    const air = [0.031, 0.039, 0.036], fill = light.fill * 0.0041; for (let h = 0; h < 3; h++) { light.airColor[h] = air[h] + fill * 0.55; light.airSlip[h] = air[h] * 2 + fill + light.rim * 0.0012 * [0.7, 0.9, 1][h] + key * 0.00004; }
+  }
+
+  const scene = { rings: frame, field: net, stalk, slips: sent, slipCount: 0, light, scale: 1, fresh: true, busy: true };
+  let skipped = true;
+
+  return {
+    resize: painter.resize,
+    // `time` and `dt` in seconds. `input` says what it's doing and how loud the voices are, and may say where a pointer
+    // is (0 to 1 across and down), how fine to draw (`scale`, 1: every point of the screen, and `most`, what that may come to)
+    // and to be `lean` with light.
+    // Answers how far anything moved, in points of the screen.
+    frame(time, dt, input) {
+      dt = Math.min(dt, 0.1); clock += dt; due += dt * HZ; const steps = Math.floor(due); due -= steps;
+      state = STATES.includes(input.state) ? input.state : 'ready';
+      breath = 0.6 * Math.sin(clock * (state === 'asleep' ? 0.9 : 1.5)) + 0.4 * wander(clock * 0.4, 1);
+      if (!started) { const k = STATES.indexOf(state); mood[k] = 1; for (let i = 0; i < PAST; i++) moods[i * 6 + k] = 1; turnLate = openLate = 0.06; }
+      if (steps) {
+        idle += ((state === 'ready') - idle) * Math.min(1, dt * 2);
+        listen(steps, input); change(steps); weigh();
+        if (!started) { for (const c of [...channels, whole]) c.at.set(c.to); }
+        settle(steps); breathe(); notice(steps, input.pointer); push(steps); fold(steps); speakUp(steps); started = true;
+      }
+      if (input.draw === false) { skipped = true; return 0; }
+      shine(); scene.slipCount = slipCount; scene.scale = input.scale ?? 1; scene.most = Math.max(scene.scale, input.most ?? 1); scene.lean = input.lean; scene.busy = state === 'hearing' || state === 'speaking' || state === 'thinking' || fastest > 0.004; scene.fresh = skipped;
+      if (painter.draw(scene)) skipped = false;
+      return fastest * painter.unit;
+    },
+    get unit() { return painter.unit; }, get chip() { return painter.chip; }, drawn: painter.drawn,
+    destroy: painter.destroy,
+    painter, rings: frame, net,
+  };
+}
+return { createFigure };
+})();
+const stage_ = (() => {
+const { createFigure } = figure_;
+// Shows the figure as finely as this device can at 60 frames a second, and finds out for itself how fine that is: on a
+// phone, a laptop or a wall-sized screen, whatever its size, and again when the window changes or moves to another one.
+
+const CALM = { ready: 30, asleep: 20, trouble: 30 };   // frames a second while little moves; the rest is 60
+const MOST = 9_000_000;                           // points of the page itself, enough for a 4K screen
+const LEAN = 0.2;                                 // below this it isn't the points that cost too much, but the light
+
+function createStage(home, now) {
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let canvas, figure, watch, points = [1, 1], costs = [], moved = 0, drawn = 0, rate = 60, frames = 0;
+  // How fine, 0 to 1, and what it goes by: how often a frame came late, and how long it has been since one did. It starts
+  // with the least, for it can't know what it's on, and is up within seconds where that's nothing.
+  let level = 0, lean = true, climbing = true, late = 0, since = 0, tried = 0, patience = 4000, usual = 16, rest = 0;
+
+  // ---- its size: every point of the window, wherever the browser says how many that is
+
+  function size() {
+    if (!figure) return;
+    const box = home.getBoundingClientRect(), [w, h] = points, fine = Math.min(1, Math.sqrt(MOST / (w * h)));
+    const width = Math.max(2, Math.round(w * fine)), height = Math.max(2, Math.round(h * fine));
+    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    // On a phone on its side the figure stands beside the words, but its room goes on behind them.
+    figure.resize(width, height, innerWidth ? clamp((box.left + box.width / 2) / innerWidth, 0.2, 0.8) : 0.5);
+    tried = 0; patience = 4000; rest = 0; climbing = true;
+  }
+  function measure(entry) {
+    const exact = entry?.devicePixelContentBoxSize?.[0], ratio = devicePixelRatio || 1;
+    points = exact ? [exact.inlineSize, exact.blockSize] : [canvas.clientWidth * ratio, canvas.clientHeight * ratio];
+    if (points[0] > 1 && points[1] > 1) size();
+  }
+  function make() {
+    try { figure?.destroy(); } catch { /* its context is gone */ }
+    watch?.disconnect(); canvas?.remove();
+    canvas = home.appendChild(document.createElement('canvas')); canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+    canvas.addEventListener('webglcontextlost', () => setTimeout(make, 500), { once: true });
+    try { figure = createFigure(canvas, { reducedMotion: calm.matches }); } catch (error) { figure = null; console.warn('no figure:', error.message); return; }
+    measure();
+    watch = new ResizeObserver(([entry]) => measure(entry));
+    try { watch.observe(canvas, { box: 'device-pixel-content-box' }); } catch { watch.observe(canvas); }
+  }
+
+  // ---- how fine it draws: fewer points before fewer frames, and up again when there's room, in steps too small to see
+
+  const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+  // A screen with few points gets each one drawn finer than it can show, or thin pleats would break up on it.
+  const finest = () => clamp(560 / (figure.unit || 560), 1, 2);
+  const scale = () => finest() * (0.32 + 0.68 * clamp((level - LEAN) / (1 - LEAN), 0, 1));
+  function judge(gap, at) {
+    const hurried = rate === 60, chip = figure.chip;                  // what a frame costs the graphics chip, where the browser tells
+    if (rest) { if (at - tried > 60_000) { rest = 0; tried = at; } return; }
+    if (hurried) {
+      usual += (Math.min(gap, 1000) - usual) * 0.2;
+      const slow = gap > 25 && (chip === null || chip > 7);
+      late = slow ? late + (gap > 120 ? 11 : gap > 60 ? 4 : 1) : Math.max(0, late - 0.4); if (slow) since = at;
+      if (late > 10) {
+        if (at - tried < 3000) patience = Math.min(patience * 2, 240_000);
+        // Not even the least is little enough: leave most of the time to the page, which has to listen.
+        if (level === 0 && usual > 60) rest = Math.min(2500, usual * 6);
+        level = Math.max(0, level - (usual > 45 ? 0.3 : 0.1)); late = 0; tried = at; climbing = false;
+      }
+    }
+    // Where the browser doesn't tell, it tries a little more now and then, and waits longer each time that was too much.
+    const room = chip === null ? hurried && at - Math.max(since, tried) > (climbing ? 400 : patience) : chip < 8.5 && at - since > 400 && at - tried > 250;
+    if (room && level < 1) { level = Math.min(1, level + (chip !== null ? clamp((8.5 / chip - 1) * 0.08, 0.02, 0.2) : climbing ? 0.12 : 0.05)); tried = at; }
+    if (level === 1) climbing = false;
+    lean = level < (lean ? LEAN + 0.12 : LEAN);
+  }
+
+  // ---- a finger or a pointer over it: it's told where, for as long as that moves
+
+  let finger = null, stirred = 0;
+  const point = event => { finger = { x: event.clientX / innerWidth, y: event.clientY / innerHeight, held: event.buttons > 0 }; stirred = performance.now(); };
+  addEventListener('pointermove', point, { passive: true }); addEventListener('pointerdown', point, { passive: true });
+  const gone = event => { if (event.type !== 'pointerup' || event.pointerType !== 'mouse') finger = null; else if (finger) finger.held = false; };
+  for (const end of ['pointerup', 'pointercancel', 'blur']) addEventListener(end, gone, { passive: true });
+  document.documentElement.addEventListener('pointerleave', gone, { passive: true });
+
+  function step(at) {
+    requestAnimationFrame(step);
+    if (!figure) return;
+    // On a screen that shows 120 a second, every other one will do.
+    const input = now(), gap = at - drawn, slow = CALM[input.state];
+    rate = slow && moved < 1.2 && !finger && !climbing ? slow : 60;
+    if (gap < (rate === 60 ? 10 : 1000 / rate - 4) || gap < rest) return;
+    const began = performance.now(), pointer = finger && (finger.held || began - stirred < 5000) ? { ...finger, on: 1 } : null;
+    moved = figure.frame(at / 1000, Math.min(0.1, gap / 1000), { state: input.state, user: input.user, voice: input.voice, pointer, scale: scale(), most: lean ? 1 : finest(), lean });
+    costs.push(performance.now() - began); if (costs.length > 240) costs.shift();
+    judge(gap, at); drawn = at; frames++;
+  }
+  document.addEventListener('visibilitychange', () => { drawn = performance.now(); });
+  make();
+  calm.addEventListener?.('change', make);
+  requestAnimationFrame(step);
+  return {
+    get costs() { return costs; }, get frames() { return frames; }, get scale() { return figure ? scale() : 0; }, get lean() { return lean; }, get chip() { return figure?.chip ?? null; },
+    get points() { return figure ? [canvas.width * canvas.height, Math.round(figure.drawn(scale()))] : [0, 0]; }, get size() { return [canvas.width, canvas.height]; },
+  };
+}
+return { createStage };
+})();
+
+const SAID = {
+  asleep: ['', 'Say \u201cJarvis\u201d, or tap me'], ready: ['', 'Go ahead, I\u2019m listening'], hearing: ['', ''], thinking: ['', ''],
+  speaking: ['Roast a big tray of vegetables, and there\u2019s dinner for tomorrow too.', ''], trouble: ['', 'I can\u2019t think right now. I\u2019ll keep trying'],
+}, ROUND = [['asleep', 5], ['ready', 5], ['hearing', 6], ['thinking', 4], ['speaking', 8], ['ready', 4], ['trouble', 7]];
+const $ = id => document.getElementById(id), still = { state: 'ready', user: 0, voice: 0 }, buttons = {};
+let round = null;
+
+// A made-up voice: syllables of all sizes, four or five a second, in phrases with a breath between them.
+const chance = n => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+function voice(t) {
+  const at = t * 4.6 + 0.5 * Math.sin(t * 2.1), n = Math.floor(at), part = at - n, phrase = Math.sin(t * 1.15) + 0.45 * Math.sin(t * 2.7 + 1);
+  return phrase < -0.75 ? 0 : (0.25 + 0.75 * chance(n)) * Math.pow(Math.sin(Math.PI * Math.min(1, part * 1.25)), 0.8);
+}
+
+function show(state) {
+  still.state = state; document.body.dataset.state = state;
+  [$('answer').textContent, $('hint').textContent] = SAID[state];
+  for (const name in buttons) buttons[name].setAttribute('aria-pressed', name === (round ? 'round' : state));
+}
+function add(name, text, press) { const b = document.createElement('button'); b.type = 'button'; b.textContent = text; b.addEventListener('click', press); $('tools').append(b); buttons[name] = b; }
+const NAMES = { asleep: 'Asleep', ready: 'Your turn', hearing: 'Hearing you', thinking: 'Thinking', speaking: 'Speaking', trouble: 'Trouble' };
+for (const state in NAMES) add(state, NAMES[state], () => { round = null; show(state); });
+add('round', 'All in turn', () => { round = round ? null : { k: 0, since: performance.now() }; show(ROUND[0][0]); });
+addEventListener('keydown', event => { const state = Object.keys(NAMES)[Number(event.key) - 1]; if (state) { round = null; show(state); } else if (event.key === 'h') $('read-out').hidden = !$('read-out').hidden; });
+
+const stage = stage_.createStage($('figure'), () => {
+  const t = performance.now() / 1000;
+  if (round && performance.now() - round.since > ROUND[round.k][1] * 1000) { round.k = (round.k + 1) % ROUND.length; round.since = performance.now(); show(ROUND[round.k][0]); }
+  still.voice = still.state === 'speaking' ? voice(t) : 0; still.user = still.state === 'hearing' ? 0.3 + 0.7 * voice(t + 40) : 0.1;
+  return still;
+});
+show('ready');
+
+let frames = 0, since = performance.now();
+setInterval(() => {
+  const now = performance.now(), rate = (stage.frames - frames) * 1000 / (now - since), costs = [...stage.costs].sort((a, b) => a - b), [all, own] = stage.points; frames = stage.frames; since = now;
+  $('read-out').textContent = [
+    `${stage.size.join(' x ')} points, ${(all / 1e6).toFixed(1)} million`,
+    `the paper at ${Math.round(stage.scale * 100)}%, ${(own / 1e6).toFixed(1)} million${stage.lean ? ', with less light' : ''}`,
+    `${Math.round(rate)} frames a second${['ready', 'asleep', 'trouble'].includes(still.state) ? ', 60 once it moves' : ''}`,
+    `script ${costs[costs.length >> 1]?.toFixed(1) ?? '-'} ms, at worst ${costs[Math.floor(costs.length * 0.98)]?.toFixed(1) ?? '-'}`,
+    stage.chip === null ? 'graphics: the browser doesn\u2019t say' : `graphics ${stage.chip.toFixed(1)} ms`,
+  ].join('\n');
+}, 1000);
+</script>
+</body>
+</html>

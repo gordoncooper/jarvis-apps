@@ -38,19 +38,20 @@ const LAMP = `
 struct Lamp { mat4 view; vec3 from; vec4 aim; vec3 color; vec4 lens; };      // aim: and how wide it shines; lens: zoom, near, far, radius
 float cone(Lamp l, vec3 p) { vec3 d = p - l.from; float z = dot(d, d); float c = dot(d, l.aim.xyz) / sqrt(z); return ease(l.aim.w, 1., c) / z; }
 vec2 disc(int i, float n, float spin) { float a = float(i) * 2.39996 + spin; return sqrt((float(i) + .5) / n) * vec2(cos(a), sin(a)); }
+uniform ivec2 taps;                                // to find it, and to blur by it
 float lit(sampler2D deep, sampler2DShadow cut, Lamp l, vec3 p, float spin, float lift) {
   vec4 h = l.view * vec4(p, 1.); vec3 m = h.xyz / h.w * .5 + .5; float z = h.w, near = l.lens.y, far = l.lens.z;
   if (abs(m.x - .5) > .5 || abs(m.y - .5) > .5) return 1.;
   float front = max(near, min(z, far) - 2.2), size = l.lens.w * l.lens.x * .5, wide = size * (z - front) / (z * front), sum = 0., n = 0.;
-  for (int i = 0; i < LOOK; i++) {
-    float d = textureLod(deep, m.xy + disc(i, float(LOOK), spin) * wide, 0.).r, b = near * far / (far - d * (far - near));
+  for (int i = 0; i < taps.x; i++) {
+    float d = textureLod(deep, m.xy + disc(i, float(taps.x), spin) * wide, 0.).r, b = near * far / (far - d * (far - near));
     if (b < z - lift) { sum += b; n++; }
   }
   if (n < .5) return 1.;
   float b = sum / n, blur = max(size * (z - b) / (z * b), 1.3 / float(textureSize(deep, 0).x)), q = z - lift * .7 - blur * z / l.lens.x * .8;
   float c = min(.99999, far * (q - near) / (q * (far - near))), light = 0.;
-  for (int i = 0; i < TAPS; i++) light += textureLod(cut, vec3(m.xy + disc(i, float(TAPS), spin) * blur, c), 0.);
-  return light / float(TAPS);
+  for (int i = 0; i < taps.y; i++) light += textureLod(cut, vec3(m.xy + disc(i, float(taps.y), spin) * blur, c), 0.);
+  return light / float(taps.y);
 }`;
 
 // Scene light to screen colours: AgX with some contrast, which lets red go bright without going pink. Fitted.
@@ -171,7 +172,7 @@ vec3 inside(float s, float cloud) {
 vec3 outside(float cloud, float ridge) { return mix(mix(vec3(.80, .68, .52), vec3(.90, .80, .66), cloud * .55), vec3(.97, .91, .81), ease(.6, 1., ridge) * .42); }
 const vec3 THROUGH = vec3(.92, .17, .07);
 `;
-const AGAIN = `${HEAD}${LAMP.replace(/float lit[^]*/, '')}${CORNER}${PAINT}
+const AGAIN = `${HEAD}${LAMP.replace(/uniform ivec2 taps[^]*/, '')}${CORNER}${PAINT}
 uniform sampler2D inner, outer; uniform Lamp key, back; uniform float thin; uniform vec2 size;
 layout(location = 0) out vec4 a; layout(location = 1) out vec4 b;
 void main() {
@@ -207,7 +208,7 @@ void main() {
   shut /= all;
   // Most of what a fold is lit by comes off its other flank, from as deep in it, so it darkens and reddens inwards.
   float ph = (floor(gl_FragCoord.x) / (size.x - 1.)) * SIDES, deep = texelFetch(rings, ivec2(k.y, 3), 0).x * 2. / EDGE, near = .15 + .6 * deep;
-  vec2 a_ = vec2((2. * 2. * floor(ph * .5 + .5) - ph) / SIDES, uv.y), b_ = vec2((2. * (2. * floor(ph * .5) + 1.) - ph) / SIDES, uv.y);
+  vec2 a_ = vec2((4. * floor(ph * .5 + .5) - ph) / SIDES, uv.y), b_ = vec2((4. * floor(ph * .5) + 2. - ph) / SIDES, uv.y);
   i_ += shut.x * mix(round_(innerAgain, uv), textureLod(innerAgain, a_, 0.).rgb, near);
   o_ += shut.y * mix(round_(outerAgain, uv), textureLod(outerAgain, b_, 0.).rgb, near);
   // The ember: a row of small lamps along the middle of the sheet, which only its lining sees.
@@ -239,8 +240,8 @@ void main() {
 
 const SHEETV = `${HEAD}${CORNER} uniform mat4 cam; centroid out vec3 p; centroid out vec3 n; centroid out vec4 uv;
 void main() { ivec2 k = ivec2(gl_VertexID % points, gl_VertexID / points); vec4 f = texelFetch(facing, k, 0); p = place(k); n = f.xyz; uv = vec4(vec2(k) / vec2(points - 1, ${RINGS - 1}), f.w, texelFetch(at, k, 0).w); gl_Position = cam * vec4(p, 1.); }`;
-const LOOK = `${HEAD}${LAMP.replace(/float lit[^]*/, '')}${PAINT}${FILM}
-uniform Lamp key, back; uniform sampler2D inner, outer, fibres; uniform vec2 grid; uniform float thin, ev, fine;
+const LOOK = `${HEAD}${LAMP.replace(/uniform ivec2 taps[^]*/, '')}${PAINT}${FILM}
+uniform Lamp key, back; uniform sampler2D inner, outer, fibres; uniform vec2 grid; uniform float thin, ev;
 vec2 lay(vec2 uv) { return (uv * (grid - 1.) + .5) / grid; }
 float shine(vec3 n, vec3 l, vec3 v, float rough) {
   vec3 h = normalize(l + v); float a = rough * rough, d = dot(n, h), k = d * d * (a * a - 1.) + 1., f = 1. - max(0., dot(v, h)); f *= f;
@@ -249,7 +250,7 @@ float shine(vec3 n, vec3 l, vec3 v, float rough) {
 out vec4 o;`;
 const SHEETF = `${LOOK} centroid in vec3 p; centroid in vec3 n; centroid in vec4 uv;
 void main() {
-  bool out_ = gl_FrontFacing; vec2 cell = uv.xy * vec2(11., 2.58); vec4 f = texture(fibres, cell * fine); float s = uv.y, ridge = uv.z, cloud = uv.w;
+  bool out_ = gl_FrontFacing; vec2 cell = uv.xy * vec2(11., 2.58); vec4 f = texture(fibres, cell); float brush = texture(fibres, cell * vec2(.31, 1.7)).x, s = uv.y, ridge = uv.z, cloud = uv.w;
   // Fibres stand a little out of the surface.
   vec3 N = normalize(n), dx = dFdx(p), dy = dFdy(p), rx = cross(dy, N), ry = cross(N, dx); vec2 cx = dFdx(cell), cy = dFdy(cell); vec2 g = (f.zw - .5) * GRAIN;
   float area = dot(dx, rx); vec3 slope = sign(area) * (rx * dot(g, cx) + ry * dot(g, cy)) / (abs(area) + 1e-12); slope *= min(1., 1. / (length(slope) + 1e-6) * .6);
@@ -262,7 +263,7 @@ void main() {
   else {
     c = inside(s, cloud); c = mix(c, vec3(.93, .16, .06), .30 * ease(-.4, -1., ridge)); c = mix(c, vec3(.46, .020, .014), f.x * .26); c = mix(c, vec3(.97, .30, .14), f.y * .22);
     // The pigment was laid on by hand, and stops just short of the edge.
-    float dry = s + (texture(fibres, cell * vec2(.31, 1.7)).x - .5) * .030 + (cloud - .5) * .02; c = mix(c, vec3(.95, .80, .62), ease(.984, .994, dry) * .92);
+    float dry = s + (brush - .5) * .030 + (cloud - .5) * .02; c = mix(c, vec3(.95, .80, .62), ease(.984, .994, dry) * .92);
   }
   float t = thin * (.8 + .4 * cloud);
   vec3 sum = (c * near * MATT * (1. - t) + mix(THROUGH, vec3(.55, .06, .03), f.x * .6) * far * t) / PI, m = N * side;
@@ -297,8 +298,8 @@ const RIDGEV = `${HEAD}${CORNER} uniform mat4 cam; uniform float view; out vec3 
 void main() {
   int i = gl_InstanceID + 1, j = gl_VertexID >> 1, per = (points - 1) / ${PLEATS * 2}; ivec2 k = ivec2(i * per, j); side = (i & 1) == 0 ? 1. : -1.;
   p = place(k); vec3 eye = normalize(vec3(${EYE}) - p), a = place(ivec2(k.x, max(j - 1, 0))), b = place(ivec2(k.x, min(j + 1, ${RINGS - 1}))), w = normalize(cross(b - a, eye) + vec3(1e-7));
-  n = texelFetch(facing, k, 0).xyz * side; float pixel = (cam * vec4(p, 1.)).w / view, across = 2. * float(gl_VertexID & 1) - 1.;
-  uv = vec4(vec2(k) / vec2(points - 1, ${RINGS - 1}), across, ease(.05, .4, dot(n, eye)) * ease(3.2, 1.2, .0045 / pixel) * ease(1., .93, uv.y));
+  n = texelFetch(facing, k, 0).xyz * side; float pixel = (cam * vec4(p, 1.)).w / view, across = 2. * float(gl_VertexID & 1) - 1., apart = distance(p, place(ivec2(k.x + (i > ${PLEATS} ? -2 : 2) * per, j))) / pixel;
+  uv = vec4(vec2(k) / vec2(points - 1, ${RINGS - 1}), across, min(1., apart / 7.) * ease(.05, .4, dot(n, eye)) * ease(3.2, 1.2, .0045 / pixel) * ease(1., .93, uv.y));
   gl_Position = cam * vec4(p + w * across * pixel * 1.35 + eye * .0025, 1.);
 }`;
 const RIDGEF = `${LOOK} in vec3 p; in vec4 uv; flat in float side; in vec3 n;
@@ -408,7 +409,7 @@ export function createPainter(canvas) {
   if (!gl) throw new Error('no WebGL 2');
   const fine = gl.getExtension('EXT_color_buffer_float'), half = fine ?? gl.getExtension('EXT_color_buffer_half_float');
   if (!half) throw new Error('no drawing into textures finer than the screen');
-  const sharp = gl.getExtension('EXT_texture_filter_anisotropic'), side = gl.getExtension('KHR_parallel_shader_compile');
+  const sharp = gl.getExtension('EXT_texture_filter_anisotropic'), side = gl.getExtension('KHR_parallel_shader_compile'), clock = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const textures = [], frames = [], programs = [], others = [];
 
   // ---- programs, compiled beside the page where the browser can
@@ -431,11 +432,10 @@ export function createPainter(canvas) {
       if (type === gl.SAMPLER_2D || type === gl.SAMPLER_2D_SHADOW) { gl.uniform1i(at, unit); p.at[short] = unit++; } else p.at[short] = at;
     }
   };
-  const taps = (look_, n) => `#define LOOK ${look_}\n#define TAPS ${n}`;
   const run = {
     fold: program(FULL, FOLD), deep: program(DEEP, NOTHING), deepSlip: program(DEEPSLIP, NOTHING), seen: program(FULL, SEEN), again: program(FULL, AGAIN),
-    light: program(FULL, LIGHT, taps(12, 20)), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .6'), edge: program(EDGEV, EDGEF), ridge: program(RIDGEV, RIDGEF), slip: program(SLIPV, SLIPF),
-    mirror: program(MIRRORV, MIRRORF), room: program(FULL, ROOM, taps(16, 32)), print: program(FULL, PRINT, '#define GRAIN .0062'),
+    light: program(FULL, LIGHT), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .6'), edge: program(EDGEV, EDGEF), ridge: program(RIDGEV, RIDGEF), slip: program(SLIPV, SLIPF),
+    mirror: program(MIRRORV, MIRRORF), room: program(FULL, ROOM), print: program(FULL, PRINT, '#define GRAIN .0062'),
   };
   let ready = false;
 
@@ -456,7 +456,7 @@ export function createPainter(canvas) {
     const state = gl.checkFramebufferStatus(gl.FRAMEBUFFER); if (state !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`cannot draw into a texture (${state})`);
     return f;
   };
-  const drop = (...list) => { for (const t of list) if (t) { gl.deleteTexture(t.gl); textures.splice(textures.indexOf(t), 1); } };
+  const drop = (...list) => { for (const t of list) if (t) { gl.deleteTexture(t.gl); const at = textures.findIndex(each => each.gl === t.gl); if (at >= 0) textures.splice(at, 1); } };
   const dropFrame = f => { if (f) { gl.deleteFramebuffer(f.gl); frames.splice(frames.indexOf(f), 1); } };
   const depthMap = size => { const map = texture(size, size, gl.DEPTH_COMPONENT24), frame = target([], map); return { ...map, frame, view: new Float32Array(16) }; };
   // The same depth, but asked "is this nearer?", with the answer blurred over four points.
@@ -464,24 +464,26 @@ export function createPainter(canvas) {
   for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.samplerParameteri(cut, k, v);
 
   const rings = texture(RINGS, ROWS, gl.RGBA32F), field = texture(PLEATS + 1, FIELD, gl.RGBA16F, { linear: true });
+  // What reaches where on the sheet, eight sheets of it over each other with four directions to each, and what it throws back.
+  const SEEN_W = PLEATS * 8, SEEN_H = 80, seen = texture(SEEN_W, SEEN_H * WAYS / 4, gl.RGBA8, { linear: true }), see = target([seen]);
+  const innerAgain = texture(PLEATS * 8, 64, gl.RGBA16F, { mips: 7 }), outerAgain = texture(PLEATS * 8, 64, gl.RGBA16F, { mips: 7 }), again = target([innerAgain, outerAgain]);
   const nothing = gl.createVertexArray(); others.push(() => gl.deleteVertexArray(nothing));
 
   // ---- what depends on how fine it is
 
-  let points = 0, sheet = null;                    // the sheet's own textures and the order its corners are joined in
+  let points = 0, sheet = null, lean = null, anew = 0;                    // the sheet's own textures and the order its corners are joined in
   const grids = new Map();
-  function weave(per) {
-    const n = PLEATS * 2 * per + 1; if (n === points) return;
-    if (sheet) { drop(sheet.at, sheet.facing, sheet.seen, sheet.inner, sheet.outer, sheet.innerAgain, sheet.outerAgain); [sheet.fold, sheet.see, sheet.light, sheet.again].forEach(dropFrame); for (const { buffer } of grids.values()) gl.deleteBuffer(buffer); grids.clear(); }
+  // `per` points to one side of a pleat, and light worked out for every `skip`th of them.
+  function weave(per, skip, rows) {
+    const n = PLEATS * 2 * per + 1; if (n === points && sheet.h === RINGS / rows) return;
+    if (sheet) { drop(sheet.at, sheet.facing, sheet.inner, sheet.outer); [sheet.fold, sheet.light].forEach(dropFrame); for (const { buffer } of grids.values()) gl.deleteBuffer(buffer); grids.clear(); }
     points = n;
     const s = sheet = { at: texture(n, RINGS, fine ? gl.RGBA32F : gl.RGBA16F), facing: texture(n, RINGS, gl.RGBA16F) };
     s.fold = target([s.at, s.facing]);
-    s.w = n; s.h = RINGS;
+    s.w = (n - 1) / skip + 1; s.h = RINGS / rows;
     s.inner = texture(s.w, s.h, gl.RGBA16F, { linear: true }); s.outer = texture(s.w, s.h, gl.RGBA16F, { linear: true }); s.light = target([s.inner, s.outer]);
-    s.seenW = PLEATS * 8; s.seenH = 80; s.seen = texture(s.seenW, s.seenH * WAYS / 4, gl.RGBA8, { linear: true }); s.see = target([s.seen]);
-    s.innerAgain = texture(PLEATS * 8, 64, gl.RGBA16F, { mips: 7 }); s.outerAgain = texture(PLEATS * 8, 64, gl.RGBA16F, { mips: 7 }); s.again = target([s.innerAgain, s.outerAgain]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, s.light.gl); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    stale = WAYS;
+    anew = 4;
   }
   // Two triangles a cell, leaving out all but every `x`th and `y`th line. Seen from outside they turn left.
   function grid(x, y) {
@@ -497,7 +499,7 @@ export function createPainter(canvas) {
   { const index = new Uint16Array(SLIPN); let n = 0; for (let y = 0; y < 12; y++) for (let x = 0; x < 8; x++) { const a = y * 9 + x; for (const c of [a, a + 1, a + 9, a + 9, a + 1, a + 10]) index[n++] = c; } gl.bindVertexArray(nothing); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, slipGrid); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW); }
 
   const lamps = { key: null, back: null, way: null, coal: null };
-  let fibres = null, stale = WAYS, next = 0;
+  let fibres = null, next = 0;
 
   // ---- the directions the room's light comes from
 
@@ -547,9 +549,13 @@ export function createPainter(canvas) {
     for (let k = 0; k < 3; k++) { rays.x[k] = k === 0 ? 1 / scaleX : 0; rays.y[k] = rise[k] / scaleY; rays.z[k] = depth[k] - rise[k] * shift / scaleY - (k === 0 ? over / scaleX : 0); }
     if (w === width && h === height) return;
     width = w; height = h; allotted = 0;
-    // The room, a few hundred points across, however large the screen.
-    drop(room, mirror); dropFrame(roomFrame); dropFrame(mirrorFrame);
-    const share = Math.min(0.5, 620 / Math.max(w, h)), rw = Math.max(8, Math.round(w * share)), rh = Math.max(8, Math.round(h * share));
+    furnished = false;
+  }
+  // The room, a few hundred points across, however large the screen.
+  let furnished = false;
+  function furnish() {
+    furnished = true; drop(room, mirror); dropFrame(roomFrame); dropFrame(mirrorFrame);
+    const share = Math.min(0.5, (lean ? 320 : 620) / Math.max(width, height)), rw = Math.max(16, Math.round(width * share)), rh = Math.max(16, Math.round(height * share));
     room = texture(rw, rh, gl.RGBA16F, { linear: true }); roomFrame = target([room]);
     const deep = depthBuffer(rw >> 1, rh >> 1); mirror = texture(rw >> 1, rh >> 1, gl.RGBA16F, { mips: 4 }); mirrorFrame = target([mirror]); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, deep);
   }
@@ -558,14 +564,14 @@ export function createPainter(canvas) {
 
   // The part of the page the sheet and its words can be in, and room for the picture of it, each point four times.
   let allotted = 0;
-  function allot(scale) {
+  function allot(scale, most) {
     const x0 = Math.max(0, Math.floor((cam[12] / cam[15] * 0.5 + 0.5) * width - unit * 1.62)), x1 = Math.min(width, Math.ceil((cam[12] / cam[15] * 0.5 + 0.5) * width + unit * 2.1));
     const y0 = Math.max(0, Math.floor(height * (1 - ground) - unit * 0.42));
     part[0] = x0; part[1] = y0; part[2] = x1 - x0; part[3] = height - y0;
     const w = Math.max(8, Math.round(part[2] * scale)), h = Math.max(8, Math.round(part[3] * scale));
-    // Room is kept for a little more than it needs now, so that small steps up and down cost nothing.
-    if (!allotted || scale > allotted || scale < allotted * 0.6) {
-      allotted = Math.min(1, scale * 1.15); const W = Math.ceil(part[2] * Math.max(allotted, scale)) + 1, H = Math.ceil(part[3] * Math.max(allotted, scale)) + 1;
+    // Room for the finest it may come to is taken once, so that a step up or down costs nothing.
+    if (allotted !== most) {
+      allotted = most; const W = Math.ceil(part[2] * most) + 1, H = Math.ceil(part[3] * most) + 1;
       drop(picture); dropFrame(pictureFrame); dropFrame(manyFrame); if (many) many.forEach(b => gl.deleteRenderbuffer(b));
       picture = texture(W, H, gl.RGBA8, { linear: true }); pictureFrame = target([picture]);
       manyFrame = { gl: gl.createFramebuffer(), w: W, h: H }; frames.push(manyFrame); gl.bindFramebuffer(gl.FRAMEBUFFER, manyFrame.gl);
@@ -602,17 +608,33 @@ export function createPainter(canvas) {
     return { view: map.view, from: l.from, aim: [...norm(l.to.map((x, i) => x - l.from[i])), l.edge], color: l.color, lens: [zoom, far - 2.3, far + 2.3, l.radius] };
   };
 
+  // How long the chip took, in ms. The answer comes a few frames later.
+  let asked = null, chip = null;
+  const ask = () => {
+    if (!clock) return false;
+    if (asked) {
+      if (!gl.getQueryParameter(asked, gl.QUERY_RESULT_AVAILABLE)) return false;
+      const ms = gl.getQueryParameter(asked, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(asked); asked = null;
+      if (!gl.getParameter(clock.GPU_DISJOINT_EXT) && ms > 0) chip = chip === null ? ms : chip + (ms - chip) * 0.2;
+    }
+    asked = gl.createQuery(); gl.beginQuery(clock.TIME_ELAPSED_EXT, asked); return true;
+  };
   function draw(scene) {
     if (!ready) {
       if (side && !programs.every(p => gl.getProgramParameter(p.gl, side.COMPLETION_STATUS_KHR))) { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.clearColor(0.030, 0.050, 0.044, 1); gl.clear(gl.COLOR_BUFFER_BIT); return false; }
       programs.forEach(finish); ready = true;
       const size = Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE)), n = unit > 260 ? size : size / 2;
-      fibres = texture(n, n, gl.RGBA8, { mips: Math.log2(n) + 1, repeat: true }); if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      fibres = texture(n, n, gl.RGBA8, { mips: Math.log2(n) + 1, repeat: true });
       const f = target([fibres]); onto(f); const at = use(run.fibres); gl.uniform1f(at.size, n); cover(); bind(0, fibres); gl.generateMipmap(gl.TEXTURE_2D); dropFrame(f);
-      lamps.key = depthMap(unit > 260 ? 2048 : 1024); lamps.back = depthMap(unit > 260 ? 1024 : 768); lamps.way = depthMap(384); lamps.coal = depthMap(384);
     }
-    weave(unit > 420 ? 12 : unit > 200 ? 10 : 8);
-    const { light } = scene, coarse = points > 900 ? 2 : 1;
+    if (lean !== Boolean(scene.lean)) {
+      lean = Boolean(scene.lean); furnished = false; bind(0, fibres); if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, lean ? 1 : Math.min(8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); for (const name in lamps) if (lamps[name]) { dropFrame(lamps[name].frame); drop(lamps[name]); }
+      const n = lean ? 1 : 2; lamps.key = depthMap(1024 * n); lamps.back = depthMap(512 * n); lamps.way = depthMap(192 * n); lamps.coal = depthMap(192 * n);
+    }
+    if (!furnished) furnish();
+    const timing = ask();
+    if (lean) weave(4, 1, 2); else if (unit > 420) weave(12, 2, 1); else weave(10, 2, 1);
+    const { light } = scene, x = points > 1000 ? 2 : 1, y = lean ? 2 : 1;      // how many points and rings the depth maps skip
     gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.depthMask(true); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0);
     bind(0, rings); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RINGS, ROWS, gl.RGBA, gl.FLOAT, scene.rings);
     bind(0, field); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, PLEATS + 1, FIELD, gl.RGBA, gl.FLOAT, scene.field);
@@ -622,38 +644,40 @@ export function createPainter(canvas) {
     const key = lamp(lamps.key, light.keyLamp, light.at, 1.62), back = lamp(lamps.back, light.backLamp, light.at, 1.62);
     // The ember, as the table sees it: from inside the sheet, looking down and out. Where it hardly glows, nobody would see.
     const coal = { view: look(lamps.coal.view, light.coal, norm(light.coalTo), 0.40, 0.04, 5, false), from: light.coal, aim: [0, -1, 0, -9], color: light.coalColor, lens: [0.40, 0.04, 5, 0.22] };
-    if (light.coalColor[0] > 0.01) deep(lamps.coal, coal.view, coarse * 2, 2);
-    deep(lamps.key, key.view, coarse, 1, scene); deep(lamps.back, back.view, coarse, 2, scene);
+    if (light.coalColor[0] > 0.01) deep(lamps.coal, coal.view, x * 2, y * 2);
+    deep(lamps.key, key.view, x, y, scene); deep(lamps.back, back.view, x, 2, scene);
     weather(light);
     // A few directions each frame, all of them when it hasn't been looked at for a while.
-    const fresh = scene.fresh || stale > 0 ? WAYS : scene.busy ? 4 : 2; stale = 0;
+    const fresh = scene.fresh ? WAYS : lean ? 1 : scene.busy ? 4 : 2;
     for (let i = 0; i < fresh; i++) {
       const k = order[next = (next + 1) % WAYS], way = [ways[k * 3], ways[k * 3 + 1], ways[k * 3 + 2]], eye = light.at.map((x, h) => x + way[h] * 2);
-      look(wayView, eye, way.map(x => -x), 1 / 1.6, 0.2, 3.8, true); deep(lamps.way, wayView, coarse * 2, 2);
-      const first = (k >> 2) * sheet.seenH; onto(sheet.see, sheet.seenW, sheet.seenH, 0, first); at = use(run.seen); corners(at); bind(at.cut, lamps.way, cut);
-      gl.uniform2f(at.every, points / sheet.seenW, RINGS / sheet.seenH); gl.uniform1i(at.first, first); gl.uniformMatrix4fv(at.view, false, wayView); gl.uniform3fv(at.way, way);
+      look(wayView, eye, way.map(x => -x), 1 / 1.6, 0.2, 3.8, true); deep(lamps.way, wayView, x * 2, y * 2);
+      const first = (k >> 2) * SEEN_H; onto(see, SEEN_W, SEEN_H, 0, first); at = use(run.seen); corners(at); bind(at.cut, lamps.way, cut);
+      gl.uniform2f(at.every, points / SEEN_W, RINGS / SEEN_H); gl.uniform1i(at.first, first); gl.uniformMatrix4fv(at.view, false, wayView); gl.uniform3fv(at.way, way);
       gl.colorMask((k & 3) === 0, (k & 3) === 1, (k & 3) === 2, (k & 3) === 3);
       if (fresh < WAYS) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, 0.7); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); }
       cover(); gl.disable(gl.BLEND); gl.colorMask(true, true, true, true);
     }
-    for (let turns = scene.fresh || fresh === WAYS ? 4 : 1; turns > 0; turns--) {
-      onto(sheet.again); at = use(run.again); corners(at); bind(at.inner, sheet.inner); bind(at.outer, sheet.outer); lampTo(at, 'key', key); lampTo(at, 'back', back); gl.uniform1f(at.thin, light.thin); gl.uniform2f(at.size, sheet.again.w, sheet.again.h); cover();
-      bind(0, sheet.innerAgain); gl.generateMipmap(gl.TEXTURE_2D); bind(0, sheet.outerAgain); gl.generateMipmap(gl.TEXTURE_2D);
-      onto(sheet.light); at = use(run.light); corners(at); bind(at.seen, sheet.seen); bind(at.innerAgain, sheet.innerAgain); bind(at.outerAgain, sheet.outerAgain);
+    for (let turns = scene.fresh ? 4 : Math.max(1, anew); turns > 0; turns--) {
+      onto(again); at = use(run.again); corners(at); bind(at.inner, sheet.inner); bind(at.outer, sheet.outer); lampTo(at, 'key', key); lampTo(at, 'back', back); gl.uniform1f(at.thin, light.thin); gl.uniform2f(at.size, again.w, again.h); cover();
+      bind(0, innerAgain); gl.generateMipmap(gl.TEXTURE_2D); bind(0, outerAgain); gl.generateMipmap(gl.TEXTURE_2D);
+      onto(sheet.light); at = use(run.light); corners(at); bind(at.seen, seen); bind(at.innerAgain, innerAgain); bind(at.outerAgain, outerAgain);
       bind(at.keyDeep, lamps.key); bind(at.keyCut, lamps.key, cut); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); lampTo(at, 'key', key); lampTo(at, 'back', back);
-      gl.uniform2f(at.size, sheet.w, sheet.h); gl.uniform2f(at.coarse, sheet.seenW, sheet.seenH); gl.uniform3fv(at.ways, ways); gl.uniform3fv(at.sky, sky); gl.uniform3fv(at.bulbs, light.bulbs); gl.uniform3fv(at.ember, light.ember); cover();
+      gl.uniform2f(at.size, sheet.w, sheet.h); gl.uniform2f(at.coarse, SEEN_W, SEEN_H); gl.uniform3fv(at.ways, ways); gl.uniform3fv(at.sky, sky); gl.uniform3fv(at.bulbs, light.bulbs); gl.uniform3fv(at.ember, light.ember); gl.uniform2i(at.taps, lean ? 5 : 12, lean ? 6 : 20); cover();
     }
 
+    anew = 0;
+
     // The room, with the sheet upside down in it.
-    onto(mirrorFrame); gl.enable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); at = use(run.mirror); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, cam); mesh(coarse * 2, 2); bind(0, mirror); gl.generateMipmap(gl.TEXTURE_2D);
+    onto(mirrorFrame); gl.enable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); at = use(run.mirror); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, cam); mesh(x * 2, y * 2); bind(0, mirror); gl.generateMipmap(gl.TEXTURE_2D);
     onto(roomFrame); at = use(run.room); lampTo(at, 'key', key); lampTo(at, 'back', back); bind(at.keyDeep, lamps.key); bind(at.keyCut, lamps.key, cut); bind(at.mirror, mirror);
     gl.uniform2f(at.size, room.w, room.h); gl.uniform3fv(at.rayX, rays.x); gl.uniform3fv(at.rayY, rays.y); gl.uniform3fv(at.rayZ, rays.z); gl.uniform3fv(at.foot, light.foot); gl.uniform3fv(at.air, light.airColor);
     lampTo(at, 'coal', coal); bind(at.coalDeep, lamps.coal); bind(at.coalCut, lamps.coal, cut); gl.uniform1f(at.ev, light.ev); gl.uniform1f(at.wall, light.wall * 0.105); gl.uniform1f(at.rim, light.rim * 0.318); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); gl.uniform1f(at.satin, light.satin); gl.uniform1f(at.narrow, width / height);
-    gl.uniform4f(at.frame, 0, 0, 1 - ground, 0); cover();
+    gl.uniform4f(at.frame, 0, 0, 1 - ground, 0); gl.uniform2i(at.taps, lean ? 6 : 16, lean ? 10 : 32); cover();
 
     // The sheet itself.
-    const [w, h] = allot(scene.scale ?? 1); onto(manyFrame, w, h); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    at = use(run.sheet); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); mesh(1, 1);
+    const [w, h] = allot(scene.scale, scene.most); onto(manyFrame, w, h); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    at = use(run.sheet); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); mesh(1, y);
     at = use(run.edge); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); gl.uniform1f(at.view, pixels(h)); gl.bindVertexArray(nothing);
     for (let line = 0; line < 3; line++) { gl.uniform1i(at.line, line); gl.drawArrays(gl.TRIANGLE_STRIP, 0, (line ? RINGS : points) * 2); }
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
@@ -665,18 +689,19 @@ export function createPainter(canvas) {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, width, height); at = use(run.print); bind(at.room, room); bind(at.sheet, picture);
     gl.uniform4fv(at.part, part); gl.uniform2f(at.size, width, height); gl.uniform2f(at.used, w, h); gl.uniform2f(at.texels, picture.w, picture.h); cover();
+    if (timing) gl.endQuery(clock.TIME_ELAPSED_EXT);
     return true;
   }
   const pixels = h => h / part[3] * unit * Math.hypot(EYE[1] - AIM, EYE[2]);   // points to a unit at distance one
   const looks = (at, { light }, key, back) => {
     lampTo(at, 'key', key); lampTo(at, 'back', back);
     if (at.inner !== undefined) bind(at.inner, sheet.inner); if (at.outer !== undefined) bind(at.outer, sheet.outer); if (at.fibres !== undefined) bind(at.fibres, fibres);
-    gl.uniform2f(at.grid ?? null, sheet.w, sheet.h); gl.uniform1f(at.thin ?? null, light.thin); gl.uniform1f(at.ev ?? null, light.ev); gl.uniform1f(at.fine ?? null, 1);
+    gl.uniform2f(at.grid ?? null, sheet.w, sheet.h); gl.uniform1f(at.thin ?? null, light.thin); gl.uniform1f(at.ev ?? null, light.ev);
   };
 
   return {
     gl, cam, resize, draw,
-    get unit() { return unit; }, get size() { return [width, height]; }, get points() { return points; }, get sheet() { return sheet; },
+    get unit() { return unit; }, get chip() { return chip; }, get size() { return [width, height]; }, get points() { return points; }, get sheet() { return sheet; },
     // How many points of the screen it draws, of those the paper is in.
     drawn: scale => part[2] * part[3] * scale * scale,
     destroy() {

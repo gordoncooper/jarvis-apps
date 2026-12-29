@@ -349,7 +349,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     const h = 1 / HZ, m = (RINGS - 1) * 3, slow = reducedMotion ? 0.55 : 1;
     const loud = state === 'speaking' ? shout() : 0, rising = loud > wasLoud + 0.002; wasLoud = loud;
     brewing += steps * h * slow;
-    if (loud > 0.12 && (brewing > 0.30 || (brewing > 0.15 && rising && loud > 0.35))) {
+    if (loud > 0.12 && radius[RINGS - 1] > 0.32 && (brewing > 0.30 || (brewing > 0.15 && rising && loud > 0.35))) {
       brewing = 0;
       const slip = slips[made % SLIPS], n = slip.seed = ++made; slip.age = 0; slip.life = (2.1 + 0.5 * hash(n)) / slow; slip.rock = 0.7 * (hash(n + 0.3) - 0.5); slip.rockV = 0;
       for (let k = 0; k < 3; k++) { slip.at[k] = spine[m + k] - axis[m + k] * 0.42 + (hash(n + k * 0.17) - 0.5) * 0.10; slip.v[k] = axis[m + k] * (2.3 + 0.4 * loud) * slow; slip.l[k] = axis[m + k]; }
@@ -410,7 +410,9 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
   return {
     resize: painter.resize,
     // `time` and `dt` in seconds. `input` says what it's doing and how loud the voices are, and may say where a pointer
-    // is (0 to 1 across and down) and how fine to draw (1: every point of the screen). Answers how far anything moved, in points.
+    // is (0 to 1 across and down), how fine to draw (`scale`, 1: every point of the screen, and `most`, what that may come to)
+    // and to be `lean` with light.
+    // Answers how far anything moved, in points of the screen.
     frame(time, dt, input) {
       dt = Math.min(dt, 0.1); clock += dt; due += dt * HZ; const steps = Math.floor(due); due -= steps;
       state = STATES.includes(input.state) ? input.state : 'ready';
@@ -423,11 +425,11 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
         settle(steps); breathe(); notice(steps, input.pointer); push(steps); fold(steps); speakUp(steps); started = true;
       }
       if (input.draw === false) { skipped = true; return 0; }
-      shine(); scene.slipCount = slipCount; scene.scale = input.scale ?? 1; scene.busy = state === 'hearing' || state === 'speaking' || state === 'thinking' || fastest > 0.004; scene.fresh = skipped;
+      shine(); scene.slipCount = slipCount; scene.scale = input.scale ?? 1; scene.most = Math.max(scene.scale, input.most ?? 1); scene.lean = input.lean; scene.busy = state === 'hearing' || state === 'speaking' || state === 'thinking' || fastest > 0.004; scene.fresh = skipped;
       if (painter.draw(scene)) skipped = false;
       return fastest * painter.unit;
     },
-    drawn: painter.drawn,
+    get unit() { return painter.unit; }, get chip() { return painter.chip; }, drawn: painter.drawn,
     destroy: painter.destroy,
     painter, rings: frame, net,
   };
