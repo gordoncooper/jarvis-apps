@@ -161,6 +161,11 @@ spec:
             # llama.cpp's own preset of each model, with the model's number before each line. A setting is named as the
             # argument is. The first file is the model, and one with mmproj in its name reads its pictures.
             models: |
+              {{- $other := "LLAMA_ARG_(MODEL|MODEL_URL|HF_REPO|HF_FILE|DOCKER_REPO|SHARD|MMPROJ|MMPROJ_URL|ALIAS)\"" }}
+              {{- $other = index .Values.controllers "llama-cpp" "containers" "llama" "env" | toJson | regexFind $other }}
+              {{- if and .Values.models $other }}
+              {{- fail (printf "%s names a model beside the list: take it out of env" (trimSuffix "\"" $other)) }}
+              {{- end }}
               {{- $names := list }}
               {{- range $i, $model := .Values.models }}
               {{- $name := $model.name | toString }}
@@ -198,9 +203,7 @@ spec:
               # a file as the list does.
               export LD_LIBRARY_PATH="/app:$LD_LIBRARY_PATH"
               cd /models || exit
-              # The list is all that's served: no model that the server's env names, and none that a caller asks for by /models.
-              unset LLAMA_ARG_MODEL LLAMA_ARG_MODEL_URL LLAMA_ARG_HF_REPO LLAMA_ARG_HF_FILE LLAMA_ARG_DOCKER_REPO
-              unset LLAMA_ARG_SHARD LLAMA_ARG_MMPROJ LLAMA_ARG_MMPROJ_URL LLAMA_ARG_ALIAS
+              # The list is all that's served: nothing that was downloaded before, and nothing that a caller asks for by /models.
               export LLAMA_CACHE=/tmp/cache LLAMA_ARG_OFFLINE=true
 
               # The lines of model $1 in file $2.
@@ -239,7 +242,7 @@ spec:
                   # What was cut on the way gets another try. Anything else isn't downloaded again until its lines change.
                   [ $resumed = 0 ] || echo "$1 $2 $found" > "$3.wrong"
                 fi
-                echo "$3: $2 has sha256 $found, and $1 is pinned"
+                echo "$3: $2 has sha256 $found, and $1 is pinned. Once either changes, it's downloaded again"
                 return 1
               }
 

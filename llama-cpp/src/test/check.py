@@ -197,6 +197,9 @@ def entries():
     main = render({})[-1]["spec"]["template"]["spec"]["containers"][0]
     check("with no list, the server is the image's own command", "command" not in main and "args" not in main, main)
     good = {"path": "a.gguf", "url": "https://example.org/a.gguf", "sha256": "0" * 64}
+    for env in {"LLAMA_ARG_HF_REPO": "x"}, [{"name": "LLAMA_ARG_ALIAS", "value": "x"}]:
+        said = render({"models": [{"name": "a", "files": [good]}], "controllers": {"llama-cpp": {"containers": {"llama": {"env": env}}}}})
+        check("refused: a model in env beside the list", isinstance(said, str) and " names a model beside the list" in said, said)
     for what, wrong in (
         ("model a: a.gguf needs its sha256", [{"name": "a", "files": [{**good, "sha256": None}]}]),
         ("model a: a.gguf has no url", [{"name": "a", "files": [{**good, "url": None}]}]),
@@ -315,8 +318,7 @@ def several(a, b):
     ]
     typo = {"name": "typo", "files": [{**b, "path": "typo/b.gguf"}], "settings": {"ctxsize": 1}}
     other = {"name": "other", "files": [{**template, "path": "other/b.gguf", "sha256": b["sha256"]}]}
-    # Settings of the server's env hold for every model, but none names one.
-    env = {**HUGGING_FACE, "LLAMA_ARG_ALIAS": "x", "LLAMA_ARG_CTX_SIZE": "512"}
+    env = {"HF_ENDPOINT": HUGGING_FACE["HF_ENDPOINT"], "LLAMA_ARG_CTX_SIZE": "512"}
     running = pod(*models, typo, other, env=env)
     running.up(False)
     check("a file put there by hand is hashed and kept", ("/a/a.gguf", 0) not in Files.asked and "a/a.gguf.sha256" in files(), Files.asked)

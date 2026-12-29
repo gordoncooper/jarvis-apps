@@ -26,7 +26,7 @@ apps:
             ctx-size: 32768
 ```
 
-- **`files`** are downloaded once, each to its `path`. The first is the model, and one with `mmproj` in its name lets it see pictures. Any other is for a setting, which names it by its `path`. A file's page on Hugging Face shows its SHA256. Write the commit into its address, since what's behind `main` changes.
+- **`files`** are downloaded once, each to its `path`. The first is the model, and the parts of a split one follow it. One with `mmproj` in its name lets it see pictures. Any other is for a setting, which names it by its `path`. A file's page on Hugging Face shows its SHA256. Write the commit into its address, since what's behind `main` changes.
 - **`settings`** are [llama-server's arguments](https://github.com/ggml-org/llama.cpp/blob/v1.2.0/tools/server/README.md) without the dashes, and a switch is `true` or `false`. They win over `LLAMA_ARG_…` in the server's `env`, which holds for every model.
 
 ### Two, and a swap between them
@@ -74,4 +74,4 @@ Take the size that reads fastest, if it writes within 5% of what 512 does, and i
 
 ## Without a list
 
-`LLAMA_ARG_HF_REPO: <owner>/<repo>:<quant>` in the server's `env` (`values.controllers.llama-cpp.containers.llama.env`) runs one model from Hugging Face, as it did before 0.2.0. It takes the newest files at each start, so a restart can change the model.
+`LLAMA_ARG_HF_REPO: <owner>/<repo>:<quant>` in the server's `env` (`values.controllers.llama-cpp.containers.llama.env`) runs one model from Hugging Face, as it did before 0.2.0. It takes the newest files at each start, so a restart can change the model. When you move to a list, a file with the same SHA256 isn't downloaded again.
