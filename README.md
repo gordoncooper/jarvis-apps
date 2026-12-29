@@ -80,9 +80,9 @@ An app whose file says `hosting.jarvis.io/v1` needs Jarvis v0.15.0 or later.
 | [atlas](atlas/) | The cluster in 3D, and what in it needs attention | Core's `cluster-read` |
 | [goggles](goggles/) | Point a phone at your machines and see each one's pods on the real box | Core's `cluster-read` |
 | [library](library/) | Find, open and add the apps on your cluster | Core's `cluster-read` |
-| [llama-cpp](llama-cpp/) | Serves a language model to your other apps | A 16 GB card |
+| [llama-cpp](llama-cpp/) | Serves language models to your other apps | A card of 8 GB or more |
 | [localai](localai/) | Speech, pictures, embeddings and small chat models for your other apps | An NVIDIA card or a CPU |
-| [switchboard](switchboard/) | Puts chats ahead of background jobs at the language model | A language model |
+| [switchboard](switchboard/) | Puts chats ahead of background jobs at the language model, and changes the model from its page | A language model; a second and core's `cluster-read` are optional |
 | [bench](bench/) | Says whether another language model is better than the one you run | A language model to measure; a second is optional |
 | [hello-web](hello-web/) | Example: a web page that calls another app and the internet | [notes](notes/) |
 | [notes](notes/) | Example: a file server for notes, on a backed-up volume | Nothing |

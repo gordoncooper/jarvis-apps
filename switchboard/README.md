@@ -108,7 +108,7 @@ What's in `src/src/` ships as it is. Open `src/src/page.html?source=sample` for 
 With Bun 1.5.0, the image's version (an older one ends a cut stream as if it were whole):
 
 ```bash
-bun test ./switchboard/src/test/               # what CI runs: the queue, against stand-ins for one server and two
+bun test --timeout 60000 ./switchboard/src/test/   # what CI runs: the queue, against stand-ins for one server and two
 bun switchboard/src/test/page.ts /tmp/shots    # the page in a headless browser; needs Playwright
 bun switchboard/src/test/load.ts               # delay, random callers and memory; on a quiet machine
 python3 switchboard/src/test/llama.py          # says how: what Switchboard needs of the real llama-server
