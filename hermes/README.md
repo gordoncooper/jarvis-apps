@@ -142,7 +142,7 @@ hermes kanban create "<title>" --body "<what, and what done looks like>" \
 
 The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board, but its own form for a new card can't set that option. Its chat can: run `hermes tools enable kanban` once, start a new chat, and ask for a card with that completion contract.
 
-**The roles look at the pages they change,** in the browser that comes with Hermes, on a desk and at phone size. That needs a model that reads images, and `supports_vision` in this copy's entry too. Without it they only read the page's text.
+**The roles look at the pages they change,** if the repository says how (jarvis-apps has `ci/look`) and the model reads images. Say so in this copy's entry, under `local`, the name the roles call it by: `config: {providers: {model: {models: {local: {supports_vision: true}}}}}`.
 
 **Keep cards small,** and read what comes out. Both roles run on the same model, so the reviewer misses what the builder misses. On a 35B, one clear change in one or two files came out right; a feature across an app's server, page and tests came out wrong, with every check green and the reviewer's approval on it.
 

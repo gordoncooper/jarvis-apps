@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Look at an app's page before and after your change, on a desk and on a phone.
+
+  ci/look <app>                          the parts of the page whose words you changed
+  ci/look <app> <css selector>           that part of it
+  ci/look <app> <selector> <address>     another page, such as '/phone?source=sample' (/?source=sample unless you say)
+
+It runs the app with its sample data twice, as it was where your branch left origin/main and as it is now, and puts both
+in one picture. It also says what it can measure: what changed size though its words didn't, what makes the page scroll
+sideways, and errors. It asks for Chromium, or its path in CHROMIUM, and uses the Bun that ci/check fetches.
+"""
+
+import os
+import sys
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+CI = Path(__file__).resolve().parent
+
+if __name__ == "__main__":
+    loader = SourceFileLoader("check", str(CI / "check"))
+    check = module_from_spec(spec_from_loader("check", loader))
+    loader.exec_module(check)
+    asked = sys.argv[1:]
+    if not asked or asked[0] in ("-h", "--help"):
+        sys.exit(__doc__)
+    if asked[0] not in check.apps():
+        sys.exit(f"no such app: {asked[0]}")
+    bun = check.bun()
+    os.execv(bun, [bun, str(CI / "look.ts"), *asked])

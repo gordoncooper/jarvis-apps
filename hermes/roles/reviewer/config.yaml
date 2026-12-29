@@ -64,4 +64,5 @@ tools:
       - kanban_create
       - kanban_attach
       - kanban_attach_url
+      - browser_exec
       - clarify
