@@ -9,6 +9,7 @@
 //   seen     for each point, which of those directions reach it: how light sinks into a fold
 //   again    what the paper throws back at itself, from the light of the frame before: how it reddens there
 //   light    all of that together, for both sides, with soft shadows
+//   along    the same, smoothed along each pleat
 //   room     the table and the wall, coarse, for there's nothing sharp in them
 //   sheet    the picture of the paper, as fine as the chip can keep up with
 //   print    everything onto the page, with a grain that keeps the dark from banding
@@ -226,7 +227,15 @@ void main() {
   outer = vec4(o_, lit(backDeep, backCut, back, p + n * (y < 0. ? -.005 : .005), 0., .006, 2.2));
 }`;
 
-// ---------------------------------------------------------------- the paper itself, drawn once: fibres and hairs
+// Between tight pleats the few looks at a depth map don't agree from ring to ring. Along a pleat light changes slowly, so
+// that is the way to smooth it, and never across.
+const ALONG = `${HEAD} uniform sampler2D inner, outer; uniform int step; layout(location = 0) out vec4 a; layout(location = 1) out vec4 b;
+void main() {
+  ivec2 k = ivec2(gl_FragCoord.xy); int top = textureSize(inner, 0).y - 1; a = b = vec4(0.);
+  for (int i = -3; i <= 3; i++) { ivec2 at = ivec2(k.x, clamp(k.y + i * step, 0, top)); float w = (4. - abs(float(i))) / 16.; a += texelFetch(inner, at, 0) * w; b += texelFetch(outer, at, 0) * w; }
+}`;
+
+// ---------------------------------------------------------------- the paper itself, drawn once: fibres
 
 const FIBRES = `${HEAD} uniform float size; out vec4 o;
 float value(vec2 p, vec2 round) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); vec2 a = mod(i, round), b = mod(i + 1., round); return mix(mix(hash2(a), hash2(vec2(b.x, a.y)), f.x), mix(hash2(vec2(a.x, b.y)), hash2(b), f.x), f.y); }
@@ -447,7 +456,7 @@ export function createPainter(canvas) {
   };
   const run = {
     fold: program(FULL, FOLD), deep: program(DEEP, NOTHING), deepSlip: program(DEEPSLIP, NOTHING), seen: program(FULL, SEEN), again: program(FULL, AGAIN),
-    light: program(FULL, LIGHT, '#define GLOW 1.9'), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .13'), edge: program(EDGEV, EDGEF), ridge: program(RIDGEV, RIDGEF), slip: program(SLIPV, SLIPF),
+    light: program(FULL, LIGHT, '#define GLOW 1.9'), along: program(FULL, ALONG), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .18'), edge: program(EDGEV, EDGEF), ridge: program(RIDGEV, RIDGEF), slip: program(SLIPV, SLIPF),
     mirror: program(MIRRORV, MIRRORF), room: program(FULL, ROOM, '#define GLEAM .07'), print: program(FULL, PRINT, '#define GRAIN .0062'),
   };
   let ready = false;
@@ -489,12 +498,13 @@ export function createPainter(canvas) {
   // `per` points to one side of a pleat, and light worked out for every `skip`th of them.
   function weave(per, skip, rows) {
     const n = PLEATS * 2 * per + 1; if (n === points && sheet.h === RINGS / rows) return;
-    if (sheet) { drop(sheet.at, sheet.facing, sheet.inner, sheet.outer); [sheet.fold, sheet.light].forEach(dropFrame); for (const { buffer } of grids.values()) gl.deleteBuffer(buffer); grids.clear(); }
+    if (sheet) { drop(sheet.at, sheet.facing, sheet.inner, sheet.outer, sheet.rawInner, sheet.rawOuter); [sheet.fold, sheet.raw, sheet.light].forEach(dropFrame); for (const { buffer } of grids.values()) gl.deleteBuffer(buffer); grids.clear(); }
     points = n;
     const s = sheet = { at: texture(n, RINGS, fine ? gl.RGBA32F : gl.RGBA16F), facing: texture(n, RINGS, gl.RGBA16F) };
     s.fold = target([s.at, s.facing]);
     s.w = (n - 1) / skip + 1; s.h = RINGS / rows;
     s.inner = texture(s.w, s.h, gl.RGBA16F, { linear: true }); s.outer = texture(s.w, s.h, gl.RGBA16F, { linear: true }); s.light = target([s.inner, s.outer]);
+    s.rawInner = texture(s.w, s.h, gl.RGBA16F); s.rawOuter = texture(s.w, s.h, gl.RGBA16F); s.raw = target([s.rawInner, s.rawOuter]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, s.light.gl); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     anew = 4;
   }
@@ -568,7 +578,7 @@ export function createPainter(canvas) {
   let furnished = false;
   function furnish() {
     furnished = true; drop(room, mirror); dropFrame(roomFrame); dropFrame(mirrorFrame);
-    const share = Math.min(0.5, (lean ? 320 : 620) / Math.max(width, height)), rw = Math.max(16, Math.round(width * share)), rh = Math.max(16, Math.round(height * share));
+    const share = Math.min(0.5, (lean ? 320 : 512) / Math.max(width, height)), rw = Math.max(16, Math.round(width * share)), rh = Math.max(16, Math.round(height * share));
     room = texture(rw, rh, gl.RGBA16F, { linear: true }); roomFrame = target([room]);
     const deep = depthBuffer(rw, rh); mirror = texture(rw, rh, gl.RGBA16F, { mips: 5 }); mirrorFrame = target([mirror]); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, deep);
   }
@@ -646,8 +656,8 @@ export function createPainter(canvas) {
     }
     if (!furnished) furnish();
     const timing = ask();
-    if (lean) weave(4, 1, 2); else weave(unit > 420 ? 12 : 10, 1, 1);
-    const { light } = scene, x = points > 1000 ? 2 : 1, y = lean ? 2 : 1;      // how many points and rings the depth maps skip
+    if (lean) weave(4, 1, 2); else weave(10, 1, 1);
+    const { light } = scene, x = lean ? 1 : 2;      // how many points across the depth maps skip
     gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.depthMask(true); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0);
     bind(0, rings); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RINGS, ROWS, gl.RGBA, gl.FLOAT, scene.rings);
     bind(0, field); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, PLEATS + 1, FIELD, gl.RGBA, gl.FLOAT, scene.field);
@@ -657,14 +667,14 @@ export function createPainter(canvas) {
     const key = lamp(lamps.key, light.keyLamp, light.at, light.wide), back = lamp(lamps.back, light.backLamp, light.at, light.wide);
     // The ember, as the table sees it: from inside the sheet, looking down and out. Where it hardly glows, nobody would see.
     const coal = { view: look(lamps.coal.view, light.coal, norm(light.coalTo), 0.40, 0.04, 5, false), from: light.coal, aim: [0, -1, 0, -9], color: light.coalColor, lens: [0.40, 0.04, 5, 0.34] };
-    if (light.coalColor[0] > 0.01) deep(lamps.coal, coal.view, x * 2, y * 2);
-    deep(lamps.key, key.view, x, y, scene); deep(lamps.back, back.view, x, 2, scene);
+    if (light.coalColor[0] > 0.01) deep(lamps.coal, coal.view, x * 2, 4);
+    deep(lamps.key, key.view, x, 2, scene); deep(lamps.back, back.view, x, 2, scene);
     weather(light);
     // A few directions each frame, all of them when it hasn't been looked at for a while.
     const fresh = scene.fresh ? WAYS : lean ? 1 : scene.busy ? 4 : 2;
     for (let i = 0; i < fresh; i++) {
       const k = order[next = (next + 1) % WAYS], way = [ways[k * 3], ways[k * 3 + 1], ways[k * 3 + 2]], eye = light.at.map((x, h) => x + way[h] * 2.3);
-      look(wayView, eye, way.map(x => -x), 1 / light.wide, 0.1, 4.5, true); deep(lamps.way, wayView, x * 2, y * 2);
+      look(wayView, eye, way.map(x => -x), 1 / light.wide, 0.1, 4.5, true); deep(lamps.way, wayView, x * 2, 4);
       const first = (k >> 2) * SEEN_H; onto(see, SEEN_W, SEEN_H, 0, first); at = use(run.seen); corners(at); bind(at.cut, lamps.way, cut);
       gl.uniform2f(at.every, points / SEEN_W, RINGS / SEEN_H); gl.uniform1i(at.first, first); gl.uniformMatrix4fv(at.view, false, wayView); gl.uniform3fv(at.way, way);
       gl.colorMask((k & 3) === 0, (k & 3) === 1, (k & 3) === 2, (k & 3) === 3);
@@ -674,23 +684,24 @@ export function createPainter(canvas) {
     for (let turns = scene.fresh ? 4 : Math.max(1, anew); turns > 0; turns--) {
       onto(again); at = use(run.again); corners(at); bind(at.inner, sheet.inner); bind(at.outer, sheet.outer); lampTo(at, 'key', key); lampTo(at, 'back', back); gl.uniform1f(at.thin, light.thin); gl.uniform2f(at.size, again.w, again.h); cover();
       bind(0, innerAgain); gl.generateMipmap(gl.TEXTURE_2D); bind(0, outerAgain); gl.generateMipmap(gl.TEXTURE_2D);
-      onto(sheet.light); at = use(run.light); corners(at); bind(at.seen, seen); bind(at.innerAgain, innerAgain); bind(at.outerAgain, outerAgain);
+      onto(sheet.raw); at = use(run.light); corners(at); bind(at.seen, seen); bind(at.innerAgain, innerAgain); bind(at.outerAgain, outerAgain);
       bind(at.keyDeep, lamps.key); bind(at.keyCut, lamps.key, cut); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); lampTo(at, 'key', key); lampTo(at, 'back', back);
       gl.uniform2f(at.size, sheet.w, sheet.h); gl.uniform2f(at.coarse, SEEN_W, SEEN_H); gl.uniform3fv(at.ways, ways); gl.uniform3fv(at.sky, sky); gl.uniform3fv(at.bulbs, light.bulbs); gl.uniform3fv(at.ember, light.ember); gl.uniform2i(at.taps, lean ? 5 : 8, lean ? 6 : 13); cover();
+      onto(sheet.light); at = use(run.along); bind(at.inner, sheet.rawInner); bind(at.outer, sheet.rawOuter); gl.uniform1i(at.step, lean ? 1 : 2); cover();
     }
 
     anew = 0;
 
     // The room, with the sheet upside down in it.
-    onto(mirrorFrame); gl.enable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); at = use(run.mirror); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, cam); mesh(x * 2, y * 2); bind(0, mirror); gl.generateMipmap(gl.TEXTURE_2D);
+    onto(mirrorFrame); gl.enable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); at = use(run.mirror); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, cam); mesh(x * 2, 4); bind(0, mirror); gl.generateMipmap(gl.TEXTURE_2D);
     onto(roomFrame); at = use(run.room); lampTo(at, 'key', key); lampTo(at, 'back', back); bind(at.keyDeep, lamps.key); bind(at.keyCut, lamps.key, cut); bind(at.mirror, mirror);
     gl.uniform2f(at.size, room.w, room.h); gl.uniform3fv(at.rayX, rays.x); gl.uniform3fv(at.rayY, rays.y); gl.uniform3fv(at.rayZ, rays.z); gl.uniform3fv(at.foot, light.foot); gl.uniform3fv(at.air, light.airColor);
     lampTo(at, 'coal', coal); bind(at.coalDeep, lamps.coal); bind(at.coalCut, lamps.coal, cut); gl.uniform1f(at.ev, light.ev); gl.uniform1f(at.wall, light.wall * 0.105); gl.uniform1f(at.rim, light.rim * 0.318); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); gl.uniform1f(at.satin, light.satin); gl.uniform1f(at.narrow, width / height); gl.uniform1f(at.dim, light.wall / 190);
-    gl.uniform4f(at.frame, 0, 0, 1 - ground, 0); gl.uniform2i(at.taps, lean ? 6 : 16, lean ? 10 : 32); cover();
+    gl.uniform4f(at.frame, 0, 0, 1 - ground, 0); gl.uniform2i(at.taps, lean ? 6 : 10, lean ? 10 : 20); cover();
 
     // The sheet itself.
     const [w, h] = allot(scene.scale, scene.most); onto(manyFrame, w, h); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    at = use(run.sheet); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); mesh(1, y);
+    at = use(run.sheet); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); mesh(1, 2);
     at = use(run.edge); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); gl.uniform1f(at.view, pixels(h)); gl.bindVertexArray(nothing);
     for (let line = 0; line < 3; line++) { gl.uniform1i(at.line, line); gl.drawArrays(gl.TRIANGLE_STRIP, 0, (line ? RINGS : points) * 2); }
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);

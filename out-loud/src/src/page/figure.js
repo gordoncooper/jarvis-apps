@@ -98,11 +98,12 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     // Shut, and wringing itself out for the answer: one way, then the other, never evenly. Its seam gapes a little,
     // so the lining winds up the column as a stripe.
     thinking() {
-      const pace = reducedMotion ? 0.6 : 1.45, turn = Math.sin(clock * pace + 0.9 * wander(clock * 0.5, 8)), knot = 0.55 + 0.2 * wander(clock * 0.55, 9);
+      // No faster than this, or the pleats run past by half their own distance in a frame, and seem to stand still or turn back.
+      const turn = Math.sin(clock * (reducedMotion ? 0.3 : 0.62) + 0.6 * wander(clock * 0.35, 8)), knot = 0.55 + 0.2 * wander(clock * 0.55, 9);
       p.wide.fill(SHUT); add(p.wide, FOOT, 1); p.roll.fill(TAU - 0.05); add(p.roll, COLUMN, -1.15); add(p.wide, LIP, 0.03);
-      for (let j = 0; j < RINGS; j++) { const tight = bump((UP[j] - knot) / 0.16); p.wide[j] += COLUMN[j] * (0.20 - 0.12 * tight); p.wring[j] += 6.3 / RINGS * turn * COLUMN[j] * (0.7 + 0.8 * tight); }
+      for (let j = 0; j < RINGS; j++) { const tight = bump((UP[j] - knot) / 0.16); p.wide[j] += COLUMN[j] * (0.20 - 0.12 * tight); p.wring[j] += 5.6 / RINGS * turn * COLUMN[j] * (0.7 + 0.8 * tight); }
       add(p.nod, B.back, 0.35); add(p.lean, B.waist, 0.22 * turn); add(p.lean, B.neck, -0.42 * turn);
-      set({ glow: 5.4, spot: 0.5 + 0.2 * wander(clock * 0.8, 5), crest: 0.1, side: 1, key: 2700 });
+      set({ glow: 5.4, spot: 0.5 + 0.2 * wander(clock * 0.8, 5), crest: 0.1, petal: 0, side: 1, key: 2700 });
     },
     // A bellows with a deep bell on it, turned to the room. The syllables themselves are in breathe().
     speaking() {
@@ -349,7 +350,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     const h = 1 / HZ, m = (RINGS - 1) * 3, slow = reducedMotion ? 0.55 : 1;
     const loud = state === 'speaking' ? shout() : 0, rising = loud > wasLoud + 0.002; wasLoud = loud;
     brewing += steps * h * slow;
-    if (loud > 0.12 && radius[RINGS - 1] > 0.32 && (brewing > 0.30 || (brewing > 0.15 && rising && loud > 0.35))) {
+    if (loud > 0.12 && radius[RINGS - 1] > 0.42 && (brewing > 0.30 || (brewing > 0.15 && rising && loud > 0.35))) {
       brewing = 0;
       const slip = slips[made % SLIPS], n = slip.seed = ++made; slip.age = 0; slip.life = (2.1 + 0.5 * hash(n)) / slow; slip.rock = 0.7 * (hash(n + 0.3) - 0.5); slip.rockV = 0;
       for (let k = 0; k < 3; k++) { slip.at[k] = spine[m + k] - axis[m + k] * 0.42 + (hash(n + k * 0.17) - 0.5) * 0.10; slip.v[k] = axis[m + k] * (2.3 + 0.4 * loud) * slow; slip.l[k] = axis[m + k]; }
