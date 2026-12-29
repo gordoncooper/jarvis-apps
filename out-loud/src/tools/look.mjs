@@ -80,7 +80,7 @@ setInterval(() => {
   $('read-out').textContent = [
     \`\${stage.size.join(' x ')} points, \${(all / 1e6).toFixed(1)} million\`,
     \`the paper at \${Math.round(stage.scale * 100)}%, \${(own / 1e6).toFixed(1)} million\${stage.lean ? ', with less light' : ''}\`,
-    \`\${Math.round(rate)} frames a second\${['ready', 'asleep', 'trouble'].includes(still.state) ? ', 60 once it moves' : ''}\`,
+    stage.still ? 'no graphics chip: a picture for each state' : \`\${Math.round(rate)} frames a second\${['ready', 'asleep', 'trouble'].includes(still.state) ? ', 60 once it moves' : ''}\`,
     \`script \${costs[costs.length >> 1]?.toFixed(1) ?? '-'} ms, at worst \${costs[Math.floor(costs.length * 0.98)]?.toFixed(1) ?? '-'}\`,
     stage.chip === null ? 'graphics: the browser doesn\\u2019t say' : \`graphics \${stage.chip.toFixed(1)} ms\`,
   ].join('\\n');
