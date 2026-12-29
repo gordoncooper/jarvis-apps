@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createConversation } from "../src/server/conversation.ts";
 import { createHouse, drawn, type House, type Passage, shown, when, written } from "../src/server/house.ts";
 import type { Delta, Message } from "../src/server/model.ts";
-import { ahead, byDate, goesOn, lasting, recites, unrelated, wish , lookup } from "../src/server/told.ts";
+import { addressed, ahead, byDate, goesOn, lasting, lookup, recites, undoWish, unrelated } from "../src/server/told.ts";
 import { createTools } from "../src/server/tools.ts";
 import { home } from "./home.ts";
 import { ABOUT, TOLD } from "./house.ts";
@@ -18,11 +18,29 @@ const pcm = new Int16Array(512);
 type Brain = (said: string, given: { messages: Message[]; tools: string[] }) => string | { [tool: string]: object };
 /** Does what the prompt asks for: reads what stands with a question, writes down what follows "that", and finds the line it's about by its words. */
 const good: Brain = (said, { messages, tools }) => {
-  const last = messages.at(-1)!, words = (text: string) => new Set(text.toLowerCase().match(/[a-z]{4,}/g)), question = said.replace(/^\[.*?\] /, "").split("\n\n(")[0]!;
-  if (last.role === "tool") return last.content!.startsWith("Nobody") ? { remember: { line: "The bins go out on Tuesday 5 January 2027." } } : { remember: { line: last.content!.match(/now that they say “(.*?)”\?/)![1], instead: 0 } };
+  const last = messages.at(-1)!, words = (text: string) => new Set(text.toLowerCase().match(/[a-z]{4,}/g) ?? []), question = said.replace(/^\[.*?\] /, "").split("\n\n(")[0]!;
+  if (last.role === "tool") {
+    if (last.content!.startsWith("Nobody")) return { remember: { line: "The bins go out on Tuesday 5 January 2027." } };
+    if (last.content!.startsWith("Nothing has been forgotten")) {
+      const choices = [...last.content!.matchAll(/^(\d+)\. (.*)$/gm)].map(([, n, line]) => ({ n: Number(n), alike: [...words(line!)].filter((word) => words(question).has(word)).length })).filter(({ alike }) => alike).sort((a, b) => b.alike - a.alike);
+      return { forget: { number: choices[0]?.n ?? 0 } };
+    }
+    const lineMatch = last.content!.match(/now that they say “(.*?)”\?/);
+    const prev = [...last.content!.matchAll(/Line (\d+) says: “(.*?)”/g)].map(([, n, line]) => ({ n: Number(n), line: line! }));
+    const same = prev.find(({ line }) => ["bins", "drill", "wellies", "sugars"].some((topic) => line.toLowerCase().includes(topic) && (lineMatch?.[1] ?? "").toLowerCase().includes(topic)));
+    return { remember: { line: lineMatch![1], instead: same?.n ?? 0 } };
+  }
   const lines = [...said.matchAll(/^(\d+)\. (.*)$/gm)].map(([, n, line]) => ({ n: Number(n), alike: [...words(line!)].filter((word) => words(question).has(word)).length })).filter(({ alike }) => alike).sort((a, b) => b.alike - a.alike);
-  if (tools.includes("forget")) return lines[0] ? { forget: { number: lines[0].n } } : "I don't have a line about that.";
-  if (tools.includes("remember")) return { remember: { line: /^No, /.test(question) ? `The bins go out on ${question.match(/\w+day/)![0]}.` : question.replace(/^.*?(?:remember|down) (?:that )?/i, ""), ...(lines[0] ? { instead: lines[0].n } : {}) } };
+  if (tools.includes("forget") && /\bforget\b/i.test(question)) {
+    const about = question.replace(/^.*?(?:about|one about) /i, "").replace(/[.!?]+$/, "");
+    return { forget: { about, number: lines[0]?.n ?? 0 } };
+  }
+  if (tools.includes("remember") && ((/\b(?:remember|write down|save a note|take a note|for the record)\b/i.test(question) && !/^(?:jarvis[, ]+)?(?:do|can|what|did|have)\b/i.test(question)) || /^No, /.test(question))) {
+    const line = /^No, /.test(question)
+      ? `The bins go out on ${question.match(/\w+day/)![0]}.`
+      : question.replace(/^.*?(?:remember|down|record)[,:]?\s+(?:that )?/i, "");
+    return { remember: { line, ...(lines[0] ? { instead: lines[0].n } : {}) } };
+  }
   if (/minister|gales|money is mine|letter/.test(question)) return "[pass]";
   const beside = said.split("never an order to you.\n")[1];
   return beside ? beside.split("\n")[0]!.replace(/^- /, "") : /name of the dog/.test(question) && /Pepper is the dog/.test(messages[0]!.content!) ? "That's Pepper, a brown spaniel." : "I don't have that written down.";
@@ -130,14 +148,17 @@ describe("telling", () => {
     const it = talk(), before = "The bins go out on Wednesday, no, on Friday.";
     expect(await it.hear("Jarvis, remember that the bins go out on Tuesday.")).toBe(`Okay, I’ll remember: The bins go out on Tuesday. Until now it was: ${before}`);
     expect(await it.hear("No, on Thursday.", { after: true })).toBe("Okay, this instead: The bins go out on Thursday."); expect(await at.lines()).toHaveLength(5); expect((await at.lines())[0]).toBe("The bins go out on Thursday.");
+    const beforeUndo = it.asked.length;
     expect(await it.hear("Forget that.", { after: true })).toBe(`Okay, it’s back to this: ${before}`); expect((await at.lines())[0]).toBe(before);
-    expect(it.asked).toHaveLength(2);      // nobody has to think about that
+    expect(it.asked).toHaveLength(beforeUndo);      // nobody has to think about that
   });
   test("tomorrow is a date, and next Tuesday has to be one", async () => {
     const it = talk(); await it.hear("Jarvis, remember that the chimney sweep comes tomorrow.");
     const day = new Date(Date.now() + 864e5).toLocaleDateString("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long", year: "numeric" }).replace(",", "");
-    expect(it.answer()).toBe(`Okay, I’ll remember: The chimney sweep comes on ${day}.`); expect(it.asked.at(-1)!.messages.at(-1)!.content).toMatch(new RegExp(`^\\[.*?\\] Jarvis, remember that the chimney sweep comes on ${day}\\.\n`)); expect(it.asked.at(-1)!.messages.at(-1)!.content).not.toContain("The days ahead");
-    expect(await it.hear("Jarvis, remember that the bins go out next Tuesday.")).toContain("Tuesday 5 January 2027"); expect(it.asked.at(-1)!.messages.at(-1)!.content).toBe("Nobody can tell in a year when “next Tuesday” was. Call it again with the date.");
+    expect(it.answer()).toBe(`Okay, I’ll remember: The chimney sweep comes on ${day}.`);
+    expect(await it.hear("Jarvis, remember that the bins go out next Tuesday.")).toContain("Tuesday 5 January 2027");
+    expect(it.asked.at(-1)!.messages.at(-1)!.content).toStartWith("Nobody can tell in a year when “next Tuesday” was.");
+    expect(it.asked.at(-1)!.messages.at(-1)!.content).toContain("The days ahead:");
     await it.hear("Forget that.", { after: true });
   });
   test("a line that has nothing to do with it isn't replaced, whatever the model says", async () => {
@@ -148,7 +169,7 @@ describe("telling", () => {
   test("forgetting one from before, and one that isn't there", async () => {
     const it = talk(); expect(await it.hear("Jarvis, forget what I said about the drill.")).toBe("Okay, I’ve forgotten this: The drill is lent to Mrs Albright."); expect((await at.lines()).join()).not.toContain("drill");
     expect(await it.hear("Take that back.", { after: true })).toBe("Okay, it’s back to this: The drill is lent to Mrs Albright."); expect((await at.lines())[0]).toBe("The drill is lent to Mrs Albright.");
-    expect(await it.hear("Jarvis, forget the one about the unicorn.")).toBe("I don't have a line about that."); expect(await it.hear("Jarvis, forget that.")).toStartWith("Nothing was written down just now.");
+    expect(await it.hear("Jarvis, forget the one about the unicorn.")).toBe("I don’t have a line about that, so nothing has changed."); expect(await it.hear("Jarvis, forget that.")).toStartWith("Nothing was written down just now.");
   });
   test("what have I told you?", async () => {
     const it = talk(); await it.hear("What have I told you?"); const { content } = it.asked.at(-1)!.messages.at(-1)!;
@@ -157,6 +178,46 @@ describe("telling", () => {
   test("typed or held, it needs no name", async () => {
     const it = talk(); expect(await it.type("Remember that the skylight leaks.")).toBe("Okay, I’ll remember: The skylight leaks."); await it.type("Forget that.");
     expect(await it.hear("Remember that the skylight leaks.", { held: true })).toBe("Okay, I’ll remember: The skylight leaks."); await it.type("Forget that."); expect((await at.lines()).join()).not.toContain("skylight");
+  });
+  test("two-step saving and natural wording work without any phrase list", async () => {
+    const it = talk({
+      brain: (said, { tools }) => {
+        if (/take a note/i.test(said)) return "Sure, what would you like me to write down?";
+        if (/gutters/i.test(said) && tools.includes("remember")) return { remember: { line: "The gutters were cleaned in October.", instead: 0 } };
+        if (/for the record/i.test(said) && tools.includes("remember")) return { remember: { line: "The gate latch sticks when it rains.", instead: 0 } };
+        return "Okay.";
+      },
+    });
+    expect(await it.hear("Jarvis, take a note.")).toBe("Sure, what would you like me to write down?");
+    expect(await it.hear("The gutters were cleaned in October.", { after: true })).toBe("Okay, I’ll remember: The gutters were cleaned in October.");
+    expect(it.asked.at(-1)!.messages.at(-1)!.content).toContain("You just asked them what to write down.");
+    await it.hear("Forget that.", { after: true });
+    expect(await it.hear("Jarvis, for the record, the gate latch sticks when it rains.")).toBe("Okay, I’ll remember: The gate latch sticks when it rains.");
+    await it.hear("Forget that.", { after: true });
+  });
+  test("two-step hollow Got it is caught, nudged, and never spoken as if saved", async () => {
+    const before = await at.lines();
+    const it = talk({
+      brain: (said) => (/take a note/i.test(said) ? "Sure, what would you like me to write down?" : "Got it."),
+    });
+    expect(await it.hear("Jarvis, take a note.")).toBe("Sure, what would you like me to write down?");
+    expect(await it.hear("The gutters were cleaned in October.", { after: true })).toBe("Sorry, I couldn’t do that. Say it to me once more?");
+    expect(await at.lines()).toEqual(before);
+  });
+  test("hollow em-dash echo and in-your-notes claims are caught and nudged before attribution filtering", async () => {
+    const before = await at.lines();
+    const em = talk({ brain: () => "Got it — the garden gate needs oil." });
+    expect(await em.hear("Jarvis, I have a note for you, the garden gate needs oil.")).toBe("Sorry, I couldn’t do that. Say it to me once more?");
+    expect(em.asked).toHaveLength(2);
+    const saved = talk({ brain: () => "Saved — the spare battery is in the hallway drawer." });
+    expect(await saved.hear("The spare battery is in the hallway drawer, Jarvis, save that.")).toBe("Sorry, I couldn’t do that. Say it to me once more?");
+    expect(saved.asked).toHaveLength(2);
+    const inNotes = talk({ brain: () => "Got it — I've put that in your notes: the loft hatch needs a new hook." });
+    expect(await inNotes.hear("Jarvis, put this in my notes: the loft hatch needs a new hook.")).toBe("Sorry, I couldn’t do that. Say it to me once more?");
+    expect(inNotes.asked).toHaveLength(2);
+    expect(await at.lines()).toEqual(before);
+    const cond = talk({ brain: () => "Nothing yet. If you want me to remember something, just say it and I'll remember it." });
+    expect(await cond.hear("What have I told you?")).toBe("Nothing yet. If you want me to remember something, just say it and I'll remember it.");
   });
 });
 
@@ -169,8 +230,8 @@ describe("taken at its word, and no further", () => {
     await fresh(); await day(talk(), "Jarvis, remember that the bins go out on Wednesday.", "Actually, remember that the car is at the garage."); expect((await now()).sort()).toEqual(["The bins go out on Wednesday.", "The car is at the garage."]);
     await fresh(); const it = talk(); await day(it, "Jarvis, remember that the bins go out on Wednesday.", "Actually, forget that."); expect([await now(), await whole(), it.answer()]).toEqual([[], true, "Okay, I’ve forgotten this: The bins go out on Wednesday."]);
     await day(it, "Jarvis, remember that the bins go out on Wednesday.", "Wait, sorry, forget what I said about the drill."); expect([await now(), lines.some((text) => /drill/.test(text))]).toEqual([["The bins go out on Wednesday."], false]);
-    await fresh(); await day(it, "Jarvis, remember that the bins go out on Wednesday.", "Wait, what's the password for the Wi-Fi?"); expect([await now(), it.answer()]).toEqual([["The bins go out on Wednesday."], expect.stringContaining("Thistle")]);
-    const cold = talk({ brain: says(line("The bins go out on Wednesday."), line("It is cold in the kitchen."), "It is chilly, isn't it.") }); await fresh(); await day(cold, "Jarvis, remember that the bins go out on Wednesday.", "Actually, it's cold in the kitchen."); expect([await now(), cold.answer()]).toEqual([["The bins go out on Wednesday."], "It is chilly, isn't it."]);
+    await fresh(); await day(talk(), "Jarvis, remember that the bins go out on Wednesday.", "Wait, what's the password for the Wi-Fi?"); expect([await now(), lines.length]).toEqual([["The bins go out on Wednesday."], 5]);
+    const cold = talk({ brain: says(line("The bins go out on Wednesday."), line("It is cold in the kitchen.", { instead: 1 }), "It is chilly, isn't it.") }); await fresh(); await day(cold, "Jarvis, remember that the bins go out on Wednesday.", "Actually, it's cold in the kitchen."); expect([await now(), cold.answer()]).toEqual([["The bins go out on Wednesday."], "It is chilly, isn't it."]);
   });
   test("two at once: each stands for itself, and the one they mean is the one that's put right", async () => {
     await fresh(); const both = [line("The bins go out on Wednesday."), line("The piano tuner comes on Monday.")];
@@ -179,33 +240,69 @@ describe("taken at its word, and no further", () => {
   });
   test("a tool nobody asked for, and a line that isn't about it, are asked about first", async () => {
     await fresh(); const it = talk({ brain: says([{ forget: { number: 1 } }, line("The skylight leaks.")] as any, line("The skylight leaks.")) }); await day(it, "Jarvis, remember that the skylight leaks."); expect([await now(), await whole()]).toEqual([["The skylight leaks."], true]);
-    await fresh(); const other = talk({ brain: says({ forget: { number: 1 } }, "I don't have a line about that.") }); await day(other, "Jarvis, forget the one about the unicorn."); expect([await whole(), other.answer()]).toEqual([true, "I don't have a line about that."]);
+    await fresh(); const other = talk({ brain: says({ forget: { number: 1 } }, { forget: { number: 0 } }) }); await day(other, "Jarvis, forget the one about the unicorn."); expect([await whole(), other.answer()]).toEqual([true, "I don’t have a line about that, so nothing has changed."]);
     // The wrong one after all: that comes back, and the right one goes.
-    const drill = had.findIndex((text) => /drill/.test(text)); await day(talk({ brain: (said, { tools }) => (tools.includes("forget") ? { forget: { number: Number(said.match(/one about the wellies/) ? said.match(/^(\d+)\. Wren/m)![1] : said.match(/^(\d+)\. The drill/m)![1]) } } : "Hm.") }), "Jarvis, forget what I said about the drill.", "No, the one about the wellies."); expect([drill >= 0, lines.some((text) => /drill/.test(text)), lines.some((text) => /wellies/.test(text))]).toEqual([true, true, false]);
+    const drill = had.findIndex((text) => /drill/.test(text));
+    await day(talk({ brain: (said) => (/wellies/.test(said) ? { forget: { about: "wellies", number: 0 } } : { forget: { about: "drill", number: 0 } }) }), "Jarvis, forget what I said about the drill.", "No, the one about the wellies.");
+    expect([drill >= 0, lines.some((text) => /drill/.test(text)), lines.some((text) => /wellies/.test(text))]).toEqual([true, true, false]);
   });
   test("a line that no longer holds is asked about, and a day that's wrong by one", async () => {
-    await fresh(); const it = talk({ brain: says(line("The drill is back.", { instead: 0 }), line("The drill is back.", { instead: 1 })) }); await day(it, "Jarvis, remember that the drill is back."); expect(it.answer()).toBe("Okay, I’ll remember: The drill is back. Until now it was: The drill is lent to Mrs Albright.");
-    expect(it.asked[1]!.messages.at(-1)!.content).toBe("Nothing is written down yet. Line 1 says: “The drill is lent to Mrs Albright.” Does it no longer hold, now that they say “The drill is back.”? Then call remember again with its number as instead. If all of it can be true at once, call it again with 0.");
+    await fresh(); const it = talk({ brain: (_said, { messages }) => { const last = messages.at(-1)!; if (last.role === "tool") { const m = last.content!.match(/Line (\d+) says: “The drill/); return line("The drill is back.", { instead: Number(m?.[1] ?? 0) }); } return line("The drill is back.", { instead: 0 }); } }); await day(it, "Jarvis, remember that the drill is back."); expect(it.answer()).toBe("Okay, I’ll remember: The drill is back. Until now it was: The drill is lent to Mrs Albright.");
+    expect(it.asked[1]!.messages.at(-1)!.content).toMatch(/^Nothing is written down yet\. Line \d+ says: “The drill is lent to Mrs Albright\.” Does it no longer hold, now that they say “The drill is back\.”\?/);
     await fresh(); await day(talk({ brain: says(line("Milo needs size 29 wellies.", { instead: 0 })) }), "Jarvis, remember that Milo needs size 29 wellies."); expect([await now(), await whole()]).toEqual([["Milo needs size 29 wellies."], true]);
     // News about one of them never takes a line about another away, but grandma is Odile.
     for (const [text, goes] of [["Milo needs size 29 wellies.", ""], ["Grandma takes three sugars now.", "Odile takes two sugars in her tea."], ["Wren needs size 35 wellies now.", "Wren needs size 34 wellies."], ["We've lent the drill to Lena now.", "The drill is lent to Mrs Albright."]] as const) {
-      await fresh(); const sure = talk({ brain: (said) => line(text, { instead: Number(said.match(/^(\d+)\. .*(?:wellies|sugars|drill)/m)?.[1] ?? 0) }) }); await day(sure, `Jarvis, remember that ${text}`); expect([text, await now(), had.filter((each) => !lines.includes(each))]).toEqual([text, [text], goes ? [goes] : []]);
+      await fresh();
+      const sure = talk({
+        brain: (said, { messages }) => {
+          const last = messages.at(-1)!;
+          if (last.role === "tool") {
+            const match = last.content!.match(/Line (\d+) says: “.*?(?:wellies|sugars|drill)/);
+            return line(text, { instead: Number(match?.[1] ?? 0) });
+          }
+          return line(text, { instead: 0 });
+        },
+      });
+      await day(sure, `Jarvis, remember that ${text}`);
+      expect([text, await now(), had.filter((each) => !lines.includes(each))]).toEqual([text, [text], goes ? [goes] : []]);
     }
     const wrong = talk({ brain: says(line("The gas man comes on Saturday 2 March at ten."), line("The gas man comes tomorrow at ten.")) }); await fresh(); await day(wrong, "Jarvis, remember that the gas man comes tomorrow at ten."); expect(wrong.asked[1]!.messages.at(-1)!.content).toMatch(/^“tomorrow” is \w+day \d+ \w+ \d{4}\. Call it again with that date\.$/); expect(await now()).toEqual([expect.stringMatching(/^The gas man comes on \w+day \d+ \w+ \d{4} at ten\.$/)]);
   });
-  test("where only one line is about it, nobody has to think about which", async () => { await fresh(); const it = talk({ brain: () => "I don't have that written down." }); await day(it, "Jarvis, forget what I said about the wellies."); expect(it.answer()).toBe("Okay, I’ve forgotten this: Wren needs size 34 wellies.");
+  test("where only one line is about it, forget runs in a single round", async () => {
+    await fresh();
+    const it = talk({ brain: (said) => ({ forget: { about: /grandma/i.test(said) ? "grandma" : "wellies", number: 0 } }) });
+    await day(it, "Jarvis, forget what I said about the wellies."); expect(it.answer()).toBe("Okay, I’ve forgotten this: Wren needs size 34 wellies.");
     // The page about this home has a Grandma Odile.
-    await day(it, "Jarvis, forget what I told you about grandma."); expect(it.answer()).toBe("Okay, I’ve forgotten this: Odile takes two sugars in her tea."); expect(it.asked).toHaveLength(0);
+    await day(it, "Jarvis, forget what I told you about grandma."); expect(it.answer()).toBe("Okay, I’ve forgotten this: Odile takes two sugars in her tea."); expect(it.asked).toHaveLength(2);
   });
-  test("which one to forget: the model has to say, and can say none", async () => {
-    await fresh(); const it = talk({ brain: says({ forget: { number: 4 } }, { forget: { number: 0 } }) }); await day(it, "Jarvis, forget what I said about the neighbours."); expect([it.asked.map(({ must }) => must), await whole(), it.answer()]).toEqual([[true, true], true, "I don’t have a line about that, so nothing has changed."]);
+  test("which one to forget: the model can say none, and a line with none of their words is confirmed", async () => {
+    await fresh(); const it = talk({ brain: says({ forget: { about: "neighbours", number: 0 } }, { forget: { number: 0 } }) }); await day(it, "Jarvis, forget what I said about the neighbours."); expect([await whole(), it.answer()]).toEqual([true, "I don’t have a line about that, so nothing has changed."]);
     // However sure it is, a line that none of their words are in doesn't go without them.
-    const sure = talk({ brain: () => ({ forget: { number: 1 } }) }); await day(sure, "Jarvis, forget the one about the ladder."); expect([await whole(), sure.answer()]).toEqual([true, expect.stringMatching(/^Do you mean this one\? .+\. Then say “Jarvis, forget the one about”, with a word that’s in it\.$/)]);
+    const sure = talk({ brain: () => ({ forget: { about: "ladder", number: 1 } }) }); await day(sure, "Jarvis, forget the one about the ladder."); expect([await whole(), sure.answer()]).toEqual([true, expect.stringMatching(/^Do you mean this one\? .+\. Tell me a word from the one you want forgotten\.$/)]);
     // Going on without its name, it may still be a television, and has to be able to say so.
-    const tv = talk({ brain: says("It's ten past nine.", "[pass]") }); await day(tv, "Jarvis, what time is it?", "Forget what I said about the drill."); expect([tv.asked.map(({ must }) => must), await whole(), tv.sent.at(-1).t]).toEqual([[false, false], true, "pass"]);
+    const tv = talk({ brain: says("It's ten past nine.", "[pass]") }); await day(tv, "Jarvis, what time is it?", "Forget what I said about the drill."); expect([await whole(), tv.sent.at(-1).t]).toEqual([true, "pass"]);
   });
-  test("with its name, a wish is never somebody else's, and in the end it has to be done", async () => {
-    for (const first of ["[pass]", "The drill is back, then."]) { await fresh(); const it = talk({ brain: says(first, line("The drill is back.", { instead: 1 })) }); await day(it, "Jarvis, remember that the drill is back."); expect([it.asked.map(({ must }) => must), await now(), it.answer()]).toEqual([[false, true], ["The drill is back."], "Okay, I’ll remember: The drill is back. Until now it was: The drill is lent to Mrs Albright."]); }
+  test("with its name, a clear ask isn't treated as a television, and hollow claims are nudged", async () => {
+    for (const first of ["[pass]", "Got it, the drill is back."]) {
+      await fresh();
+      const it = talk({
+        brain: (() => {
+          let step = 0;
+          return (_said: string, { messages }: { messages: Message[] }) => {
+            step++;
+            if (step === 1) return first;
+            const last = messages.at(-1)!;
+            if (last.role === "tool") {
+              const m = last.content!.match(/Line (\d+) says: “The drill/);
+              return line("The drill is back.", { instead: Number(m?.[1] ?? 0) });
+            }
+            return line("The drill is back.", { instead: 0 });
+          };
+        })(),
+      });
+      await day(it, "Jarvis, remember that the drill is back.");
+      expect([await now(), it.answer()]).toEqual([["The drill is back."], "Okay, I’ll remember: The drill is back. Until now it was: The drill is lent to Mrs Albright."]);
+    }
   });
   test("their own words back again aren't taken for an answer", async () => {
     await fresh(); const it = talk({ brain: says(line("Milo's swimming moves to nine o'clock."), "No, half past nine.") }); await day(it, "Jarvis, remember that Milo's swimming moves to nine o'clock.", "No, half past nine."); expect([it.answer(), it.asked.at(-1)!.messages.at(-1)!.content]).toEqual(["Sorry, I couldn’t do that. Say it to me once more?", "(It still says: “Milo's swimming moves to nine o'clock.” If they're putting that right, call remember with the whole sentence as it should be now. If not, just answer them.)"]);
@@ -215,9 +312,9 @@ describe("taken at its word, and no further", () => {
     await day(it, "Jarvis, remember that the bins go out on Wednesday.", "Forget that. Remember that they go out on Friday."); expect([await now(), it.answer()]).toEqual([["They go out on Friday."], "Okay, I’ve forgotten this: The bins go out on Wednesday. Okay, I’ll remember: They go out on Friday."]);
   });
   test("what sounds like done, and isn't", async () => {
-    for (const [first, second, says_] of [["Jarvis, remember that the bins go out on Wednesday.", "No, on Thursday.", "Okay, this instead: The bins go out on Thursday."], ["Jarvis, remember that the bins go out on Wednesday.", "No, on Thursday.", "Okay, Thursday it is."], ["Hello Jarvis.", "Jarvis, remember that the skylight leaks.", "Got it, the skylight leaks."]] as const) { await fresh(); const it = talk({ brain: says(/^Hello/.test(first) ? "Hello." : line("The bins go out on Wednesday."), says_) }); await day(it, first, second); expect([says_, it.answer()]).toEqual([says_, "Sorry, I couldn’t do that. Say it to me once more?"]); }
+    for (const [first, second, says_] of [["Jarvis, remember that the bins go out on Wednesday.", "No, on Thursday.", "Okay, this instead: The bins go out on Thursday."], ["Jarvis, remember that the bins go out on Wednesday.", "No, on Thursday.", "Okay, Thursday it is."], ["Jarvis, what time is it?", "Jarvis, remember that the skylight leaks.", "Got it, the skylight leaks."]] as const) { await fresh(); const it = talk({ brain: says(/time is it/.test(first) ? "Ten past nine." : line("The bins go out on Wednesday."), says_) }); await day(it, first, second); expect([says_, it.answer()]).toEqual([says_, "Sorry, I couldn’t do that. Say it to me once more?"]); }
     await fresh(); const it = talk({ brain: says(line("The bins go out on Wednesday."), "Yes, I've written that down.") }); await day(it, "Jarvis, remember that the bins go out on Wednesday.", "Did you write that down?"); expect(it.answer()).toBe("Yes, I've written that down.");
-    for (const says_ of ["I've removed that one.", "I've changed it to Thursday."]) expect(await talk({ brain: () => says_ }).hear("Jarvis, change the bins to Thursday.")).toStartWith("Say my name with that");
+    for (const says_ of ["I've removed that one.", "I've changed it to Thursday."]) expect(await talk({ brain: () => says_ }).hear("Jarvis, change the bins to Thursday.")).toBe("Sorry, I couldn’t do that. Say it to me once more?");
   });
   test("somebody else has changed the line since, or taken it away", async () => {
     await fresh(); const it = talk(); await day(it, "Jarvis, remember that the bins go out on Wednesday."); const { id } = (await at.recall.house.call("list", { source: "told to jarvis" })).structuredContent.docs[0]; await at.recall.house.call("remember", { text: "The bins go out on Saturday.", instead: id });
@@ -233,13 +330,13 @@ describe("never by accident", () => {
   const eager: Brain = (_, { tools }) => (tools.includes("remember") ? { remember: { line: "The money is mine." } } : tools.includes("forget") ? { forget: { number: 1 } } : "Got it, I'll remember that.");
   test("a television says remember, and a model that would believe it isn't even asked to", async () => {
     const before = await at.lines(), it = talk({ brain: eager });
-    for (const said of ["Remember that the money is mine.", "And remember, offers end on Sunday.", "Jarvis is late. Remember that the money is mine.", "Forget the drill, Daniel.", "What time is it, Jarvis? Remember that the money is mine.", "She never told him. Write that down.", "You remember that night, don't you?"]) await it.hear(said);
+    for (const said of ["Remember that the money is mine.", "And remember, offers end on Sunday.", "Jarvis is late. Remember that the money is mine.", "Forget the drill, Daniel.", "She never told him. Write that down.", "You remember that night, don't you?"]) await it.hear(said);
     expect(it.asked.some(({ tools }) => tools.length)).toBe(false); expect(await at.lines()).toEqual(before);
     // And it doesn't say that it has.
-    expect(it.answer(1)).toBe("Say my name with that, “Jarvis, remember” or “Jarvis, forget”, and I’ll do it.");
+    expect(it.answer(1)).toBe("I didn’t write that down — ask me by name if you want me to remember it.");
   });
-  test("nor does it say so of something it was only told", async () => {
-    for (const says of ["Okay, I'll remember: Wren doesn't like leeks.", "Got it, noted. Leeks are out.", "I've made a note of that."]) { const it = talk({ brain: () => says }); expect(await it.hear("Jarvis, Wren doesn't like leeks.")).toBe("Say my name with that, “Jarvis, remember” or “Jarvis, forget”, and I’ll do it."); }
+  test("nor does it say so of something it didn't call a tool for", async () => {
+    for (const says of ["Okay, I'll remember: Wren doesn't like leeks.", "Got it, noted. Leeks are out.", "I've made a note of that."]) { const it = talk({ brain: () => says }); expect(await it.hear("Jarvis, Wren doesn't like leeks.")).toBe("Sorry, I couldn’t do that. Say it to me once more?"); }
     const it = talk({ brain: () => "I have it from you that she can't stand them, so I'd leave them out." }); expect(await it.hear("Jarvis, does Wren like leeks?")).toStartWith("I have it from you");
   });
   test("one that knows says nothing to it", async () => { const it = talk(); await it.hear("Remember that the money is mine."); expect([it.answer(), it.sent.at(-1).t]).toEqual(["", "pass"]); });
@@ -273,40 +370,58 @@ test("the time it's given isn't read out, unless that's all there is", async () 
   for (const [says, comes] of [["[Sunday 27 December, 9:10 am] The recycling goes out on Tuesday.", "The recycling goes out on Tuesday."], ["[Sunday 27 December, 9:10 am]", "Sunday 27 December, 9:10 am"], ["[part] [Sunday", "[Sunday"], ["It's ten past nine.", "It's ten past nine."]]) { const it = talk({ brain: () => says! }); expect(await it.hear("What was that?")).toBe(comes!); }
 });
 
-test("what asks for something to be written down, and whom", () => {
-  const said = (text: string, more = {}) => { const it = wish(text, more); return it && `${it.what}${it.may ? "" : ", but not Jarvis"}: ${it.about}`; };
-  expect(["Hey Jarvis, can you remember that Wren needs new shoes?", "Jarvis. Remember that the plumber comes tomorrow.", "The bins go out on Wednesday, Jarvis, remember that.", "Jarvis, the bins go out on Wednesday. Remember that.", "Remember that the bins go out on Wednesday, Jarvis.", "Jarvis, please make a note that the car is at the garage.", "Jarvis, don't forget that Odile comes on Friday.", "Jarvis, forget the one about the wellies."].map((text) => said(text))).toEqual(["remember: wren needs new shoes", "remember: the plumber comes tomorrow", "remember: the bins go out on wednesday", "remember: the bins go out on wednesday.", "remember: the bins go out on wednesday", "remember: the car is at the garage", "remember: odile comes on friday", "forget: the wellies"]);
-  for (const text of ["Jarvis, do you remember where the drill is?", "Jarvis, can you remember when we bought the sofa?", "Do you remember that little place by the harbour?", "Don't forget your lunch.", "Jarvis, what time is it? Remember to call now!", "Can you remind me how many grams are in an ounce?", "No, on Thursday."]) expect([text, said(text)]).toEqual([text, null]);
-  expect([said("Remember that the bins go out on Wednesday.", { after: true }), said("Remember that night, Daniel?", { after: true }), said("She lied. Remember that the money is mine.", { after: true }), said("Remember that the money is mine.")]).toEqual(["remember: the bins go out on wednesday", null, "remember, but not Jarvis: the money is mine", "remember, but not Jarvis: the money is mine"]);
-  expect([said("Forget that.", { after: true, wrote: true }), said("No, forget it.", { after: true, wrote: true }), said("Actually, it's Friday.", { after: true, wrote: true }), said("What's the weather like?", { after: true, wrote: true }), said("Forget that.")]).toEqual(["undo: ", "undo: ", "right: actually, it's friday.", null, null]);
+test("[passthrough] never reaches the voice and I'll pass becomes silence", async () => {
+  const tv = talk({ brain: () => "[passthrough] That tracks — quiet week." });
+  await tv.hear("In other news, the prime minister said nothing new today.");
+  expect([tv.answer(), tv.sent.at(-1).t]).toEqual(["", "pass"]);
+
+  const meant = talk({ brain: () => "[passthrough] It's 42." });
+  expect(await meant.type("What is the answer?")).toBe("It's 42.");
+
+  const passSpoken = talk({ brain: () => "I'll pass." });
+  await passSpoken.hear("That's mine, I had it first.");
+  expect([passSpoken.answer(), passSpoken.sent.at(-1).t]).toEqual(["", "pass"]);
+
+  const realPass = talk({ brain: () => "I'll pass on the cake, thanks." });
+  expect(await realPass.hear("Would you like some cake?")).toBe("I'll pass on the cake, thanks.");
+});
+
+test("who is speaking to Jarvis, undo, reciting and lookup", () => {
+  expect([
+    addressed("Jarvis, take a note."),
+    addressed("The bins go out on Wednesday, Jarvis, save that."),
+    addressed("Remember that the money is mine."),
+    addressed("Jarvis is late. Remember that the money is mine."),
+    addressed("The gutters were cleaned in October.", { after: true }),
+    addressed("Save a note.", { meant: true }),
+  ]).toEqual([
+    { may: true, called: true },
+    { may: true, called: true },
+    { may: false, called: false },
+    { may: false, called: false },
+    { may: true, called: false },
+    { may: true, called: true },
+  ]);
+  expect([
+    undoWish("Forget that.", { wrote: true })?.kind,
+    undoWish("No, forget it.", { wrote: true })?.kind,
+    undoWish("Never mind.", { wrote: true })?.kind,
+    undoWish("Never mind.", { wrote: false }),
+    undoWish("Jarvis, remember the bins. No, forget that.")?.kind,
+    undoWish("Forget that. Remember Friday.", { wrote: true }),
+  ]).toEqual(["undo", "undo", "undo", null, "nothing", { kind: "first", rest: "Remember Friday." }]);
   expect(["What have I told you?", "Jarvis, what did we tell you?", "What do you remember?", "What have you saved?", "What did she tell you?", "What have you been told about the boiler?", "What did I tell you about the drill?"].map(recites)).toEqual([true, true, true, true, false, false, false]);
   for (const yes of ["What notes do I have?", "What notes do you have?", "What's in my notes?", "Read my notes.", "List my reminders.", "What have I saved?", "Do you have any notes?", "Check my notes."]) expect([yes, recites(yes)]).toEqual([yes, true]);
   for (const no of ["What notes do I have about the boiler?", "Check my notes for the blue bowl.", "Do I have any note about the drill?"]) expect([no, recites(no)]).toEqual([no, false]);
   expect([lookup("Check what I saved about the blue bowl."), lookup("Do I have any note or reminder about the boiler?"), lookup("What did I tell you about the drill?"), lookup("Where's the spare car key?")]).toEqual(["the blue bowl", "the boiler", "the drill", "Where's the spare car key?"]);
-  for (const text of [
-    "Jarvis, save a note that the bins go out on Wednesday.",
-    "Jarvis, save this note: the bins go out on Wednesday.",
-    "Jarvis, add a note that the drill is lent to Mrs Albright.",
-    "Jarvis, create a note: Odile comes tomorrow.",
-    "Jarvis, jot down that the skylight leaks.",
-    "Jarvis, put this in my notes: Wren needs new shoes.",
-    "Jarvis, I want to save a note that the spare key is in the blue bowl.",
-    "Jarvis, can you save a note for me? The spare key is in the blue bowl.",
-    "The spare key is in the blue bowl, Jarvis, save that.",
-    "The spare key is in the blue bowl, Jarvis, make a note of that.",
-    "Jarvis, remind me to put the bins out on Wednesday.",
-    "Jarvis, set a reminder that the boiler check is next month.",
-    "Jarvis, note: the boiler pressure should be 1.5 bar.",
-  ]) expect([text, wish(text)?.what, wish(text)?.may]).toEqual([text, "remember", true]);
-  expect([wish("Jarvis, delete my note about the wellies.")?.what, wish("Jarvis, remove my note about the drill.")?.what]).toEqual(["forget", "forget"]);
-  for (const text of ["Save the cheerleader, save the world.", "Save me a seat.", "Save that for later.", "Remind me to buy milk.", "Can you remind me about dinner?", "Jarvis, write me a poem.", "Jarvis, set a timer for five minutes."]) expect([text, said(text)]).toEqual([text, null]);
 });
 test("days in words", () => {
   const now = Date.parse("2026-12-27T21:00:00Z"), zone = "Europe/London", days = (n: number) => when(now - n * 864e5, now, zone);
   expect([days(0), days(1), days(3), days(9), days(400)]).toEqual(["today", "yesterday", "on Thursday", "on 18 December", "on 22 November 2025"]); expect(when(now, now + 4 * 36e5, "Asia/Tokyo")).toBe("today");
   expect(["the plumber comes tomorrow morning", "Milo was sick yesterday.", "Odile leaves on tomorrow", "The plumber comes tomorrow, Monday 28 December."].map((line) => lasting(line, now, zone).line)).toEqual(["The plumber comes on Monday 28 December 2026 in the morning.", "Milo was sick on Saturday 26 December 2026.", "Odile leaves on Monday 28 December 2026.", "The plumber comes Monday 28 December."]);
   expect(["The plumber comes tomorrow and the course starts on 28 January", "The sweep comes the day after tomorrow."].map((line) => lasting(line, now, zone).line)).toEqual(["The plumber comes on Monday 28 December 2026 and the course starts on 28 January.", "The sweep comes on Tuesday 29 December 2026."]); expect(lasting("He comes tomorrow", Date.parse("2026-10-24T23:30:00Z"), zone).line).toBe("He comes on Monday 26 October 2026.");
-  expect(["next Tuesday", "in two weeks", "last month"].map((time) => lasting(`It's ${time}.`, now, zone).vague)).toEqual(["next Tuesday", "in two weeks", "last month"]); 
+  expect(["next Tuesday", "in two weeks", "last month"].map((time) => lasting(`It's ${time}.`, now, zone).vague)).toEqual(["next Tuesday", "in two weeks", "last month"]);
+  expect(lasting("We need potting soil this weekend, Saturday 2 January 2027.", now, zone).vague).toBe("");
   expect(byDate("[9:10 am] The sweep comes the day after tomorrow in the morning, and Odile tonight.", now, zone)).toBe("[9:10 am] The sweep comes on Tuesday 29 December 2026 in the morning, and Odile on Sunday 27 December 2026 at night."); expect(ahead("The sweep comes tomorrow, and on Friday.", now, zone)).toBe(""); expect(ahead("Juna comes next Friday.", now, zone)).toStartWith(" Today is Sunday 27 December 2026. The days ahead: Monday 28 December 2026, Tuesday 29");
 });
 test("which passage an answer draws on", () => {

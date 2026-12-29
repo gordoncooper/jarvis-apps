@@ -1,26 +1,12 @@
-// When someone asks to have something written down or forgotten, and whether they asked Jarvis. The model is offered the
-// tools for it only when both are so, however sure it is by itself: a television says "remember" too.
+// Who is speaking to Jarvis (and whether they are taking back what was just written), plus date helpers and note-lookup
+// wording. The model itself decides when to call remember or forget — no list of save/forget phrases.
 import { NAME, named } from "./heard.ts";
 import { dated, telling } from "./house.ts";
 
-/**
- * right: another word on what was written down just now. undo: it's to be as it was before that. nothing: they took it
- * back in the same breath. `may`: it was said to Jarvis; `called`: beyond doubt. `about`: what it's about, in their words.
- * `first`: before that, what was written down last is to be taken back.
- */
-export interface Wish { what: "remember" | "forget" | "right" | "undo" | "nothing"; may: boolean; called: boolean; about: string; first: boolean }
+export interface Addressed { may: boolean; called: boolean }
+export type UndoKind = "undo" | "nothing" | "first";
 
-const CIVIL = "(?:(?:can|could|would|will) you |(?:do|would) you mind |please |kindly |just |also |always |go ahead and |help me |i(?:'d| would) like (?:you )?to |i (?:want|need) (?:you )?to |you (?:should|have to|need to|must) |let's |let me )*";
-const NOTE_NOUN = "(?:(?:quick |new |short )?(?:note|reminder))";
-const NOTE_PLACE = "(?:(?:your|the|my|our) )?(?:notes?|reminders?|library|memory)";
-const REMEMBER = new RegExp(`^${CIVIL}(?:remember|memori[sz]e|don't (?:you |let me )?forget|(?:write|jot|put|note) (?:(?:it|this|that) )?down|(?:make|take|save|add|create|write|leave|keep|put|jot|store|record|log|set) (?:yourself |me )?(?:a |this |that )?${NOTE_NOUN}|(?:new|quick) ${NOTE_NOUN}|note to self|(?:save|add|put|store|record|log|file|keep) (?:(?:it|this|that) )?(?:in|into|to|on) ${NOTE_PLACE}|(?:save|record|log|store|note) (?:that|this|it)|note(?=:)|remind me (?:to|that|about)|bear in mind|keep in mind)\\b[,:]?(?: (?:for me|for us|as a note|as a reminder|in ${NOTE_PLACE}|to ${NOTE_PLACE}|down|of|that|this|it|saying|about|to)\\b(?=[,:. ]|$))*[,:]? ?`);
-// "Remember when we went there?", "remember me?", "Remember how it ends." And "Can you remember the password?" is a question.
-const MEMORY = new RegExp(`^${CIVIL}(?:remember|memori[sz]e) (?:when|how|what|where|who|why|if|whether|me|us|him|her|them|things|stuff|anything|everything)\\b|^(?:can|could|would|will) you (?:still )?(?:remember (?!that\\b|this\\b|to\\b)|remind me (?:about|of|what|when|where|how|who|why)\\b)[^?]*\\?$`);
-// "The bins go out on Wednesday, Jarvis, remember that."
-const BEHIND = new RegExp(`^(.+?)[,;] ?(?:(?:so|and|please|can you|could you|will you|just) )*(?:(?:remember|note|write|jot|put|save|store|record|log) (?:that|this|it)(?: down| (?:as a |in |into |to )?${NOTE_PLACE}| as a note| as a reminder)?|(?:make|save|take|add|keep) a ${NOTE_NOUN}(?: of (?:that|this|it))?|keep (?:that|this|it) in mind)(?:,? please)?$`);
-const FORGET = new RegExp(`^${CIVIL}(?:forget|delete|erase|scratch|strike|cross out|cross off|take back|(?:remove|clear|drop)(?= (?:(?:the|my|that|this|a) (?:one|line|note|reminder|bit|thing)|what i)\\b))\\b(?: (?:that|about|what i (?:said|told you) about|(?:the|my|that|this|a) (?:one|line|note|reminder|thing|bit) (?:about|with|saying|that))\\b)* ?`);
-const UNDO = /^(?:please )?(?:(?:forget|delete|erase|scratch|strike|cancel|undo|remove) (?:that|it|this|about (?:that|it)|what i (?:just )?(?:said|told you))(?: one| line)?|take (?:that|it) back|undo)(?: again| please| then| now)*$/;
-const RIGHT = /^(?:(?:oh|sorry|wait|hang on|hold on),? )*(?:no|nope|not|wait|sorry|actually|i mean|i meant|it's|it is|that's (?:wrong|not)|that isn't|that should|make (?:it|that)|rather)\b/;
+const UNDO = /^(?:please )?(?:(?:forget|delete|erase|scratch|strike|cancel|undo|remove) (?:that|it|this|about (?:that|it)|what i (?:just )?(?:said|told you))(?: one| line)?|take (?:that|it) back|undo|never ?mind)(?: again| please| then| now)*$/;
 // What one says on the way to something else.
 const TURNS = /^(?:(?:actually|wait|sorry|no|nope|oh|ah|hm+|hang on|hold on|never mind|nevermind|rather)\b[\s,.!]*)+/;
 const WITHIN = new RegExp(`, ${NAME}, `, "i"), NAMES = new RegExp(`\\b${NAME}\\b`, "gi"), SENTENCES = /(?<=[.!?…])\s+/;
@@ -30,36 +16,40 @@ export const nameless = (text: string) => text.replace(NAMES, " ").replace(/^[\s
 const bare = (sentence: string) => nameless(sentence).toLowerCase().replace(/[’‘]/g, "'");
 
 /**
- * `meant`: typed, or said with the button held. `after`: right after it had answered someone who meant it, with nothing
- * that shows others there. `wrote`: it has just written something down, or forgotten it.
+ * Whether this turn was plainly meant for Jarvis, so write tools may be offered.
+ * `meant`: typed, or said with the button held. `after`: right after an answer of Jarvis's own to someone who meant it.
  */
-export function wish(text: string, { meant = false, after = false, wrote = false } = {}): Wish | null {
-  const sentences = text.trim().split(SENTENCES), called = sentences.map((each) => meant || named(each) || WITHIN.test(each));
-  // "Jarvis. Remember that the bins go out on Wednesday."
-  for (let n = 1; n < sentences.length; n++) called[n] ||= called[n - 1]! && !/\w/.test(bare(sentences[n - 1]!));
-  let found: Wish | null = null, undo: { may: boolean; called: boolean } | null = null, never = false;
-  for (const [n, sentence] of sentences.entries()) {
-    const said = bare(bare(sentence).replace(TURNS, "")), plain = said.replace(/[.!?…,]+/g, "");
-    const may: boolean = called[n]! || (after && (!n || Boolean(undo)));
-    if (UNDO.test(plain)) { if (found) { never = found.may; found = null; } else if (may) undo = { may, called: called[n]! }; continue; }
-    if (found) { found.about = found.about ? `${found.about} ${said}` : said; continue; }
-    if (/\?$/.test(said) && !/^(?:can|could|would|will|do) you\b/.test(said)) continue;
-    // "Don't forget your lunch" is what people say to each other.
-    if (/^(?:don't|save (?:that|this|it)\b(?! (?:in|into|to|as)\b)|remind me\b)/.test(said) && !may) continue;
-    const behind = BEHIND.exec(said.replace(/[.!?…]+$/, "")), forgets = FORGET.test(said), remembers = Boolean(behind) || (REMEMBER.test(said) && !MEMORY.test(said));
-    if (!forgets && !remembers) continue;
-    let about = (behind?.[1] ?? said.replace(forgets ? FORGET : REMEMBER, "")).replace(/[.!?…]+$/, "").trim(), to = may, by = called[n]!;
-    // "The bins go out on Wednesday. Remember that." It's about the sentence before, and so may be their calling it.
-    if (!about && remembers) { const before = sentences[n - 1] ?? "", tells = /\w/.test(bare(before)) && !/\?$/.test(before); about = tells ? bare(before) : ""; by ||= tells && called[n - 1]!; to ||= by || (tells && after && n === 1); }
-    // They called it for something else, so this was somebody else's, or beside the point.
-    if (!to && called.includes(true)) continue;
-    found = { what: forgets ? "forget" : "remember", may: to, called: by, about, first: false };
+export function addressed(text: string, { meant = false, after = false } = {}): Addressed {
+  if (meant) return { may: true, called: true };
+  const sentences = text.trim().split(SENTENCES);
+  const by = sentences.some((each) => named(each) || WITHIN.test(each));
+  return { may: by || after, called: by };
+}
+
+/**
+ * Deterministic undo / same-breath cancellation:
+ * - "undo": the whole turn is taking back what was just written ("Forget that.", "Take that back.", "Never mind.").
+ * - "nothing": they asked for something and took it back in the same breath ("... No, forget that.").
+ * - "first": they took back what was just written and then said something else ("Forget that. Remember ...").
+ */
+export function undoWish(text: string, { wrote = false } = {}): { kind: UndoKind; rest: string } | null {
+  const sentences = text.trim().split(SENTENCES);
+  const isUndo = (sentence: string) => {
+    const raw = bare(sentence).replace(/[.!?…,]+/g, "").trim();
+    if (!wrote && /^never ?mind$/.test(raw)) return false;
+    if (UNDO.test(raw)) return true;
+    const stripped = bare(bare(sentence).replace(TURNS, "")).replace(/[.!?…,]+/g, "").trim();
+    return Boolean(stripped) && (wrote || !/^never ?mind$/.test(stripped)) && UNDO.test(stripped);
+  };
+  if (sentences.length === 1) return isUndo(sentences[0]!) ? { kind: "undo", rest: "" } : null;
+  if (isUndo(sentences.at(-1)!) && sentences.slice(0, -1).some((each) => /\w/.test(bare(each)))) {
+    return { kind: "nothing", rest: "" };
   }
-  if (found) return { ...found, first: Boolean(undo) && found.may };
-  if (undo) return { what: "undo", ...undo, about: "", first: false };
-  if (never) return { what: "nothing", may: true, called: true, about: "", first: false };
-  const first = bare(sentences[0]!), by = called.includes(true);
-  return wrote && (by || after) && RIGHT.test(first) && !/\?/.test(text) ? { what: "right", may: true, called: by, about: sentences.map(bare).join(" "), first: false } : null;
+  if (isUndo(sentences[0]!)) {
+    const rest = sentences.slice(1).join(" ").trim();
+    return rest ? { kind: "first", rest } : { kind: "undo", rest: "" };
+  }
+  return null;
 }
 
 const SPECIFIC = /\b(?:about|for|on|regarding|concerning|with|from)\s+(?!(?:me|us|you|now|today|yesterday|earlier|recently|yet|here|there|my|our|your|the\s+(?:list|notes?|reminders?))\b)\w/i;
@@ -103,9 +93,10 @@ export function byDate(text: string, now: number, zone: string): string {
   return out.replace(/\s*\u0000\s*[,(]?\s*/g, " ").replace(/\s+([,.)])/g, "$1").replace(/\b(on|from|until|till|by|since|for) on\b/gi, "$1").trim();
 }
 /** A line that still makes sense in a year. What only a calendar can tell is `vague`. */
+const HAS_DATE = /\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\b/i;
 export function lasting(line: string, now: number, zone: string): { line: string; vague: string } {
   const out = byDate(line.replace(/\s+/g, " ").trim(), now, zone);
-  return { line: out && `${out[0]!.toUpperCase()}${out.slice(1)}${/[.!?]$/.test(out) ? "" : "."}`, vague: VAGUE.exec(out)?.[0] ?? "" };
+  return { line: out && `${out[0]!.toUpperCase()}${out.slice(1)}${/[.!?]$/.test(out) ? "" : "."}`, vague: HAS_DATE.test(out) ? "" : (VAGUE.exec(out)?.[0] ?? "") };
 }
 /** The days somebody named by how near they are: "tomorrow", "the day after tomorrow". */
 export const near = (words: string, now: number, zone: string) => NEAR.flatMap(([word, days]) => [...words.matchAll(word)].map(([said]) => ({ said: said.toLowerCase(), days, date: dated(now, zone, days) })));
