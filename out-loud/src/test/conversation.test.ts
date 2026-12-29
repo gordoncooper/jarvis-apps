@@ -269,14 +269,99 @@ test("a long time talking is written down once, not over and over", async () => 
   expect(it.heard.length).toBeLessThan(5);
 });
 
-test("a tool brief sits in the system prompt once and never changes mid-conversation", async () => {
-  let calls = 0;
-  const cluster = Object.assign(async () => "All up.", { brief: async () => { calls++; return "This cluster's machines: node1 (8 cores, 16 GB RAM)."; } });
-  const it = made({ tools: createTools({ cluster }) });
-  for (let id = 1; id <= 3; id++) { it.say({ t: "say", id, text: "How are things?" }); await tick(10); }
+test("a tool brief is read when the conversation opens, never holds up answers, and refreshes in the background", async () => {
+  let calls = 0, apps = "Apps on this cluster: notes, out-loud (you).";
+  const cluster = Object.assign(async () => "All up.", { brief: async () => { calls++; return apps; } });
+  const it = made({ tools: createTools({ cluster }), waits: { brief: 35 } });
+  await tick(5);
   expect(calls).toBe(1);
-  expect(it.asked[0].messages[0].content).toContain("This cluster's machines: node1");
+  for (let id = 1; id <= 2; id++) { it.say({ t: "say", id, text: "How are things?" }); await tick(5); }
+  expect(it.asked[0].messages[0].content).toContain("Apps on this cluster: notes, out-loud (you).");
   expect(new Set(it.asked.map(({ messages }) => messages[0].content)).size).toBe(1);
+  // App added while page stays open: next background refresh updates the brief
+  apps = "Apps on this cluster: notes, out-loud (you), recall.";
+  await tick(45);
+  it.say({ t: "say", id: 3, text: "How are things?" }); await tick(5);
+  expect(calls).toBeGreaterThanOrEqual(2);
+  expect(it.asked[2].messages[0].content).toContain("recall");
+  it.talk.close();
+  const afterClose = calls;
+  await tick(50);
+  expect(calls).toBe(afterClose);
+});
+
+test("a slow or failing tool brief never delays the first or later answers", async () => {
+  const hanging = Object.assign(async () => "All up.", {
+    brief: async (_signal: AbortSignal) => new Promise<string>(() => {}),
+  });
+  const it = made({ tools: createTools({ cluster: hanging }) });
+  const t0 = performance.now();
+  it.say({ t: "say", id: 1, text: "Is everything okay?" }); await tick(15);
+  const firstMs = performance.now() - t0;
+  const t1 = performance.now();
+  it.say({ t: "say", id: 2, text: "What about now?" }); await tick(15);
+  const secondMs = performance.now() - t1;
+  expect(firstMs).toBeLessThan(200);
+  expect(secondMs).toBeLessThan(200);
+  expect(it.answer()).toContain("Right you are.");
+  it.talk.close();
+});
+
+test("everyday questions always receive the full tool list, and raw text tool calls never reach speech", async () => {
+  let looked = "";
+  const tools = createTools({ cluster: async (about) => { looked = about; return "All five machines are up."; } });
+  // 1. Everyday question gets both tools, and a known raw <tool_call> in text is run instead of spoken
+  const known = made({
+    tools,
+    says: [
+      "<tool_call><function=look_at_machines><parameter=about>overview</parameter></function></tool_call>",
+      "Everything is up and running smoothly.",
+    ],
+  });
+  known.say({ t: "say", id: 1, text: "Is everything okay?" }); await tick(20);
+  expect(known.asked[0].tools.map((t: any) => t.function.name)).toEqual(["time_elsewhere", "look_at_machines"]);
+  expect(looked).toBe("overview");
+  expect(known.answer()).toBe("Everything is up and running smoothly.");
+  expect(known.spoken.join(" ")).not.toContain("tool call");
+  expect(known.spoken.join(" ")).not.toContain("function");
+  known.talk.close();
+
+  // 2. Unknown raw <tool_call> in text is never spoken and asks the model once more with no tools
+  const unknown = made({
+    tools,
+    says: [
+      "<tool_call><function=search_web><parameter=q>cats</parameter></function></tool_call>",
+      "Cats purr when they are content.",
+    ],
+  });
+  unknown.say({ t: "say", id: 1, text: "Why do cats purr?" }); await tick(20);
+  expect(unknown.asked).toHaveLength(2);
+  expect(unknown.asked[1].tools).toEqual([]);
+  expect(unknown.answer()).toBe("Cats purr when they are content.");
+  expect(unknown.spoken.join(" ")).not.toContain("tool call");
+  unknown.talk.close();
+
+  // 3. Raw <tool_call> on the last round (round 5, after 5 tool calls) is never spoken and asks once more
+  const rawLook = "<tool_call><function=look_at_machines><parameter=about>apps</parameter></function></tool_call>";
+  const lastRound = made({
+    tools,
+    says: [
+      [{ call: { id: "1", name: "look_at_machines", args: "{}" } }],
+      [{ call: { id: "2", name: "look_at_machines", args: "{}" } }],
+      [{ call: { id: "3", name: "look_at_machines", args: "{}" } }],
+      [{ call: { id: "4", name: "look_at_machines", args: "{}" } }],
+      [{ call: { id: "5", name: "look_at_machines", args: "{}" } }],
+      rawLook,
+      "All five machines are healthy.",
+    ],
+  });
+  lastRound.say({ t: "say", id: 1, text: "Check everything." }); await tick(30);
+  expect(lastRound.asked).toHaveLength(7);
+  expect(lastRound.asked[5].tools).toEqual([]);
+  expect(lastRound.asked[6].tools).toEqual([]);
+  expect(lastRound.answer()).toBe("All five machines are healthy.");
+  expect(lastRound.spoken.join(" ")).not.toContain("tool call");
+  lastRound.talk.close();
 });
 test("cutting a sentence never drops a number after node", async () => {
   const it = made({ says: ["Paperless is running smoothly on node 1. It has been up for two days."] });

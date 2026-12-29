@@ -273,7 +273,7 @@ function shortener(allNodeIds: string[]) {
 }
 
 /** Compact, stable topology summary for the system prompt — no volatile percentages so KV prefix cache stays hot. */
-export function brief(s: Shape, _stats?: Any): string {
+export function brief(s: Shape): string {
   if (!s.apps.length) return "";
   return `Apps on this cluster: ${s.apps.map((a) => (a === "out-loud" ? "out-loud (you)" : a)).join(", ")}.`;
 }
@@ -475,38 +475,8 @@ export function describe(s: Shape, stats: Any, about = ""): string {
   return lines.filter(Boolean).join("\n");
 }
 
-const CLUSTER_CUE = /\b(?<!washing )(?:clusters?|machines?|nodes?|servers?|pods?|containers?|gpus?|vram|cpus?|processors?|ram|memory|disks?|storage|volumes?|pvcs?|backups?|backed up|snapshots?|restic|volsync|etcd|flux|k3s|kubernetes|apps?|services?|versions?|updat(?:e|ed|es|ing)|releases?|upgrades?|restarts?|restarting|crash(?:ed|es|ing)?|warnings?|failing|broken|health|healthy|status|load|traffic|network|models?|installed|hardware|computers?|systems?|certs?|certificates?|routes?|dns|coredns|traefik|acting up|out-loud|out loud)\b|\bgraphics cards?\b|\bwhat(?:'s| is| are) (?:running|installed|wrong|broken|up with)\b|\bgive me a tour\b|\btour of\b|\byourself\b/i;
-const COMMON_WORDS = new Set(["notes", "town", "library", "bench", "recall", "arcade", "goggles", "hello", "web", "game", "night", "model", "check", "out", "loud", "lan", "demo", "chat", "voice", "studio", "home", "house", "desk", "work", "test", "main", "new", "old"]);
-const APP_ASK = /\b(?:what(?:'s| is| does)|how(?:'s| is| are)|tell me about|check(?: on)?|is|about|status of|version of)\s+(?:the\s+)?([a-z0-9-]+)\b/gi;
-const FOLLOW_UP = /^\W*(?:tell me more|dig deeper|more details?|what else|anything else|go on|keep going|give me (?:the )?details?|and (?:the )?(?:rest|others?|more)|which ones?|why\??)\b/i;
-
-/** Whether a turn could plausibly need live cluster telemetry (avoids offering look_at_machines on unrelated stories/chat). */
-export function fitsCluster(text: string, apps: string[], followUp = false): boolean {
-  if (CLUSTER_CUE.test(text)) return true;
-  if (followUp && FOLLOW_UP.test(text)) return true;
-  if (!apps.length) return false;
-  const lower = text.toLowerCase();
-  const appSet = new Set(apps.map((a) => a.toLowerCase()));
-  const partSet = new Set<string>();
-  for (const app of appSet) {
-    for (const part of app.split("-")) if (part.length >= 4) partSet.add(part);
-    if (COMMON_WORDS.has(app)) continue;
-    const pat = new RegExp(`\\b${app.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&").replace(/-/g, "[ -]")}\\b`, "i");
-    if (pat.test(lower)) return true;
-    for (const part of app.split("-")) {
-      if (part.length >= 4 && !COMMON_WORDS.has(part) && new RegExp(`\\b${part.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&")}\\b`, "i").test(lower)) return true;
-    }
-  }
-  for (const m of lower.matchAll(APP_ASK)) {
-    const word = m[1];
-    if (word && word !== "notes" && (appSet.has(word) || partSet.has(word))) return true;
-  }
-  return false;
-}
-
 export type Cluster = ((about: string, signal: AbortSignal) => Promise<string>) & {
   brief?(signal: AbortSignal): Promise<string>;
-  fits?(text: string, followUp?: boolean): boolean;
 };
 
 export function createCluster(address: string): Cluster {
@@ -527,12 +497,7 @@ export function createCluster(address: string): Cluster {
   };
   return Object.assign(look, {
     async brief(signal: AbortSignal): Promise<string> {
-      const stats = read("/stats", signal);
-      stats.catch(() => {});
-      return brief(await ensure(signal), await stats);
-    },
-    fits(text: string, followUp = false): boolean {
-      return fitsCluster(text, kept?.apps ?? [], followUp);
+      return brief(await ensure(signal));
     },
   });
 }

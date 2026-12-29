@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { brief, describe as tell, fitsCluster, shape } from "../src/server/cluster.ts";
+import { brief, createCluster, describe as tell, shape } from "../src/server/cluster.ts";
 import { say } from "../src/server/say.ts";
 import { CLUSTER } from "./standin.ts";
 
@@ -62,7 +62,7 @@ test("brief stays compact, listing installed apps without volatile numbers or ma
     { kind: "App", metadata: { name: "paperless", namespace: "app-paperless" }, spec: { network: { needs: ["model"] } } },
     { kind: "App", metadata: { name: "kestrel-workshop", namespace: "app-kestrel-workshop" }, spec: {} },
   ]);
-  const text = brief(rich, stats);
+  const text = brief(rich);
   expect(text).toContain("out-loud (you)");
   expect(text).toContain("paperless");
   expect(text).toContain("kestrel-workshop");
@@ -104,15 +104,23 @@ test("topic views and app details cover versions, backups, storage, problems, gr
   expect(both).toContain("kestrel-workshop: running, on node3.");
 });
 
-test("fitsCluster keeps look_at_machines off unrelated stories and home chat while catching cluster and app questions", () => {
-  const apps = ["arcade", "atlas", "bench", "kestrel-workshop", "kestrel-desk", "notes", "out-loud", "paperless", "recall", "town", "jellyfin"];
-  for (const yes of ["How is the cluster looking?", "How are the machines doing?", "What is Atlas?", "How is Paperless doing?", "What is the workshop doing?", "How is the desk doing?", "What version are you running?", "Are backups working?", "Which node has room for another big model?", "What is Town?", "How is Recall doing?", "Is Jellyfin up?"]) {
-    expect(fitsCluster(yes, apps)).toBe(true);
+test("cluster.brief reads only /cluster and never waits on /stats", async () => {
+  const paths: string[] = [];
+  const server = Bun.serve({
+    port: 0,
+    fetch(req) {
+      const path = new URL(req.url).pathname;
+      paths.push(path);
+      if (path === "/cluster") return Response.json({ items: [{ kind: "App", metadata: { name: "notes" } }, { kind: "App", metadata: { name: "out-loud" } }] });
+      return new Response("stats should not be requested", { status: 500 });
+    },
+  });
+  try {
+    const c = createCluster(`http://127.0.0.1:${server.port}`);
+    const text = await c.brief!(new AbortController().signal);
+    expect(text).toBe("Apps on this cluster: notes, out-loud (you).");
+    expect(paths).toEqual(["/cluster"]);
+  } finally {
+    server.stop(true);
   }
-  for (const no of ["Tell me a story.", "Tell me about the home.", "What do you know about our home?", "Tell me a story about a quiet little town.", "Check the notes for the blue bowl.", "Tell me a joke.", "Why do cats purr?", "Where did I put my passport?", "Is the washing machine done?"]) {
-    expect(fitsCluster(no, apps)).toBe(false);
-  }
-  expect(fitsCluster("Tell me more.", apps, true)).toBe(true);
-  expect(fitsCluster("Tell me more.", apps, false)).toBe(false);
-  expect(fitsCluster("Tell me a story.", apps, true)).toBe(false);
 });

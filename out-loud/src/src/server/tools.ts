@@ -9,7 +9,6 @@ export interface Tool {
   aside?: "look";                       // a recorded line that fills the wait, if nothing has been said yet
   asks?: RegExp;                        // what's plainly asked of this tool isn't looked for in the home's library
   brief?(signal: AbortSignal): Promise<string>;   // static background loaded once per conversation into the system prompt
-  fits?(said: string, followUp: boolean): boolean; // when omitted, the tool is always offered; when present, offered only on relevant turns
   run(args: Record<string, unknown>, about: { now: Date; signal: AbortSignal }): Promise<string>;
 }
 
@@ -19,7 +18,6 @@ export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
       name: "time_elsewhere",
       description: "The time and day now in another place.",
       parameters: { type: "object", properties: { zone: { type: "string", description: "IANA time zone, like Asia/Tokyo" } }, required: ["zone"] },
-      fits: (said) => /\b(?:time|clock|hour|minute|morning|afternoon|evening|night|late|early|day|date|today|tomorrow|yesterday|zone|utc|gmt|pst|pdt|est|edt|cst|mst|cet|bst|jst|aest)\b/i.test(said),
       async run({ zone }, { now }) {
         try {
           const parts = new Intl.DateTimeFormat("en-GB", { timeZone: String(zone), weekday: "long", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
@@ -34,7 +32,7 @@ export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
   if (cluster) {
     tools.push({
       name: "look_at_machines",
-      description: "Inspect this cluster's live health, load, machines, graphics cards, installed apps and what they do, versions, updates, storage, backups, or problems. Always call this for live cluster, machine, or app facts rather than guessing.",
+      description: "Inspect this cluster's live health, load, machines, graphics cards, installed apps and what they do, versions, updates, storage, backups, or problems. Always call this for live cluster, machine, or app facts rather than guessing. Never use it for stories, the people here, or the home.",
       parameters: {
         type: "object",
         properties: {
@@ -47,7 +45,6 @@ export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
       aside: "look",
       asks: /\b(?<!washing )(?:machines|nodes|servers|cluster)\b/i,
       ...(cluster.brief ? { brief: cluster.brief } : {}),
-      ...(cluster.fits ? { fits: cluster.fits } : {}),
       run: ({ about }, { signal }) => cluster(typeof about === "string" ? about : "", signal),
     });
   }

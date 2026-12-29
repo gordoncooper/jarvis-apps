@@ -6,7 +6,7 @@ import { type Aloud, createAloud } from "./aloud.ts";
 import { bare, called, type Heard, understand } from "./heard.ts";
 import { createDesk, known, SAYS, shares } from "./desk.ts";
 import { dated, drawn, type House, type Line as Told, NOWHERE, type Passage, shown, telling, written } from "./house.ts";
-import { type Call, type Message, type Model, ModelError } from "./model.ts";
+import { type Call, createUntool, type Message, type Model, ModelError } from "./model.ts";
 import { createPieces } from "./pieces.ts";
 import { plain, say } from "./say.ts";
 import { ahead, byDate, goesOn, lookup, nameless, recites, unattributed, unrelated, type Wish, wish } from "./told.ts";
@@ -53,7 +53,7 @@ const SETTLE = 20 * HEAR_RATE;                    // sound longer than this is w
 const LONG = 45 * HEAR_RATE;                      // and this long without a pause, it's done without one
 const STARTS = 3;                                 // answers begun for one turn before it's over
 const TURNS_KEPT = 16, LETTERS_KEPT = 16000;      // what the model is told of before
-const STILL = 6000, LATE = 45_000;                // silence after which it says it's still at it, and gives up
+const STILL = 6000, LATE = 45_000, BRIEF_EVERY = 10 * 60_000; // silence after which it says it's still at it, gives up, and refreshes tool briefs
 const LINES_READ = 8, ALIKE = 0.3;                // lines told to it that it goes through at once; how alike one is that news may be about
 
 // whole: what the answer would have been, had nobody cut in.
@@ -91,11 +91,12 @@ export interface Parts {
   tools: Tool[];
   house?: House | null;                                       // what's written about this home, and what it was told
   send(message: Record<string, unknown>, sound?: Sound | null): void;
-  waits?: { still: number; late: number };
+  waits?: { still?: number; late?: number; brief?: number };
   aloud?: Aloud;                                              // what the open pages say, shared by all of them
 }
 
-export function createConversation({ voice, model, tools, house = null, send, waits = { still: STILL, late: LATE }, aloud = createAloud() }: Parts) {
+export function createConversation({ voice, model, tools, house = null, send, waits: givenWaits = {}, aloud = createAloud() }: Parts) {
+  const waits = { still: givenWaits.still ?? STILL, late: givenWaits.late ?? LATE, brief: givenWaits.brief ?? BRIEF_EVERY };
   const me = {};
   let history: Exchange[] = [], current: Utterance | null = null, answer: Answer | null = null;
   // An answer someone cut into. If that wasn't for Jarvis it goes on, when the page says so: only the page knows what has
@@ -108,7 +109,27 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   let wary = false;                               // the last thing they said wasn't for Jarvis, so the next may not be
   const desk = house && createDesk(house);
   let hushed = -Infinity;                         // when somebody last said "never mind"
-  let zone = "UTC", quiet = false, voiceFailed = false, trying = false, closed = false, brief = "", briefTried = false;
+  let zone = "UTC", quiet = false, voiceFailed = false, trying = false, closed = false, brief = "";
+  const briefStop = new AbortController(), briefProviders = tools.filter((tool) => tool.brief);
+  let briefTimer: Timer | undefined;
+  function refreshBrief() {
+    if (closed || !briefProviders.length) return;
+    const sig = AbortSignal.any([briefStop.signal, AbortSignal.timeout(2500)]);
+    Promise.all(briefProviders.map((tool) => tool.brief!(sig)))
+      .then((parts) => {
+        if (closed) return;
+        const next = parts.filter(Boolean).join("\n\n");
+        if (next) brief = next;
+      })
+      .catch(() => { /* cluster-read may be unavailable; next background refresh retries */ })
+      .finally(() => {
+        if (closed) return;
+        const delay = brief ? waits.brief : Math.min(waits.brief, 60_000);
+        briefTimer = setTimeout(refreshBrief, delay);
+        (briefTimer as { unref?: () => void }).unref?.();
+      });
+  }
+  refreshBrief();
 
   const told = (name: Line) => { if (!quiet) aloud.add(me, LINES[name], LINES[name].length / 15); };
   const line = (id: number, name: Line, more = {}) => { told(name); send({ t: "line", id, name, ...more }); };
@@ -355,20 +376,9 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     let ending: Line | null = null;
     try {
       if (!model) throw new ModelError("nomodel", "no model provided");
-      const loadBrief = async () => {
-        if (briefTried) return;
-        const providers = tools.filter((tool) => tool.brief);
-        if (!providers.length) { briefTried = true; return; }
-        try {
-          const parts = await Promise.all(providers.map((tool) => tool.brief!(AbortSignal.any([signal, AbortSignal.timeout(2500)]))));
-          brief = parts.filter(Boolean).join("\n\n");
-          if (brief) briefTried = true;
-        } catch { /* cluster-read may be briefly unavailable; retry on a later turn */ }
-      };
-      if (house || !briefTried) {
-        const [foundNear] = await Promise.all([house ? library(mine, asked) : Promise.resolve(null), loadBrief()]);
-        near = foundNear;
-        if (house) timing.look = since();
+      if (house) {
+        near = await library(mine, asked);
+        timing.look = since();
         if (signal.aborted) return;
       }
       if (asked && near) asked = { ...asked, about: near.wished };
@@ -394,21 +404,44 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       ].filter(Boolean).join("\n\n");
       found.push(...all);
       const able: Tool[] = asked?.may ? WRITES.filter(({ name }) => (name === "forget") === (asked!.what === "forget")) : tools;
-      const prev = history.findLast((each) => each.id !== id), afterTool = Boolean(prev?.steps?.length);
-      const anyFits = asked?.may || able.some((tool) => !tool.fits || tool.fits(mine.said, afterTool));
       const offeredNames = new Set(able.map(({ name }) => name));
       const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (brief ? `\n\n${brief}` : "") + (near ? HOME(near.about) : "") }, ...recall(id, offeredNames), { role: "user", content: (asked?.may ? byDate(exchange.user, now, zone) : exchange.user) + (stands && `\n\n${stands}`) }];
       if (before) messages.push({ role: "assistant", content: before }, { role: "user", content: GO_ON });
       const offered = able.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
-      for (let round = 0; round < 6 && !mine.written; round++) {
-        const calls: Call[] = [];
+      let retriedCall = false;
+      for (let round = 0; round < (retriedCall ? 7 : 6) && !mine.written; round++) {
+        const calls: Call[] = [], untool = createUntool();
+        let sawBadCall = false;
+        const canCall = round < 5 && !retriedCall;
         patience();
-        for await (const delta of model.think(messages, round < 5 ? offered : [], signal, sure && (asked!.what === "forget" || (nudged && asked!.what === "remember")), anyFits ? {} : { toolChoice: "none" })) {
+        for await (const delta of model.think(messages, canCall ? offered : [], signal, canCall && Boolean(sure && (asked!.what === "forget" || (nudged && asked!.what === "remember"))))) {
           patience();
           timing.first ??= since();
-          if ("text" in delta) write(delta.text); else calls.push(delta.call);
+          if ("badCall" in delta) sawBadCall = true;
+          else if ("text" in delta) { const safe = untool.push(delta.text); if (safe) write(safe); }
+          else calls.push(delta.call);
         }
         if (signal.aborted) break;
+        const tail = untool.end();
+        if (tail.text) write(tail.text);
+        if (tail.calls.length) calls.push(...tail.calls);
+        if (tail.sawCall && !tail.calls.length) sawBadCall = true;
+        // Raw tool-call markup (or any call on the last round where no tools were offered) never reaches speech:
+        // run it if the tool is known and tools are allowed, else ask once more in plain words.
+        const rawCalls = calls.filter((call) => call.raw);
+        const runnable = canCall ? calls.filter((call) => !call.raw || offeredNames.has(call.name)) : [];
+        const droppedRaw = sawBadCall || rawCalls.some((call) => !runnable.includes(call));
+        calls.splice(0, calls.length, ...runnable);
+        if (!calls.length && droppedRaw) {
+          if (passed === false && !asked) flush();
+          if (!retriedCall && !mine.judging) {
+            retriedCall = true;
+            passed = count ? false : null; lead = copied = "";
+            messages.push({ role: "assistant", content: exchange.assistant || "\u2014" }, { role: "user", content: "[Answer in plain spoken words without calling a tool.]" });
+            continue;
+          }
+          mine.written = true; break;
+        }
         // A word or two, or nothing but the time.
         if (!calls.length && passed === null && (lead ||= copied.replace(/^\[|\]\s*$/g, ""))) { passed = /^[\W_]*(?:pass|part)[\W_]*$/i.test(lead); if (!passed) if (asked) held = lead; else pieces.push(lead); }
         if (passed === false && !asked) flush();         // "Let me check that." is said now, not after the check
@@ -622,7 +655,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       // With ears that slow, the oldest goes.
       while (u.samples > 3 * LONG) { u.samples -= u.chunks.shift()!.length; u.skipped++; }
     },
-    close() { closed = true; aloud.stop(me); aside = null; for (const u of utterances.values()) endOf(u); cancel(); },
+    close() { closed = true; clearTimeout(briefTimer); briefStop.abort(); aloud.stop(me); aside = null; for (const u of utterances.values()) endOf(u); cancel(); },
     get history() { return history; },
   };
 }
