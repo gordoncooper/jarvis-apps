@@ -13,12 +13,13 @@ spec:
       - model
       # Optional: the same model again, for work nobody waits for, such as switchboard:background.
       - background
+      # Optional: a library to look things up in, over the Model Context Protocol, such as recall:apps.
+      - knowledge
     egress:
       # Web search, chat platforms and plugins; the env decides.
       internet: true
   # The 3Gi pod and its 256Mi snapshot sidecar. An env that runs a bigger copy sets its own.
   resources:
-    cpu: "3"
     memory: 4Gi
   volumes:
     # HERMES_HOME: conversations, memory, skills, logins and the user's own settings.
@@ -93,6 +94,9 @@ spec:
                 "delegation" (dict "provider" "background" "model" $model)
                 "agent" (dict "local_stream_stale_timeout" 14400)) }}
           {{- end }}
+          {{- with "${need_knowledge:=}" }}
+          {{- $config = merge $config (dict "mcp_servers" (dict "knowledge" (dict "url" (printf "http://%s/mcp" .)))) }}
+          {{- end }}
           apiVersion: v1
           kind: ConfigMap
           metadata:
@@ -114,6 +118,7 @@ spec:
       # Hermes reads the pinned settings when it starts, so a need given or taken restarts it.
       podAnnotations:
         background: "${need_background:=none}"
+        knowledge: "${need_knowledge:=none}"
       serviceAccount:
         create: false
       persistence:
@@ -205,7 +210,6 @@ spec:
               cpu: 50m
               memory: 256Mi
             limits:
-              cpu: 500m
               memory: 256Mi
           volumeMounts:
             - name: data
@@ -246,7 +250,6 @@ spec:
               cpu: 10m
               memory: 256Mi
             limits:
-              cpu: 200m
               memory: 256Mi
           volumeMounts:
             - name: data
@@ -259,5 +262,5 @@ spec:
           cpu: 100m
           memory: 3Gi
         limits:
-          cpu: "2"
+          cpu: null # none: the chart's own is 2
           memory: 3Gi
