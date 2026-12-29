@@ -77,6 +77,11 @@ class Files(http.server.BaseHTTPRequestHandler):
 
     held, cut, gate, asked, ranges = {}, {}, {}, [], True
 
+    def do_HEAD(self):
+        self.send_response(200 if self.path in self.held else 404)
+        self.send_header("Content-Length", str(len(self.held.get(self.path, b""))))
+        self.end_headers()
+
     def do_GET(self):
         data, start = self.held.get(self.path), int((re.findall(r"\d+", self.headers.get("Range", "") if self.ranges else "") or ["0"])[0])
         self.asked.append((self.path, start))
@@ -193,7 +198,7 @@ def entries():
     check("with no list, the server is the image's own command", "command" not in main and "args" not in main, main)
     good = {"path": "a.gguf", "url": "https://example.org/a.gguf", "sha256": "0" * 64}
     for what, wrong in (
-        ("model a: a.gguf has no sha256", [{"name": "a", "files": [{**good, "sha256": None}]}]),
+        ("model a: a.gguf needs its sha256", [{"name": "a", "files": [{**good, "sha256": None}]}]),
         ("model a: a.gguf has no url", [{"name": "a", "files": [{**good, "url": None}]}]),
         ("model a has no files", [{"name": "a"}]),
         ("two models are named a", [{"name": "a", "files": [good]}] * 2),
@@ -219,7 +224,7 @@ def one(a):
     check("what no model lists is gone", files() == ["a/a.gguf", "a/a.gguf.sha256"], files())
     status, props = call(running, "/props")
     process = podrun.run("docker", "exec", f"{running.name}-llama", "sh", "-c", "tr '\\0' ' ' < /proc/1/cmdline")
-    check("the server itself runs it, with its settings", process == "/app/llama-server --alias a --no-context-shift --ctx-size 4096 --flash-attn true --model a/a.gguf --no-warmup ", process)
+    check("the server itself runs it, with its settings", process == "/app/llama-server --alias a --no-context-shift --ctx-size 4096 --flash-attn true --model a/a.gguf --no-warmup", process)
     check("they win over the app's", props["default_generation_settings"]["n_ctx"] == 4096, props)
     check("it's listed by its name, and answers to any", [m["id"] for m in call(running, "/v1/models")[1]["data"]] == ["a"] and ask(running, "whatever")[0] == 200)
 
@@ -251,8 +256,15 @@ def wrong(a, b):
     check("the right hash starts it", fetch(pod({"name": "a", "files": [a]}))[0] and files() == ["a/a.gguf", "a/a.gguf.sha256"], files())
     good, text = fetch(pod({"name": "a", "files": [a], "settings": {"ctxsize": 1}}))
     check("so does a wrong setting, in llama.cpp's own words", not good and text.strip() == "[a] error: invalid argument: --ctxsize", text)
-    good, text = fetch(pod({"name": "a", "files": [a], "settings": {"ctx-size": "big"}}))
-    check("and a wrong value", not good and text.strip() == '[a] error while handling argument "--ctx-size": stoi', text)
+    running = pod({"name": "a", "files": [a], "settings": {"ctx-size": "big"}})
+    check("a wrong value, or what only the card can judge, is the server's to say", fetch(running)[0] and fetch(pod({"name": "a", "files": [a], "settings": {"device": "CUDA0"}}))[0])
+    for more in ([], [{"name": "b", "files": [a]}]):
+        running = pod({"name": "a", "files": [a], "settings": {"ctx-size": "big"}}, *more)
+        try:
+            running.up(False)
+        except SystemExit:
+            pass
+        check(f"and it stops the pod in a list of {len(more) + 1}", 'error while handling argument "--ctx-size": stoi' in said(running), said(running))
     # A partial download of something else, as after a power cut or a changed address.
     shutil.rmtree(VOLUME)
     put(f"a/a.gguf.{a['sha256']}.part", b"x" * 5000)
@@ -267,19 +279,32 @@ def wrong(a, b):
 
 
 def several(a, b):
-    """A list of two: llama.cpp's router swaps between them."""
+    """A list of more: llama.cpp's router swaps between them."""
     shutil.rmtree(VOLUME, ignore_errors=True)
     put("a/a.gguf", Files.held["/a/a.gguf"])
     Files.asked.clear()
     gate = Files.gate["/b/b.gguf"] = threading.Event()
-    first = {"name": "a", "files": [a], "settings": {"ctx-size": 65536}}
-    second = {"name": "b", "files": [b], "settings": {"ctx-size": 2048, "alias": "old"}}
-    typo = {"name": "c", "files": [a], "settings": {"ctxsize": 1}}
-    running = pod(first, second, typo, env={"LLAMA_ARG_HF_REPO": "someone/else", "LLAMA_ARG_ALIAS": "x", "LLAMA_ARG_CTX_SIZE": "1024"})
+    template = serve("b/chat.jinja", b"{% for m in messages %}{{ m.role }}: {{ m.content }}\n{% endfor %}")
+    models = [
+        {"name": "a", "files": [a], "settings": {"ctx-size": 65536}},
+        {"name": "b", "files": [b, template], "settings": {"ctx-size": 2048, "chat-template-file": "b/chat.jinja", "alias": "old"}},
+        {"name": "org/a-short", "files": [a], "settings": {"ctx-size": 1024, "context-shift": False}},
+    ]
+    typo = {"name": "typo", "files": [{**b, "path": "typo/b.gguf"}], "settings": {"ctxsize": 1}}
+    other = {"name": "other", "files": [{**template, "path": "other/b.gguf", "sha256": b["sha256"]}]}
+    # Settings of the server's env hold for every model, but none names one. Hugging Face's part is played here, too.
+    commit, held = "1" * 40, Files.held["/a/a.gguf"]
+    Files.held |= {
+        "/api/models/some/one/refs": json.dumps({"branches": [{"name": "main", "targetCommit": commit}]}).encode(),
+        f"/api/models/some/one/tree/{commit}?recursive=true": json.dumps([{"type": "file", "path": "x-Q4_0.gguf", "size": len(held), "lfs": {"oid": a["sha256"]}}]).encode(),
+        f"/some/one/resolve/{commit}/x-Q4_0.gguf": held,
+    }
+    env = {"HF_ENDPOINT": f"http://{GATEWAY}:{PORT}/", "LLAMA_ARG_HF_REPO": "some/one:Q4_0", "LLAMA_ARG_ALIAS": "x", "LLAMA_ARG_CTX_SIZE": "512"}
+    running = pod(*models, typo, other, env=env)
     running.up(False)
     check("a file put there by hand is hashed and kept", ("/a/a.gguf", 0) not in Files.asked and "a/a.gguf.sha256" in files(), Files.asked)
-    check("the first model is loaded at the start", until(lambda: listed(running) == {"a": "loaded"}), listed(running))
-    until(lambda: Files.asked)
+    check("the first model is loaded at the start", until(lambda: listed(running).get("a") == "loaded"), listed(running))
+    until(lambda: ("/b/b.gguf", 0) in Files.asked)
 
     # A long answer, during which b arrives, and someone asks for it.
     answers = {}
@@ -290,35 +315,40 @@ def several(a, b):
     long = threading.Thread(target=take, args=("a", "a", 8_000))
     long.start()
     time.sleep(1)
-    check("a model whose file is still to come isn't offered", listed(running) == {"a": "loaded"} and ask(running, "b")[0] == 400, listed(running))
+    check("a model whose file is still to come isn't offered", listed(running) == {"a": "loaded", "org/a-short": "unloaded"} and ask(running, "b")[0] == 400, listed(running))
     gate.set()
-    check("it's offered once it's here, while another answers", until(lambda: listed(running) == {"a": "loaded", "b": "unloaded"}) and long.is_alive(), listed(running))
+    check("it's offered once it's here, while another answers", until(lambda: "b" in listed(running)) and listed(running)["a"] == "loaded" and long.is_alive(), listed(running))
     swap = threading.Thread(target=take, args=("b", "old"))
     swap.start(), swap.join(), long.join()
     whole = answers["a"][1].get("usage", {}).get("completion_tokens")
-    check("a call for the other name waits until the answer has ended, whole, and then swaps", whole == 8_000 and answers["b"][0] == 200 and answers["b"][2] > answers["a"][2], answers)
-    check("one is loaded at a time", listed(running) == {"a": "unloaded", "b": "loaded"}, listed(running))
-    sizes = [call(running, f"/props?model={name}")[1]["default_generation_settings"]["n_ctx"] for name in ("b", "a")]
-    check("each has its own settings", sizes == [2048, 65536], sizes)
-    check("a name that isn't listed is refused", ask(running, "someone/else")[0] == 400)
-    check("a model with a wrong setting is left out, and the log says why", "[c] error: invalid argument: --ctxsize" in said(running), said(running))
+    check("a call for another name waits until the answer has ended, whole, and then swaps", whole == 8_000 and answers["b"][0] == 200 and answers["b"][2] > answers["a"][2], answers)
+    check("one is loaded at a time", listed(running) == {"a": "unloaded", "b": "loaded", "org/a-short": "unloaded"}, listed(running))
+    props = {name: call(running, f"/props?model={name}")[1] for name in ("b", "a", "org/a-short")}
+    check("each has its own settings", [each["default_generation_settings"]["n_ctx"] for each in props.values()] == [2048, 65536, 1024], props)
+    check("one can be a file that comes with it", "m.role" in props["b"]["chat_template"], props["b"])
+    check("two share a file, which came once", [path for path, _ in Files.asked].count("/a/a.gguf") == 0, Files.asked)
+    check("a name that isn't listed is refused", ask(running, "some/one:Q4_0")[0] == 400)
+    said_now = said(running)
+    check("one with a wrong setting is left out before it's downloaded, and the log says why", "[typo] error: invalid argument: --ctxsize" in said_now and [path for path, _ in Files.asked].count("/b/b.gguf") == 1, said_now)
+    check("so is one with a wrong hash", f"other/b.gguf: {template['url']} has sha256 {template['sha256']}, and {b['sha256']} is pinned" in said_now and "other" not in listed(running), said_now)
 
     podrun.run("docker", "exec", f"{running.name}-llama", "sh", "-c", r"kill -9 $(grep -lz '^--alias$' /proc/[0-9]*/cmdline | cut -d / -f 3)")
-    check("a model's process dies: the server goes on without it", until(lambda: listed(running)["a"] == "unloaded") and call(running, "/health")[0] == 200, listed(running))
-    check("and the next call loads it again", ask(running, "a")[0] == 200)
-    refused = call(running, "/models", model="someone/else")
-    check("a caller can't have it download a model", refused[0] >= 400 and set(listed(running)) == {"a", "b"}, refused)
+    check("a model's process dies: the server goes on without it", until(lambda: set(listed(running).values()) == {"unloaded"}) and call(running, "/health")[0] == 200, listed(running))
+    check("and the next call loads it again", ask(running, "org/a-short")[0] == 200)
+    offered = set(listed(running))
+    call(running, "/models", model="some/one:Q4_0"), time.sleep(3)
+    check("a caller can't have it download a model", set(listed(running)) == offered and "/resolve/" not in str(Files.asked) and "/refs" in str(Files.asked), (listed(running), Files.asked))
     running.stop()
 
-    # The same without c, then without b.
+    # Without the two that are wrong, and then without b.
     Files.asked.clear()
-    running = pod(first, second)
+    running = pod(*models)
     running.up(False)
-    check("a restart offers both at once, and downloads nothing", set(listed(running)) == {"a", "b"} and not Files.asked, (listed(running), Files.asked))
-    put("old", b"x")
+    check("a restart offers them all at once, and downloads nothing", set(listed(running)) == {"a", "b", "org/a-short"} and not Files.asked, (listed(running), Files.asked))
+    check("what no model lists goes, beside the running server", until(lambda: "other/b.gguf.wrong" not in files()), files())
+    running = pod(models[0], models[2])
     running.up(False)
-    check("what no model lists goes, beside the running server", until(lambda: "old" not in files()), files())
-    check("a model dropped from the list goes with its file", fetch(pod(first))[0] and files() == ["a/a.gguf", "a/a.gguf.sha256"], files())
+    check("a model dropped from the list goes with its files", until(lambda: files() == ["a/a.gguf", "a/a.gguf.sha256"]), files())
 
 
 def main():

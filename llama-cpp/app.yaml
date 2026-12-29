@@ -31,8 +31,8 @@ spec:
     version: 5.3.0
     digest: sha256:0e13b145656490310ada364d8eb708e5f4f6384c7deb60d3f5f0fa56950ff63a
     values:
-      # What this copy serves, picked by the env: README.md has the entries. With none, LLAMA_ARG_HF_REPO or any other
-      # setting in the server's env decides, as llama.cpp does by itself.
+      # What this copy serves, picked by the env: README.md has the entries. With none, the server's env below decides,
+      # as llama.cpp reads it.
       models: []
       global:
         # Pods run as the namespace's default account; a hosted app ships no ServiceAccount.
@@ -149,7 +149,7 @@ spec:
               {{- $url := required (printf "model %s: %s has no url" $model.name $path) .url }}
               {{- $sha := .sha256 | toString | lower }}
               {{- if not (regexMatch "^[0-9a-f]{64}$" $sha) }}
-              {{- fail (printf "model %s: %s has no sha256, or not one of 64 digits and letters a to f" $model.name $path) }}
+              {{- fail (printf "model %s: %s needs its sha256, 64 characters from 0-9 and a-f" $model.name $path) }}
               {{- end }}
               {{- if ne $sha (get $pinned $path | default $sha) }}
               {{- fail (printf "%s is listed twice, with two different sha256" $path) }}
@@ -190,12 +190,15 @@ spec:
               {{- end }}
             run: |
               #!/bin/sh
-              # `run fetch` is the init container and `run` the server.
+              # `run fetch` is the init container, and `run` the server. What goes wrong with the first model stops the pod. Any
+              # other is left out until it's right. Either way the log says why.
+              exec 2>&1
 
-              # llama-server finds its libraries here or in the folder it starts in, and that one is where a setting's files are.
+              # llama-server finds its libraries here or in the folder it starts in, and that one is /models, so that a setting names
+              # a file as the list does.
               export LD_LIBRARY_PATH="/app:$LD_LIBRARY_PATH"
               cd /models || exit
-              # The list is all that's served: no model that the server's env names, and none that a caller asks it to download.
+              # The list is all that's served: no model that the server's env names, and none that a caller asks for by /models.
               unset LLAMA_ARG_MODEL LLAMA_ARG_MODEL_URL LLAMA_ARG_HF_REPO LLAMA_ARG_HF_FILE LLAMA_ARG_DOCKER_REPO
               unset LLAMA_ARG_SHARD LLAMA_ARG_MMPROJ LLAMA_ARG_MMPROJ_URL LLAMA_ARG_ALIAS
               export LLAMA_CACHE=/tmp/cache LLAMA_ARG_OFFLINE=true
@@ -238,9 +241,9 @@ spec:
 
               # Starts the server with the settings of model $1 as its arguments, after any others given here.
               serve() {
-                model=$1
+                of "$1" models > "/tmp/$1"
+                from=/tmp/$1
                 shift
-                of "$model" models > "/tmp/$model"
                 while read -r key _ value; do
                   case $key in
                     \[*) value=$(echo "$key" | tr -d '[]') key=alias ;;
@@ -248,39 +251,34 @@ spec:
                   esac
                   if takes "--$key" "$value"; then
                     set -- "$@" "--$key" "$value"
-                  elif of "$model" files | cut -d ' ' -f 3- | grep -qxFe "$value" && ! [ -e "$value" ]; then
-                    continue # A file that llama-server reads at once, and that's still to come.
-                  else # A switch, which is on or off in a preset, and there or not among arguments.
+                  else # A switch, which a preset has on or off, and arguments have or don't.
                     case $value in
                       true | on | enabled | 1) set -- "$@" "--$key" ;;
                       false | off | disabled | 0) if takes "--no-$key"; then set -- "$@" "--no-$key"; elif ! takes "--$key"; then set -- "$@" "--$key"; fi ;;
                       *) set -- "$@" "--$key" "$value" ;;
                     esac
                   fi
-                done < "/tmp/$model"
+                done < "$from"
                 exec /app/llama-server "$@"
               }
               takes() { /app/llama-server "$@" --help > /dev/null 2>&1; }
 
-              # Says what llama-server has against the settings of model $1.
+              # Says what llama-server has against the settings of model $1. With `names`, only an argument it doesn't know: it can't
+              # judge the rest before the files are here, nor without the card, which the init container doesn't have.
               check() {
-                wrong=$( (serve "$1" --help) 2>&1 > /dev/null) && return
-                echo "$(of "$1" models | head -n 1) $(echo "$wrong" | grep -v ^warn | head -n 1)"
+                wrong=$(serve "$1" --help 2>&1 > /dev/null) && return
+                wrong=$(echo "$wrong" | grep -v ^warn | head -n 1)
+                case $2$wrong in
+                  names"error: invalid argument"*) ;;
+                  names*) return 0 ;;
+                esac
+                echo "$(of "$1" models | head -n 1) $wrong"
                 return 1
               }
-              # Runs get or here over the files of model $2.
-              each() { of "$2" files | while read -r sha url file; do "$1" "$sha" "$url" "$file" || exit 1; done; }
-              fetch() { check "$1" && each get "$1" && check "$1"; }
 
-              # Hands the router the models that are here and right. The first is loaded at the start.
-              offer() {
-                for n in $(seq "$count"); do
-                  each here "$n" && check "$n" > /dev/null || continue
-                  of "$n" models
-                  [ "$n" != 1 ] || echo load-on-startup = true
-                done > /tmp/new.ini
-                mv /tmp/new.ini /tmp/models.ini
-              }
+              # Runs get or here for each file of model $2.
+              each() { of "$2" files | while read -r sha url file; do "$1" "$sha" "$url" "$file" || exit 1; done; }
+              fetch() { check "$1" names && each get "$1"; }
 
               # Deletes what no model lists.
               prune() {
@@ -294,22 +292,29 @@ spec:
 
               if [ "$1" = fetch ]; then
                 [ "$count" ] || exit 0
-                fetch 1 || exit 1
+                fetch 1 || exit
                 [ "$count" != 1 ] || prune
                 exit 0
               fi
               [ "$count" != 1 ] || serve 1 "$@"
 
-              offer
+              # Several, so llama.cpp's router: it starts with the models that are here, and hears of each other one once it is.
+              add() { check "$1" && of "$1" models >> /tmp/models.ini; }
+              rm -f /tmp/models.ini
+              add 1 || exit
+              echo load-on-startup = true >> /tmp/models.ini
+              left=
+              for n in $(seq 2 "$count"); do
+                each here "$n" && add "$n" > /dev/null || left="$left $n"
+              done
               {
-                until
-                  left=
-                  for n in $(seq 2 "$count"); do
-                    each here "$n" && check "$n" && continue
-                    fetch "$n" && offer && curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused "127.0.0.1:$LLAMA_ARG_PORT/models?reload=1" || left=$n
+                while [ "$left" ]; do
+                  now=$left left=
+                  for n in $now; do
+                    fetch "$n" && add "$n" && curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused "127.0.0.1:$LLAMA_ARG_PORT/models?reload=1" || left="$left $n"
                   done
-                  [ ! "$left" ]
-                do sleep 300; done
+                  [ ! "$left" ] || sleep 300
+                done
                 prune
               } &
               exec /app/llama-server --models-preset /tmp/models.ini --models-max 1 "$@"
