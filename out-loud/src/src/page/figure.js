@@ -40,7 +40,7 @@ const bow = (a, b) => { const w = along(s => ease(a - 0.05, a + 0.07, s) * (1 - 
 const FOOT = foot(0.24), LOW = foot(0.18), BASE = foot(0.2);
 const BELLOWS = along(s => Math.sin((s * 15 - 3) * Math.PI / 2) * ease(0.04, 0.12, s) * (1 - ease(0.5, 0.62, s)));
 const PLINTH = along(s => (0.13 - 0.05 * ease(0.5, 0.66, s)) * ease(0, 0.085, s)), NECK = along(s => bump((s - 0.6) / 0.1));
-const CUP = flare(0.36, 1.7), BELL = flare(0.35, 1), MOUTH = flare(0.42, 1.6), OPENING = rise(0.25, 0.6);
+const CUP = flare(0.36, 1.7), BELL = flare(0.35, 1), MOUTH = flare(0.42, 1.6), OPENING = rise(0.45, 0.8);
 const COLUMN = along(s => ease(0.05, 0.2, s) * (1 - ease(0.9, 1, s))), LIP = rise(0.8, 1);
 const R = { a: rise(0.1, 0.75), b: rise(0.04, 0.5), c: rise(0.1, 0.3), d: rise(0.3, 1), e: rise(0.2, 0.7), f: rise(0.1, 0.4), g: rise(0.4, 0.6), h: rise(0.35, 0.7), i: rise(0.45, 0.95), j: rise(0.4, 0.8) };
 const B = {
@@ -57,7 +57,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
   const painter = createPainter(canvas);
 
   let state = 'asleep', started = false, clock = 0, breath = 0, idle = 0;
-  let level = 0, rush = 0, held = 0, hears = 0, talks = 0, heardNow = 0;   // the voice now, how fast it rises, the voice with a slow fall, and whose turn it is
+  let level = 0, rush = 0, held = 0, hears = 0, talks = 0, hearsV = 0, talksV = 0, heardNow = 0, drowsy = 1;   // the voice now, how fast it rises, the voice with a slow fall, and whose turn it is
 
   // ---------------------------------------------------------------- poses: where every number wants to be
 
@@ -91,7 +91,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     // An ear trumpet: wrapped more than once round, so that one edge folds over the other, its mouth to you and its
     // throat dark. It leans in, and never opens to a flat fan: from across a room that reads as a badge, not as an ear.
     hearing() {
-      p.wide.fill(SHUT); add(p.wide, FOOT, 1); add(p.wide, R.f, 0.03); add(p.wide, R.g, 0.08); add(p.wide, CUP, 0.89); p.roll.fill(TAU); add(p.roll, R.h, 2.4 - 0.08 * breath - 0.6 * held);
+      p.wide.fill(SHUT); add(p.wide, FOOT, 1); add(p.wide, R.f, 0.03); add(p.wide, R.g, 0.07); add(p.wide, CUP, 0.89); p.roll.fill(TAU); add(p.roll, R.h, 2.4 - 0.08 * breath - 0.6 * held);
       add(p.nod, B.heel2, -0.35); add(p.nod, B.throat, 1.80 + 0.12 * held); add(p.lean, B.heel2, -0.1); add(p.lean, B.throat, 0.6 + 0.12 * wander(clock * 0.6, 3)); add(p.wring, B.turn, -1.2 + 0.16 * wander(clock * 0.45, 4));
       set({ turn: 0, x: -0.35, z: -0.7, glow: 1.0, spot: 0.95, crest: 0.3, wrap: 0.55, side: 1, key: 3000, back: 1300 });
     },
@@ -121,10 +121,10 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
 
   // A new pose reaches the foot first, and each ring a little later. So the sheet keeps the last half second of what it
   // was about to do, and a ring looks up what the foot was at a moment ago. Nothing jumps, whatever comes in between.
-  const PAST = 96, mood = new Float32Array(6), moodV = new Float32Array(6), moods = new Float32Array(PAST * 6), LATE = along(s => 0.20 * Math.pow(s, 1.3));
+  const PAST = 96, mood = new Float32Array(6), moodV = new Float32Array(6), moods = new Float32Array(PAST * 6), LATE = along(s => 0.26 * Math.pow(s, 1.2));
   let moodAt = 0, turnLate = 0, openLate = 0, due = 0;
   function change(steps) {
-    const h = 1 / HZ, w = reducedMotion ? 9 : 17;
+    const h = 1 / HZ, w = reducedMotion ? 8 : 14;
     for (let n = 0; n < steps; n++) {
       moodAt = (moodAt + 1) % PAST;
       for (let k = 0; k < 6; k++) { const to = STATES[k] === state ? 1 : 0; moodV[k] += ((to - mood[k]) * w * w - 2 * w * moodV[k]) * h; mood[k] += moodV[k] * h; moods[moodAt * 6 + k] = mood[k]; }
@@ -149,32 +149,35 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
   const then = (k, ago) => { const i = Math.floor(ago), f = ago - i; return moods[((moodAt - i + PAST) % PAST) * 6 + k] * (1 - f) + moods[((moodAt - i - 1 + PAST * 2) % PAST) * 6 + k] * f; };
 
   // Thick paper: the foot hardly swings, the rim is slower, goes a little too far and settles.
-  const PACE = along(s => 19 - 7.5 * s), DAMP = along(s => 0.95 - 0.33 * ease(0.2, 1, s));
+  const PACE = along(s => 16 - 8.2 * s), DAMP = along(s => 0.95 - 0.47 * ease(0.2, 1, s));
   function settle(steps) {
-    const h = 1 / HZ, pace = reducedMotion ? 0.6 : 1;
+    const h = 1 / HZ; drowsy += ((state === 'asleep') - drowsy) * steps * h * (state === 'asleep' ? 6 : 1.6);
+    const pace = (reducedMotion ? 0.6 : 1) * (1 - 0.3 * drowsy);                    // it wakes up slowly, and lies down slowly
     for (const c of channels) for (let j = 0; j < RINGS; j++) {
       const w = PACE[j] * pace, ww = w * w * h, d = 2 * (reducedMotion ? 1 : DAMP[j]) * w * h, to = c.to[j]; let at = c.at[j], v = c.v[j];
       for (let n = 0; n < steps; n++) { v += (to - at) * ww - v * d; at += v * h; }
       c.at[j] = at; c.v[j] = v;
     }
-    for (let k = 0; k < NAMES.length; k++) for (let n = 0; n < steps; n++) { const w = (k < 7 ? 13 : 8) * pace; whole.v[k] += ((whole.to[k] - whole.at[k]) * w * w - 2 * 0.95 * w * whole.v[k]) * h; whole.at[k] += whole.v[k] * h; }
+    for (let k = 0; k < NAMES.length; k++) for (let n = 0; n < steps; n++) { const w = (k < 7 ? 9 : 6) * pace; whole.v[k] += ((whole.to[k] - whole.at[k]) * w * w - 2 * 0.95 * w * whole.v[k]) * h; whole.at[k] += whole.v[k] * h; }
   }
 
   // ---------------------------------------------------------------- voices: straight onto the paper
 
   const past = new Float32Array(64), width = new Float32Array(RINGS);   // the voice over the last half second, for its way up; how wide each ring stands with the voices in it
-  let head = 0, levelV = 0;
+  let head = 0, levelV = 0, around = 0;
   const shout = () => Math.min(1, 1.5 * Math.max(0, level));            // ordinary speech already uses the whole range
 
   function listen(steps, input) {
-    const h = 1 / HZ, quick = reducedMotion ? 3 : 14, voice = state === 'speaking' ? input.voice || 0 : input.user || 0, mine = state === 'speaking' || state === 'hearing' ? voice : 0;
+    const h = 1 / HZ, quick = reducedMotion ? 5 : 16, voice = state === 'speaking' ? input.voice || 0 : input.user || 0, mine = state === 'speaking' || state === 'hearing' ? voice : 0;
     for (let n = 0; n < steps; n++) {
-      hears += ((state === 'hearing') - hears) * h * quick; talks += ((state === 'speaking') - talks) * h * quick;
+      hearsV += (((state === 'hearing') - hears) * quick * quick - 2 * quick * hearsV) * h; hears += hearsV * h; talksV += (((state === 'speaking') - talks) * quick * quick - 2 * quick * talksV) * h; talks += talksV * h;
       // The voice has a little weight too, or it would rattle.
-      const w = reducedMotion ? 5 : 42; levelV += ((mine - level) * w * w - 1.5 * w * levelV) * h; level += levelV * h;
+      const w = reducedMotion ? 5 : 30; levelV += ((mine - level) * w * w - 1.5 * w * levelV) * h; level += levelV * h;
       rush += (Math.max(0, voice - heardNow) - rush) * h * 40; heardNow += (voice - heardNow) * h * 9;
-      held += (Math.max(0, level) - held) * h * (level > held ? 16 : 5);
-      past[head = (head + 1) & 63] = Math.max(shout(), 0.10 + 0.10 * Math.sin((clock + n * h) * 3.1));
+      held += (Math.max(0, level) - held) * h * (level > held ? 16 - 7 * talks : 5 - 1.5 * talks);
+      around += (level - around) * h * 5;
+      // What travels is the syllables: for its own voice how loud they are, for yours how far they stand out.
+      past[head = (head + 1) & 63] = talks * Math.max(shout(), 0.10 + 0.10 * Math.sin((clock + n * h) * 3.1)) + hears * clamp((level - around) * 3.2, -1, 1);
     }
   }
   const before = ago => { const i = Math.floor(ago), f = ago - i; return past[(head - i) & 63] * (1 - f) + past[(head - i - 1) & 63] * f; };
@@ -183,10 +186,11 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     for (let j = 0; j < RINGS; j++) {
       const s = UP[j];
       let out = 0, into = 0;
-      // Talking: each syllable folds the bellows up, from the foot to the neck, and throws the mouth open.
-      if (talks > 0.001) { const push = before(s * 20); out = BELLOWS[j] * (0.045 + 0.055 * push) + 0.40 * before(8 * s) * MOUTH[j] + 0.06 * push * NECK[j]; }
+      // Talking: the mouth opens as loud as it speaks, and each syllable folds the bellows up, from the foot to the neck,
+      // and goes out through the mouth.
+      if (talks > 0.001) { const push = before(s * 20); out = BELLOWS[j] * (0.05 + 0.045 * push) + (0.36 * held + 0.09 * before(10 * s)) * MOUTH[j] + 0.05 * push * NECK[j]; }
       // Listening: it opens further the louder you are, and each syllable runs in from the rim to the throat.
-      if (hears > 0.001) into = OPENING[j] * (0.09 * held + (reducedMotion ? 0 : 0.10) * (before((1 - s) * 44) - held) * (0.3 + 0.7 * s));
+      if (hears > 0.001) into = OPENING[j] * (0.10 * held + (reducedMotion ? 0 : 0.055) * before((1 - s) * 44) * (0.35 + 0.65 * s));
       width[j] = Math.max(SHUT * 0.9, wide.at[j] + talks * out + hears * into);
     }
   }
@@ -208,7 +212,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
       const j = RING[f], s = UP[j], loose = LOOSE[f];
       // The sheet opens or turns under pleats that would rather stay where they are.
       const spin = clamp((roll.v[j] - rollV[f]) * HZ / steps, -60, 60), swell = clamp((wide.v[j] - wideV[f]) * HZ / steps, -30, 30); rollV[f] = roll.v[j]; wideV[f] = wide.v[j];
-      const syllable = hears * rush * ease(0.7, 1, s) * 34 + talks * Math.max(0, levelV) * bump((s - 0.5) / 0.12) * 1.6 + (state === 'ready' ? rush * ease(0.75, 1, s) * 13 : 0);
+      const syllable = hears * rush * ease(0.7, 1, s) * 40 + talks * Math.max(0, levelV) * bump((s - 0.55) / 0.15) * 4.5 + (state === 'ready' ? rush * ease(0.75, 1, s) * 13 : 0);
       for (let i = 0, k = f * KNOTS; i < KNOTS; i++, k++) {
         const q = i / PLEATS - 0.5;
         pushA[k] = (-spin * q * 3.2 * HEAVY[i] - swell * Math.sin(q * TAU) * 2.0 * HEAVY[i] + syllable * Math.sin(q * TAU * 2 + 0.6) * 5.5) * calm * loose;
@@ -286,7 +290,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     const turn = now('turn'), crest = now('crest'), wrap = now('wrap'), petal = now('petal');
     t[0] = 0; t[1] = 1; t[2] = 0; u[0] = Math.cos(turn); u[1] = 0; u[2] = -Math.sin(turn); v[0] = Math.sin(turn); v[1] = 0; v[2] = Math.cos(turn);
     // It hops to a new place rather than sliding there.
-    let x = now('x'), z = now('z'), y = Math.min(0.10, Math.hypot(whole.v[W.x], whole.v[W.z]) * 0.03), wrung = 0; fastest = 0;
+    let x = now('x'), z = now('z'), y = 0.09 * (1 - Math.exp(-(whole.v[W.x] ** 2 + whole.v[W.z] ** 2) * 0.12)), wrung = 0; fastest = 0;
     // Never so wide that its pleats are pulled flat.
     for (let j = 0; j < RINGS; j++) { const lim = 7 / roll.at[j], a = width[j] / lim, b = a * a, c = b * b; radius[j] = width[j] * Math.pow(1 + c * c, -0.125); }
     // It can only bend as sharply as it's narrow, or its rings would run through each other. What a ring can't take, the
@@ -303,7 +307,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
       const r = radius[j], a = Math.max(0, j - 1), b = Math.min(RINGS - 1, j + 1), full = roll.at[j], half = full / SIDES / 2, chord = 2 * r * Math.sin(half);
       const depth = Math.min(0.93 * r, Math.sqrt(Math.max(1e-6, EDGE * EDGE - chord * chord)) * 0.49), flow = clamp((radius[b] - radius[a]) / ((b - a) * STEP), -0.97, 0.97);
       // How far two layers of it have to stay apart, pleats and all, where the sheet goes round more than once
-      const clear = (2.25 * depth + 0.012) * full / TAU * ease(0, 0.35, full - TAU);
+      const clear = (2.3 * depth + 0.012 + 1.6 * RUFFLE[j]) * full / TAU * ease(0, 0.35, full - TAU);
       let k = o; frame[k] = x; frame[k + 1] = y; frame[k + 2] = z; frame[k + 3] = r;
       k += RINGS * 4; frame[k] = u[0]; frame[k + 1] = u[1]; frame[k + 2] = u[2]; frame[k + 3] = full;
       k += RINGS * 4; frame[k] = v[0]; frame[k + 1] = v[1]; frame[k + 2] = v[2]; frame[k + 3] = wrung;
@@ -376,7 +380,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
 
   const light = {
     at: [0, 1, 0], keyLamp: { from: [0, 0, 0], to: [0, 0, 0], color: [0, 0, 0], radius: 0.55, edge: 0.97237 }, backLamp: { from: [3.1, 3.6, -3.3], to: [0, 0, 0], color: [0, 0, 0], radius: 0.35, edge: 0.97815 },
-    bulbs: new Float32Array(21), ember: new Float32Array(21), foot: [0, 0, 0.3], airColor: [0, 0, 0], airSlip: [0, 0, 0], mouth: [0, 0, 0, 0], toward: [0, 0, 1],
+    bulbs: new Float32Array(21), ember: new Float32Array(21), foot: [0, 0, 0.3], airColor: [0, 0, 0], airSlip: [0, 0, 0], coal: [0, 0, 0], coalTo: [0, -1, 0], coalColor: [0, 0, 0],
     key: 0, rim: 0, fill: 0, wall: 0, air: 1, spill: 0, ev: 1, thin: 0.3, satin: 1,
   };
   function shine() {
@@ -394,8 +398,9 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     }
     light.key = key; light.rim = now('rim'); light.fill = now('fill'); light.wall = now('wall'); light.ev = now('ev'); light.thin = now('thin'); light.satin = now('satin');
     light.foot[0] = spine[0]; light.foot[1] = spine[2]; light.foot[2] = radius[0] + 0.06;
-    const open = clamp((TAU - roll.at[RINGS - 1]) / 2.5, 0, 1); for (let h = 0; h < 3; h++) { light.mouth[h] = spine[m + h] * 0.6 + spine[(RINGS * 0.7 | 0) * 3 + h] * 0.4; light.toward[h] = axis[m + h] - open * 0.5 * (h === 1 ? 1 : 0); }
-    { const s = 1 / Math.hypot(...light.toward); for (let h = 0; h < 3; h++) light.toward[h] *= s; } light.mouth[3] = radius[RINGS - 1]; light.spill = glow * 0.012 * open;
+    const j = Math.round(clamp(spot, 0.12, 0.9) * (RINGS - 1)) * 3, open = clamp((TAU - roll.at[RINGS - 1]) / 2.5, 0, 1), spill = Math.max(0, glow - 1.6) / (2 * TAU);
+    for (let h = 0; h < 3; h++) { light.coal[h] = spine[j + h]; light.coalTo[h] = axis[m + h] * 0.5 - (h === 1 ? 1 : 0); light.coalColor[h] = spill * [1, 0.40, 0.15][h]; }
+    light.spill = glow * 0.012 * open;
     const air = [0.031, 0.039, 0.036], fill = light.fill * 0.0041; for (let h = 0; h < 3; h++) { light.airColor[h] = air[h] + fill * 0.55; light.airSlip[h] = air[h] * 2 + fill + light.rim * 0.0012 * [0.7, 0.9, 1][h] + key * 0.00004; }
   }
 
@@ -424,6 +429,6 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     },
     drawn: painter.drawn,
     destroy: painter.destroy,
-    painter, rings: frame,
+    painter, rings: frame, net,
   };
 }

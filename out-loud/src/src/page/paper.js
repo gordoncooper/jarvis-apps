@@ -88,7 +88,7 @@ vec3 point(Ring k, float q) {
   float deep = 1. + .13 * (mix(hash(i), hash(i + 1.), ease(0., 1., f)) * 2. - 1.), shift = sin(q * 23. + s * 5.) * sin(q * 9. - s * 7. + 2.);
   float corner = max(0., 1. - q / .085) * max(0., 1. - q / .085) + max(0., 1. - (1. - q) / .085) * max(0., 1. - (1. - q) / .085);
   float ruffle = k.ruffle * (.5 * sin(3. * ${TAU} * q + 6.0 + 1.3 * s) + .34 * sin(5. * ${TAU} * q + .3 + 1.3 * s) + .18 * sin(8. * ${TAU} * q + 4.4 + 1.3 * s)) + push.y;
-  float angle = k.roll * (q - .5) + k.wrung + .012 * shift * (1. - .5 * s) + push.x;
+  float angle = k.roll * (q - .5) + k.wrung + .012 * shift * (1. - .5 * s) + push.x + sign(q - .5) * corner * .13 * ease(.3, .7, s);
   float along = sqrt(1. - k.flow * k.flow), extra = k.slant * cos((q - .5) * ${TAU}) - k.petal * corner;
   // A pleat that is pulled open gets shallow, and one that is squeezed gets deep.
   float depth = k.depth * deep * (1. + .10 * shift) * clamp(1. - push.z, .15, 1.6) * (1. - .5 * corner * ease(.6, 1., s));
@@ -227,8 +227,8 @@ float band(float x) { return clamp((x - .34) / .32, 0., 1.); }
 vec3 weave(vec2 u) {                               // repeats at 1 in both ways
   vec2 bent = u + .012 * (vec2(cloth(u * 6., vec2(6), 3), cloth(u * 6. + 40., vec2(6), 3)) - .5);
   float a = band(cloth(vec2(bent.x * 64. + bent.y * 3., bent.y * 9.), vec2(64, 9), 4)), b = band(cloth(vec2(bent.x * 12., bent.y * 52. - bent.x * 3.), vec2(12, 52), 4));
-  float h = 0.; for (int i = 0; i < 3; i++) { vec2 w = u + .10 * (vec2(cloth(u * 4. + float(i) * 9., vec2(4), 2), cloth(u * 4. + 60. + float(i) * 9., vec2(4), 2)) - .5); h = max(h, 1. - min(1., abs(cloth(w * vec2(5 + i * 2, 11 - i * 2) + float(i) * 31., vec2(5 + i * 2, 11 - i * 2), 2) - .5) * 60.)); }
-  return vec3(a, h * h * (3. - 2. * h), a * .45 + b * .35 + h * .4);
+  float h = 0.; for (int i = 0; i < 3; i++) { vec2 w = u + .10 * (vec2(cloth(u * 4. + float(i) * 9., vec2(4), 2), cloth(u * 4. + 60. + float(i) * 9., vec2(4), 2)) - .5); h = max(h, 1. - min(1., abs(cloth(w * vec2(9 + i * 4, 21 - i * 4) + float(i) * 31., vec2(9 + i * 4, 21 - i * 4), 2) - .5) * 46.)); }
+  return vec3(a, h * h * (3. - 2. * h), a * .45 + b * .35 + h * .15);
 }
 void main() {
   vec2 u = gl_FragCoord.xy / size; vec3 c = weave(u); float e = 1. / size;
@@ -291,6 +291,25 @@ void main() {
   o = vec4(film(sum * ev), 1.) * min(1., uv.w);
 }`;
 
+// Every ridge is worn a little paler, and gets a line of its own there: where the pleats are gathered so tightly that a
+// ridge is thinner than a point of the screen, the paper alone would break up into dots, and crawl as it moves.
+const RIDGEV = `${HEAD}${CORNER} uniform mat4 cam; uniform float view; out vec3 p; out vec4 uv; flat out float side; out vec3 n;
+void main() {
+  int i = gl_InstanceID + 1, j = gl_VertexID >> 1, per = (points - 1) / ${PLEATS * 2}; ivec2 k = ivec2(i * per, j); side = (i & 1) == 0 ? 1. : -1.;
+  p = place(k); vec3 eye = normalize(vec3(${EYE}) - p), a = place(ivec2(k.x, max(j - 1, 0))), b = place(ivec2(k.x, min(j + 1, ${RINGS - 1}))), w = normalize(cross(b - a, eye) + vec3(1e-7));
+  n = texelFetch(facing, k, 0).xyz * side; float pixel = (cam * vec4(p, 1.)).w / view, across = 2. * float(gl_VertexID & 1) - 1.;
+  uv = vec4(vec2(k) / vec2(points - 1, ${RINGS - 1}), across, ease(.05, .4, dot(n, eye)) * ease(3.2, 1.2, .0045 / pixel) * ease(1., .93, uv.y));
+  gl_Position = cam * vec4(p + w * across * pixel * 1.35 + eye * .0025, 1.);
+}`;
+const RIDGEF = `${LOOK} in vec3 p; in vec4 uv; flat in float side; in vec3 n;
+void main() {
+  vec3 N = normalize(n), a = key.from - p, b = back.from - p; vec4 li = texture(inner, lay(uv.xy)), lo = texture(outer, lay(uv.xy));
+  vec3 A = key.color * (cone(key, p) * li.a), B = back.color * (cone(back, p) * lo.a); float x = dot(N, normalize(a)), y = dot(N, normalize(b));
+  vec3 near = (side > 0. ? lo.rgb : li.rgb) + A * max(0., x) + B * max(0., y), far = (side > 0. ? li.rgb : lo.rgb) + A * max(0., -x) + B * max(0., -y);
+  vec3 c = side > 0. ? vec3(.92, .84, .72) : inside(uv.y, .5) * 1.1, sum = (c * near * MATT * (1. - thin) + THROUGH * far * thin) / PI;
+  float o_ = uv.w * ease(1., .15, abs(uv.z)); o = vec4(film(sum * ev), 1.) * o_;
+}`;
+
 const SLIPV = `${HEAD}${SLIP}${GRID} uniform mat4 cam; out vec3 p; out vec3 n; out vec2 g; flat out vec4 more;
 void main() { g = cell(gl_VertexID); p = slip(gl_InstanceID, g, n); more = vec4(slips[gl_InstanceID * 4 + 3].z, slips[gl_InstanceID * 4].w, slips[gl_InstanceID * 4 + 1].w, slips[gl_InstanceID * 4 + 2].w); gl_Position = cam * vec4(p, 1.); }`;
 const SLIPF = `${LOOK} in vec3 p; in vec3 n; in vec2 g; flat in vec4 more; uniform vec3 air;
@@ -320,7 +339,7 @@ void main() {
 
 // One surface, table in front and wall behind with a wide bend between them, hit by each ray from the eye.
 const ROOM = `${HEAD}${LAMP}${FILM}
-uniform Lamp key, back; uniform sampler2D keyDeep, backDeep, mirror; uniform sampler2DShadow keyCut, backCut; uniform vec4 frame; uniform vec2 size; uniform vec3 rayX, rayY, rayZ, foot, air, bulbs[7], ember[7]; uniform vec4 mouth; uniform vec3 toward; uniform float ev, wall, rim, satin, narrow;
+uniform Lamp key, back, coal; uniform sampler2D keyDeep, backDeep, coalDeep, mirror; uniform sampler2DShadow keyCut, backCut, coalCut; uniform vec4 frame; uniform vec2 size; uniform vec3 rayX, rayY, rayZ, foot, air; uniform float ev, wall, rim, satin, narrow;
 out vec4 o;
 float value(vec2 p) { vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f); return mix(mix(hash2(i), hash2(i + vec2(1, 0)), f.x), mix(hash2(i + vec2(0, 1)), hash2(i + 1.), f.x), f.y); }
 void main() {
@@ -342,15 +361,14 @@ void main() {
   // under and close around the foot less of the room gets in
   vec2 near = (p.xz - foot.xy) / foot.z; float under = p.y < .3 ? 1. / (1. + pow(dot(near, near), 1.5) * 1.6) : 0.;
   sum += air * (1. - .75 * under) * (.7 + .3 * n.y);
-  // the ember's light falls out of the mouth and onto the table
-  vec3 m = p - mouth.xyz; float mz = dot(m, m), out_ = max(0., dot(m, toward) / sqrt(mz) * .8 + .2) * max(0., dot(n, -m) / sqrt(mz)); vec3 glow = vec3(0.); for (int i = 0; i < 7; i++) glow += ember[i];
-  sum += glow * mouth.w * out_ * out_ * 1.6 / (mz + .22);
+  // the ember's light falls out from under the sheet, and onto the table
+  if (coal.color.r > .01) { vec3 e = coal.from - p; float z = dot(e, e) + .03; sum += coal.color * max(0., dot(n, e) / sqrt(z)) / z * lit(coalDeep, coalCut, coal, p, spin, .03); }
   vec3 color = c * sum / PI;
   // satin: at this slant the table gives back a good part of what stands on it, the more smeared the higher that is
   if (p.y < .05) {
     float up = -d.y, fresnel = .036 + .964 * pow(1. - up, 5.), low = max(0., (frame.z - at.y)) ; vec3 seen = vec3(0.); float all = 0.;
     for (int i = 0; i < 14; i++) {
-      float u = (float(i) + fract(spin * 3.)) / 14., g = (u * 2. - 1.); vec2 off = vec2(cos(float(i) * 2.4 + spin) * (.012 + low * .16) / narrow, g * (.02 + low * .95));
+      float u = (float(i) + fract(spin * 3.)) / 14., g = (u * 2. - 1.); vec2 off = vec2(cos(float(i) * 2.4 + spin) * (.02 + low * .30) / narrow, g * (.02 + low * .95));
       float k = exp(-2.2 * g * g); vec4 x = textureLod(mirror, at + off, 2.); seen += x.rgb * k; all += k;
     }
     color += seen / all * fresnel * satin * exp(-low * 2.2);
@@ -416,7 +434,7 @@ export function createPainter(canvas) {
   const taps = (look_, n) => `#define LOOK ${look_}\n#define TAPS ${n}`;
   const run = {
     fold: program(FULL, FOLD), deep: program(DEEP, NOTHING), deepSlip: program(DEEPSLIP, NOTHING), seen: program(FULL, SEEN), again: program(FULL, AGAIN),
-    light: program(FULL, LIGHT, taps(12, 20)), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .6'), edge: program(EDGEV, EDGEF), slip: program(SLIPV, SLIPF),
+    light: program(FULL, LIGHT, taps(12, 20)), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .6'), edge: program(EDGEV, EDGEF), ridge: program(RIDGEV, RIDGEF), slip: program(SLIPV, SLIPF),
     mirror: program(MIRRORV, MIRRORF), room: program(FULL, ROOM, taps(16, 32)), print: program(FULL, PRINT, '#define GRAIN .0062'),
   };
   let ready = false;
@@ -478,7 +496,7 @@ export function createPainter(canvas) {
   const slipGrid = gl.createBuffer(), SLIPN = 8 * 12 * 6; others.push(() => gl.deleteBuffer(slipGrid));
   { const index = new Uint16Array(SLIPN); let n = 0; for (let y = 0; y < 12; y++) for (let x = 0; x < 8; x++) { const a = y * 9 + x; for (const c of [a, a + 1, a + 9, a + 9, a + 1, a + 10]) index[n++] = c; } gl.bindVertexArray(nothing); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, slipGrid); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW); }
 
-  const lamps = { key: null, back: null, way: null };
+  const lamps = { key: null, back: null, way: null, coal: null };
   let fibres = null, stale = WAYS, next = 0;
 
   // ---- the directions the room's light comes from
@@ -591,7 +609,7 @@ export function createPainter(canvas) {
       const size = Math.min(2048, gl.getParameter(gl.MAX_TEXTURE_SIZE)), n = unit > 260 ? size : size / 2;
       fibres = texture(n, n, gl.RGBA8, { mips: Math.log2(n) + 1, repeat: true }); if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
       const f = target([fibres]); onto(f); const at = use(run.fibres); gl.uniform1f(at.size, n); cover(); bind(0, fibres); gl.generateMipmap(gl.TEXTURE_2D); dropFrame(f);
-      lamps.key = depthMap(unit > 260 ? 2048 : 1024); lamps.back = depthMap(unit > 260 ? 1024 : 768); lamps.way = depthMap(384);
+      lamps.key = depthMap(unit > 260 ? 2048 : 1024); lamps.back = depthMap(unit > 260 ? 1024 : 768); lamps.way = depthMap(384); lamps.coal = depthMap(384);
     }
     weave(unit > 420 ? 12 : unit > 200 ? 10 : 8);
     const { light } = scene, coarse = points > 900 ? 2 : 1;
@@ -602,6 +620,9 @@ export function createPainter(canvas) {
     onto(sheet.fold); let at = use(run.fold); bind(at.rings, rings); bind(at.field, field); gl.uniform1f(at.across, points - 1); gl.uniform4fv(at.stalk, scene.stalk); cover();
 
     const key = lamp(lamps.key, light.keyLamp, light.at, 1.62), back = lamp(lamps.back, light.backLamp, light.at, 1.62);
+    // The ember, as the table sees it: from inside the sheet, looking down and out. Where it hardly glows, nobody would see.
+    const coal = { view: look(lamps.coal.view, light.coal, norm(light.coalTo), 0.40, 0.04, 5, false), from: light.coal, aim: [0, -1, 0, -9], color: light.coalColor, lens: [0.40, 0.04, 5, 0.22] };
+    if (light.coalColor[0] > 0.01) deep(lamps.coal, coal.view, coarse * 2, 2);
     deep(lamps.key, key.view, coarse, 1, scene); deep(lamps.back, back.view, coarse, 2, scene);
     weather(light);
     // A few directions each frame, all of them when it hasn't been looked at for a while.
@@ -627,7 +648,7 @@ export function createPainter(canvas) {
     onto(mirrorFrame); gl.enable(gl.DEPTH_TEST); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); at = use(run.mirror); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, cam); mesh(coarse * 2, 2); bind(0, mirror); gl.generateMipmap(gl.TEXTURE_2D);
     onto(roomFrame); at = use(run.room); lampTo(at, 'key', key); lampTo(at, 'back', back); bind(at.keyDeep, lamps.key); bind(at.keyCut, lamps.key, cut); bind(at.mirror, mirror);
     gl.uniform2f(at.size, room.w, room.h); gl.uniform3fv(at.rayX, rays.x); gl.uniform3fv(at.rayY, rays.y); gl.uniform3fv(at.rayZ, rays.z); gl.uniform3fv(at.foot, light.foot); gl.uniform3fv(at.air, light.airColor);
-    gl.uniform3fv(at.ember, light.ember); gl.uniform4fv(at.mouth, light.mouth); gl.uniform3fv(at.toward, light.toward); gl.uniform1f(at.ev, light.ev); gl.uniform1f(at.wall, light.wall * 0.0796); gl.uniform1f(at.rim, light.rim * 0.318); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); gl.uniform1f(at.satin, light.satin); gl.uniform1f(at.narrow, width / height);
+    lampTo(at, 'coal', coal); bind(at.coalDeep, lamps.coal); bind(at.coalCut, lamps.coal, cut); gl.uniform1f(at.ev, light.ev); gl.uniform1f(at.wall, light.wall * 0.105); gl.uniform1f(at.rim, light.rim * 0.318); bind(at.backDeep, lamps.back); bind(at.backCut, lamps.back, cut); gl.uniform1f(at.satin, light.satin); gl.uniform1f(at.narrow, width / height);
     gl.uniform4f(at.frame, 0, 0, 1 - ground, 0); cover();
 
     // The sheet itself.
@@ -635,6 +656,9 @@ export function createPainter(canvas) {
     at = use(run.sheet); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); mesh(1, 1);
     at = use(run.edge); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); gl.uniform1f(at.view, pixels(h)); gl.bindVertexArray(nothing);
     for (let line = 0; line < 3; line++) { gl.uniform1i(at.line, line); gl.drawArrays(gl.TRIANGLE_STRIP, 0, (line ? RINGS : points) * 2); }
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    at = use(run.ridge); corners(at); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); gl.uniform1f(at.view, pixels(h)); gl.bindVertexArray(nothing); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, RINGS * 2, PLEATS * 2 - 1);
+    gl.disable(gl.BLEND); gl.depthMask(true);
     if (scene.slipCount) { at = use(run.slip); looks(at, scene, key, back); gl.uniformMatrix4fv(at.cam, false, camPart); gl.uniform4fv(at.slips, scene.slips); gl.uniform3fv(at.air, light.airSlip); drawSlips(scene.slipCount); }
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, manyFrame.gl); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, pictureFrame.gl); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, manyFrame.gl); gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
