@@ -104,12 +104,16 @@ async function open(url: string, [width, height]: readonly [number, number]) {
   await ask('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 500 });
   await front();
   if (url) {
-    const drawn = new Promise<void>((ok) => { still = ok; });
     await ask('Page.addScriptToEvaluateOnNewDocument', { source: LUCK });
     await ask('Emulation.setVirtualTimePolicy', { policy: 'pause', initialVirtualTime: 1_800_000_000 });
     await ask('Page.navigate', { url });
-    await ask('Emulation.setVirtualTimePolicy', { policy: 'pauseIfNetworkFetchesPending', budget: 4000 });
-    await Promise.race([drawn, Bun.sleep(20_000)]);
+    // Twice, since what a page works out on the side, such as a picture it unpacks, takes real time.
+    for (const budget of [3000, 1000]) {
+      const drawn = new Promise<void>((ok) => { still = ok; });
+      await ask('Emulation.setVirtualTimePolicy', { policy: 'pauseIfNetworkFetchesPending', budget });
+      await Promise.race([drawn, Bun.sleep(20_000)]);
+      await Bun.sleep(400);
+    }
   }
   return {
     errors,
@@ -172,7 +176,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
   const boxBefore = new Map(was.boxes.map((b) => [b.key, b]));
 
   // Whatever holds a changed element changed too, so the innermost ones say which parts to show.
-  const changed = seen.boxes.filter((b) => boxBefore.get(b.key)?.words !== b.words);
+  const changed = seen.boxes.filter((b) => b.words && boxBefore.get(b.key)?.words !== b.words);
   const inner = changed.filter((b) => !changed.some((x) => x !== b && x.key.startsWith(b.key && `${b.key}>`)));
   const parts = selector ? [''] : [...new Set(inner.map((b) => b.part))].slice(0, 4);
   if (!parts.length) {
