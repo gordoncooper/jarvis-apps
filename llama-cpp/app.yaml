@@ -12,11 +12,11 @@ spec:
         port: 8080
         protocol: TCP
     egress:
-      # Downloads GGUF models from Hugging Face into the models volume when the env grants internet.
+      # Models are downloaded into the models volume when the env grants internet.
       internet: true
-  # One GPU of at least 16 GB (16x10^9 bytes, as cards are sold), opened by the env's gpu grant.
+  # One GPU of at least 8 GB (8x10^9 bytes, as cards are sold). The env's gpu grant names the size its models want.
   gpu:
-    memory: 16G
+    memory: 8G
   # Namespace quota covering the single pod (strategy: Recreate, no backup mover).
   resources:
     cpu: "8"
@@ -31,9 +31,16 @@ spec:
     version: 5.3.0
     digest: sha256:0e13b145656490310ada364d8eb708e5f4f6384c7deb60d3f5f0fa56950ff63a
     values:
+      # What this copy serves, picked by the env: README.md has the entries. With none, LLAMA_ARG_HF_REPO or any other
+      # setting in the server's env decides, as llama.cpp does by itself.
+      models: []
       global:
         # Pods run as the namespace's default account; a hosted app ships no ServiceAccount.
         createDefaultServiceAccount: false
+        templateEvaluation:
+          # A model's prompt template is llama.cpp's to read, not Helm's.
+          excludePaths:
+            - [models]
       defaultPodOptions:
         securityContext:
           runAsNonRoot: true
@@ -46,16 +53,34 @@ spec:
         llama-cpp:
           # One GPU and a ReadWriteOnce PVC: stop the old pod before starting the replacement.
           strategy: Recreate
+          defaultContainerOptions:
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop: [ALL]
+          initContainers:
+            # The first model's files, before the server starts. The others come beside it.
+            fetch:
+              image:
+                repository: '{{ index .Values.controllers "llama-cpp" "containers" "llama" "image" "repository" }}'
+                tag: '{{ index .Values.controllers "llama-cpp" "containers" "llama" "image" "tag" }}'
+              command: [/config/run, fetch]
+              resources:
+                requests:
+                  cpu: 100m
+                limits:
+                  memory: 256Mi
           containers:
             llama:
               # ggml-org/llama.cpp server-cuda v1.2.0: official CUDA OpenAI-compatible server.
               image:
                 repository: ghcr.io/ggml-org/llama.cpp
                 tag: server-cuda-v1.2.0@sha256:e9f4537d3414ae273e082ca8c75fef8f317d741d4e81a86dc43316c1b2110e33
+              # With no list, the image's own command.
+              command: '{{ if .Values.models }}/config/run{{ end }}'
               # Container wiring plus sizing defaults that match the 12Gi memory limit and one-GPU
-              # budget (any env can override them in values). With no model set, llama-server starts
-              # in router mode and downloads nothing; an env sets LLAMA_ARG_HF_REPO (running that
-              # one model alone), LLAMA_ARG_CTX_SIZE, and any other llama.cpp settings in values.
+              # budget. They hold for every model; an env can change any, and a model's own settings win.
               env:
                 HOME: /tmp
                 LLAMA_CACHE: /models
@@ -68,7 +93,7 @@ spec:
                 LLAMA_ARG_CACHE_RAM: "2048"
                 LLAMA_ARG_BATCH: "512"
               probes:
-                # First start may download a multi-GB GGUF before /health flips from 503 to 200.
+                # With LLAMA_ARG_HF_REPO, a first start downloads the model before /health flips from 503 to 200.
                 startup:
                   enabled: true
                   custom: true
@@ -92,11 +117,6 @@ spec:
                     periodSeconds: 30
                     timeoutSeconds: 5
                     failureThreshold: 3
-              securityContext:
-                allowPrivilegeEscalation: false
-                readOnlyRootFilesystem: true
-                capabilities:
-                  drop: [ALL]
               resources:
                 requests:
                   cpu: "1"
@@ -114,7 +134,192 @@ spec:
               port: 8080
               targetPort: 8080
               protocol: TCP
+      configMaps:
+        config:
+          data:
+            # A line for each file: <its model's number in the list> <sha256> <url> <path>
+            files: |
+              {{- $pinned := dict }}
+              {{- range $i, $model := .Values.models }}
+              {{- if not $model.files }}
+              {{- fail (printf "model %s has no files" $model.name) }}
+              {{- end }}
+              {{- range $model.files }}
+              {{- $path := required (printf "model %s has a file with no path" $model.name) .path | trimPrefix "/models/" | clean }}
+              {{- $url := required (printf "model %s: %s has no url" $model.name $path) .url }}
+              {{- $sha := .sha256 | toString | lower }}
+              {{- if not (regexMatch "^[0-9a-f]{64}$" $sha) }}
+              {{- fail (printf "model %s: %s has no sha256, or not one of 64 digits and letters a to f" $model.name $path) }}
+              {{- end }}
+              {{- if ne $sha (get $pinned $path | default $sha) }}
+              {{- fail (printf "%s is listed twice, with two different sha256" $path) }}
+              {{- end }}
+              {{- $_ := set $pinned $path $sha }}
+              {{ add1 $i }} {{ $sha }} {{ $url }} {{ $path }}
+              {{- end }}
+              {{- end }}
+            # llama.cpp's own preset of each model, with the model's number before each line. A setting is named as the
+            # argument is. The first file is the model, and one with mmproj in its name reads its pictures.
+            models: |
+              {{- $names := list }}
+              {{- range $i, $model := .Values.models }}
+              {{- $name := $model.name | toString }}
+              {{- if not (regexMatch "^[A-Za-z0-9][A-Za-z0-9._/-]*$" $name) }}
+              {{- fail (printf "model %d is named %q: a name takes letters, digits and . _ / -" (add1 $i) $name) }}
+              {{- end }}
+              {{- if has $name $names }}
+              {{- fail (printf "two models are named %s" $name) }}
+              {{- end }}
+              {{- $names = append $names $name }}
+              {{- $settings := dict }}
+              {{- range reverse $model.files }}
+              {{- $path := .path | trimPrefix "/models/" | clean }}
+              {{- $_ := set $settings (contains "mmproj" (base $path) | ternary "mmproj" "model") $path }}
+              {{- end }}
+              {{- range $key, $value := $model.settings }}
+              {{- $value = kindIs "string" $value | ternary $value (toJson $value) }}
+              {{- if regexMatch "[#;\n]" $value }}
+              {{- fail (printf "model %s: llama.cpp can't read %s from a list, for the # or ; or line break in it" $name $key) }}
+              {{- end }}
+              {{- $_ := set $settings ($key | trimPrefix "--" | replace "_" "-") $value }}
+              {{- end }}
+              {{ add1 $i }} [{{ $name }}]
+              {{- range $key, $value := $settings }}
+              {{ add1 $i }} {{ $key }} = {{ $value }}
+              {{- end }}
+              {{- end }}
+            run: |
+              #!/bin/sh
+              # `run fetch` is the init container and `run` the server.
+
+              # llama-server finds its libraries here or in the folder it starts in, and that one is where a setting's files are.
+              export LD_LIBRARY_PATH="/app:$LD_LIBRARY_PATH"
+              cd /models || exit
+              # The list is all that's served: no model that the server's env names, and none that a caller asks it to download.
+              unset LLAMA_ARG_MODEL LLAMA_ARG_MODEL_URL LLAMA_ARG_HF_REPO LLAMA_ARG_HF_FILE LLAMA_ARG_DOCKER_REPO
+              unset LLAMA_ARG_SHARD LLAMA_ARG_MMPROJ LLAMA_ARG_MMPROJ_URL LLAMA_ARG_ALIAS
+              export LLAMA_CACHE=/tmp/cache LLAMA_ARG_OFFLINE=true
+
+              # The lines of model $1 in file $2.
+              of() { sed -n "s/^$1 //p" "/config/$2"; }
+              count=$(sed -n '$s/ .*//p' /config/models)
+
+              # A file is hashed once, when it's new here, and the result stays beside it.
+              new() { ! [ -s "$1.sha256" ] || [ "$1" -nt "$1.sha256" ]; }
+              here() { [ -f "$3" ] && ! new "$3" && [ "$(cat "$3.sha256")" = "$1" ]; }
+
+              # Makes $3 the file pinned as $1, from address $2.
+              get() {
+                if [ -f "$3" ] && new "$3"; then sha256sum < "$3" | cut -d ' ' -f 1 > "$3.sha256"; fi
+                here "$@" && return
+                part=$3.$1.part
+                if ! { read -r sha url found < "$3.wrong" && [ "$sha $url" = "$1 $2" ]; } 2> /dev/null; then
+                  echo "$3: downloading $2"
+                  mkdir -p "$(dirname "$3")"
+                  [ -e "$part" ]
+                  resumed=$?
+                  curl -fsSL -C - --connect-timeout 30 --speed-limit 1 --speed-time 60 -o "$part" "$2" || {
+                    [ $? != 33 ] || rm "$part" # The server can't go on from the middle.
+                    echo "$3: not downloaded"
+                    return 1
+                  }
+                  found=$(sha256sum < "$part" | cut -d ' ' -f 1)
+                  if [ "$found" = "$1" ]; then
+                    mv "$part" "$3" && echo "$1" > "$3.sha256"
+                    return
+                  fi
+                  rm "$part"
+                  # What was cut on the way gets another try. Anything else isn't downloaded again until its lines change.
+                  [ $resumed = 0 ] || echo "$1 $2 $found" > "$3.wrong"
+                fi
+                echo "$3: $2 has sha256 $found, and $1 is pinned"
+                return 1
+              }
+
+              # Starts the server with the settings of model $1 as its arguments, after any others given here.
+              serve() {
+                model=$1
+                shift
+                of "$model" models > "/tmp/$model"
+                while read -r key _ value; do
+                  case $key in
+                    \[*) value=$(echo "$key" | tr -d '[]') key=alias ;;
+                    alias) continue ;; # Alone, a model answers to any name.
+                  esac
+                  if takes "--$key" "$value"; then
+                    set -- "$@" "--$key" "$value"
+                  elif of "$model" files | cut -d ' ' -f 3- | grep -qxFe "$value" && ! [ -e "$value" ]; then
+                    continue # A file that llama-server reads at once, and that's still to come.
+                  else # A switch, which is on or off in a preset, and there or not among arguments.
+                    case $value in
+                      true | on | enabled | 1) set -- "$@" "--$key" ;;
+                      false | off | disabled | 0) if takes "--no-$key"; then set -- "$@" "--no-$key"; elif ! takes "--$key"; then set -- "$@" "--$key"; fi ;;
+                      *) set -- "$@" "--$key" "$value" ;;
+                    esac
+                  fi
+                done < "/tmp/$model"
+                exec /app/llama-server "$@"
+              }
+              takes() { /app/llama-server "$@" --help > /dev/null 2>&1; }
+
+              # Says what llama-server has against the settings of model $1.
+              check() {
+                wrong=$( (serve "$1" --help) 2>&1 > /dev/null) && return
+                echo "$(of "$1" models | head -n 1) $(echo "$wrong" | grep -v ^warn | head -n 1)"
+                return 1
+              }
+              # Runs get or here over the files of model $2.
+              each() { of "$2" files | while read -r sha url file; do "$1" "$sha" "$url" "$file" || exit 1; done; }
+              fetch() { check "$1" && each get "$1" && check "$1"; }
+
+              # Hands the router the models that are here and right. The first is loaded at the start.
+              offer() {
+                for n in $(seq "$count"); do
+                  each here "$n" && check "$n" > /dev/null || continue
+                  of "$n" models
+                  [ "$n" != 1 ] || echo load-on-startup = true
+                done > /tmp/new.ini
+                mv /tmp/new.ini /tmp/models.ini
+              }
+
+              # Deletes what no model lists.
+              prune() {
+                cut -d ' ' -f 4- /config/files | sed 'p; s/$/.sha256/' > /tmp/listed
+                find . ! -type d | sed 's|^\./||' | grep -vxFf /tmp/listed | while IFS= read -r file; do
+                  echo "$file: deleted, since no model lists it"
+                  rm -f "$file"
+                done
+                find . -mindepth 1 -type d -empty -delete 2> /dev/null
+              }
+
+              if [ "$1" = fetch ]; then
+                [ "$count" ] || exit 0
+                fetch 1 || exit 1
+                [ "$count" != 1 ] || prune
+                exit 0
+              fi
+              [ "$count" != 1 ] || serve 1 "$@"
+
+              offer
+              {
+                until
+                  left=
+                  for n in $(seq 2 "$count"); do
+                    each here "$n" && check "$n" && continue
+                    fetch "$n" && offer && curl -fsS -o /dev/null --retry 60 --retry-delay 1 --retry-connrefused "127.0.0.1:$LLAMA_ARG_PORT/models?reload=1" || left=$n
+                  done
+                  [ ! "$left" ]
+                do sleep 300; done
+                prune
+              } &
+              exec /app/llama-server --models-preset /tmp/models.ini --models-max 1 "$@"
       persistence:
+        config:
+          type: configMap
+          identifier: config
+          defaultMode: 0555
+          globalMounts:
+            - path: /config
         models:
           type: persistentVolumeClaim
           forceRename: models
