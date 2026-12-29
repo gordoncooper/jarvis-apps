@@ -66,7 +66,8 @@ export async function room({ reply = (_said: string): string => "Right you are. 
     model: { up: async () => "ok", async *think(messages, tools, signal) {
       asked.push(messages.map(({ content }) => content ?? "")); let answer = reply(asked.at(-1)!.at(-1)!);
       // It writes down what follows "that", where it may.
-      if (tools.some((tool: any) => tool.function.name === "remember")) { await wait(pace.first, signal); const said = asked.at(-1)!.at(-1)!.split("\n\n(")[0]; yield { call: { id: "", name: "remember", args: JSON.stringify({ line: /No, on/.test(said) ? `The bins go out on ${said.match(/\w+day(?=\.$)/)![0]}.` : said.replace(/^.*? that /, "") }) } }; return; }
+      const rawSaid = asked.at(-1)!.at(-1)!.split("\n\n(")[0];
+      if (tools.some((tool: any) => tool.function.name === "remember") && (/remember that /i.test(rawSaid) || /No, on \w+day/i.test(rawSaid))) { await wait(pace.first, signal); yield { call: { id: "", name: "remember", args: JSON.stringify({ line: /No, on/.test(rawSaid) ? `The bins go out on ${rawSaid.match(/\w+day(?=\.$)/)![0]}.` : rawSaid.replace(/^.*? that /, "") }) } }; return; }
       busy.model++; try { await wait(pace.first, signal); for (const text of answer.match(/\S+\s*/g) ?? []) { yield { text }; await wait(1000 / pace.words, signal); } } finally { busy.model--; }
     } },
   });

@@ -3,16 +3,16 @@
 import { type House, type Line, Refused, telling } from "./house.ts";
 import type { Call } from "./model.ts";
 import { plain } from "./say.ts";
-import { lasting, near, type Wish } from "./told.ts";
+import { ahead, lasting, nameless, near } from "./told.ts";
 
 /** id: the line, or null for one that was forgotten. old: what stood there before it was first told of it, if anything did; was: before this turn. */
-interface Kept { id: number | null; line: string; old: string; was: string }
+export interface Kept { id: number | null; line: string; old: string; was: string }
 interface Done { by: number; at: number; kept: Kept[]; before: Done | null }
 const JUST = 120_000;                             // how long "forget that" can be about what was written down last
 
 const NO_LIBRARY = "I can\u2019t get at my notes right now, so nothing has changed there. Tell me again in a bit.", PERHAPS = "I can\u2019t tell whether that was written down. Ask me in a bit what you\u2019ve told me.";
-const WHICH = "Nothing was written down just now. Tell me which one to forget: \u201cJarvis, forget the one about the bins.\u201d";
-const NONE = "I don\u2019t have a line about that, so nothing has changed.", MEANS = (line: string) => `Do you mean this one? ${line} Then say \u201cJarvis, forget the one about\u201d, with a word that\u2019s in it.`;
+const WHICH = "Nothing was written down just now. Tell me which note you want me to forget.";
+const NONE = "I don\u2019t have a line about that, so nothing has changed.", MEANS = (line: string) => `Do you mean this one? ${line} Tell me a word from the one you want forgotten.`;
 export const SAYS = { away: NO_LIBRARY, which: WHICH, never: "Okay, nothing\u2019s written down." };
 const alike = (a: string, b: string) => { const words = telling(b); return [...telling(a)].filter((word) => words.has(word)).length; };
 /** Whether two lines have a word in common that says something. */
@@ -66,51 +66,113 @@ export function createDesk(house: House) {
       }).catch((error) => console.error("knowledge:", (error as Error).name));
     },
     /**
-     * What the model made of a wish. Returns what to say once it's done, or what to tell the model instead. `lines`: the
-     * ones it was given, by number. `again`: it has been told once already. `about`: the page about this home.
+     * Carries out remember/forget tool calls. Returns what to say once done, or a tool reply telling the model what it needs
+     * to check first (e.g. numbered lines, a date, or a conflicting line).
      */
-    async write(by: number, asked: Wish, lines: Line[], calls: Call[], { heard, about, zone, again, sure, signal }: { heard: string; about: string; zone: string; again: boolean; sure: Promise<void>; signal: AbortSignal }): Promise<{ say?: string; tell?: string }> {
-      const tool = asked.what === "forget" ? "forget" : "remember", plans: { id: number | null; line: string; old: string; was: string }[] = [], recent = asked.what === "right" ? last?.kept.filter(({ id }) => id !== null) ?? [] : [];
+    async write(
+      by: number,
+      lines: Line[],
+      calls: Call[],
+      { heard, about, zone, again, listed, recent, restoreFirst = false, sure, signal }: {
+        heard: string; about: string; zone: string; again: boolean; listed: boolean; recent: Kept[]; restoreFirst?: boolean; sure: Promise<void>; signal: AbortSignal;
+      },
+    ): Promise<{ say?: string; tell?: string; listed?: boolean }> {
+      const plans: { id: number | null; line: string; old: string; was: string; isFix: boolean }[] = [];
+      const recentWritten = recent.filter(({ id }) => id !== null);
       const free = <T extends { id: number | null }>(one: T | undefined) => (one && !plans.some(({ id }) => id === one.id) ? one : undefined);
+      const numbered = lines.map(({ title }, n) => `${n + 1}. ${title}`).join("\n");
       for (const { name, args } of calls) {
-        let given: { line?: unknown; instead?: unknown; number?: unknown } = {};
+        let given: { line?: unknown; instead?: unknown; number?: unknown; about?: unknown } = {};
         try { given = JSON.parse(args || "{}"); } catch { /* it's told what's missing */ }
-        const one = free(lines[Number(given.instead ?? given.number) - 1]);
-        if (name !== tool) return { tell: `They didn't ask for that. Call ${tool}, or answer them.` };
-        if (tool === "forget") {
-          if (Number(given.number) === 0) return { say: NONE };
+        if (name === "forget") {
+          if (!lines.length) return { say: NONE };
+          const aboutText = typeof given.about === "string" && given.about.trim() ? given.about.trim() : nameless(heard);
+          const aboutWords = known(aboutText, about);
+          const num = Number(given.number);
+          if (!listed) {
+            // Fast path: if one line uniquely matches their words, forget it straight away without an extra round.
+            const unique = this.only(lines, aboutWords);
+            if (unique > 0) {
+              const target = free(lines[unique - 1]);
+              if (target) { plans.push({ id: target.id, line: "", old: target.title, was: target.title, isFix: false }); continue; }
+            }
+            return {
+              listed: true,
+              tell: `Nothing has been forgotten yet. Here are the saved lines:\n${numbered}\nCall forget again with the number of the one they mean, or 0 if it's none of them.`,
+            };
+          }
+          if (num === 0) return { say: NONE };
+          const one = free(lines[num - 1]);
           if (!one) return { tell: "There's no line with that number. Call it again, with 0 if it's none of them." };
           // Nothing goes on the model's word alone.
-          if (!shares(one.title, asked.about)) return again ? { say: MEANS(one.title) } : { tell: `Is that the one they mean? It says: ${one.title} If so, call it again. If none is, call it with 0.` };
-          plans.push({ id: one.id, line: "", old: one.title, was: one.title }); continue;
+          if (!shares(one.title, aboutWords) && !shares(one.title, known(nameless(heard), about))) {
+            return again ? { say: MEANS(one.title) } : { tell: `Is that the one they mean? It says: ${one.title} If so, call it again. If none is, call it with 0.` };
+          }
+          plans.push({ id: one.id, line: "", old: one.title, was: one.title, isFix: false });
+          continue;
         }
+        if (name !== "remember") return { tell: "Call remember or forget, or answer them." };
         if (typeof given.line !== "string" || !given.line.trim()) return { tell: "Call remember with a line." };
         // As it will be said, so it's one and the same.
-        const { line, vague } = lasting(plain(given.line), Date.now(), zone);
-        if (vague) return again ? { say: `Which date is \u201c${vague}\u201d? Tell me the whole thing again with it.` } : { tell: `Nobody can tell in a year when \u201c${vague}\u201d was. Call it again with the date.` };
+        const nowMs = Date.now();
+        const { line, vague } = lasting(plain(given.line), nowMs, zone);
+        if (vague) return again ? { say: `Which date is \u201c${vague}\u201d? Tell me the whole thing again with it.` } : { tell: `Nobody can tell in a year when \u201c${vague}\u201d was.${ahead(vague, nowMs, zone)} Replace \u201c${vague}\u201d with the exact calendar date and call remember again.` };
         // Days are easy to get wrong by one.
-        const wrong = near(heard, Date.now(), zone).find(({ days, date }) => days && !line.includes(date.split(" ").slice(1, 3).join(" ")));
+        const wrong = near(heard, nowMs, zone).find(({ days, date }) => days && !line.includes(date.split(" ").slice(1, 3).join(" ")));
         if (wrong && calls.length < 2) return again ? { say: "I\u2019m not sure of the date. Tell me the whole thing again with it." } : { tell: `\u201c${wrong.said}\u201d is ${wrong.date}. Call it again with that date.` };
-        // What goes has to have a word in common with what comes.
-        const fixed = free(recent.find(({ id }) => id === one?.id) ?? recent.find((each) => shares(each.line, line)));
-        if (recent.length && !(fixed && shares(fixed.line, line))) return { tell: `That has nothing to do with \u201c${recent.at(-1)!.line}\u201d. If they're putting that right, call remember with the whole sentence as it should be. If not, answer them.` };
-        // It seldom says by itself that a line no longer holds.
-        const old = one && shares(one.title, line) && !apart(one.title, line, about) ? one : undefined, might = lines.map(({ title }, n) => ({ title, n: n + 1, words: alike(title, line) })).filter(({ title, words }) => words && !apart(title, line, about)).sort((a, b) => b.words - a.words).slice(0, 3);
-        if (!fixed && !old && !again && might.length) return { tell: `Nothing is written down yet. ${might.map(({ title, n }) => `Line ${n} says: \u201c${title}\u201d`).join(" ")} Does ${might.length > 1 ? "any of them" : "it"} no longer hold, now that they say \u201c${line}\u201d? Then call remember again with its number as instead. If all of it can be true at once, call it again with 0.` };
-        plans.push(fixed ? { id: fixed.id, line, old: fixed.old, was: fixed.line } : old ? { id: old.id, line, old: old.title, was: old.title } : { id: null, line, old: "", was: "" });
+        const insteadGiven = given.instead !== undefined && given.instead !== null;
+        const insteadNum = Number(given.instead ?? 0);
+        const one = insteadNum > 0 ? free(lines[insteadNum - 1]) : undefined;
+        // If they just wrote a line and are putting it right (either by number or by shared words without explicit instead: 0), update that line.
+        const byRecentNum = one ? free(recentWritten.find(({ id }) => id === one.id)) : undefined;
+        const byRecentWord = !insteadGiven ? free(recentWritten.find((each) => shares(each.line, line) && !apart(each.line, line, about))) : undefined;
+        if (byRecentNum && !shares(byRecentNum.line, line)) {
+          return { tell: `That has nothing to do with \u201c${byRecentNum.line}\u201d. If they're putting that right, call remember with the whole sentence as it should be. If it's a separate new note, call remember with instead: 0. If not a note, just answer them.` };
+        }
+        const fixed = byRecentNum ?? byRecentWord;
+        if (fixed) {
+          plans.push({ id: fixed.id, line, old: fixed.old, was: fixed.line, isFix: true });
+          continue;
+        }
+        // Check existing saved lines for an update/conflict.
+        const old = one && shares(one.title, line) && !apart(one.title, line, about) ? one : undefined;
+        const might = lines
+          .map(({ title }, n) => ({ title, n: n + 1, words: alike(title, line) }))
+          .filter(({ title, words }) => words && !apart(title, line, about))
+          .sort((a, b) => b.words - a.words)
+          .slice(0, 3);
+        if (!old && !again && might.length) {
+          return {
+            listed: true,
+            tell: `Nothing is written down yet. ${might.map(({ title, n }) => `Line ${n} says: \u201c${title}\u201d`).join(" ")} Does ${might.length > 1 ? "any of them" : "it"} no longer hold, now that they say \u201c${line}\u201d? Then call remember again with \u201c${line}\u201d and its number as instead. If all of it can be true at once, call remember again with \u201c${line}\u201d and 0.`,
+          };
+        }
+        plans.push(old ? { id: old.id, line, old: old.title, was: old.title, isFix: false } : { id: null, line, old: "", was: "", isFix: false });
       }
       await over(sure, signal);
       return next(async () => {
         if (signal.aborted) return {};
         const kept: Kept[] = [], done: string[] = [];
         try {
-          for (const { id, line, old, was } of plans) {
-            if (!line) { const { text } = await house.forget(id!); kept.push({ id: null, line, old: text, was: text }); done.push(`${done.length ? "And" : "Okay, I\u2019ve forgotten"} this: ${text}`); continue; }
+          if (restoreFirst && plans.length && last) {
+            const restored = await restore();
+            if (restored) done.push(restored);
+          }
+          for (const { id, line, old, was, isFix } of plans) {
+            if (!line) {
+              const { text } = await house.forget(id!);
+              kept.push({ id: null, line, old: text, was: text });
+              done.push(`${done.length && !restoreFirst ? "And" : "Okay, I\u2019ve forgotten"} this: ${text}`);
+              continue;
+            }
             const now = await house.remember(line, heard, id ?? undefined);
             kept.push({ id: now.id, line: now.text, old, was });
-            done.push(recent.length ? `Okay, this instead: ${now.text}` : `${done.length ? "And" : "Okay, I\u2019ll remember"}: ${now.text}${now.instead ? ` Until now it was: ${now.instead}` : ""}`);
+            done.push(isFix ? `Okay, this instead: ${now.text}` : `${done.length ? "And" : "Okay, I\u2019ll remember"}: ${now.text}${now.instead ? ` Until now it was: ${now.instead}` : ""}`);
           }
-        } catch (error) { console.error("knowledge:", (error as Error).name); done.push(done.length ? `The rest I couldn\u2019t write down.` : why(error)); }
+        } catch (error) {
+          console.error("knowledge:", (error as Error).name);
+          done.push(done.length ? `The rest I couldn\u2019t write down.` : why(error));
+        }
         if (kept.length) last = { by, at: performance.now(), kept, before: last };
         return { say: done.join(" ") };
       });
