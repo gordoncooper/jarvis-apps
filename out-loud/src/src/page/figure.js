@@ -63,7 +63,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
 
   const channel = () => ({ to: new Float32Array(RINGS), at: new Float32Array(RINGS), v: new Float32Array(RINGS) });
   const wide = channel(), nod = channel(), lean = channel(), wring = channel(), roll = channel();
-  const channels = [wide, nod, lean, wring, roll], ONE = wide.to.length;
+  const channels = [wide, nod, lean, wring, roll];
   const whole = { to: new Float32Array(NAMES.length), at: new Float32Array(NAMES.length), v: new Float32Array(NAMES.length) };
   const now = name => whole.at[W[name]];
 

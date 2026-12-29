@@ -278,14 +278,11 @@ const AGAIN = `${HEAD}${LAMP.replace(/uniform ivec2 taps[^]*/, '')}${CORNER}${PA
 uniform sampler2D inner, outer; uniform Lamp key, back; uniform float thin; uniform vec2 size;
 layout(location = 0) out vec4 a; layout(location = 1) out vec4 b;
 void main() {
-  a = b = vec4(0.);
-  {
-    vec2 uv = gl_FragCoord.xy / size; ivec2 k = ivec2(uv * vec2(points, ${RINGS}));
-    vec3 n = texelFetch(facing, k, 0).xyz, p = place(k); vec4 in_ = textureLod(inner, uv, 0.), out_ = textureLod(outer, uv, 0.);
-    float x = dot(n, normalize(key.from - p)) * in_.a * cone(key, p), y = dot(n, normalize(back.from - p)) * out_.a * cone(back, p);
-    vec3 i_ = in_.rgb + max(0., -x) * key.color + max(0., -y) * back.color, o_ = out_.rgb + max(0., x) * key.color + max(0., y) * back.color;
-    a.rgb = (1. - thin) * MATT * inside(uv.y, .5) * i_ + thin * THROUGH * o_; b.rgb = (1. - thin) * MATT * vec3(.85, .74, .60) * o_ + thin * THROUGH * i_;
-  }
+  vec2 uv = gl_FragCoord.xy / size; ivec2 k = ivec2(uv * vec2(points, ${RINGS}));
+  vec3 n = texelFetch(facing, k, 0).xyz, p = place(k); vec4 in_ = textureLod(inner, uv, 0.), out_ = textureLod(outer, uv, 0.);
+  float x = dot(n, normalize(key.from - p)) * in_.a * cone(key, p), y = dot(n, normalize(back.from - p)) * out_.a * cone(back, p);
+  vec3 i_ = in_.rgb + max(0., -x) * key.color + max(0., -y) * back.color, o_ = out_.rgb + max(0., x) * key.color + max(0., y) * back.color;
+  a = vec4((1. - thin) * MATT * inside(uv.y, .5) * i_ + thin * THROUGH * o_, 1.); b = vec4((1. - thin) * MATT * vec3(.85, .74, .60) * o_ + thin * THROUGH * i_, 1.);
 }`;
 
 const LIGHT = `${HEAD}${LAMP}${CORNER}${PAINT}
@@ -316,8 +313,8 @@ void main() {
   o_ += shut.y * mix(textureLod(outerAgain, uv, 2.).rgb, textureLod(outerAgain, b_, 0.).rgb, .3 + .6 * deep);
   // Deep between two pleats that nearly touch, hardly any of it is left.
   float high = texelFetch(facing, k, 0).w * .5 + .5, tight_ = deep * deep * deep; o_ *= 1. - tight_ * .85 * (1. - high) * (1. - high * .5); i_ *= 1. - tight_ * .4 * high * high;
-  // The ember: a row of small lamps along the middle of the sheet, which only its lining sees, and where that's gathered
-  // into a stalk hardly even that.
+  // The ember: a row of small lamps along the middle of the sheet, which only its lining sees. figure.js says how much of
+  // each gets this far, past the narrowest place on the way.
   vec4 passA = texelFetch(rings, ivec2(k.y, 7), 0), passB = texelFetch(rings, ivec2(k.y, 8), 0); float inside_ = GLOW * (1. - .5 * deep * high);
   for (int q = 0; q < 7; q++) { vec3 d = bulbs[q] - p; float z = dot(d, d) + .004; i_ += ember[q] * (q < 4 ? passA[q] : passB[q - 4]) * inside_ * max(0., -dot(n, d) / sqrt(z) * .5 + .05) / z; }
   vec3 a = key.from - p, b = back.from - p; float x = dot(n, normalize(a)), y = dot(n, normalize(b));
@@ -387,7 +384,7 @@ void main() {
 // The cut edge, a hair of pale paper along the rim and up both sides of the seam, never thinner than a pixel can show.
 const EDGEV = `${HEAD}${CORNER} uniform mat4 cam; uniform float view; uniform int line; out vec3 p; out vec4 uv; out vec3 across; out float r;
 void main() {
-  int i = gl_VertexID >> 1, last = line == 0 ? points - 1 : ${RINGS - 1}; float side = float(gl_VertexID & 1) * 2. - 1.;
+  int i = gl_VertexID >> 1; float side = float(gl_VertexID & 1) * 2. - 1.;
   ivec2 k = line == 0 ? ivec2(i, ${RINGS - 1}) : ivec2(line == 1 ? 0 : points - 1, i), step = line == 0 ? ivec2(1, 0) : ivec2(0, 1);
   p = place(k); vec3 a = place(max(k - step, ivec2(0))), b = place(min(k + step, ivec2(points - 1, ${RINGS - 1}))), eye = normalize(vec3(${EYE}) - p), w = normalize(cross(b - a, eye));
   float s = float(k.y) / ${RINGS - 1}., thick = (line == 0 ? .0042 : .0036 * ease(.55, .72, s)), pixel = (cam * vec4(p, 1.)).w / view;
@@ -468,7 +465,7 @@ void main() {
   // light: the key with the sheet's soft shadow in it, a wash of green on the wall, and the room
   float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) * 6.283, shade = lit(keyDeep, keyCut, key, p, spin, .006, 9.);
   vec3 a = key.from - p, l = normalize(a), sum = key.color * vec3(.86, .80, .74) * (cone(key, p) * max(0., dot(n, l)) * shade);
-  Lamp wide_ = back; wide_.lens.w *= 1.5;                  // two lights stand there, and the other is a wide one
+  Lamp wide_ = back; wide_.lens.w *= 1.5;                  // another light stands there, and it's wider
   float behind = lit(backDeep, backCut, wide_, p, spin, .02, 9.); sum += back.color * (cone(back, p) * max(0., dot(n, normalize(back.from - p))) * behind);
   vec3 w = vec3(-.4, 7.4, -1.2) - p; float wz = dot(w, w), wide = max(0., dot(w, vec3(-.047, .752, .658)) / sqrt(wz)); sum += vec3(.72, .88, .80) * wall * max(0., dot(n, w) / sqrt(wz)) * pow(wide, 5.) / wz;
   vec3 r = vec3(3.6, 4.4, -3.4) - p; float rz = dot(r, r); sum += vec3(.62, .80, .86) * rim * max(0., dot(n, r)) * max(0., dot(r, vec3(.60, .55, -.58))) / (rz * rz) * (.2 + .8 * behind);
@@ -530,6 +527,7 @@ function createPainter(canvas) {
   const fine = gl.getExtension('EXT_color_buffer_float'), half = fine ?? gl.getExtension('EXT_color_buffer_half_float');
   if (!half) throw new Error('no drawing into textures finer than the screen');
   const sharp = gl.getExtension('EXT_texture_filter_anisotropic'), side = gl.getExtension('KHR_parallel_shader_compile'), clock = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const sharpest = sharp ? Math.min(8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1;
   const textures = [], frames = [], programs = [], others = [];
 
   // ---- programs, compiled beside the page where the browser can
@@ -557,7 +555,7 @@ function createPainter(canvas) {
     light: program(FULL, LIGHT, '#define GLOW 1.9'), along: program(FULL, ALONG), fibres: program(FULL, FIBRES), sheet: program(SHEETV, SHEETF, '#define GRAIN .18'), edge: program(EDGEV, EDGEF), ridge: program(RIDGEV, RIDGEF), slip: program(SLIPV, SLIPF),
     mirror: program(MIRRORV, MIRRORF), room: program(FULL, ROOM, '#define GLEAM .07'), print: program(FULL, PRINT, '#define GRAIN .0062'),
   };
-  let ready = false;
+  let ready = false, proven = false;
 
   // ---- textures and what is drawn into them
 
@@ -573,7 +571,8 @@ function createPainter(canvas) {
     colors.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t.gl, 0));
     if (depth) gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, depth.gl, 0);
     gl.drawBuffers(colors.length ? colors.map((_, i) => gl.COLOR_ATTACHMENT0 + i) : [gl.NONE]); if (!colors.length) gl.readBuffer(gl.NONE);
-    const state = gl.checkFramebufferStatus(gl.FRAMEBUFFER); if (state !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`cannot draw into a texture (${state})`);
+    // Asked once for all, before the first picture: the answer makes the page wait for the chip.
+    const state = proven ? gl.FRAMEBUFFER_COMPLETE : gl.checkFramebufferStatus(gl.FRAMEBUFFER); if (state !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`cannot draw into a texture (${state})`);
     return f;
   };
   const drop = (...list) => { for (const t of list) if (t) { gl.deleteTexture(t.gl); const at = textures.findIndex(each => each.gl === t.gl); if (at >= 0) textures.splice(at, 1); } };
@@ -591,16 +590,16 @@ function createPainter(canvas) {
 
   // ---- what depends on how fine it is
 
-  let points = 0, sheet = null, lean = null, anew = 0;                    // the sheet's own textures and the order its corners are joined in
+  let points = 0, sheet = null, lean = null, anew = 0;   // the sheet's own textures, and whether they're empty
   const grids = new Map();
-  // `per` points to one side of a pleat, and light worked out for every `skip`th of them.
-  function weave(per, skip, rows) {
+  // `per` points to one side of a pleat, and light worked out for every one of them, but only every `rows`th ring.
+  function weave(per, rows) {
     const n = PLEATS * 2 * per + 1; if (n === points && sheet.h === RINGS / rows) return;
     if (sheet) { drop(sheet.at, sheet.facing, sheet.inner, sheet.outer, sheet.rawInner, sheet.rawOuter); [sheet.fold, sheet.raw, sheet.light].forEach(dropFrame); for (const { buffer } of grids.values()) gl.deleteBuffer(buffer); grids.clear(); }
     points = n;
     const s = sheet = { at: texture(n, RINGS, fine ? gl.RGBA32F : gl.RGBA16F), facing: texture(n, RINGS, gl.RGBA16F) };
     s.fold = target([s.at, s.facing]);
-    s.w = (n - 1) / skip + 1; s.h = RINGS / rows;
+    s.w = n; s.h = RINGS / rows;
     s.inner = texture(s.w, s.h, gl.RGBA16F, { linear: true }); s.outer = texture(s.w, s.h, gl.RGBA16F, { linear: true }); s.light = target([s.inner, s.outer]);
     s.rawInner = texture(s.w, s.h, gl.RGBA16F); s.rawOuter = texture(s.w, s.h, gl.RGBA16F); s.raw = target([s.rawInner, s.rawOuter]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, s.light.gl); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -749,12 +748,12 @@ function createPainter(canvas) {
       const f = target([fibres]); onto(f); const at = use(run.fibres); gl.uniform1f(at.size, n); cover(); bind(0, fibres); gl.generateMipmap(gl.TEXTURE_2D); dropFrame(f);
     }
     if (lean !== Boolean(scene.lean)) {
-      lean = Boolean(scene.lean); furnished = false; bind(0, fibres); if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, lean ? 1 : Math.min(8, gl.getParameter(sharp.MAX_TEXTURE_MAX_ANISOTROPY_EXT))); for (const name in lamps) if (lamps[name]) { dropFrame(lamps[name].frame); drop(lamps[name]); }
+      lean = Boolean(scene.lean); furnished = false; bind(0, fibres); if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, lean ? 1 : sharpest); for (const name in lamps) if (lamps[name]) { dropFrame(lamps[name].frame); drop(lamps[name]); }
       const n = lean ? 1 : 2; lamps.key = depthMap(1024 * n); lamps.back = depthMap(512 * n); lamps.way = depthMap(lean ? 256 : 768); lamps.coal = depthMap(192 * n);
     }
     if (!furnished) furnish();
     const timing = ask();
-    if (lean) weave(4, 1, 2); else weave(10, 1, 1);
+    if (lean) weave(4, 2); else weave(10, 1);
     const { light } = scene, x = lean ? 1 : 2;      // how many points across the depth maps skip
     gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE); gl.depthMask(true); gl.colorMask(true, true, true, true); gl.clearColor(0, 0, 0, 0);
     bind(0, rings); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, RINGS, ROWS, gl.RGBA, gl.FLOAT, scene.rings);
@@ -812,6 +811,7 @@ function createPainter(canvas) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, width, height); at = use(run.print); bind(at.room, room); bind(at.sheet, picture);
     gl.uniform4fv(at.part, part); gl.uniform2f(at.size, width, height); gl.uniform2f(at.used, w, h); gl.uniform2f(at.texels, picture.w, picture.h); cover();
     if (timing) gl.endQuery(clock.TIME_ELAPSED_EXT);
+    proven = true;
     return true;
   }
   const pixels = h => h / part[3] * unit * Math.hypot(EYE[1] - AIM, EYE[2]);   // points to a unit at distance one
@@ -900,7 +900,7 @@ function createFigure(canvas, { reducedMotion = false } = {}) {
 
   const channel = () => ({ to: new Float32Array(RINGS), at: new Float32Array(RINGS), v: new Float32Array(RINGS) });
   const wide = channel(), nod = channel(), lean = channel(), wring = channel(), roll = channel();
-  const channels = [wide, nod, lean, wring, roll], ONE = wide.to.length;
+  const channels = [wide, nod, lean, wring, roll];
   const whole = { to: new Float32Array(NAMES.length), at: new Float32Array(NAMES.length), v: new Float32Array(NAMES.length) };
   const now = name => whole.at[W[name]];
 
@@ -1291,7 +1291,7 @@ const { createFigure } = figure_;
 // Shows the figure as finely as this device can at 60 frames a second, and finds out for itself how fine that is: on a
 // phone, a laptop or a wall-sized screen, whatever its size, and again when the window changes or moves to another one.
 
-const CALM = { ready: 30, asleep: 20, trouble: 30 };   // frames a second while little moves; the rest is 60
+const CALM = 30, STILL = ['asleep', 'ready', 'trouble'];   // frames a second while little moves; the rest is 60
 const MOST = 9_000_000;                           // points of the page itself, enough for a 4K screen
 const LEAN = 0.2;                                 // below this it isn't the points that cost too much, but the light
 
@@ -1314,8 +1314,9 @@ function createStage(home, now) {
     tried = 0; patience = 4000; rest = 0; climbing = true;
   }
   function measure(entry) {
-    const exact = entry?.devicePixelContentBoxSize?.[0], ratio = devicePixelRatio || 1;
-    points = exact ? [exact.inlineSize, exact.blockSize] : [canvas.clientWidth * ratio, canvas.clientHeight * ratio];
+    // The browser knows best how many points there are, but where a phone is only played it leaves out how sharp that is.
+    const exact = entry?.devicePixelContentBoxSize?.[0], ratio = devicePixelRatio || 1, about = canvas.clientWidth * ratio;
+    points = exact && Math.abs(exact.inlineSize - about) < 2 ? [exact.inlineSize, exact.blockSize] : [about, canvas.clientHeight * ratio];
     if (points[0] > 1 && points[1] > 1) size();
   }
   function make() {
@@ -1369,8 +1370,8 @@ function createStage(home, now) {
     requestAnimationFrame(step);
     if (!figure) return;
     // On a screen that shows 120 a second, every other one will do.
-    const input = now(), gap = at - drawn, slow = CALM[input.state];
-    rate = slow && moved < 1.2 && !finger && !climbing ? slow : 60;
+    const input = now(), gap = at - drawn, slow = STILL.includes(input.state);
+    rate = slow && moved < 1.2 && !finger && !climbing ? CALM : 60;
     if (gap < (rate === 60 ? 10 : 1000 / rate - 4) || gap < rest) return;
     const began = performance.now(), pointer = finger && (finger.held || began - stirred < 5000) ? { ...finger, on: 1 } : null;
     moved = figure.frame(at / 1000, Math.min(0.1, gap / 1000), { state: input.state, user: input.user, voice: input.voice, pointer, scale: scale(), most: lean ? 1 : finest(), lean });

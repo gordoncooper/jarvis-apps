@@ -2,7 +2,7 @@
 // phone, a laptop or a wall-sized screen, whatever its size, and again when the window changes or moves to another one.
 import { createFigure } from './figure.js';
 
-const CALM = { ready: 30, asleep: 20, trouble: 30 };   // frames a second while little moves; the rest is 60
+const CALM = 30, STILL = ['asleep', 'ready', 'trouble'];   // frames a second while little moves; the rest is 60
 const MOST = 9_000_000;                           // points of the page itself, enough for a 4K screen
 const LEAN = 0.2;                                 // below this it isn't the points that cost too much, but the light
 
@@ -25,8 +25,9 @@ export function createStage(home, now) {
     tried = 0; patience = 4000; rest = 0; climbing = true;
   }
   function measure(entry) {
-    const exact = entry?.devicePixelContentBoxSize?.[0], ratio = devicePixelRatio || 1;
-    points = exact ? [exact.inlineSize, exact.blockSize] : [canvas.clientWidth * ratio, canvas.clientHeight * ratio];
+    // The browser knows best how many points there are, but where a phone is only played it leaves out how sharp that is.
+    const exact = entry?.devicePixelContentBoxSize?.[0], ratio = devicePixelRatio || 1, about = canvas.clientWidth * ratio;
+    points = exact && Math.abs(exact.inlineSize - about) < 2 ? [exact.inlineSize, exact.blockSize] : [about, canvas.clientHeight * ratio];
     if (points[0] > 1 && points[1] > 1) size();
   }
   function make() {
@@ -80,8 +81,8 @@ export function createStage(home, now) {
     requestAnimationFrame(step);
     if (!figure) return;
     // On a screen that shows 120 a second, every other one will do.
-    const input = now(), gap = at - drawn, slow = CALM[input.state];
-    rate = slow && moved < 1.2 && !finger && !climbing ? slow : 60;
+    const input = now(), gap = at - drawn, slow = STILL.includes(input.state);
+    rate = slow && moved < 1.2 && !finger && !climbing ? CALM : 60;
     if (gap < (rate === 60 ? 10 : 1000 / rate - 4) || gap < rest) return;
     const began = performance.now(), pointer = finger && (finger.held || began - stirred < 5000) ? { ...finger, on: 1 } : null;
     moved = figure.frame(at / 1000, Math.min(0.1, gap / 1000), { state: input.state, user: input.user, voice: input.voice, pointer, scale: scale(), most: lean ? 1 : finest(), lean });
