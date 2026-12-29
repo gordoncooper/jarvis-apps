@@ -19,6 +19,8 @@ ci/check --since origin/main
 jarvis app check $(ls -d */ | grep -vx ci/)
 ```
 
+If your change shows on a page, look at the page too, on a desk and at phone size, beside what `main` shows. Most start with `bun <app>/src/src/server.ts` (`PORT` picks the port), or with any file server over `<app>/src/src`, and `/?source=sample` fills them with made-up data. The app's README has the exceptions. `ci/check` leaves the Bun it used under `~/.cache/jarvis-apps`.
+
 To see an app run before a cluster has it, start its pod in Docker from its own `deploy/`, held to the limits it states (Linux only; `--help` has the rest):
 
 ```bash
