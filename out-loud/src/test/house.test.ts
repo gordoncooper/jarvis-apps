@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createConversation } from "../src/server/conversation.ts";
 import { createHouse, drawn, type House, type Passage, shown, when, written } from "../src/server/house.ts";
 import type { Delta, Message } from "../src/server/model.ts";
-import { ahead, byDate, goesOn, lasting, recites, unrelated, wish } from "../src/server/told.ts";
+import { ahead, byDate, goesOn, lasting, recites, unrelated, wish , lookup } from "../src/server/told.ts";
 import { createTools } from "../src/server/tools.ts";
 import { home } from "./home.ts";
 import { ABOUT, TOLD } from "./house.ts";
@@ -98,7 +98,7 @@ describe("asking", () => {
       ["What's for dinner?", "The note says it's at half past six. Shall I think of something?", "Shall I think of something?"], ["What helps with a cough?", "According to the manual, honey.", unsure], ["What helps with a cough?", "It's in the note about colds that honey helps.", unsure],
       ["What does E5 mean on an oven?", "Look in the oven's manual, it's a sensor as a rule.", "Look in the oven's manual, it's a sensor as a rule."], ["What helps with a cough?", "It's not in my notes, but honey helps.", "It's not in my notes, but honey helps."],
       ["What is the Notes app?", "You can keep plain text in the Notes app on this cluster.", "You can keep plain text in the Notes app on this cluster."],
-      ["Where's the spare car key?", "You told me today that it's in the blue bowl. You told me on Friday that you like jazz.", "You told me today that it's in the blue bowl."], ["The boiler says F22. What do I do?", "It's in the boiler's manual: open the filling tap. The dentist's note says so too.", "It's in the boiler's manual: open the filling tap."],
+      ["Where's the spare car key?", "You told me today that it's in the blue bowl. You told me on Friday that you like jazz.", "You told me today that it's in the blue bowl."], ["Where's the spare car key?", "In your note, it's in the blue bowl.", "In your note, it's in the blue bowl."], ["The boiler says F22. What do I do?", "It's in the boiler's manual: open the filling tap. The dentist's note says so too.", "It's in the boiler's manual: open the filling tap."],
       // It's right, and it's in a note: only that they told it isn't so.
       ["What time is the ferry to Vesterholm?", "You told me on Tuesday that the ferry leaves at ten past nine.", "The ferry leaves at ten past nine."], ["What time is the ferry to Vesterholm?", "It leaves at ten past nine, you told me on Tuesday. Be there at eight.", "It leaves at ten past nine, Be there at eight."],
     ] as const) { const it = talk({ brain: () => says }); expect([says, await it.hear(question)]).toEqual([says, said]); }
@@ -280,6 +280,9 @@ test("what asks for something to be written down, and whom", () => {
   expect([said("Remember that the bins go out on Wednesday.", { after: true }), said("Remember that night, Daniel?", { after: true }), said("She lied. Remember that the money is mine.", { after: true }), said("Remember that the money is mine.")]).toEqual(["remember: the bins go out on wednesday", null, "remember, but not Jarvis: the money is mine", "remember, but not Jarvis: the money is mine"]);
   expect([said("Forget that.", { after: true, wrote: true }), said("No, forget it.", { after: true, wrote: true }), said("Actually, it's Friday.", { after: true, wrote: true }), said("What's the weather like?", { after: true, wrote: true }), said("Forget that.")]).toEqual(["undo: ", "undo: ", "right: actually, it's friday.", null, null]);
   expect(["What have I told you?", "Jarvis, what did we tell you?", "What do you remember?", "What have you saved?", "What did she tell you?", "What have you been told about the boiler?", "What did I tell you about the drill?"].map(recites)).toEqual([true, true, true, true, false, false, false]);
+  for (const yes of ["What notes do I have?", "What notes do you have?", "What's in my notes?", "Read my notes.", "List my reminders.", "What have I saved?", "Do you have any notes?", "Check my notes."]) expect([yes, recites(yes)]).toEqual([yes, true]);
+  for (const no of ["What notes do I have about the boiler?", "Check my notes for the gate code.", "Do I have any note about the dentist?"]) expect([no, recites(no)]).toEqual([no, false]);
+  expect([lookup("Check what I saved about the spare car key."), lookup("Do I have any note or reminder about the dentist?"), lookup("What did I tell you about the spare car key?"), lookup("Where's the spare car key?")]).toEqual(["the spare car key", "the dentist", "the spare car key", "Where's the spare car key?"]);
   for (const text of [
     "Jarvis, save a note that the furnace filter is 16 by 25.",
     "Jarvis, save this note: the furnace filter is 16 by 25.",

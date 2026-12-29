@@ -494,7 +494,7 @@ export function fitsCluster(text: string, apps: string[], followUp = false): boo
   }
   for (const m of lower.matchAll(APP_ASK)) {
     const word = m[1];
-    if (word && appSet.has(word)) return true;
+    if (word && word !== "notes" && appSet.has(word)) return true;
   }
   return false;
 }

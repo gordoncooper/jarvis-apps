@@ -62,8 +62,31 @@ export function wish(text: string, { meant = false, after = false, wrote = false
   return wrote && (by || after) && RIGHT.test(first) && !/\?/.test(text) ? { what: "right", may: true, called: by, about: sentences.map(bare).join(" "), first: false } : null;
 }
 
-/** "What have I told you?" */
-export const recites = (text: string) => /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b(?! (?:about|of|on|when|where|that))|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|saved|noted|jotted down)\b(?! (?:about|of|when|from)))/i.test(text.replace(/[’‘]/g, "'"));
+const SPECIFIC = /\b(?:about|for|on|regarding|concerning|with|from)\s+(?!(?:me|us|you|now|today|yesterday|earlier|recently|yet|here|there|my|our|your|the\s+(?:list|notes?|reminders?))\b)\w/i;
+/** "What have I told you?", "What notes do I have?", "Read my notes." (but not topic-specific lookups like "What notes do I have about the boiler?"). */
+export const recites = (text: string) => {
+  const s = text.replace(/[’‘]/g, "'").trim();
+  if (/\b(?:about|of|on|regarding|concerning|for|with|from|when|where)\b/i.test(s) && SPECIFIC.test(s)) return false;
+  return (
+    /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b(?! (?:about|of|on|when|where|that))|(?:else )?(?:have|has|did) (?:i|we) (?:saved?|written down|write down|noted|jotted down|asked you to (?:remember|save|note|write down))\b|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|saved|noted|jotted down|got (?:saved|written down|noted)|have (?:saved|written down|noted))\b(?! (?:about|of|when|from)))/i.test(s) ||
+    /\b(?:what (?:saved )?(?:notes?|reminders?) (?:do (?:i|we|you) have|are (?:there|saved|in (?:my|our|your|the) (?:notes?|reminders?))|have (?:i|we|you) (?:saved|got|written down))|what(?:'s| is| are) (?:all )?(?:in )?(?:my|our|your|the) (?:saved )?(?:notes?|reminders?)|what was (?:that|the) (?:note|reminder) (?:i|we) (?:just )?(?:saved|made|added|left))\b/i.test(s) ||
+    /^(?:(?:hey |hi |ok(?:ay)? |please |can you |could you |would you |will you |jarvis[, ]*)*)(?:read|list|show(?: me)?|tell me|check|recite)(?: all(?: of)?)? (?:my|our|your|the) (?:saved )?(?:notes?|reminders?)\W*$/i.test(s) ||
+    /\b(?:do (?:you|i|we) have|are there|have (?:i|we) saved) any (?:saved )?(?:notes?|reminders?)\W*$/i.test(s)
+  );
+};
+
+const LOOKUP_LEAD = /^(?:(?:can|could|would|will|do) you |please |just |go ahead and )*(?:check|find|look up|lookup|search|read|pull up|show me|tell me|give me|get|see|what(?:'s| is| are| did| do| have| was)|do (?:i|we|you) (?:have|remember|know)|is there)\b\s*/i;
+const LOOKUP_FILLER = /^(?:(?:in |from |for |if (?:i|we|you) (?:have|saved) )*(?:(?:a|an|any|my|our|your|the|that|those) )*(?:saved )?(?:notes?|reminders?|library|memory|things?|lines?|(?:what )?(?:i|we|anyone) (?:told you|tell you|said|saved?|wrote down|write down|noted|asked you to (?:remember|save|note)))(?:\s+or\s+(?:a\s+)?(?:notes?|reminders?))?\s*(?:about|for|on|regarding|concerning|saying|with|from)?\s*)+/i;
+/** Strip conversational note-lookup wrappers ("Check what I saved about the spare car key" -> "the spare car key") so Recall search isn't diluted by filler words. */
+export function lookup(text: string): string {
+  const clean = nameless(text).replace(/[’‘]/g, "'");
+  let q = clean;
+  if (LOOKUP_LEAD.test(q)) {
+    const rest = q.replace(LOOKUP_LEAD, "").replace(LOOKUP_FILLER, "").replace(/[?!.]+$/, "").trim();
+    if (rest && rest !== q.replace(/[?!.]+$/, "").trim() && telling(rest).size >= 1) q = rest;
+  }
+  return q;
+}
 
 // ---- dates
 
