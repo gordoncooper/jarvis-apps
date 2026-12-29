@@ -78,7 +78,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     asleep() {
       p.wide.fill(SHUT); add(p.wide, LOW, 1); add(p.wide, R.a, 0.62 + 0.02 * breath); p.roll.fill(TAU); add(p.roll, R.b, -2.7);
       add(p.nod, B.under, 1.75); add(p.nod, B.over, 0.40 - 0.06 * breath);
-      set({ turn: 0.55, x: -0.52, z: -0.75, glow: 6.4 + 2.4 * breath, spot: 0.7, key: 190, back: 60, rim: 34, fill: 9, wall: 100, ev: 1.68, thin: 0.5, satin: 0.7 });
+      set({ turn: 0.55, x: -0.52, z: -0.75, glow: 6.4 + 2.4 * breath, spot: 0.7, key: 190, back: 60, rim: 22, fill: 6, wall: 68, ev: 1.68, thin: 0.5, satin: 0.7 });
     },
     // Up on its foot, wrapped into a slim hood that shows you only a little of its lining, and leaves the opening for
     // when you speak: your turn. Every few seconds its attention shifts, and now and then a riffle runs through it.
@@ -268,13 +268,13 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     if (nearest > 1e8) return;
     const force = toward.on * (reducedMotion ? 0.4 : 1);
     for (let f = 2; f < FIELD; f++) for (let i = 0; i < KNOTS; i++) {
-      const k = f * KNOTS + i, x = (spot[k * 3] - px) / unit, y = (spot[k * 3 + 1] - py) / unit, g = Math.exp(-(x * x + y * y) / 0.085 - Math.max(0, spot[k * 3 + 2] - nearest) * 5) * force;
+      const k = f * KNOTS + i, x = (spot[k * 3] - px) / unit, y = (spot[k * 3 + 1] - py) / unit, g = Math.exp(-(x * x + y * y) / 0.1 - Math.max(0, spot[k * 3 + 2] - nearest) * 5) * force;
       if (g < 0.004) continue;
       const l = Math.max(f * KNOTS, k - 1) * 3, r = Math.min(f * KNOTS + PLEATS, k + 1) * 3, tx = spot[r] - spot[l], ty = spot[r + 1] - spot[l + 1], len = Math.hypot(tx, ty) + 1e-3;
       pushA[k] += (x * tx + y * ty) / len * g * 9000;
       // In under the finger: away from the eye, whichever side of the paper that is.
       const j = RING[f], o = j * 4, angle = roll.at[j] * (i / PLEATS - 0.5) + frame[2 * RINGS * 4 + o + 3], out = (frame[RINGS * 4 + o + 2] * Math.sin(angle) - frame[2 * RINGS * 4 + o + 2] * Math.cos(angle));
-      pushL[k] -= clamp(out * 2, -1, 1) * g * 26;
+      pushL[k] -= clamp(out * 2, -1, 1) * g * 38;
     }
   }
 
@@ -372,7 +372,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
       let ex = EYE[0] - at[0], ey = EYE[1] - at[1], ez = EYE[2] - at[2], wx = ny * ez - nz * ey, wy = nz * ex - nx * ez, wz = nx * ey - ny * ex; const ws = 1 / (Math.hypot(wx, wy, wz) + 1e-6); wx *= ws; wy *= ws; wz *= ws;
       const kx = wy * nz - wz * ny, ky = wz * nx - wx * nz, kz = wx * ny - wy * nx, cs = Math.cos(slip.rock), sn = Math.sin(slip.rock), o = slipCount++ * 16;
       const speed = Math.hypot(go[0], go[1], go[2]), flutter = Math.sin(slip.age * 7 + seed);
-      sent.set([at[0], at[1], at[2], size, nx, ny, nz, 0.15 + 0.55 * hash(seed + 0.3), wx * cs + kx * sn, wy * cs + ky * sn, wz * cs + kz * sn, 0.15 + 0.55 * hash(seed - 0.3), 0.40 + 0.10 * flutter, 0.10 * speed - 0.16 + 0.13 * flutter, seed, 0.10 * Math.sin(slip.age * 4.3 + seed * 1.7)], o);
+      sent.set([at[0], at[1], at[2], size, nx, ny, nz, 0.15 + 0.55 * hash(seed + 0.3), wx * cs + kx * sn, wy * cs + ky * sn, wz * cs + kz * sn, 0.15 + 0.55 * hash(seed - 0.3), 0.26 + 0.05 * flutter, 0.16 * speed - 0.28 + 0.16 * flutter, seed, 0.17 * Math.sin(slip.age * 3.7 + seed * 1.7)], o);
     }
   }
 
@@ -398,8 +398,8 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     }
     light.key = key; light.rim = now('rim'); light.fill = now('fill'); light.wall = now('wall'); light.ev = now('ev'); light.thin = now('thin'); light.satin = now('satin');
     light.foot[0] = spine[0]; light.foot[1] = spine[2]; light.foot[2] = radius[0] + 0.06;
-    const j = Math.round(clamp(spot, 0.12, 0.9) * (RINGS - 1)) * 3, open = clamp((TAU - roll.at[RINGS - 1]) / 2.5, 0, 1), spill = Math.max(0, glow - 1.6) / (2 * TAU);
-    for (let h = 0; h < 3; h++) { light.coal[h] = spine[j + h]; light.coalTo[h] = axis[m + h] * 0.5 - (h === 1 ? 1 : 0); light.coalColor[h] = spill * [1, 0.40, 0.15][h]; }
+    const j = Math.round(clamp(spot, 0.12, 0.9) * (RINGS - 1)) * 3, open = clamp((TAU - roll.at[RINGS - 1]) / 2.5, 0, 1), spill = Math.max(0, glow - 1.6) * 2.1 / (2 * TAU);
+    for (let h = 0; h < 3; h++) { light.coal[h] = spine[j + h] + axis[m + h] * 0.14; light.coalTo[h] = axis[m + h] * 0.5 - (h === 1 ? 1 : 0); light.coalColor[h] = spill * [1, 0.40, 0.15][h]; }
     light.spill = glow * 0.012 * open;
     const air = [0.031, 0.039, 0.036], fill = light.fill * 0.0041; for (let h = 0; h < 3; h++) { light.airColor[h] = air[h] + fill * 0.55; light.airSlip[h] = air[h] * 2 + fill + light.rim * 0.0012 * [0.7, 0.9, 1][h] + key * 0.00004; }
   }
