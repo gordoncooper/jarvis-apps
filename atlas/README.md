@@ -32,7 +32,7 @@ Enable `cluster-read` under `features` in `values/switches.yaml`, then add `atla
 ```yaml
 apps:
   atlas:
-    version: v0.6.3
+    version: v0.6.4
     grants:
       - provide cluster cluster-read:http
 ```

@@ -13,7 +13,7 @@ OpenAI-compatible model server backed by the official `ghcr.io/ggml-org/llama.cp
 ```yaml
 apps:
   llama-cpp:
-    version: v0.1.2
+    version: v0.1.3
     grants:
       - gpu
       - internet

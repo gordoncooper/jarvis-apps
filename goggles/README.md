@@ -26,7 +26,7 @@ Everything comes from `cluster-read`. A number that wasn't read shows as a dash.
    ```yaml
    apps:
      goggles:
-       version: v0.1.0
+       version: v0.1.1
        grants:
          - provide cluster cluster-read:http
    ```
