@@ -70,10 +70,14 @@ function room({ leak, mic }) {
   navigator.mediaDevices.getUserMedia = async () => { if (!mic) throw new DOMException('Permission denied', 'NotAllowedError'); return room.stream = room.sent.stream.clone(); };
 }
 
-export async function visit(browser, url, { leak = 0, mic = true, clips = [], viewport = { width: 800, height: 1280 }, query = '?timings', ...context } = {}) {
+// Where the processor has to draw, it takes so much of it that a scene would time the drawing and not the talking.
+function noFigure() { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, options) { const gl = real.call(this, kind, options), named = gl?.getExtension?.('WEBGL_debug_renderer_info'); return named && /swiftshader|llvmpipe|software/i.test(gl.getParameter(named.UNMASKED_RENDERER_WEBGL)) ? null : gl; }; }
+
+export async function visit(browser, url, { leak = 0, mic = true, clips = [], viewport = { width: 800, height: 1280 }, query = '?timings', figure = false, ...context } = {}) {
   const page = await (await browser.newContext({ viewport, ...context })).newPage(), complaints = [];
-  page.on('pageerror', error => complaints.push(error.message)); page.on('console', message => { if (['error', 'warning'].includes(message.type()) && !/GL Driver/.test(message.text())) complaints.push(message.text()); });
+  page.on('pageerror', error => complaints.push(error.message)); page.on('console', message => { if (['error', 'warning'].includes(message.type()) && !/GL Driver|no figure: no WebGL/.test(message.text())) complaints.push(message.text()); });
   page.setDefaultTimeout(20_000);
+  if (!figure) await page.addInitScript(noFigure);
   if (!query.includes('sample')) { await page.addInitScript(room, { leak, mic }); await page.addInitScript(data => { window.room.data = data; }, Object.fromEntries(clips.map(name => [name, clip(name)]))); }
   await page.goto(url + query);
   const it = {

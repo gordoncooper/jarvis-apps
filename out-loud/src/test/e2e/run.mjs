@@ -37,6 +37,10 @@ await scene('a turn', {}, async (v, h, m) => {
   assert.ok(m.gap < 2000);
   assert.equal((await h.log()).filter(({ what }) => what === 'think').length, 1);
 });
+await scene('the figure beside the talking, whoever draws it', { figure: true, clips: ['time'] }, async (v, h, m) => {
+  await v.say('time'); await v.talks(); await v.quiet(); assert.match(answers(await v.log()).at(-1)[1], /It's/); await sleep(2500);
+  Object.assign(m, await v.page.evaluate(() => ({ frames: jarvis.stage.frames, still: jarvis.stage.still }))); assert.ok(m.frames > 1);
+});
 await scene('a turn that needs the cluster', {}, async (v, h, m) => {
   m.gap = await gapAfter(v, 'machines');
   await v.quiet();

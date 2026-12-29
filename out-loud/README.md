@@ -37,7 +37,7 @@ For `cluster`, list `cluster-read` under `features` in `values/switches.yaml`. T
 ```yaml
 apps:
   out-loud:
-    version: v0.2.1
+    version: v0.3.0
     grants:
       - provide model llama-cpp:api
       - provide voice localai-voice:api     # the copy of localai that its README sets up for speech
@@ -48,6 +48,8 @@ apps:
 Where Switchboard runs, make the first one `provide model switchboard:chat`: someone is waiting for the answer.
 
 Each is an app in the cluster. A model or voice server on the LAN can be granted too, but the grant gives this app no address to find it at.
+
+The figure needs WebGL 2, which browsers have had for years. Without it the page still works, but only its words show. On a device with no graphics chip the figure is a picture for each state, and each takes the processor about half a second.
 
 A browser gives a page its microphone only on a certificate it trusts, so each device needs the env's CA. There is no login: whoever reaches the page can talk to it, ask about the machines and the home, and have it remember or forget a line. So nothing belongs on The house that everyone at home, and their visitors, may not hear said aloud.
 
@@ -69,7 +71,8 @@ Your words are sent before it's certain you've finished, and the model may be as
 
 `src/src/` is what ships; after a change, run `ci/pack out-loud` from the repository's root. It has no build step and no packages.
 
-- `src/src/page/turns.js` decides whose turn it is, and nothing else does. `src/src/page/figure.js` is the figure.
+- `src/src/page/turns.js` decides whose turn it is, and nothing else does.
+- `src/src/page/figure.js` moves the figure, `paper.js` draws it, and `stage.js` finds how finely the device can show it. `src/test/look.html` is the figure alone, and opens from the disk: every state, a made-up voice, and what a frame costs. After a change to it, `node src/tools/look.mjs` writes that page anew.
 - `src/src/server/tools.ts` lists everything Jarvis can do besides talk. A new ability is one entry there.
 - `src/src/server/house.ts` asks Recall. `src/src/server/told.ts` decides whether someone asked Jarvis to write something down, and `src/src/server/desk.ts` does it.
 
