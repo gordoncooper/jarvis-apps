@@ -9,6 +9,7 @@ export interface Tool {
   aside?: "look";                       // a recorded line that fills the wait, if nothing has been said yet
   asks?: RegExp;                        // what's plainly asked of this tool isn't looked for in the home's library
   brief?(signal: AbortSignal): Promise<string>;   // static background loaded once per conversation into the system prompt
+  fits?(said: string, followUp: boolean): boolean; // when omitted, the tool is always offered; when present, offered only on relevant turns
   run(args: Record<string, unknown>, about: { now: Date; signal: AbortSignal }): Promise<string>;
 }
 
@@ -32,19 +33,20 @@ export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
   if (cluster) {
     tools.push({
       name: "look_at_machines",
-      description: "Inspect this cluster's live state: machines, graphics cards, apps, versions, processor, memory, storage, backups, updates, traffic, and any problems or warning events. Always check here instead of guessing; call more than once if you need details on several things.",
+      description: "Inspect this cluster's live health, load, machines, graphics cards, installed apps and what they do, versions, updates, storage, backups, or problems. Always call this for live cluster, machine, or app facts rather than guessing.",
       parameters: {
         type: "object",
         properties: {
           about: {
             type: "string",
-            description: "Leave empty for an overview, or pass a machine (like node7), an app (like paperless, hermes-factory, atlas, out-loud), or a topic: apps, graphics, backups, storage, updates, problems, memory, traffic.",
+            description: "Leave empty for a cluster overview, or pass a machine (like node7), an app (like paperless, hermes-factory, atlas, out-loud), or a topic: apps, graphics, backups, storage, updates, problems, memory, traffic.",
           },
         },
       },
       aside: "look",
       asks: /\b(?<!washing )(?:machines|nodes|servers|cluster)\b/i,
       ...(cluster.brief ? { brief: cluster.brief } : {}),
+      ...(cluster.fits ? { fits: cluster.fits } : {}),
       run: ({ about }, { signal }) => cluster(typeof about === "string" ? about : "", signal),
     });
   }

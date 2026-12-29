@@ -48,7 +48,7 @@ export function createModel(address: string) {
     // `must`: it has to call one of the tools, and can't say anything instead.
     async *think(messages: Message[], tools: unknown[], signal: AbortSignal, must = false, options: ThinkOptions = {}): AsyncGenerator<Delta> {
       const thinking = Boolean(options.think);
-      const maxTokens = options.maxTokens ?? (thinking ? 2048 : 800);
+      const maxTokens = options.maxTokens ?? (thinking ? 2048 : 1024);
       let answer: Response;
       try {
         answer = await fetch(`${address}/v1/chat/completions`, {
@@ -56,7 +56,7 @@ export function createModel(address: string) {
           // A queue in front of the model may hold the line open for a while before it says anything.
           timeout: false,
           body: JSON.stringify({
-            model: await whichModel(signal), messages, ...(tools.length ? { tools, ...(must ? { tool_choice: "required" } : {}) } : {}), stream: true, max_tokens: maxTokens, temperature: 0.7, top_p: 0.85, presence_penalty: 0.4,
+            model: await whichModel(signal), messages, ...(tools.length ? { tools, ...(must ? { tool_choice: "required" } : {}) } : {}), stream: true, max_tokens: maxTokens, temperature: 0.6, top_p: 0.85, presence_penalty: 0.3,
             chat_template_kwargs: { enable_thinking: thinking },
           }),
         } as RequestInit);

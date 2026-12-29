@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { brief, describe as tell, shape } from "../src/server/cluster.ts";
+import { brief, describe as tell, fitsCluster, shape } from "../src/server/cluster.ts";
 import { say } from "../src/server/say.ts";
 import { CLUSTER } from "./standin.ts";
 
@@ -55,19 +55,18 @@ test("a big cluster is still a few lines", () => {
 test("an empty snapshot isn't an error", () => { expect(tell(shape([]), {})).toContain("0 machines"); });
 test("every line of it can be said", () => { expect(say(tell(shape(cluster.items), stats))).not.toMatch(/[%\d/]/); });
 
-test("brief lists machines, GPUs vs CPU-only, and app roles without volatile numbers", () => {
+test("brief stays compact, listing installed apps without volatile numbers or machine status", () => {
   const rich = shape([
     ...cluster.items,
-    { kind: "Node", metadata: { name: "node1", labels: { "node-role.kubernetes.io/control-plane": "" } }, status: { nodeInfo: { kubeletVersion: "v1.37.4+k3s1" } } },
+    { kind: "App", metadata: { name: "out-loud", namespace: "app-out-loud" }, spec: {} },
     { kind: "App", metadata: { name: "paperless", namespace: "app-paperless" }, spec: { network: { needs: ["model"] } } },
     { kind: "App", metadata: { name: "hermes-factory", namespace: "app-hermes-factory" }, spec: {} },
-    { kind: "Kustomization", metadata: { name: "app-hermes-factory-wiring", namespace: "flux-system" }, spec: { postBuild: { substitute: { app_folder: "hermes", app_ref: "refs/tags/hermes/v0.2.4" } } } },
   ]);
   const text = brief(rich, stats);
-  expect(text).toContain("node1 (control plane");
-  expect(text).toContain("Only node2, node4 have graphics cards");
-  expect(text).toContain("paperless (scans bills, manuals, and warranties");
-  expect(text).toContain("hermes-factory (Hermes coding factory");
+  expect(text).toContain("out-loud (you)");
+  expect(text).toContain("paperless");
+  expect(text).toContain("hermes-factory");
+  expect(text.length).toBeLessThan(400);
   expect(text).not.toMatch(/\d+%/);
 });
 
@@ -96,4 +95,17 @@ test("topic views and app details cover versions, backups, storage, problems, gr
   expect(tell(rich, stats, "paperless")).toContain("Version v0.1.0");
   expect(tell(rich, stats, "paperless")).toContain("last backed up");
   expect(tell(rich, stats, "factory")).toStartWith("hermes-factory: running, on node3.");
+});
+
+test("fitsCluster keeps look_at_machines off unrelated stories and home chat while catching cluster and app questions", () => {
+  const apps = ["arcade", "atlas", "bench", "hermes-factory", "notes", "out-loud", "paperless", "recall", "town", "jellyfin"];
+  for (const yes of ["How is the cluster looking?", "How are the machines doing?", "What is Atlas?", "How is Paperless doing?", "What is the factory doing?", "What version are you running?", "Are backups working?", "Which node has room for another big model?", "What is Town?", "How is Recall doing?", "Is Jellyfin up?"]) {
+    expect(fitsCluster(yes, apps)).toBe(true);
+  }
+  for (const no of ["Tell me a story.", "Tell me about the home.", "What do you know about our home?", "Tell me a story about a quiet little town.", "Tell me a joke.", "Why do cats purr?", "Where did I put my passport?", "Is the washing machine done?"]) {
+    expect(fitsCluster(no, apps)).toBe(false);
+  }
+  expect(fitsCluster("Tell me more.", apps, true)).toBe(true);
+  expect(fitsCluster("Tell me more.", apps, false)).toBe(false);
+  expect(fitsCluster("Tell me a story.", apps, true)).toBe(false);
 });

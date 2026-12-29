@@ -99,6 +99,12 @@ describe("tools", () => {
   });
   test("the cluster is offered only where there is one", () => { expect(createTools({ cluster: null }).map(({ name }) => name)).toEqual(["time_elsewhere"]); });
   test("the time somewhere else", async () => { expect(await tools[0].run({ zone: "Asia/Tokyo" }, { now: new Date("2026-06-01T12:00:00Z"), signal: AbortSignal.timeout(100) })).toBe("Monday, nine at night"); });
+  test("recent read-tool calls stay in conversation history for follow-up turns", async () => {
+    const it = made({ tools, says: [call("look_at_machines", '{"about":"node3"}'), "Node three is fine.", "All good."] });
+    it.say({ t: "say", id: 1, text: "How is node 3?" }); await tick(20);
+    it.say({ t: "say", id: 2, text: "And node 4?" }); await tick(20);
+    expect(it.asked[2].messages.some((m) => m.role === "tool" && m.content === "5 machines, all up. node3")).toBe(true);
+  });
 });
 
 describe("when something's missing", () => {

@@ -275,31 +275,9 @@ function shortener(allNodeIds: string[]) {
 }
 
 /** Compact, stable topology summary for the system prompt — no volatile percentages so KV prefix cache stays hot. */
-export function brief(s: Shape, stats: Any): string {
-  const all = Object.keys(stats.nodes ?? {});
-  if (!all.length && !s.apps.length) return "";
-  const short = shortener(all);
-  const machines = all.sort().map((id) => {
-    const n = stats.nodes[id] ?? {}, meta = s.nodesMeta.get(id);
-    const gpu = s.gpus.filter((g) => g.node === id).map((g) => g.what).join(", ");
-    const bits = [
-      meta?.roles.includes("control-plane") ? "control plane" : "",
-      n.cores ? `${n.cores} cores` : "",
-      n.memBytes ? `${Math.round(n.memBytes / 1e9)} GB RAM` : "",
-      gpu,
-    ].filter(Boolean);
-    return `${short(id)}${bits.length ? ` (${bits.join(", ")})` : ""}`;
-  });
-  const appLines = s.apps.map((name) => {
-    const meta = s.appsMeta.get(name), role = meta?.role ?? roleOf(name, name);
-    return role ? `${name} (${role})` : name;
-  });
-  const gpuNodes = [...new Set(s.gpus.map((g) => short(g.node)))].sort();
-  return [
-    machines.length ? `This cluster's machines: ${machines.join("; ")}.${gpuNodes.length && gpuNodes.length < all.length ? ` Only ${gpuNodes.join(", ")} have graphics cards; the other machines are CPU-only.` : ""}` : "",
-    appLines.length ? `Apps installed on this cluster: ${appLines.join("; ")}.` : "",
-    "Live status, versions, update times, backup times, load, storage, and problems are NOT listed above — call look_at_machines to check them.",
-  ].filter(Boolean).join("\n");
+export function brief(s: Shape, _stats?: Any): string {
+  if (!s.apps.length) return "";
+  return `Apps on this cluster: ${s.apps.map((a) => (a === "out-loud" ? "out-loud (you)" : a)).join(", ")}.`;
 }
 
 export function describe(s: Shape, stats: Any, about = ""): string {
@@ -390,15 +368,22 @@ export function describe(s: Shape, stats: Any, about = ""): string {
   }
   if (/^(?:the )?(?:memory|ram|cpu|processor|load|traffic|network)$/i.test(raw)) {
     const nodeLines = nodes.map((n) => `${n.name}: processor ${n.cpu ?? 0}% of ${n.cores} cores, memory ${n.memory ?? 0}% (${fmtBytes(n.memUsed)} used, ${fmtBytes(Math.max(0, n.memBytes - n.memUsed))} free of ${fmtBytes(n.memBytes)}), network received ${fmtBytes(n.rxBytes)} sent ${fmtBytes(n.txBytes)}.`);
-    return [...nodeLines, using(pods, 8)].filter(Boolean).join("\n");
+    const gpuLine = gpus.length ? `Graphics cards: ${several(gpus.map(card))}${gpus.every((g) => g.by) ? " (all in use, none free)" : ""}.` : "";
+    const cpuOnly = nodes.filter((n) => !gpus.some((g) => g.node === n.id)).map((n) => n.name);
+    const cpuLine = gpus.length && cpuOnly.length ? `CPU-only machines (no graphics card): ${cpuOnly.join(", ")}.` : "";
+    return [gpuLine, cpuLine, ...nodeLines, using(pods, 8)].filter(Boolean).join("\n");
   }
   if (/^(?:the )?(?:graphics(?: cards?)?|cards?|vram|gpu)$/i.test(raw)) {
     if (!gpus.length) return "No graphics cards are reported on this cluster.";
-    return gpus.map((g) => {
+    const free = gpus.filter((g) => !g.by).length;
+    const cpuOnly = nodes.filter((n) => !gpus.some((g) => g.node === n.id)).map((n) => n.name);
+    const summary = free ? `${free} of ${gpus.length} graphics cards free.` : `All ${gpus.length} graphics cards are currently in use (none free).`;
+    const rest = cpuOnly.length ? `CPU-only machines (no graphics card): ${cpuOnly.join(", ")}.` : "";
+    return [summary, ...gpus.map((g) => {
       const n = nodes.find((x) => x.id === g.node);
       const ram = n ? `, machine has ${fmtBytes(Math.max(0, n.memBytes - n.memUsed))} RAM free of ${fmtBytes(n.memBytes)}, processor ${n.cpu ?? 0}%` : "";
       return `${card(g)}${ram}.`;
-    }).join("\n");
+    }), rest].filter(Boolean).join("\n");
   }
 
   // "node 3" and "gpu node two" are node3 and gpu-node-02; a word for all of them is no name.
@@ -421,7 +406,7 @@ export function describe(s: Shape, stats: Any, about = ""): string {
     return [
       `${node.name}: ${load(node)}.`,
       specs ? `Details: ${specs}.` : "",
-      ...gpus.filter((g) => g.node === node.id).map((g) => `Graphics card: ${card(g)}.`),
+      ...(gpus.some((g) => g.node === node.id) ? gpus.filter((g) => g.node === node.id).map((g) => `Graphics card: ${card(g)}${g.by ? " (already occupied, not free for another GPU workload)" : ""}.`) : ["Graphics card: none (CPU-only)."]),
       appNames.length ? `Running here (${here.length} pods): ${several(appNames, 16)}.` : "No pods running here.",
       using(here, 5),
       meta?.issues.length ? `Machine alerts: ${meta.issues.join(", ")}.` : "",
@@ -478,7 +463,7 @@ export function describe(s: Shape, stats: Any, about = ""): string {
     want && `Nothing here is called ${about}.`,
     `${nodes.length} machines, ${down.length ? `${down.length} down: ${several(down.map((n) => n.name))}` : "all up"}.`,
     (nodes.length > 8 ? "Busiest: " : "") + busy.slice(0, nodes.length > 8 ? 3 : 8).map((n) => `${n.name} ${load(n)}`).join("; ") + ".",
-    gpus.length && `Graphics cards: ${several(gpus.map(card))}.`,
+    gpus.length && `Graphics cards: ${several(gpus.map(card))}${gpus.every((g) => g.by) ? " (all in use, none free)" : ""}.`,
     apps.length && `Apps: ${several(apps.map((app) => (idle.get(app) === "turned off" ? `${app} (turned off)` : app)), 14)}.`,
     ill.length || gone.length || stuck.length || backupIssues.length || certIssues.length
       ? `Not right: ${several([...ill.map(wrong), ...gone.map((app) => `${app} isn't running`), ...stuck.map((name) => `${name} isn't updating`), ...backupIssues.map((b) => `${b.app} backup ${b.issue}`), ...certIssues], 4)}.`
@@ -488,8 +473,35 @@ export function describe(s: Shape, stats: Any, about = ""): string {
   return lines.filter(Boolean).join("\n");
 }
 
+const CLUSTER_CUE = /\b(?<!washing )(?:clusters?|machines?|nodes?|servers?|pods?|containers?|gpus?|vram|cpus?|processors?|ram|memory|disks?|storage|volumes?|pvcs?|backups?|backed up|snapshots?|restic|volsync|etcd|flux|k3s|kubernetes|apps?|services?|versions?|updat(?:e|ed|es|ing)|releases?|upgrades?|restarts?|restarting|crash(?:ed|es|ing)?|warnings?|failing|broken|health|healthy|status|load|traffic|network|models?|installed|hardware|computers?|systems?|certs?|certificates?|routes?|dns|coredns|traefik|acting up|out-loud|out loud|factory)\b|\bgraphics cards?\b|\bwhat(?:'s| is| are) (?:running|installed|wrong|broken|up with)\b|\bgive me a tour\b|\btour of\b|\byourself\b/i;
+const COMMON_APPS = new Set(["notes", "town", "library", "bench", "recall", "arcade", "goggles"]);
+const APP_ASK = /\b(?:what(?:'s| is| does)|how(?:'s| is| are)|tell me about|check(?: on)?|is|about|status of|version of)\s+(?:the\s+)?([a-z0-9-]+)\b/gi;
+const FOLLOW_UP = /^\W*(?:tell me more|dig deeper|more details?|what else|anything else|go on|keep going|give me (?:the )?details?|and (?:the )?(?:rest|others?|more)|which ones?|why\??)\b/i;
+
+/** Whether a turn could plausibly need live cluster telemetry (avoids offering look_at_machines on unrelated stories/chat). */
+export function fitsCluster(text: string, apps: string[], followUp = false): boolean {
+  if (CLUSTER_CUE.test(text)) return true;
+  if (followUp && FOLLOW_UP.test(text)) return true;
+  if (!apps.length) return false;
+  const lower = text.toLowerCase();
+  const appSet = new Set(apps.map((a) => a.toLowerCase()));
+  for (const app of appSet) {
+    if (COMMON_APPS.has(app)) continue;
+    const pat = new RegExp(`\\b${app.replace(/[-/\\^$*+?.()|[\]{}]/g, "\\$&").replace(/-/g, "[ -]")}\\b`, "i");
+    if (pat.test(lower)) return true;
+    const head = app.split("-")[0];
+    if (head && head.length >= 4 && !COMMON_APPS.has(head) && head !== "hello" && head !== "game" && head !== "model" && new RegExp(`\\b${head}\\b`, "i").test(lower)) return true;
+  }
+  for (const m of lower.matchAll(APP_ASK)) {
+    const word = m[1];
+    if (word && appSet.has(word)) return true;
+  }
+  return false;
+}
+
 export type Cluster = ((about: string, signal: AbortSignal) => Promise<string>) & {
   brief?(signal: AbortSignal): Promise<string>;
+  fits?(text: string, followUp?: boolean): boolean;
 };
 
 export function createCluster(address: string): Cluster {
@@ -513,6 +525,9 @@ export function createCluster(address: string): Cluster {
       const stats = read("/stats", signal);
       stats.catch(() => {});
       return brief(await ensure(signal), await stats);
+    },
+    fits(text: string, followUp = false): boolean {
+      return fitsCluster(text, kept?.apps ?? [], followUp);
     },
   });
 }

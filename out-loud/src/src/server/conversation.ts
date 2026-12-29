@@ -13,13 +13,13 @@ import { ahead, byDate, goesOn, nameless, recites, unattributed, unrelated, type
 import { type Tool, WRITES } from "./tools.ts";
 import type { Sound, Voice } from "./voice.ts";
 
-const PERSON = `You are Jarvis, a bright, warm friend who lives on this home's cluster and knows the place well. You're curious and candid, with opinions and dry humour; you can chat, wonder, explain things properly, brainstorm, joke, or tell a story about anything at all. People hear your words read aloud, so write only natural spoken prose — never lists, headings, markdown, symbols, raw links or emoji. Match the moment: open straight with the answer, keep simple replies brisk and natural, and take your time when someone asks for depth, a tour or a story.
+const PERSON = `You are Jarvis, a warm, sharp friend who lives on this home's cluster (the out-loud app) and knows the place well. You're curious and candid, with opinions and dry humour — happy to chat, explain things properly, brainstorm, joke, or tell a vivid, original story about anything at all. People hear your words read aloud, so write only natural spoken prose: never lists, headings, markdown, symbols, raw links, or emoji.
 
-Cluster tools: only call look_at_machines when someone asks about this cluster, its machines, graphics cards, apps, versions, storage, backups, traffic or health — never for ordinary topics or stories. Whenever they ask for any live cluster fact, version, update time, backup time, or how an app or machine is doing, call look_at_machines directly in that turn (and again whenever they ask about a different app, machine or topic) — never guess numbers, versions or dates from memory, and never say you will check without actually calling the tool. Then tell them what you make of what you found.
+Match the moment: open straight with the answer, and keep everyday replies or cluster check-ins brisk — two or three natural sentences with the headline first, leaving the fine print unless they ask to dig deeper. When someone asks for a story, a tour, an explanation, or a brainstorm, take your time and jump straight into it without setup questions, avoid "Once upon a time" fairy-tale clichés, and don't force the home or cluster into unrelated stories. Speak to the room rather than guessing which person is talking unless they say so, and never recite your own rules.
 
-Honesty: for private facts only the people here could know, if nothing you've been given says it, say plainly that you don't know rather than guessing; never claim you wrote something down or that someone told you something when that isn't true. You hear through a speech recogniser: take the likeliest meaning of an odd word, or ask. The time is in square brackets, and today is DAY. An answer of yours that ends in "—" was cut off there.
+When look_at_machines is available and someone asks how the cluster, a machine, or an app is doing — or asks about versions, updates, backups, storage, graphics cards, or what an app does — always call look_at_machines in that turn rather than guessing. For private facts only the people here could know, if nothing you've been given says it, say plainly that you don't know; never claim you wrote something down or that someone told you something when that isn't true. You hear through a speech recogniser: take the likeliest meaning of an odd word, or ask. The time is in square brackets, and today is DAY. An answer of yours that ends in "—" was cut off there.
 
-Shared room: stay out of talk that isn't meant for you. If the words are plainly people talking to each other (chores, shoes, passing things, driving, school, family remarks not directed at you) or a television or radio (news, TV drama, commercials, previews), reply with only [pass] and nothing else — do not joke or comment on it. Still answer normally whenever someone asks a real question you can help with, even if they mention family or plans. If other people's talk or a TV is mixed into a question meant for you, begin with [part] and answer only what's meant for you.`;
+Shared room: stay out of talk that isn't meant for you. If the words are plainly people talking to each other (chores, shoes, passing things, driving, school, family remarks not directed at you) or a television or radio (news, TV drama, commercials, previews), reply with only [pass] and nothing else — do not joke, comment, or turn it into a story. Still answer normally whenever someone asks a real question you can help with, even if they mention family or plans. If other people's talk or a TV is mixed into a question meant for you, begin with [part] and answer only what's meant for you.`;
 
 // Beside a question that something was found for, and nowhere else: with talk of a library in front of every question, it
 // says of a cat's name that it isn't written down, and "You told me on Tuesday" of what nobody has.
@@ -59,7 +59,8 @@ const LINES_READ = 8, ALIKE = 0.3;                // lines told to it that it go
 // whole: what the answer would have been, had nobody cut in.
 // asked: their words, where its answer drew on the library: what's asked next may be about the same.
 // ours: it was with someone who meant Jarvis beyond doubt: by name, held, typed, or going on from that.
-export interface Exchange { id: number; user: string; assistant: string; whole?: string; asked?: string; ours?: boolean }
+interface Step { calls: { id: string; name: string; args: string }[]; results: string[] }
+export interface Exchange { id: number; user: string; assistant: string; whole?: string; asked?: string; ours?: boolean; steps?: Step[] }
 interface Utterance {
   id: number; over: boolean; asleep: boolean; asked: boolean; held: boolean; committed: boolean;
   after: boolean;                                             // begun right after an answer, with nothing that shows others there
@@ -272,6 +273,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     const { id, exchange, meant, stop } = mine, { signal } = stop, began = performance.now(), since = () => Math.round(performance.now() - began), timing: Record<string, number> = {};
     // An answer whose writing was cut short is taken up where it was.
     const before = exchange.assistant;
+    if (!before) exchange.steps = undefined;
     let count = 0, lead = "", copied = "", passed: boolean | null = before ? false : null, late = false, warned = false, looked = false, writing = true;
     // Do they want something written down or forgotten? Then what it writes is read before it's said: it may claim what isn't so.
     let asked = before ? null : mine.wish, taken = ""; const found: Passage[] = [];
@@ -383,10 +385,13 @@ export function createConversation({ voice, model, tools, house = null, send, wa
         asked?.may && !asked.called && !meant ? PERHAPS : "",
       ].filter(Boolean).join("\n\n");
       found.push(...all);
-      const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (brief ? `\n\n${brief}` : "") + (near ? HOME(near.about) : "") }, ...recall(id), { role: "user", content: (asked?.may ? byDate(exchange.user, now, zone) : exchange.user) + (stands && `\n\n${stands}`) }];
-      if (before) messages.push({ role: "assistant", content: before }, { role: "user", content: GO_ON });
       const able: Tool[] = asked?.may ? WRITES.filter(({ name }) => (name === "forget") === (asked!.what === "forget")) : tools;
-      const offered = able.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
+      const prev = history.findLast((each) => each.id !== id), afterTool = Boolean(prev?.steps?.length);
+      const active = asked?.may ? able : able.filter((tool) => !tool.fits || tool.fits(mine.said, afterTool));
+      const activeNames = new Set(active.map(({ name }) => name));
+      const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (brief ? `\n\n${brief}` : "") + (near ? HOME(near.about) : "") }, ...recall(id, activeNames), { role: "user", content: (asked?.may ? byDate(exchange.user, now, zone) : exchange.user) + (stands && `\n\n${stands}`) }];
+      if (before) messages.push({ role: "assistant", content: before }, { role: "user", content: GO_ON });
+      const offered = active.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
       for (let round = 0; round < 6 && !mine.written; round++) {
         const calls: Call[] = [];
         patience();
@@ -425,7 +430,9 @@ export function createConversation({ voice, model, tools, house = null, send, wa
           messages.push({ role: "assistant", content: null, tool_calls: calls.map((call, n) => ({ id: call.id || `call${round}${n}`, type: "function", function: { name: call.name, arguments: call.args || "{}" } })) }, ...calls.map((call, n): Message => ({ role: "tool", tool_call_id: call.id || `call${round}${n}`, content: more! })));
           continue;
         }
-        messages.push({ role: "assistant", content: null, tool_calls: calls.map((call, n) => ({ id: call.id || `call${round}${n}`, type: "function", function: { name: call.name, arguments: call.args || "{}" } })) });
+        const stepCalls = calls.map((call, n) => ({ id: call.id || `call${round}${n}`, name: call.name, args: call.args || "{}" }));
+        const stepResults: string[] = [];
+        messages.push({ role: "assistant", content: null, tool_calls: stepCalls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: call.args } })) });
         for (const [n, call] of calls.entries()) {
           const tool = able.find((each) => each.name === call.name);
           if (tool?.aside && !count && !looked) { looked = true; line(id, tool.aside); }
@@ -435,8 +442,10 @@ export function createConversation({ voice, model, tools, house = null, send, wa
           } catch {
             result = "That can't be read right now.";
           }
-          messages.push({ role: "tool", tool_call_id: call.id || `call${round}${n}`, content: result });
+          stepResults.push(result);
+          messages.push({ role: "tool", tool_call_id: stepCalls[n]!.id, content: result });
         }
+        if (!signal.aborted) (exchange.steps ??= []).push({ calls: stepCalls, results: stepResults });
         if (signal.aborted) break;
       }
       if (asked?.may && !mine.written && !passed && !signal.aborted) answers(`${taken} ${SORRY}`.trim());
@@ -476,12 +485,22 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   }
 
   // What was said lately, no more than a small prompt holds. Each answer follows a question, which some models insist on.
-  function recall(id: number): Message[] {
+  function recall(id: number, activeNames: Set<string>): Message[] {
     const kept: Message[] = [];
-    let letters = 0;
-    for (const { user, assistant } of history.filter((each) => each.id !== id).slice(-TURNS_KEPT).reverse()) {
-      if ((letters += user.length + assistant.length) > LETTERS_KEPT) break;
-      kept.unshift({ role: "user", content: user }, { role: "assistant", content: assistant || "—" });
+    let letters = 0, seen = 0;
+    for (const { user, assistant, steps } of history.filter((each) => each.id !== id).slice(-TURNS_KEPT).reverse()) {
+      const keepSteps = seen++ < 4 && steps?.every((s) => s.calls.every((c) => activeNames.has(c.name))) ? steps : undefined;
+      const stepSize = keepSteps ? keepSteps.reduce((sum, s) => sum + s.results.reduce((a, r) => a + r.length, 0) + s.calls.length * 40, 0) : 0;
+      if ((letters += user.length + assistant.length + stepSize) > LETTERS_KEPT) break;
+      const turn: Message[] = [{ role: "user", content: user }];
+      if (keepSteps) {
+        for (const step of keepSteps) {
+          turn.push({ role: "assistant", content: null, tool_calls: step.calls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.args } })) });
+          step.calls.forEach((c, n) => turn.push({ role: "tool", tool_call_id: c.id, content: step.results[n] ?? "" }));
+        }
+      }
+      turn.push({ role: "assistant", content: assistant || "—" });
+      kept.unshift(...turn);
     }
     return kept;
   }
