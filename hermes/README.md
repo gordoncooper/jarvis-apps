@@ -20,7 +20,7 @@ An env can run several copies side by side, each with its own web address, login
 ## What an env gives it
 
 - **A model:** `provide model <app>:<port>`, any OpenAI-compatible server. Name the model it serves in `config.model.default`. If the model reads images, say so with `supports_vision` (below), or Hermes turns each picture into text first.
-- **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then searches and reads what stands on [Recall](../recall/)'s shelves My apps and The house, and can't change it. Whoever can chat with this Hermes can ask it about them, so what only you should see stays on Mine. When the library is away, Hermes works on without it and finds it again by itself.
+- **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then searches and reads what stands on [Recall](../recall/)'s shelves My apps and The house, and can't change it. A question that could be about you goes there first, before the web. Whoever can chat with this Hermes can ask it about them, so what only you should see stays on Mine. When the library is away, Hermes works on without it and finds it again by itself.
 - **The internet:** `internet`, for web search, chat platforms and plugins. Without it Hermes still chats.
 - **A login:** the web app doesn't start without one, so until then the pod runs but isn't Ready. Seal a Secret named `hermes-credentials` into the app's namespace, with `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`, `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` and `HERMES_DASHBOARD_BASIC_AUTH_SECRET` (a long random string that signs the session cookie). It can also hold a chat platform's token.
 
@@ -31,7 +31,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.3.0
+    version: v0.3.1
     grants:
       - provide model llama-cpp:api
       - internet
@@ -71,11 +71,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.3.0
+    version: v0.3.1
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.3.0
+    version: v0.3.1
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
