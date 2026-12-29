@@ -26,7 +26,7 @@ function clauseEnd(text: string, least: number): number {
 const FRESH = /^(?:and|but|so|or|because|which|when|if|while)$/i, JOINT = /^(?:that|with|from|for|to|in|at|on|as|than)$/i;
 const OPENS = /^\s+(?:the|an?|my|your|his|her|our|their|its|this|these|those|it|you|we|they|he|she|there|\d+)\s/i;
 const NUMBER = /(?:\d\S*|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty(?:-\w+)?|hundred|thousand|half))\s+$/i;
-const LEANS = /\b(?:the|an?|my|your|his|her|our|their|its|this|these|of|to|for|with|from|in|at|on|as|by|and|or|very|about)$/i;
+const LEANS = /\b(?:the|an?|my|your|his|her|our|their|its|this|these|of|to|for|with|from|in|at|on|as|by|and|or|very|about|node|machine|version|part|step|line|number)$/i;
 function wordEnd(text: string, words: number, most: number): number {
   let count = 0, end = 0;
   for (const match of text.matchAll(/\S+(?=\s)/g)) {

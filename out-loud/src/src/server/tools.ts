@@ -1,5 +1,5 @@
 // Everything Jarvis can do besides talk. A tool is one entry in this list: the model is told of it, and picks it.
-import type { createCluster } from "./cluster.ts";
+import type { Cluster } from "./cluster.ts";
 import { clock } from "./say.ts";
 
 export interface Tool {
@@ -8,15 +8,18 @@ export interface Tool {
   parameters: Record<string, unknown>;
   aside?: "look";                       // a recorded line that fills the wait, if nothing has been said yet
   asks?: RegExp;                        // what's plainly asked of this tool isn't looked for in the home's library
+  brief?(signal: AbortSignal): Promise<string>;   // static background loaded once per conversation into the system prompt
+  fits?(said: string, followUp: boolean): boolean; // when omitted, the tool is always offered; when present, offered only on relevant turns
   run(args: Record<string, unknown>, about: { now: Date; signal: AbortSignal }): Promise<string>;
 }
 
-export function createTools({ cluster }: { cluster: ReturnType<typeof createCluster> | null }): Tool[] {
+export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
   const tools: Tool[] = [
     {
       name: "time_elsewhere",
       description: "The time and day now in another place.",
       parameters: { type: "object", properties: { zone: { type: "string", description: "IANA time zone, like Asia/Tokyo" } }, required: ["zone"] },
+      fits: (said) => /\b(?:time|clock|hour|minute|morning|afternoon|evening|night|late|early|day|date|today|tomorrow|yesterday|zone|utc|gmt|pst|pdt|est|edt|cst|mst|cet|bst|jst|aest)\b/i.test(said),
       async run({ zone }, { now }) {
         try {
           const parts = new Intl.DateTimeFormat("en-GB", { timeZone: String(zone), weekday: "long", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
@@ -31,9 +34,20 @@ export function createTools({ cluster }: { cluster: ReturnType<typeof createClus
   if (cluster) {
     tools.push({
       name: "look_at_machines",
-      description: "How this home's machines, graphics cards and apps are doing right now. Name one to hear more about it.",
-      parameters: { type: "object", properties: { about: { type: "string", description: "one machine or app; leave out for all" } } },
-      aside: "look", asks: /\b(?<!washing )(?:machines|nodes|servers|cluster)\b/i,
+      description: "Inspect this cluster's live health, load, machines, graphics cards, installed apps and what they do, versions, updates, storage, backups, or problems. Always call this for live cluster, machine, or app facts rather than guessing.",
+      parameters: {
+        type: "object",
+        properties: {
+          about: {
+            type: "string",
+            description: "Leave empty for a cluster overview, or pass a machine's name, an app's name, or a topic: apps, graphics, backups, storage, updates, problems, memory, traffic.",
+          },
+        },
+      },
+      aside: "look",
+      asks: /\b(?<!washing )(?:machines|nodes|servers|cluster)\b/i,
+      ...(cluster.brief ? { brief: cluster.brief } : {}),
+      ...(cluster.fits ? { fits: cluster.fits } : {}),
       run: ({ about }, { signal }) => cluster(typeof about === "string" ? about : "", signal),
     });
   }

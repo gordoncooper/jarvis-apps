@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createConversation } from "../src/server/conversation.ts";
 import { createHouse, drawn, type House, type Passage, shown, when, written } from "../src/server/house.ts";
 import type { Delta, Message } from "../src/server/model.ts";
-import { ahead, byDate, goesOn, lasting, recites, unrelated, wish } from "../src/server/told.ts";
+import { ahead, byDate, goesOn, lasting, recites, unrelated, wish , lookup } from "../src/server/told.ts";
 import { createTools } from "../src/server/tools.ts";
 import { home } from "./home.ts";
 import { ABOUT, TOLD } from "./house.ts";
@@ -77,14 +77,18 @@ describe("asking", () => {
     const it = talk(), other = talk({ house: null }); await it.hear("Tell me something about the sky."); await other.hear("Tell me something about the sky."); const [told, plain] = [it, other].map(({ asked }) => asked[0]!.messages);
     expect(told!.at(-1)!.content).toBe(plain!.at(-1)!.content!); expect(told![0]!.content!.replace(plain![0]!.content!, "")).toBe(`\n\nAbout this home, by the people who live here:\n${ABOUT}\n\nYou can't tell which of them is speaking, if any.`);
   });
-  test("beside a question that nothing was found for stands that it isn't to guess, and that it may be anyone's", async () => {
-    const nothing = "\n\n(If only the people here could know this, and nothing you've been told says it, say that you don't know. Anything else, answer as you would anyone.)", it = talk({ tools: createTools({ cluster: async () => "All up." }) });
-    for (const [question, stands] of [["Where's the ladder?", true], ["Jarvis, do we have a ladder?", true], ["Do you know where the ladder is?", true], ["What do we need for soup in winter?", true], ["Why is the sky blue?", true], ["What should we have for dinner tonight?", false], ["Can you help me with my homework?", false], ["Do you know any jokes?", false], ["What time is it?", false], ["What's the time?", false], ["My daughter wants to be a vet.", false], ["How are our machines doing?", false]] as const) { await it.hear(question); expect([question, it.asked.at(-1)!.messages.at(-1)!.content!.endsWith(nothing)]).toEqual([question, stands]); }
-    await it.hear("Where's the spare car key?"); expect(it.asked.at(-1)!.messages.at(-1)!.content).not.toContain("only the people here");
+  test("questions with no matching note stay clean, while honesty lives in the system prompt", async () => {
+    const it = talk({ tools: createTools({ cluster: async () => "All up." }) });
+    for (const question of ["Where's the ladder?", "How is Paperless doing?", "Why is the sky blue?"]) {
+      await it.hear(question);
+      expect(it.asked.at(-1)!.messages.at(-1)!.content).toMatch(/^\[.*?\] /);
+      expect(it.asked.at(-1)!.messages.at(-1)!.content).not.toContain("\n\n(");
+    }
+    expect(it.asked[0]!.messages[0]!.content).toContain("private facts only the people here could know");
   });
   test("in a house with nothing in it, as everyone's is at first, there's no word of notes", async () => {
     const { start } = await import("../../../recall/src/test/stage.ts"), bare = await start({}), it = talk({ house: createHouse(bare.house.at) }), plain = talk({ house: null });
-    await it.hear("When do the bins go out?"); await plain.hear("When do the bins go out?"); const [system, question] = it.asked[0]!.messages; expect(system).toEqual(plain.asked[0]!.messages[0]!); expect(question!.content).toEndWith("answer as you would anyone.)"); expect(question!.content).not.toMatch(/written|note|library/);
+    await it.hear("When do the bins go out?"); await plain.hear("When do the bins go out?"); const [system, question] = it.asked[0]!.messages; expect(system).toEqual(plain.asked[0]!.messages[0]!); expect(question!.content).toBe(plain.asked[0]!.messages[1]!.content); expect(question!.content).not.toMatch(/written|note|library/);
     expect(await it.hear("Jarvis, forget the one about the bins.")).toBe("I don’t have a line about that, so nothing has changed."); await bare.stop();
   });
   test("where something is from is only said if it stands there", async () => {
@@ -93,7 +97,8 @@ describe("asking", () => {
       ["What's for dinner?", "You told me on Tuesday that we had roast chicken.", unsure], ["He keeps waking up. What should we do?", "Try an earlier dinner. You told me on Thursday that he sleeps badly.", "Try an earlier dinner."],
       ["What's for dinner?", "The note says it's at half past six. Shall I think of something?", "Shall I think of something?"], ["What helps with a cough?", "According to the manual, honey.", unsure], ["What helps with a cough?", "It's in the note about colds that honey helps.", unsure],
       ["What does E5 mean on an oven?", "Look in the oven's manual, it's a sensor as a rule.", "Look in the oven's manual, it's a sensor as a rule."], ["What helps with a cough?", "It's not in my notes, but honey helps.", "It's not in my notes, but honey helps."],
-      ["Where's the spare car key?", "You told me today that it's in the blue bowl. You told me on Friday that you like jazz.", "You told me today that it's in the blue bowl."], ["The boiler says F22. What do I do?", "It's in the boiler's manual: open the filling tap. The dentist's note says so too.", "It's in the boiler's manual: open the filling tap."],
+      ["What is the Notes app?", "You can keep plain text in the Notes app on this cluster.", "You can keep plain text in the Notes app on this cluster."],
+      ["Where's the spare car key?", "You told me today that it's in the blue bowl. You told me on Friday that you like jazz.", "You told me today that it's in the blue bowl."], ["Where's the spare car key?", "In your note, it's in the blue bowl.", "In your note, it's in the blue bowl."], ["The boiler says F22. What do I do?", "It's in the boiler's manual: open the filling tap. The dentist's note says so too.", "It's in the boiler's manual: open the filling tap."],
       // It's right, and it's in a note: only that they told it isn't so.
       ["What time is the ferry to Vesterholm?", "You told me on Tuesday that the ferry leaves at ten past nine.", "The ferry leaves at ten past nine."], ["What time is the ferry to Vesterholm?", "It leaves at ten past nine, you told me on Tuesday. Be there at eight.", "It leaves at ten past nine, Be there at eight."],
     ] as const) { const it = talk({ brain: () => says }); expect([says, await it.hear(question)]).toEqual([says, said]); }
@@ -274,7 +279,27 @@ test("what asks for something to be written down, and whom", () => {
   for (const text of ["Jarvis, do you remember where the drill is?", "Jarvis, can you remember when we bought the sofa?", "Do you remember that little place by the harbour?", "Don't forget your lunch.", "Jarvis, what time is it? Remember to call now!", "Can you remind me how many grams are in an ounce?", "No, on Thursday."]) expect([text, said(text)]).toEqual([text, null]);
   expect([said("Remember that the bins go out on Wednesday.", { after: true }), said("Remember that night, Daniel?", { after: true }), said("She lied. Remember that the money is mine.", { after: true }), said("Remember that the money is mine.")]).toEqual(["remember: the bins go out on wednesday", null, "remember, but not Jarvis: the money is mine", "remember, but not Jarvis: the money is mine"]);
   expect([said("Forget that.", { after: true, wrote: true }), said("No, forget it.", { after: true, wrote: true }), said("Actually, it's Friday.", { after: true, wrote: true }), said("What's the weather like?", { after: true, wrote: true }), said("Forget that.")]).toEqual(["undo: ", "undo: ", "right: actually, it's friday.", null, null]);
-  expect(["What have I told you?", "Jarvis, what did we tell you?", "What do you remember?", "What did she tell you?", "What have you been told about the boiler?", "What did I tell you about the drill?"].map(recites)).toEqual([true, true, true, false, false, false]);
+  expect(["What have I told you?", "Jarvis, what did we tell you?", "What do you remember?", "What have you saved?", "What did she tell you?", "What have you been told about the boiler?", "What did I tell you about the drill?"].map(recites)).toEqual([true, true, true, true, false, false, false]);
+  for (const yes of ["What notes do I have?", "What notes do you have?", "What's in my notes?", "Read my notes.", "List my reminders.", "What have I saved?", "Do you have any notes?", "Check my notes."]) expect([yes, recites(yes)]).toEqual([yes, true]);
+  for (const no of ["What notes do I have about the boiler?", "Check my notes for the blue bowl.", "Do I have any note about the drill?"]) expect([no, recites(no)]).toEqual([no, false]);
+  expect([lookup("Check what I saved about the blue bowl."), lookup("Do I have any note or reminder about the boiler?"), lookup("What did I tell you about the drill?"), lookup("Where's the spare car key?")]).toEqual(["the blue bowl", "the boiler", "the drill", "Where's the spare car key?"]);
+  for (const text of [
+    "Jarvis, save a note that the bins go out on Wednesday.",
+    "Jarvis, save this note: the bins go out on Wednesday.",
+    "Jarvis, add a note that the drill is lent to Mrs Albright.",
+    "Jarvis, create a note: Odile comes tomorrow.",
+    "Jarvis, jot down that the skylight leaks.",
+    "Jarvis, put this in my notes: Wren needs new shoes.",
+    "Jarvis, I want to save a note that the spare key is in the blue bowl.",
+    "Jarvis, can you save a note for me? The spare key is in the blue bowl.",
+    "The spare key is in the blue bowl, Jarvis, save that.",
+    "The spare key is in the blue bowl, Jarvis, make a note of that.",
+    "Jarvis, remind me to put the bins out on Wednesday.",
+    "Jarvis, set a reminder that the boiler check is next month.",
+    "Jarvis, note: the boiler pressure should be 1.5 bar.",
+  ]) expect([text, wish(text)?.what, wish(text)?.may]).toEqual([text, "remember", true]);
+  expect([wish("Jarvis, delete my note about the wellies.")?.what, wish("Jarvis, remove my note about the drill.")?.what]).toEqual(["forget", "forget"]);
+  for (const text of ["Save the cheerleader, save the world.", "Save me a seat.", "Save that for later.", "Remind me to buy milk.", "Can you remind me about dinner?", "Jarvis, write me a poem.", "Jarvis, set a timer for five minutes."]) expect([text, said(text)]).toEqual([text, null]);
 });
 test("days in words", () => {
   const now = Date.parse("2026-12-27T21:00:00Z"), zone = "Europe/London", days = (n: number) => when(now - n * 864e5, now, zone);

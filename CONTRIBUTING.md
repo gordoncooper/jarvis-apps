@@ -8,7 +8,7 @@ Changes come as pull requests against `main`. The repository owner reviews and m
 - Ask for nothing the app does not need. An env grants anything risky (root, host paths, LAN, extra hostnames) itself; this repository cannot.
 - Pin images by version and digest (`image: <repo>:<version>@sha256:...`).
 - Bump the app's `VERSION` in any PR that changes the app ([README.md](README.md#versions)).
-- No LAN IP, numeric user ID or secret in plaintext.
+- This repository is public, and nothing from a real home or cluster goes in, whether in code, prompts, tests, commits or pull request text: no LAN address, machine name, numeric user ID or secret, and no fact about a person or a house. Make examples up, and let an app read names while it runs.
 
 ## Before you push
 

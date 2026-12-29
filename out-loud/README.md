@@ -37,7 +37,7 @@ For `cluster`, list `cluster-read` under `features` in `values/switches.yaml`. T
 ```yaml
 apps:
   out-loud:
-    version: v0.2.0
+    version: v0.2.1
     grants:
       - provide model llama-cpp:api
       - provide voice localai-voice:api     # the copy of localai that its README sets up for speech

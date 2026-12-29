@@ -10,13 +10,15 @@ import { dated, telling } from "./house.ts";
  */
 export interface Wish { what: "remember" | "forget" | "right" | "undo" | "nothing"; may: boolean; called: boolean; about: string; first: boolean }
 
-const CIVIL = "(?:(?:can|could|would|will) you |please |kindly |just |also |always |i(?:'d| would) like you to |i (?:want|need) you to |you (?:should|have to|need to|must) |let's )*";
-const REMEMBER = new RegExp(`^${CIVIL}(?:remember|memori[sz]e|write (?:it |this |that )?down|make (?:yourself )?a note|take (?:a )?note|note (?:it |this |that )?down|note that|add (?:it |this |that )?to (?:your|the|my) (?:notes?|library)|bear in mind|keep in mind|don't (?:you )?forget)\\b[,:]?(?: (?:of|that|this|it|down)\\b(?=[,:. ]|$))*[,:]? ?`);
+const CIVIL = "(?:(?:can|could|would|will) you |(?:do|would) you mind |please |kindly |just |also |always |go ahead and |help me |i(?:'d| would) like (?:you )?to |i (?:want|need) (?:you )?to |you (?:should|have to|need to|must) |let's |let me )*";
+const NOTE_NOUN = "(?:(?:quick |new |short )?(?:note|reminder))";
+const NOTE_PLACE = "(?:(?:your|the|my|our) )?(?:notes?|reminders?|library|memory)";
+const REMEMBER = new RegExp(`^${CIVIL}(?:remember|memori[sz]e|don't (?:you |let me )?forget|(?:write|jot|put|note) (?:(?:it|this|that) )?down|(?:make|take|save|add|create|write|leave|keep|put|jot|store|record|log|set) (?:yourself |me )?(?:a |this |that )?${NOTE_NOUN}|(?:new|quick) ${NOTE_NOUN}|note to self|(?:save|add|put|store|record|log|file|keep) (?:(?:it|this|that) )?(?:in|into|to|on) ${NOTE_PLACE}|(?:save|record|log|store|note) (?:that|this|it)|note(?=:)|remind me (?:to|that|about)|bear in mind|keep in mind)\\b[,:]?(?: (?:for me|for us|as a note|as a reminder|in ${NOTE_PLACE}|to ${NOTE_PLACE}|down|of|that|this|it|saying|about|to)\\b(?=[,:. ]|$))*[,:]? ?`);
 // "Remember when we went there?", "remember me?", "Remember how it ends." And "Can you remember the password?" is a question.
-const MEMORY = new RegExp(`^${CIVIL}(?:remember|memori[sz]e) (?:when|how|what|where|who|why|if|whether|me|us|him|her|them|things|stuff|anything|everything)\\b|^(?:can|could|would|will) you (?:still )?remember (?!that\\b|this\\b|to\\b)[^?]*\\?$`);
+const MEMORY = new RegExp(`^${CIVIL}(?:remember|memori[sz]e) (?:when|how|what|where|who|why|if|whether|me|us|him|her|them|things|stuff|anything|everything)\\b|^(?:can|could|would|will) you (?:still )?(?:remember (?!that\\b|this\\b|to\\b)|remind me (?:about|of|what|when|where|how|who|why)\\b)[^?]*\\?$`);
 // "The bins go out on Wednesday, Jarvis, remember that."
-const BEHIND = /^(.+?)[,;] ?(?:(?:so|and|please|can you|could you|will you) )*(?:remember|note|write) (?:that|this|it)(?: down)?(?:,? please)?$/;
-const FORGET = new RegExp(`^${CIVIL}(?:forget|delete|erase|scratch|strike|cross out|cross off|take back|(?:remove|clear|drop)(?= (?:the (?:one|line|note|bit|thing)|what i)\\b))\\b(?: (?:that|about|what i (?:said|told you) about|the (?:one|line|note|thing|bit) (?:about|with))\\b)* ?`);
+const BEHIND = new RegExp(`^(.+?)[,;] ?(?:(?:so|and|please|can you|could you|will you|just) )*(?:(?:remember|note|write|jot|put|save|store|record|log) (?:that|this|it)(?: down| (?:as a |in |into |to )?${NOTE_PLACE}| as a note| as a reminder)?|(?:make|save|take|add|keep) a ${NOTE_NOUN}(?: of (?:that|this|it))?|keep (?:that|this|it) in mind)(?:,? please)?$`);
+const FORGET = new RegExp(`^${CIVIL}(?:forget|delete|erase|scratch|strike|cross out|cross off|take back|(?:remove|clear|drop)(?= (?:(?:the|my|that|this|a) (?:one|line|note|reminder|bit|thing)|what i)\\b))\\b(?: (?:that|about|what i (?:said|told you) about|(?:the|my|that|this|a) (?:one|line|note|reminder|thing|bit) (?:about|with|saying|that))\\b)* ?`);
 const UNDO = /^(?:please )?(?:(?:forget|delete|erase|scratch|strike|cancel|undo|remove) (?:that|it|this|about (?:that|it)|what i (?:just )?(?:said|told you))(?: one| line)?|take (?:that|it) back|undo)(?: again| please| then| now)*$/;
 const RIGHT = /^(?:(?:oh|sorry|wait|hang on|hold on),? )*(?:no|nope|not|wait|sorry|actually|i mean|i meant|it's|it is|that's (?:wrong|not)|that isn't|that should|make (?:it|that)|rather)\b/;
 // What one says on the way to something else.
@@ -40,10 +42,10 @@ export function wish(text: string, { meant = false, after = false, wrote = false
     const said = bare(bare(sentence).replace(TURNS, "")), plain = said.replace(/[.!?…,]+/g, "");
     const may: boolean = called[n]! || (after && (!n || Boolean(undo)));
     if (UNDO.test(plain)) { if (found) { never = found.may; found = null; } else if (may) undo = { may, called: called[n]! }; continue; }
-    if (found) { found.about += ` ${said}`; continue; }
-    if (/\?$/.test(said) && !/^(?:can|could|would|will) you\b/.test(said)) continue;
+    if (found) { found.about = found.about ? `${found.about} ${said}` : said; continue; }
+    if (/\?$/.test(said) && !/^(?:can|could|would|will|do) you\b/.test(said)) continue;
     // "Don't forget your lunch" is what people say to each other.
-    if (/^don't/.test(said) && !may) continue;
+    if (/^(?:don't|save (?:that|this|it)\b(?! (?:in|into|to|as)\b)|remind me\b)/.test(said) && !may) continue;
     const behind = BEHIND.exec(said.replace(/[.!?…]+$/, "")), forgets = FORGET.test(said), remembers = Boolean(behind) || (REMEMBER.test(said) && !MEMORY.test(said));
     if (!forgets && !remembers) continue;
     let about = (behind?.[1] ?? said.replace(forgets ? FORGET : REMEMBER, "")).replace(/[.!?…]+$/, "").trim(), to = may, by = called[n]!;
@@ -60,8 +62,31 @@ export function wish(text: string, { meant = false, after = false, wrote = false
   return wrote && (by || after) && RIGHT.test(first) && !/\?/.test(text) ? { what: "right", may: true, called: by, about: sentences.map(bare).join(" "), first: false } : null;
 }
 
-/** "What have I told you?" */
-export const recites = (text: string) => /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b(?! (?:about|of|on|when|where|that))|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|noted)\b(?! (?:about|of|when|from)))/i.test(text.replace(/[’‘]/g, "'"));
+const SPECIFIC = /\b(?:about|for|on|regarding|concerning|with|from)\s+(?!(?:me|us|you|now|today|yesterday|earlier|recently|yet|here|there|my|our|your|the\s+(?:list|notes?|reminders?))\b)\w/i;
+/** "What have I told you?", "What notes do I have?", "Read my notes." (but not topic-specific lookups like "What notes do I have about the boiler?"). */
+export const recites = (text: string) => {
+  const s = text.replace(/[’‘]/g, "'").trim();
+  if (/\b(?:about|of|on|regarding|concerning|for|with|from|when|where)\b/i.test(s) && SPECIFIC.test(s)) return false;
+  return (
+    /\bwhat (?:(?:else )?(?:have|has|did) (?:i|we|anyone|anybody|someone|they) (?:told|tell|asked|ask|said to) you\b(?! (?:about|of|on|when|where|that))|(?:else )?(?:have|has|did) (?:i|we) (?:saved?|written down|write down|noted|jotted down|asked you to (?:remember|save|note|write down))\b|(?:else )?(?:do|did|can|have) you (?:remember(?:ed)?|been told|written down|write down|saved|noted|jotted down|got (?:saved|written down|noted)|have (?:saved|written down|noted))\b(?! (?:about|of|when|from)))/i.test(s) ||
+    /\b(?:what (?:saved )?(?:notes?|reminders?) (?:do (?:i|we|you) have|are (?:there|saved|in (?:my|our|your|the) (?:notes?|reminders?))|have (?:i|we|you) (?:saved|got|written down))|what(?:'s| is| are) (?:all )?(?:in )?(?:my|our|your|the) (?:saved )?(?:notes?|reminders?)|what was (?:that|the) (?:note|reminder) (?:i|we) (?:just )?(?:saved|made|added|left))\b/i.test(s) ||
+    /^(?:(?:hey |hi |ok(?:ay)? |please |can you |could you |would you |will you |jarvis[, ]*)*)(?:read|list|show(?: me)?|tell me|check|recite)(?: all(?: of)?)? (?:my|our|your|the) (?:saved )?(?:notes?|reminders?)\W*$/i.test(s) ||
+    /\b(?:do (?:you|i|we) have|are there|have (?:i|we) saved) any (?:saved )?(?:notes?|reminders?)\W*$/i.test(s)
+  );
+};
+
+const LOOKUP_LEAD = /^(?:(?:can|could|would|will|do) you |please |just |go ahead and )*(?:check|find|look up|lookup|search|read|pull up|show me|tell me|give me|get|see|what(?:'s| is| are| did| do| have| was)|do (?:i|we|you) (?:have|remember|know)|is there)\b\s*/i;
+const LOOKUP_FILLER = /^(?:(?:in |from |for |if (?:i|we|you) (?:have|saved) )*(?:(?:a|an|any|my|our|your|the|that|those) )*(?:saved )?(?:notes?|reminders?|library|memory|things?|lines?|(?:what )?(?:i|we|anyone) (?:told you|tell you|said|saved?|wrote down|write down|noted|asked you to (?:remember|save|note)))(?:\s+or\s+(?:a\s+)?(?:notes?|reminders?))?\s*(?:about|for|on|regarding|concerning|saying|with|from)?\s*)+/i;
+/** Strip conversational note-lookup wrappers ("Check what I saved about the spare car key" -> "the spare car key") so Recall search isn't diluted by filler words. */
+export function lookup(text: string): string {
+  const clean = nameless(text).replace(/[’‘]/g, "'");
+  let q = clean;
+  if (LOOKUP_LEAD.test(q)) {
+    const rest = q.replace(LOOKUP_LEAD, "").replace(LOOKUP_FILLER, "").replace(/[?!.]+$/, "").trim();
+    if (rest && rest !== q.replace(/[?!.]+$/, "").trim() && telling(rest).size >= 1) q = rest;
+  }
+  return q;
+}
 
 // ---- dates
 

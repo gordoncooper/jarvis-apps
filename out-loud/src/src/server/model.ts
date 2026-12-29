@@ -4,8 +4,9 @@ export interface Message { role: "system" | "user" | "assistant" | "tool"; conte
 export interface Call { id: string; name: string; args: string }
 export type Delta = { text: string } | { call: Call };
 export class ModelError extends Error { constructor(readonly why: "waking" | "nomodel", detail: string) { super(detail); } }
+export interface ThinkOptions { think?: boolean; maxTokens?: number; toolChoice?: "auto" | "none" | "required" }
 
-// Reasoning out loud would take seconds nobody hears. It's asked for off; what comes all the same is left out.
+// Reasoning out loud would take seconds nobody hears. It's asked for off by default; what comes all the same is left out.
 export function createUnthink() {
   let held = "", inside = false;
   return (more: string): string => {
@@ -45,7 +46,9 @@ export function createModel(address: string) {
 
   return {
     // `must`: it has to call one of the tools, and can't say anything instead.
-    async *think(messages: Message[], tools: unknown[], signal: AbortSignal, must = false): AsyncGenerator<Delta> {
+    async *think(messages: Message[], tools: unknown[], signal: AbortSignal, must = false, options: ThinkOptions = {}): AsyncGenerator<Delta> {
+      const thinking = Boolean(options.think);
+      const maxTokens = options.maxTokens ?? (thinking ? 2048 : 1024);
       let answer: Response;
       try {
         answer = await fetch(`${address}/v1/chat/completions`, {
@@ -53,8 +56,8 @@ export function createModel(address: string) {
           // A queue in front of the model may hold the line open for a while before it says anything.
           timeout: false,
           body: JSON.stringify({
-            model: await whichModel(signal), messages, ...(tools.length ? { tools, ...(must ? { tool_choice: "required" } : {}) } : {}), stream: true, max_tokens: 260, temperature: 0.6,
-            chat_template_kwargs: { enable_thinking: false },
+            model: await whichModel(signal), messages, ...(tools.length ? { tools, ...((must ? "required" : options.toolChoice) ? { tool_choice: must ? "required" : options.toolChoice } : {}) } : {}), stream: true, max_tokens: maxTokens, temperature: 0.6, top_p: 0.85, presence_penalty: 0.3,
+            chat_template_kwargs: { enable_thinking: thinking },
           }),
         } as RequestInit);
       } catch (error) {
