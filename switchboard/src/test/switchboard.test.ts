@@ -21,8 +21,8 @@ async function start({ slots = 1, loading = false, keep = KEEP_MS }) {
   Object.assign(model, { slots, loading });
   const env = { ...process.env, MODEL: `127.0.0.1:${model.port}`, PORT: `${PORT}`, KEEP_MS: `${keep}`, PING_MS: `${PING_MS}`, HOLD_BYTES: `${HOLD_BYTES}`, LOOK_MS: "100" };
   switchboard = Bun.spawn([process.execPath, `${import.meta.dir}/../src/server.ts`], { env, stdout: "ignore", stderr: "ignore" });
-  const wanted = loading ? "loading" : "ready";
-  await until(async () => (await state()).model.state === wanted);
+  const wanted = loading ? "starting" : "ready";
+  await until(async () => (await state()).state === wanted);
 }
 async function restart(how: Parameters<typeof start>[0]) {
   model.close();
@@ -31,7 +31,8 @@ async function restart(how: Parameters<typeof start>[0]) {
   await start(how);
 }
 
-const state = () => fetch(`http://127.0.0.1:${PORT}/state`).then((res) => res.json() as any);
+// The page's state, with the main server's part at the top.
+const state = () => fetch(`http://127.0.0.1:${PORT}/state`).then((res) => res.json()).then((all: any) => ({ ...all, ...all.servers[0] }));
 async function until(ok: () => unknown) {
   for (const end = Date.now() + 4000; Date.now() < end; await Bun.sleep(5)) if (await Promise.resolve(ok()).catch(() => false)) return;
   throw new Error(`never happened: ${ok}\n${model.log.join(", ")}`);
@@ -337,7 +338,7 @@ test("with the model down, a caller is told to come back later, and nothing is l
     expect([res.status, error.code, error.type, res.headers.get("retry-after")]).toEqual([503, 503, "unavailable_error", null]);
     expect(error.message).not.toMatch(/loading/i); // the model's own word, by which a caller knows it's on its way
   }
-  await until(async () => (await state()).model.state === "down");
+  await until(async () => (await state()).state === "down");
   expect(await state()).toMatchObject({ running: [], waiting: { chat: [], background: [] } });
   expect((await fetch(`http://127.0.0.1:${PORT}/healthz`)).status).toBe(200);
 });
@@ -353,7 +354,7 @@ test("a chat that wakes a sleeping model waits for it", async () => {
   model.waking = true;
   const answer = words(chat({ say: "up", read: 1000 }));
   await Bun.sleep(800); // more than three looks that /props leaves without an answer
-  expect((await state()).model.state).toBe("ready");
+  expect((await state()).state).toBe("ready");
   model.waking = false;
   expect(await answer).toBe("up0 up1 up2 ");
 });
