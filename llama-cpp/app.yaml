@@ -213,6 +213,10 @@ spec:
 
               # Makes $3 the file pinned as $1, from address $2.
               get() {
+                # What LLAMA_ARG_HF_REPO downloaded, before there was a list, is here under its hash.
+                [ -e "$3" ] || for old in models--*/blobs/"$1"; do
+                  [ ! -f "$old" ] || { mkdir -p "$(dirname "$3")" && ln "$old" "$3"; }
+                done
                 if [ -f "$3" ] && new "$3"; then sha256sum < "$3" | cut -d ' ' -f 1 > "$3.sha256"; fi
                 here "$@" && return
                 part=$3.$1.part

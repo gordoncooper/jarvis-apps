@@ -210,6 +210,29 @@ def entries():
         check(f"refused: {what}", isinstance(said, str) and what in said, said)
 
 
+def hugging_face(a):
+    """Plays Hugging Face, with the repository some/one, and gives the server's env that names it."""
+    commit, held, file = "1" * 40, Files.held["/a/a.gguf"], "x-Q4_0.gguf"
+    Files.held |= {
+        "/api/models/some/one/refs": json.dumps({"branches": [{"name": "main", "targetCommit": commit}]}).encode(),
+        f"/api/models/some/one/tree/{commit}?recursive=true": json.dumps([{"type": "file", "path": file, "size": len(held), "lfs": {"oid": a["sha256"]}}]).encode(),
+        f"/some/one/resolve/{commit}/{file}": held,
+    }
+    return {"HF_ENDPOINT": f"http://{GATEWAY}:{PORT}/", "LLAMA_ARG_HF_REPO": "some/one:Q4_0"}
+
+
+def none(a):
+    """No list: llama.cpp reads the server's env, and downloads by itself."""
+    running = pod(env=HUGGING_FACE)
+    running.up(False)
+    check("without a list, LLAMA_ARG_HF_REPO runs its model", [m["id"] for m in call(running, "/v1/models")[1]["data"]] == ["some/one:Q4_0"] and ask(running, "x")[0] == 200)
+    put("notes", b"x"), running.up(False)
+    check("and nothing in the volume is deleted", "notes" in files() and len(files()) > 3, files())
+    Files.asked.clear()
+    check("the same file in a list is taken from there", fetch(pod({"name": "a", "files": [a]}))[0] and not Files.asked and files() == ["a/a.gguf", "a/a.gguf.sha256"], (Files.asked, files()))
+    shutil.rmtree(VOLUME)
+
+
 def one(a):
     """A list of one: the server runs it directly."""
     model = {"name": "a", "files": [a], "settings": {"ctx-size": 4096, "no_warmup": True, "context-shift": False, "flash-attn": True, "alias": "old"}}
@@ -292,14 +315,8 @@ def several(a, b):
     ]
     typo = {"name": "typo", "files": [{**b, "path": "typo/b.gguf"}], "settings": {"ctxsize": 1}}
     other = {"name": "other", "files": [{**template, "path": "other/b.gguf", "sha256": b["sha256"]}]}
-    # Settings of the server's env hold for every model, but none names one. Hugging Face's part is played here, too.
-    commit, held = "1" * 40, Files.held["/a/a.gguf"]
-    Files.held |= {
-        "/api/models/some/one/refs": json.dumps({"branches": [{"name": "main", "targetCommit": commit}]}).encode(),
-        f"/api/models/some/one/tree/{commit}?recursive=true": json.dumps([{"type": "file", "path": "x-Q4_0.gguf", "size": len(held), "lfs": {"oid": a["sha256"]}}]).encode(),
-        f"/some/one/resolve/{commit}/x-Q4_0.gguf": held,
-    }
-    env = {"HF_ENDPOINT": f"http://{GATEWAY}:{PORT}/", "LLAMA_ARG_HF_REPO": "some/one:Q4_0", "LLAMA_ARG_ALIAS": "x", "LLAMA_ARG_CTX_SIZE": "512"}
+    # Settings of the server's env hold for every model, but none names one.
+    env = {**HUGGING_FACE, "LLAMA_ARG_ALIAS": "x", "LLAMA_ARG_CTX_SIZE": "512"}
     running = pod(*models, typo, other, env=env)
     running.up(False)
     check("a file put there by hand is hashed and kept", ("/a/a.gguf", 0) not in Files.asked and "a/a.gguf.sha256" in files(), Files.asked)
@@ -352,7 +369,7 @@ def several(a, b):
 
 
 def main():
-    global GATEWAY, PORT
+    global GATEWAY, PORT, HUGGING_FACE
     podrun.LIMITS["cpu"] = str(os.cpu_count())  # Core sets no CPU limit where a container has none.
     if podrun.NETWORK not in podrun.run("docker", "network", "ls", "--format", "{{.Name}}").split():
         podrun.run("docker", "network", "create", "--internal", podrun.NETWORK)
@@ -362,8 +379,9 @@ def main():
     PORT = server.server_address[1]
     threading.Thread(target=server.serve_forever, daemon=True).start()
     a, b = (serve(f"{name}/{name}.gguf", make_model(seed)) for seed, name in enumerate("ab"))
+    HUGGING_FACE = hugging_face(a)
     try:
-        entries(), one(a), wrong(a, b), several(a, b)
+        entries(), none(a), one(a), wrong(a, b), several(a, b)
     finally:
         pod({"name": "a", "files": [a]}).rm()
         shutil.rmtree(STATE, ignore_errors=True)
