@@ -78,7 +78,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     asleep() {
       p.wide.fill(SHUT); add(p.wide, LOW, 1); add(p.wide, R.a, 0.62 + 0.02 * breath); p.roll.fill(TAU); add(p.roll, R.b, -2.7);
       add(p.nod, B.under, 1.75); add(p.nod, B.over, 0.40 - 0.06 * breath);
-      set({ turn: 0.55, x: -0.52, z: -0.75, glow: 6.0 + 2.2 * breath, spot: 0.7, key: 120, back: 60, rim: 26, fill: 6, wall: 85, ev: 1.68, thin: 0.5, satin: 0.7 });
+      set({ turn: 0.55, x: -0.52, z: -0.75, glow: 8.0 + 2.6 * breath, spot: 0.7, key: 90, back: 60, rim: 26, fill: 6, wall: 115, ev: 1.68, thin: 0.5, satin: 0.7 });
     },
     // Up on its foot, wrapped into a slim hood that shows you only a little of its lining, and leaves the opening for
     // when you speak: your turn. Every few seconds its attention shifts, and now and then a riffle runs through it.
@@ -412,8 +412,8 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     light.key = key; light.rim = now('rim'); light.fill = now('fill'); light.wall = now('wall'); light.ev = now('ev'); light.thin = now('thin'); light.satin = now('satin');
     light.foot[0] = spine[0]; light.foot[1] = spine[2]; light.foot[2] = radius[0] + 0.06;
     const j = Math.round(clamp(spot, 0.12, 0.9) * (RINGS - 1)) * 3, open = clamp((TAU - roll.at[RINGS - 1]) / 2.5, 0, 1), spill = Math.max(0, glow - 1.6) * (2.4 + 0.6 * drowsy) / (2 * TAU);
-    for (let h = 0; h < 3; h++) { light.coal[h] = spine[j + h] + axis[m + h] * 0.20; light.coalTo[h] = axis[m + h] * 0.5 - (h === 1 ? 1 : 0); light.coalColor[h] = spill * [1, 0.37, 0.09][h]; }
-    light.spill = glow * 0.012 * open;
+    for (let h = 0; h < 3; h++) { light.coal[h] = spine[j + h] + axis[m + h] * 0.20; light.coalTo[h] = axis[m + h] * 0.5 - (h === 1 ? 1 : 0); light.coalColor[h] = spill * [1, 0.37, 0.05][h]; }
+    light.spill = glow * 0.045 * open;
     const air = [0.031, 0.039, 0.036], fill = light.fill * 0.0041; for (let h = 0; h < 3; h++) { light.airColor[h] = air[h] + fill * 0.55; light.airSlip[h] = air[h] * 2 + fill + light.rim * 0.0014 * [0.9, 0.95, 0.92][h] + key * [0.00005, 0.00004, 0.00003][h]; }
   }
 
