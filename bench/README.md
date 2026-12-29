@@ -23,7 +23,7 @@ One model server is enough. Measure the model you run, put another one in `llama
 ```yaml
 apps:
   bench:
-    version: v0.1.2
+    version: v0.1.3
     grants:
       - provide baseline llama-cpp:api
 ```
@@ -32,7 +32,7 @@ Where Switchboard runs, make it `provide baseline switchboard:background`. A run
 
 **A newcomer beside it,** on a server of its own, is a second line. Straight to that server is right, since nobody else waits for it. It can be:
 
-- **a second `llama-cpp`,** `provide candidate llama-cpp-two:api`: an entry of that name with `app: llama-cpp`, its own grants and its own `values`. It needs a second card of 16 GB.
+- **a second `llama-cpp`,** `provide candidate llama-cpp-two:api`: an entry of that name with `app: llama-cpp`, its own grants and its own `values`. It runs on a second card of 8 GB, and which models fit depends on the card.
 - **a small model in LocalAI,** `provide candidate localai-chat:api`: as `chat`, on a smaller card or a CPU. LocalAI gives only that name, whatever is behind it, so each start is a new run and nothing is added to a kept one. Bench skips its models for other work: `transcribe`, `speak`, `embeddings` and `picture`.
 
 Bench asks for no GPU of its own. `/?source=sample` shows the whole page with made-up models and no server.
