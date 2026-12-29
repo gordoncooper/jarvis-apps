@@ -78,7 +78,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     asleep() {
       p.wide.fill(SHUT); add(p.wide, LOW, 1); add(p.wide, R.a, 0.62 + 0.02 * breath); p.roll.fill(TAU); add(p.roll, R.b, -2.7);
       add(p.nod, B.under, 1.75); add(p.nod, B.over, 0.40 - 0.06 * breath);
-      set({ turn: 0.55, x: -0.52, z: -0.75, glow: 4.3 + 1.7 * breath, spot: 0.7, key: 150, back: 60, rim: 12, fill: 4, wall: 68, ev: 1.68, thin: 0.5, satin: 0.7 });
+      set({ turn: 0.55, x: -0.52, z: -0.75, glow: 4.3 + 1.7 * breath, spot: 0.7, key: 150, back: 60, rim: 8, fill: 3, wall: 68, ev: 1.68, thin: 0.5, satin: 0.7 });
     },
     // Up on its foot, wrapped into a slim hood that shows you only a little of its lining, and leaves the opening for
     // when you speak: your turn. Every few seconds its attention shifts, and now and then a riffle runs through it.
@@ -379,18 +379,23 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
   // ---------------------------------------------------------------- light
 
   const light = {
-    at: [0, 1, 0], keyLamp: { from: [0, 0, 0], to: [0, 0, 0], color: [0, 0, 0], radius: 0.55, edge: 0.97237 }, backLamp: { from: [3.1, 3.6, -3.3], to: [0, 0, 0], color: [0, 0, 0], radius: 0.35, edge: 0.97815 },
+    at: [0, 1, 0], wide: 1.6, keyLamp: { from: [0, 0, 0], to: [0, 0, 0], color: [0, 0, 0], radius: 0.55, edge: 0.969 }, backLamp: { from: [3.1, 3.6, -3.3], to: [0, 0, 0], color: [0, 0, 0], radius: 0.35, edge: 0.97815 },
     bulbs: new Float32Array(21), ember: new Float32Array(21), foot: [0, 0, 0.3], airColor: [0, 0, 0], airSlip: [0, 0, 0], coal: [0, 0, 0], coalTo: [0, -1, 0], coalColor: [0, 0, 0],
     key: 0, rim: 0, fill: 0, wall: 0, air: 1, spill: 0, ev: 1, thin: 0.3, satin: 1,
   };
   function shine() {
     let x = 0, y = 0, z = 0, n = 0; for (let j = 0; j < RINGS; j += 8) { x += spine[j * 3]; y += spine[j * 3 + 1]; z += spine[j * 3 + 2]; n++; } x /= n; y /= n; z /= n;
     const m = (RINGS - 1) * 3, side = now('side'), key = now('key'), back = now('back');
-    // The middle of what's to be lit: between the table and the far side of the mouth
-    light.at[0] = (x + spine[m]) / 2; light.at[1] = Math.max(0.55, (y + spine[m + 1]) / 2 + 0.12); light.at[2] = (z + spine[m + 2]) / 2;
+    // The box around the sheet: what the lights have to look at
+    let across = 0;
+    for (let h = 0; h < 3; h++) {
+      let lo = 9, hi = -9; for (let j = 3; j < RINGS; j += 4) { const out = (radius[j] * (1 + 0.5 * frame[(3 * RINGS + j) * 4 + 3]) + 0.06) * Math.sqrt(1 - axis[j * 3 + h] ** 2) + 0.14 * UP[j], at = spine[j * 3 + h]; lo = Math.min(lo, at - out); hi = Math.max(hi, at + out); }
+      light.at[h] = (lo + hi) / 2; across += (hi - lo) ** 2;
+    }
+    light.wide = clamp(Math.sqrt(across) / 2, 0.9, 2.1);
     const { keyLamp, backLamp } = light; keyLamp.from[0] = -5.2 + 0.6 * side; keyLamp.from[1] = 4.5 + 0.4 * side; keyLamp.from[2] = 4.7 + 0.9 * side; keyLamp.to[0] = x * 0.6; keyLamp.to[1] = 0.95; keyLamp.to[2] = z * 0.5;
     backLamp.to[0] = x + 0.25; backLamp.to[1] = 1.35; backLamp.to[2] = z;
-    for (let h = 0; h < 3; h++) { keyLamp.color[h] = key * [1, 0.80, 0.58][h] / (2 * TAU); backLamp.color[h] = back * [1, 0.74, 0.50][h] / (2 * TAU); }
+    for (let h = 0; h < 3; h++) { keyLamp.color[h] = key * [0.98, 0.784, 0.568][h] / (2 * TAU); backLamp.color[h] = back * [1, 0.74, 0.50][h] / (2 * TAU); }
     const glow = Math.max(0, now('glow') + 1.8 * talks * Math.max(0, level) + 0.8 * hears * held), spot = now('spot');
     for (let k = 0; k < 7; k++) {
       const j = Math.round(clamp(spot + (k - 3) * 0.075, 0.12, 0.97) * (RINGS - 1)), w = glow * Math.exp(-(((k - 3) / 2.2) ** 2)) / 3.2 / (2 * TAU);
@@ -401,7 +406,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
     const j = Math.round(clamp(spot, 0.12, 0.9) * (RINGS - 1)) * 3, open = clamp((TAU - roll.at[RINGS - 1]) / 2.5, 0, 1), spill = Math.max(0, glow - 1.6) * (2.4 + 3.6 * drowsy) / (2 * TAU);
     for (let h = 0; h < 3; h++) { light.coal[h] = spine[j + h] + axis[m + h] * 0.14; light.coalTo[h] = axis[m + h] * 0.5 - (h === 1 ? 1 : 0); light.coalColor[h] = spill * [1, 0.40, 0.15][h]; }
     light.spill = glow * 0.012 * open;
-    const air = [0.031, 0.039, 0.036], fill = light.fill * 0.0041; for (let h = 0; h < 3; h++) { light.airColor[h] = air[h] + fill * 0.55; light.airSlip[h] = air[h] * 2 + fill + light.rim * 0.0016 * [0.9, 0.92, 0.86][h] + key * [0.00008, 0.00006, 0.00004][h]; }
+    const air = [0.031, 0.039, 0.036], fill = light.fill * 0.0041; for (let h = 0; h < 3; h++) { light.airColor[h] = air[h] + fill * 0.55; light.airSlip[h] = air[h] * 2 + fill + light.rim * 0.0014 * [0.9, 0.95, 0.92][h] + key * [0.00005, 0.00004, 0.00003][h]; }
   }
 
   const scene = { rings: frame, field: net, stalk, slips: sent, slipCount: 0, light, scale: 1, fresh: true, busy: true };
