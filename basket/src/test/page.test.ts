@@ -78,3 +78,10 @@ test("the item field can shrink so Add stays on the phone", async () => {
   const css = await (await fetch(`${base}/page.css`)).text();
   expect(css).toMatch(/#item \{[^}]*min-width: 0/s);
 });
+
+test("a long word wraps instead of pushing × off the phone", async () => {
+  const css = await (await fetch(`${base}/page.css`)).text();
+  expect(css).toMatch(/#list label \{[^}]*min-width: 0/s);
+  expect(css).toMatch(/#list label span \{[^}]*min-width: 0/s);
+  expect(css).toMatch(/#list label span \{[^}]*overflow-wrap: anywhere/s);
+});
