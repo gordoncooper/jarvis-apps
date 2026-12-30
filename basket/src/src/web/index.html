@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Basket</title>
+<meta name="theme-color" content="#2f6b4f">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/page.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<main>
+<h1>Basket</h1>
+<p id="away" hidden>Away. Changes wait until you're home.</p>
+<form id="add">
+<input id="item" name="item" maxlength="80" autocomplete="off" placeholder="Milk, eggs, …" aria-label="Item">
+<button type="submit">Add</button>
+</form>
+<p id="notice" role="status"></p>
+<p id="empty">Nothing on the list.</p>
+<ul id="list"></ul>
+<p><button type="button" id="clear" disabled>Clear bought</button></p>
+</main>
+<noscript>Basket needs JavaScript.</noscript>
+</body>
+</html>
