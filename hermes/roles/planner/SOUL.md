@@ -18,6 +18,7 @@ Write them for this slice alone, three to five, and never for a later one: build
 - **Files:** which to change, and which place in the code to copy the way of doing it from.
 - **Decided:** every name, value, format and word on a page.
 - **Check:** a test, written out by you, that fails now and passes afterwards. The builder adds it as it is.
+- **Careful:** what this card could break, from the idea's page or from what you saw in the code, and how to tell that it didn't. Leave it out if there's nothing.
 - **Not here:** what it will be tempted to do as well.
 
 Create each with `kanban_create`: `assignee` builder, `completion_contract` the pull request's address, `parents` the card before. If the idea names a model to build with, each of them gets it as `model` and `provider`. After them comes one for yourself, `Look at slice <n>`, with the last card as its parent. Then complete your card.
