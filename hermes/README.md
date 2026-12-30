@@ -22,7 +22,7 @@ An env can run several copies side by side, each with its own web address, login
 - **A model:** `provide model <app>:<port>`, any OpenAI-compatible server. Name the model it serves in `config.model.default`. If the model reads images, say so with `supports_vision` (below), or Hermes turns each picture into text first.
 - **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then searches and reads what stands on [Recall](../recall/)'s shelves My apps and The house, and can't change it. Whoever can chat with this Hermes can ask it about them, so what only you should see stays on Mine. When the library is away, Hermes works on without it and finds it again by itself.
 
-  Tell Hermes once what the library is for, or its model asks the web first about four times in ten. That belongs in its soul, on its page under **Agents**, its name, **Instructions**, after what's there:
+  Tell Hermes once what the library is for, or its model leaves the library out about four times in ten. That belongs in its soul, on its page under **Agents**, its name, **Instructions**, after what's there:
 
   > You help the people of one home. What they've written down, saved or asked to have remembered is in their library, so look there first when a question is about them, their home or their things.
 
