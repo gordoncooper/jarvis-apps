@@ -85,3 +85,11 @@ test("a long word wraps instead of pushing × off the phone", async () => {
   expect(css).toMatch(/#list label span \{[^}]*min-width: 0/s);
   expect(css).toMatch(/#list label span \{[^}]*overflow-wrap: anywhere/s);
 });
+
+test("one press adds one item", async () => {
+  const js = await (await fetch(`${base}/app.js`)).text();
+  expect(js).toContain("let adding = false;");
+  expect(js).toContain("if (adding) return;");
+  expect(js).toContain("adding = true;");
+  expect(js).toMatch(/finally \{\s*adding = false;/s);
+});

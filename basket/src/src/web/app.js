@@ -83,8 +83,11 @@ async function reload() {
   }
 }
 
+let adding = false;
 add.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (adding) return;
+  adding = true;
   try {
     await post("/api/items", { text: item.value });
     item.value = "";
@@ -93,6 +96,8 @@ add.addEventListener("submit", async (event) => {
     await reload();
   } catch (err) {
     notice.textContent = err.message;
+  } finally {
+    adding = false;
   }
 });
 
