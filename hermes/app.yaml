@@ -102,19 +102,15 @@ spec:
                 "agent" (dict "local_stream_stale_timeout" 14400)) }}
           {{- end }}
           {{- with "${need_knowledge:=}" }}
-          {{- /* Hermes names tools like these only in passing, so without the hint its model asks the web first. */}}
-          {{- $config = merge $config (dict
-                "mcp_servers" (dict "knowledge" (dict "url" (printf "http://%s/mcp" .)))
-                "agent" (dict "environment_hint" `The person you're talking to keeps a library of their own: notes, household facts, files, saved pages and repositories. When a question is about something of theirs, such as their home, their things or what they've written down, look there before the web. General questions don't need it. Its search is tool_call, with {"calls": [{"name": "mcp__knowledge__search", "arguments": {"query": "a few key words"}}]}.`)) }}
+          {{- $config = merge $config (dict "mcp_servers" (dict "knowledge" (dict "url" (printf "http://%s/mcp" .)))) }}
           {{- end }}
           {{- with "${need_voice:=}" }}
-          {{- /* Hearing is a command, since Hermes takes stt.provider: openai from the volume's own settings alone. An
-                 empty transcript has to be called that, or silence shows as an error. LocalAI knows none of OpenAI's
-                 voices, so one is named. It answers a request for raw sound with a WAV file, whose header would click
-                 before each sentence, so no streaming: Hermes then unpacks a file for each. */}}
+          {{- /* LocalAI knows none of OpenAI's voices, so one is named. It answers a request for raw sound with a WAV file,
+                 whose header would click before each sentence, so no streaming: Hermes then unpacks a file for each. */}}
+          {{- $server := dict "base_url" (printf "http://%s/v1" .) "api_key" "none" }}
           {{- $config = merge $config (dict
-                "stt" (dict "provider" "localai" "providers" (dict "localai" (dict "type" "command" "command" (printf `curl -sSf --connect-timeout 5 --max-time 60 -F model=transcribe -F response_format=txt -F file=@{input_path} -o {output_dir}/heard http://%s/v1/audio/transcriptions && (grep . {output_dir}/heard | paste -sd' ' - | grep . || (echo empty transcript >&2; exit 1))` .))))
-                "tts" (dict "provider" "openai" "streaming" (dict "provider" "none") "openai" (dict "base_url" (printf "http://%s/v1" .) "api_key" "none" "model" "speak" "voice" "af_heart"))
+                "stt" (dict "provider" "openai" "openai" (merge (dict "model" "transcribe") $server))
+                "tts" (dict "provider" "openai" "streaming" (dict "provider" "none") "openai" (merge (dict "model" "speak" "voice" "af_heart") $server))
                 "voice" (dict "client_direct" false)) }}
           {{- end }}
           {{- with "${need_studio:=}" }}
@@ -224,6 +220,13 @@ spec:
                                   print("[free-cards] freed", card.id)
               except Exception as exc:
                   print("[free-cards] skipped:", exc)
+              # Hermes takes its choice for hearing from the volume's own settings alone, so it goes there too.
+              try:
+                  from hermes_cli.config import read_raw_config, set_config_value
+                  if "${need_voice:=}" and (read_raw_config().get("stt") or {}).get("provider") != "openai":
+                      set_config_value("stt.provider", "openai")
+              except Exception as exc:
+                  print("[hearing] skipped:", exc)
           env:
             - name: HERMES_HOME
               value: /opt/data

@@ -20,8 +20,13 @@ An env can run several copies side by side, each with its own web address, login
 ## What an env gives it
 
 - **A model:** `provide model <app>:<port>`, any OpenAI-compatible server. Name the model it serves in `config.model.default`. If the model reads images, say so with `supports_vision` (below), or Hermes turns each picture into text first.
-- **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then searches and reads what stands on [Recall](../recall/)'s shelves My apps and The house, and can't change it. It looks there before the web when you ask about something of yours. Whoever can chat with this Hermes can ask it about them, so what only you should see stays on Mine. When the library is away, Hermes works on without it and finds it again by itself.
-- **A voice:** `provide voice localai:api`, for [LocalAI](../localai/)'s models `transcribe` and `speak`. Then you can dictate, have an answer read aloud, or hold a whole conversation, and none of it leaves the cluster. Your browser gives a page its microphone only if it trusts the env's certificate. To change the voice, set `config.tts.openai.voice` to another of [Kokoro's](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md), such as `bf_emma`.
+- **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then searches and reads what stands on [Recall](../recall/)'s shelves My apps and The house, and can't change it. Whoever can chat with this Hermes can ask it about them, so what only you should see stays on Mine. When the library is away, Hermes works on without it and finds it again by itself.
+
+  Tell Hermes once what the library is for, or its model leaves the library out about four times in ten. That belongs in its soul, on its page under **Agents**, its name, **Instructions**, after what's there:
+
+  > You help the people of one home. What they've written down, saved or asked to have remembered is in their library, so look there first when a question is about them, their home or their things.
+
+- **A voice:** `provide voice localai:api`, for [LocalAI](../localai/)'s models `transcribe` and `speak`. Then you can dictate, have an answer read aloud, or hold a whole conversation, and none of it leaves the cluster. It listens for English until you choose another language in Hermes's settings. Your browser gives a page its microphone only if it trusts the env's certificate. To change the voice, set `config.tts.openai.voice` to another of [Kokoro's](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md), such as `bf_emma`.
 - **Pictures:** `provide studio localai:api`, for LocalAI's model `picture`. Ask Hermes to draw something, and it shows in the chat. LocalAI answers with a link to its own address, so this need also lets Hermes's web tools open private addresses. The pod still reaches only what its grants allow.
 - **The internet:** `internet`, for web search, chat platforms and plugins. Without it Hermes still chats.
 - **A login:** the web app doesn't start without one, so until then the pod runs but isn't Ready. Seal a Secret named `hermes-credentials` into the app's namespace, with `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`, `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` and `HERMES_DASHBOARD_BASIC_AUTH_SECRET` (a long random string that signs the session cookie). It can also hold a chat platform's token.
@@ -33,7 +38,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.4.1
+    version: v0.4.2
     grants:
       - provide model llama-cpp:api
       - internet
@@ -73,11 +78,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.4.1
+    version: v0.4.2
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.4.1
+    version: v0.4.2
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
