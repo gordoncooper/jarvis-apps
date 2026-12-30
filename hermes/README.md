@@ -33,7 +33,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.4.2
+    version: v0.5.0
     grants:
       - provide model llama-cpp:api
       - internet
@@ -73,11 +73,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.4.2
+    version: v0.5.0
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.4.2
+    version: v0.5.0
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
@@ -88,19 +88,19 @@ apps:
         limits: {memory: 6Gi}
       config:
         terminal: {cwd: /work}
-        kanban: {max_in_progress: 1}
+        kanban: {max_in_progress: 1, auto_decompose: false}
         plugins: {auto_apply: false}
 ```
 
 Behind [Switchboard](../switchboard/), a factory's one line is `provide model switchboard:background`: nobody waits for it, so all of it gives way. Add `agent: {local_stream_stale_timeout: 14400}` to its `config`. That lane is silent until an answer is whole, and Hermes gives up on a model that says nothing for 900 seconds.
 
-`kanban.max_in_progress` is how many tasks run at once. Set it for a copy that works a board: left out, Hermes sizes it from the node's memory, not the pod's.
+`kanban.max_in_progress` is how many tasks run at once. Set it for a copy that works a board: left out, Hermes sizes it from the node's memory, not the pod's. `auto_decompose` is Hermes's own splitter, for whatever lands in the board's Triage column. It never sees the code, so leave the splitting to the planner.
 
 An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMounts`, `extraEnv` or `extraResources` drops the entries here, and Hermes won't start without them.
 
 ## A code factory
 
-A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. Both roles ship with a short tool list (deferred tools are described only when asked); an env's own `tools:` setting wins. Both roles are in [roles/](roles/), with two Git hooks: nothing is committed in the clone that cards share, and the reviewer can't push.
+A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. A third role, the **planner**, writes the cards for [anything larger than one](#from-an-idea-to-a-project). All three ship with a short tool list (deferred tools are described only when asked); an env's own `tools:` setting wins. They're in [roles/](roles/), with two Git hooks: nothing is committed in the clone that cards share, and the reviewer can't push.
 
 **First, on GitHub:**
 
@@ -125,7 +125,7 @@ git -C <repo> config credential.https://github.com.helper '!gh auth git-credenti
 git -C <repo> config user.name "<name>"
 git -C <repo> config user.email "<email>"
 
-for role in builder reviewer; do
+for role in planner builder reviewer; do
   hermes profile install roles/hermes/roles/$role -y
   echo GH_CONFIG_DIR=/opt/data/gh >> /opt/data/profiles/$role/.env
 done
@@ -142,11 +142,38 @@ hermes kanban create "<title>" --body "<what, and what done looks like>" \
 
 The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board, but its own form for a new card can't set that option. Its chat can: run `hermes tools enable kanban` once, start a new chat, and ask for a card with that completion contract.
 
-**The roles look at the pages they change,** if the repository says how (jarvis-apps has `ci/look`) and the model reads images. Say so in this copy's entry, under `local`, the name the roles call it by: `config: {providers: {model: {models: {local: {supports_vision: true}}}}}`.
+**The roles look at the pages they work on,** if the repository says how (jarvis-apps has `ci/look`) and the model reads images. Say so in this copy's entry, under `local`, the name the roles call it by: `config: {providers: {model: {models: {local: {supports_vision: true}}}}}`.
 
-**Keep cards small,** and read what comes out. Both roles run on the same model, so the reviewer misses what the builder misses. On a 35B, one clear change in one or two files came out right; a feature across an app's server, page and tests came out wrong, with every check green and the reviewer's approval on it.
+**Keep cards small,** and read what comes out. Where both roles run on the same model, the reviewer misses what the builder misses. On a 35B, one clear change in one or two files came out right; a feature across an app's server, page and tests came out wrong, with every check green and the reviewer's approval on it.
 
-To change a role, change it in `roles/`. Then, in the container, `git -C /work/roles pull` and, from `/work`, `hermes profile update <role> --force-config -y`. Without `--force-config` the role keeps its old settings.
+To change a role, change it in `roles/`. Then, in the container, `git -C /work/roles pull` and, from `/work`, `hermes profile update <role> --force-config -y`. Without `--force-config` the role keeps its old settings. With it, a model you gave the role yourself is gone, so give it again.
+
+### From an idea to a project
+
+The planner turns an idea into a plan, and the plan into cards small enough for the builder. It works in slices, each something you can use, and the first is the thinnest version that runs from end to end. All cards of a slice land on one pull request, so what you try and merge is a slice, not a card. Only then does it write the next slice's cards, with what the last one taught it.
+
+**Give the planner the strongest model you have,** and the reviewer one from another maker than the builder's. They think, the builder does the bulk of the work, and it can be the small one. With another provider signed in on this copy's page, in the container:
+
+```bash
+hermes -p planner config set model.provider <provider>
+hermes -p planner config set model.default <model>
+```
+
+**To start one,** talk to this copy's chat, with a skill for it. Once, in the container: `hermes tools enable kanban` and `hermes skills install https://raw.githubusercontent.com/<owner>/jarvis-apps/main/hermes/roles/start-project/SKILL.md`. Then say what you'd like to have. Without the chat, a card does it too:
+
+```bash
+hermes kanban create "Plan: <name>" --body "<the idea>" --assignee planner --workspace worktree
+```
+
+**It waits for you twice:** its card blocks with the plan before anything is built, and the next slice's card waits until you've merged the one before. Unblock either on the board, with a comment about what you want changed.
+
+**When a card goes wrong for the third time,** the reviewer blocks it. Give that one card to a stronger model:
+
+```bash
+hermes kanban set-model <card> <model> --provider <provider>
+hermes kanban assign <card> builder
+hermes kanban promote <card> "<what to fix>"
+```
 
 ## Storage
 
