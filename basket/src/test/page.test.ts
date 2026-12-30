@@ -56,3 +56,12 @@ test("the page's files are served", async () => {
   expect(icon.status).toBe(200);
   expect(icon.headers.get("content-type")).toContain("image/svg+xml");
 });
+
+test("?source=sample is a list you can look at", async () => {
+  const js = await (await fetch(`${base}/app.js`)).text();
+  expect(js).toContain('get("source") === "sample"');
+  expect(js).toContain('text: "Milk"');
+  expect(js).toContain('text: "Eggs"');
+  expect(js).toContain("bought: true");
+  expect(js).toContain('text: "The olive oil from the place by the station"');
+});

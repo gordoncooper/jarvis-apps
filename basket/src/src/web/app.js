@@ -106,4 +106,12 @@ clear.addEventListener("click", async () => {
   await reload();
 });
 
-await reload();
+if (new URLSearchParams(location.search).get("source") === "sample") {
+  draw([
+    { id: "aaaaaaaaaaaaaaaa", text: "Milk", bought: false, added: 1 },
+    { id: "bbbbbbbbbbbbbbbb", text: "Eggs", bought: true, added: 2 },
+    { id: "cccccccccccccccc", text: "The olive oil from the place by the station", bought: false, added: 3 },
+  ]);
+} else {
+  await reload();
+}
