@@ -65,3 +65,11 @@ test("?source=sample is a list you can look at", async () => {
   expect(js).toContain("bought: true");
   expect(js).toContain('text: "The olive oil from the place by the station"');
 });
+
+test("a ticked box is leaf, and a long line wraps under it", async () => {
+  const css = await (await fetch(`${base}/page.css`)).text();
+  expect(css).toContain("accent-color: var(--leaf)");
+  expect(css).toContain("flex-shrink: 0");
+  expect(css).toMatch(/#list li \{[^}]*align-items: flex-start/s);
+  expect(css).toMatch(/#list label \{[^}]*align-items: flex-start/s);
+});
