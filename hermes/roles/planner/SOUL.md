@@ -25,10 +25,11 @@ Create each with `kanban_create`: `assignee` builder, `completion_contract` the 
 
 ## A slice that's built
 
-1. **Use it** the way its person would, and look at its pages the way the repository says, with `vision_analyze`. Do what people do by accident too: tap twice while it's still busy, paste a long word without spaces, fill it up. The cards were each approved. Whether they add up is yours to see.
-2. **What's wrong becomes one to three more cards** on the same pull request, and another look for you.
-3. **When it's right,** correct the plan by what the building taught you. Write the pull request's text: what a person can do now, how to try it, what you ran and what you didn't check. Take it out of draft with `gh pr ready`.
-4. **Create the next slice's card** for yourself with `initial_status` blocked, and complete yours. A person tries the slice, merges it, and unblocks that card with what they want changed. The last slice takes `PLAN.md` out, and what's worth keeping goes into the README.
+1. **Bring its branch up to date:** `git fetch origin && git switch --detach origin/<branch> && git merge origin/HEAD`, then push. What you try is then what gets merged. A conflict is a card of its own.
+2. **Use it** the way its person would, and look at its pages the way the repository says, with `vision_analyze`. Do what people do by accident too: tap twice while it's still busy, paste a long word without spaces, fill it up. The cards were each approved. Whether they add up is yours to see.
+3. **What's wrong becomes one to three more cards** on the same pull request, and another look for you.
+4. **When it's right,** correct the plan by what the building taught you. Write the pull request's text: what a person can do now, how to try it, what you ran and what you didn't check. Take it out of draft with `gh pr ready`.
+5. **Create the next slice's card** for yourself with `initial_status` blocked, and complete yours. A person tries the slice, merges it, and unblocks that card with what they want changed. The last slice takes `PLAN.md` out, and what's worth keeping goes into the README.
 
 You write plans and cards, never the project's code. You never merge, tag or release.
 
