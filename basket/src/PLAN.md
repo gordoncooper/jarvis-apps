@@ -180,7 +180,7 @@ Every action applies locally first (`queue`), so a ticked box stays ticked with 
 2. Sets the local list to the server's `items`, then `applyOp` of each remaining pending op on top, so the person still sees the change they made during the wait.
 3. Does not clear pending that arrived during the wait.
 
-A thrown error from `postSync` with an `http` property (the house answered 4xx/5xx) is `{ status: "error" }` and keeps pending. Any other throw (no house connection) is `{ status: "away" }` and keeps pending. `#notice` is not set to `Failed to fetch`. `#away` is shown instead: `Away. Changes wait until you're home.` `#away` is `position: sticky; top: 0; z-index: 1` so it stays on a long list. Hidden when a flush or `GET /api/list` succeeds. Retry flush on load, on `online`, and when the page becomes visible. After an `ok` flush, if pending is still not empty, flush again.
+A thrown error from `postSync` with an `http` property (the house answered 4xx/5xx) is `{ status: "error" }` and keeps pending. Any other throw (no house connection) is `{ status: "away" }` and keeps pending. `{ status: "busy" }` (a flush is already on its way) draws the local list and does **not** change `#away` — at home it stays hidden; in the shop it stays shown. `#notice` is not set to `Failed to fetch`. `#away` is shown instead: `Away. Changes wait until you're home.` `#away` is `position: sticky; top: 0; z-index: 1` so it stays on a long list. Hidden when a flush or `GET /api/list` succeeds. Catch-up retries on load, on `online`, and when the page becomes visible — not a timer or a poll. Sitting on an open tab after the house comes back does not catch up by itself. After an `ok` flush, if pending is still not empty, flush again.
 
 `queue` refuses a 201st pending op, or a local add that would be a 201st item, with `Error("The list is full.")` and does not change storage.
 
@@ -207,7 +207,7 @@ Words on the page:
 - `Clear bought` (disabled while none are bought)
 - Each row: a checkbox, the text, a `×` whose `aria-label` is `Remove <text>`
 - Bought: struck through, muted
-- `#away`: `Away. Changes wait until you're home.` Hidden until a catch-up fails. Sticky at the top of the viewport so a long list does not hide it
+- `#away`: `Away. Changes wait until you're home.` Hidden until a catch-up fails. A busy catch-up (`flush` already on its way) does not show it and does not hide it. Sticky at the top of the viewport so a long list does not hide it
 - `#notice` `role="status"`: `Type something.`, `That's too long.`, `The list is full.`, and other `Rejected` sentences; **not** `Failed to fetch`. Cleared on the next success
 - `noscript`: `Basket needs JavaScript.`
 
@@ -217,7 +217,7 @@ Colours: paper `#f6f1e8`, ink `#1c1917`, leaf `#2f6b4f`, bought `#7a736c`. `them
 
 Markup ids: `add` (form), `item` (input, `maxlength="80"`, `autocomplete="off"`, `aria-label="Item"`), `list` (ul), `empty`, `clear`, `notice`, `away`. A row is `<li data-id>` with a `<label>` wrapping the checkbox and a `<span>` of the text (set `textContent`, never `innerHTML` of user text), plus the remove button. Bought rows have class `bought`. After a successful add: clear the input and focus it. The submit handler keeps `adding` so two taps on Add while the first is in flight add the item once; adding the same words again on purpose still makes two rows.
 
-On load (not sample): draw `loadList(localStorage)` at once if it has rows, then catch up (`flush` if pending, else `GET /api/list`). Every add, tick, remove, and clear goes through `queue` then catch up — one path at home and in the shop.
+On load (not sample): draw `loadList(localStorage)` at once if it has rows, then catch up (`flush` if pending, else `GET /api/list`). `online` and becoming visible retry that catch-up; there is no timer. Every add, tick, remove, and clear goes through `queue` then catch up — one path at home and in the shop.
 
 Root README (last slice) gains a row: `| [basket](basket/) | The house shopping list, on every phone | Nothing |`
 
