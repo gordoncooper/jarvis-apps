@@ -93,3 +93,10 @@ test("one press adds one item", async () => {
   expect(js).toContain("adding = true;");
   expect(js).toMatch(/finally \{\s*adding = false;/s);
 });
+
+test("the × sits with the words and the box", async () => {
+  const css = await (await fetch(`${base}/page.css`)).text();
+  expect(css).toMatch(/#list li > button \{[^}]*padding: 0;/s);
+  expect(css).toMatch(/#list li > button \{[^}]*display: flex/s);
+  expect(css).toMatch(/#list li > button \{[^}]*align-items: flex-start/s);
+});
