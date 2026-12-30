@@ -90,6 +90,11 @@ const server = Bun.serve({
           return store.remove(c) ? json({ ok: true }) : no(404, "Not on the list.");
         }
         if (b === "clear" && write) return json({ items: store.clearBought() });
+        if (b === "sync" && write) {
+          if (!Array.isArray(body?.ops)) return no(400, "Send a list of changes.");
+          if (body.ops.length > 200) return no(400, "The list is full.");
+          return json(store.sync(body.ops));
+        }
         return no(404, "Nothing here.");
       }
       if (write) return no(405, "Nothing to change here.");
