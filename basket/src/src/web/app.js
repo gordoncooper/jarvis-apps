@@ -202,6 +202,7 @@ if (sample) {
     { id: "cccccccccccccccc", text: "The olive oil from the place by the station", bought: false, added: 3 },
   ]);
 } else {
+  if (navigator.serviceWorker) navigator.serviceWorker.register("/sw.js");
   const local = loadList(localStorage);
   if (local.length) draw(local);
   window.addEventListener("online", () => catchUp());

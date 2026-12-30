@@ -110,3 +110,36 @@ test("the away banner stays on a long list", async () => {
   expect(js).toContain("from \"./away.js\"");
   expect(js).toContain("notice.textContent = \"\"");
 });
+
+test("the page can go on the home screen", async () => {
+  const html = await (await fetch(`${base}/`)).text();
+  expect(html).toContain('rel="manifest"');
+  expect(html).toContain("/manifest.webmanifest");
+  expect(html).toContain('rel="apple-touch-icon"');
+  expect(html).toContain("/icon.png");
+  expect(html).toContain('apple-mobile-web-app-title" content="Basket"');
+  const manifest = await fetch(`${base}/manifest.webmanifest`);
+  expect(manifest.status).toBe(200);
+  expect(manifest.headers.get("content-type")).toContain("manifest");
+  const body = (await manifest.json()) as { name: string; short_name: string; display: string; start_url: string };
+  expect(body).toMatchObject({
+    name: "Basket",
+    short_name: "Basket",
+    display: "standalone",
+    start_url: "/",
+  });
+  const png = await fetch(`${base}/icon.png`);
+  expect(png.status).toBe(200);
+  expect(png.headers.get("content-type")).toContain("image/png");
+});
+
+test("the service worker is served and does not cache /api/", async () => {
+  const r = await fetch(`${base}/sw.js`);
+  expect(r.status).toBe(200);
+  const sw = await r.text();
+  expect(sw).toContain('const CACHE = "basket"');
+  expect(sw).toContain('url.pathname.startsWith("/api/")');
+  expect(sw).toContain("return;");
+  const js = await (await fetch(`${base}/app.js`)).text();
+  expect(js).toContain('navigator.serviceWorker.register("/sw.js")');
+});
