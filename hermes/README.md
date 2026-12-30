@@ -164,7 +164,7 @@ hermes -p planner config set model.provider <provider>
 hermes -p planner config set model.default <model>
 ```
 
-**To start one,** talk to this copy's chat, with a skill for it. Once, in the container: `hermes tools enable kanban` and `hermes skills install https://raw.githubusercontent.com/<owner>/jarvis-apps/main/hermes/roles/start-project/SKILL.md`. Then say what you'd like to have. Without the chat, a card does it too:
+**To start one,** talk to this copy's chat, with a skill for it. Once, in the container: `hermes tools enable kanban` and `hermes skills install https://raw.githubusercontent.com/<owner>/jarvis-apps/main/hermes/roles/start-project/SKILL.md`. Then say what you'd like to have. To have it built by another model than the builder's, say that too: "Use grok-4.6 to build it." That model then reviews those cards as well. Without the chat, a card does it too:
 
 ```bash
 hermes kanban create "Plan: <name>" --body "<the idea>" --assignee planner --workspace worktree
