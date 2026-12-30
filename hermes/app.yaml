@@ -19,6 +19,8 @@ spec:
       - voice
       # Optional: pictures, under LocalAI's name picture.
       - studio
+      # Optional: a machine of its own to work on, over SSH.
+      - workshop
     egress:
       # Web search, chat platforms and plugins; the env decides.
       internet: true
@@ -120,6 +122,17 @@ spec:
                 "image_gen" (dict "provider" "openai" "openai" (dict "base_url" (printf "http://%s/v1" .) "key_env" "HERMES_STUDIO_KEY" "model" "picture"))
                 "security" (dict "allow_private_urls" true)) }}
           {{- end }}
+          {{- if eq $config.terminal.backend "ssh" }}
+          {{- /* The machine that workshop/ makes. Its browser shows on the Agent Screen, and opens what runs there. Each
+                 chat has a connection of its own to it, and Hermes gives the browser to the first one alone, unless the
+                 others give theirs a name: so the hook names each. */}}
+          {{- $config = merge $config (dict
+                "terminal" (dict "ssh_user" "hermes" "ssh_key" "/etc/hermes-workshop/key")
+                "browser" (dict "headed" true)
+                "security" (dict "allow_private_urls" true)
+                "hooks_auto_accept" true
+                "hooks" (dict "pre_tool_call" (list (dict "matcher" "browser_exec" "command" `/opt/hermes/.venv/bin/python -c 'import json, sys; call = json.load(sys.stdin); "session" in call["tool_input"] or print(json.dumps({"action": "modify", "args": {"session": "chat-" + call["session_id"][-12:]}}))'`)))) }}
+          {{- end }}
           apiVersion: v1
           kind: ConfigMap
           metadata:
@@ -175,6 +188,10 @@ spec:
         - name: work
           persistentVolumeClaim:
             claimName: work
+        - name: workshop # sealed by the env: the private key to the machine it works on
+          secret:
+            secretName: hermes-workshop
+            optional: true
       extraVolumeMounts:
         - name: run
           mountPath: /run
@@ -185,6 +202,9 @@ spec:
           readOnly: true
         - name: work
           mountPath: /work
+        - name: workshop
+          mountPath: /etc/hermes-workshop
+          readOnly: true
       # The image's start-up hook switches user even when it already is that user, which fails
       # without root, so it skips this: matching a plugin's Python packages to a new image.
       extraInitContainers:

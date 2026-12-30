@@ -1,0 +1,137 @@
+#!/bin/bash
+# Machines for Hermes to work in: virtual machines on a spare computer with Ubuntu 26.04, made with Incus.
+# Run it there, with sudo. "A machine of its own" in ../README.md says how Hermes gets to one.
+#
+#   workshop setup [<GB> | <empty disk>]      once: Incus, room for the machines (180 GB), their network
+#   workshop make <name> --key <file.pub> [--cpus 6] [--memory 10GiB] [--disk 50GiB] [--address <name or IP>]
+#   workshop list                             the machines, each with its SSH port and the ports people can open
+#   workshop check <name>                     whether it has what Hermes needs, and reaches only what it should
+#   workshop back <name> [<day>]              as it was that night; without a day, says which nights there are
+#   workshop fresh <name>                     a new system; /work, home, logins and containers stay
+#   workshop remove <name>                    the machine and everything in it
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")"); W=workshop IMAGE=images:ubuntu/26.04/cloud
+die() { echo "$*" >&2; exit 1; }
+lan() { ip -4 route get 1.1.1.1 | grep -oP 'src \K\S+'; }     # this computer's own address
+number() { incus config get "$1" user.workshop; }             # machine 1 has SSH on 2201 and ports 3000 to 3099
+is_ours() { [ -n "$(number "${1:?which machine?}" 2>/dev/null)" ] || die "There's no machine called $1 here. 'workshop list' has them."; }
+
+setup() {
+  apt-get install -yq incus lvm2 thin-provisioning-tools nftables
+  systemctl restart incus   # it looks for nftables when it starts, and can't fence a machine off without
+  incus storage show $W >/dev/null 2>&1 || case ${1:-180} in
+    /*) incus storage create $W lvm source="$1";;
+    *) incus storage create $W lvm size="${1:-180}GiB";;
+  esac
+  # The machines reach the internet, and answer whoever opens a port of theirs. On the LAN, on this computer and with
+  # each other they can't start anything. Without IPv6 there's no address of the LAN's that gets around it.
+  incus network show $W >/dev/null 2>&1 || incus network create $W ipv4.address=10.77.0.1/24 ipv4.nat=true ipv6.address=none
+  incus network acl show $W >/dev/null 2>&1 || {
+    incus network acl create $W
+    incus network acl rule add $W egress action=reject destination=10.0.0.0/8,100.64.0.0/10,169.254.0.0/16,172.16.0.0/12,192.168.0.0/16
+    incus network acl rule add $W egress action=allow
+    incus network acl rule add $W ingress action=allow
+  }
+  incus network forward show $W "$(lan)" >/dev/null 2>&1 || incus network forward create $W "$(lan)"
+  echo "Ready for: workshop make <name> --key <file.pub>"
+}
+
+make() {
+  local name=${1:?a name for the machine} key='' cpus=6 memory=10GiB disk=50GiB address n first
+  address=$(lan); shift
+  while [ $# -gt 0 ]; do case $1 in
+    --key) key=$(cat "$2");; --cpus) cpus=$2;; --memory) memory=$2;; --disk) disk=$2;; --address) address=$2;;
+    *) die "I don't know $1.";;
+  esac; shift 2; done
+  [ -n "$key" ] || die "It needs --key <file.pub>, the public half of the key Hermes signs in with."
+  ! incus config show "$name" >/dev/null 2>&1 || die "There's a machine called $name already."
+  n=1; while incus list -f csv -c user.workshop | grep -qx $n; do n=$((n + 1)); done
+  first=$((2900 + 100 * n))
+
+  local nights=(snapshots.schedule='15 4 * * *' snapshots.pattern="{{ creation_date|date:'2006-01-02' }}" snapshots.expiry=7d) c=() s
+  for s in "${nights[@]}"; do c+=(--config "$s"); done
+  incus storage volume create $W "$name-work" --type block size="$disk" "${nights[@]}"
+  # Its first start runs inside.sh, with the key and the way in filled in.
+  incus init --quiet $IMAGE "$name" --vm --no-profiles --storage $W --device root,size=40GiB "${c[@]}" \
+    --config user.workshop=$n --config limits.cpu="$cpus" --config limits.memory="$memory" --config boot.autostart=true \
+    --config cloud-init.user-data="$(printf '#!/bin/bash\nset -- %q %q\n' "$key" \
+      "People can open what listens on ports $first to $((first + 99)) here, at http://$address:<port>. Listen on 0.0.0.0."; cat "$here/inside.sh")"
+  incus config device add "$name" work disk pool=$W source="$name-work"
+  incus config device add "$name" eth0 nic network=$W ipv4.address=10.77.0.$((10 + n)) security.port_isolation=true \
+    security.acls=$W security.acls.default.egress.action=allow security.acls.default.ingress.action=allow
+  incus network forward port add $W "$(lan)" tcp $((2200 + n)) 10.77.0.$((10 + n)) 22
+  incus network forward port add $W "$(lan)" tcp $first-$((first + 99)) 10.77.0.$((10 + n))
+  incus start "$name"; settle "$name"; list
+}
+
+# Waits until the machine's first start is over.
+settle() {
+  echo "Installing. That takes some minutes; 'incus exec $1 -- tail -f /var/log/cloud-init-output.log' shows it."
+  until incus exec "$1" -- true 2>/dev/null; do sleep 3; done
+  incus exec "$1" -- cloud-init status --wait >/dev/null || true
+  incus exec "$1" -- grep -qx 'Ready for Hermes.' /var/log/cloud-init-output.log \
+    || die "It didn't finish: incus exec $1 -- tail -50 /var/log/cloud-init-output.log"
+}
+
+list() {
+  local n
+  incus list -f csv -c n,user.workshop,s | while IFS=, read -r name n state; do
+    [ -z "$n" ] || echo "$name: ${state,,}, SSH on $(lan) port $((2200 + n)), open ports $((2900 + 100 * n)) to $((2999 + 100 * n))"
+  done
+}
+
+check() {
+  is_ours "${1:-}"; local name=$1 bad=0 n gate p
+  n=$(number "$name"); gate=$(ip -4 route show default | grep -oP 'via \K\S+' | head -1)
+  try() { if "${@:2}" >/dev/null 2>&1; then echo "PASS  $1"; else echo "FAIL  $1"; bad=1; fi; }
+  in_it() { incus exec "$name" --user "$(incus exec "$name" -- id -u hermes)" --env HOME=/work/.home -- bash -c "$1"; }
+  opens() { timeout 4 bash -c "</dev/tcp/$1/$2"; }
+  not() { ! "$@"; }
+  try "SSH answers on this computer's port $((2200 + n))" opens "$(lan)" $((2200 + n))
+  try "SSH takes 200 things at once, and no passwords" incus exec "$name" -- bash -c 'sshd -T | grep -qx "maxsessions 200" && sshd -T | grep -qx "passwordauthentication no"'
+  try "it may do anything there" in_it 'sudo -n true'
+  try "/work is on a disk of its own" in_it 'mountpoint -q /work'
+  try "Docker runs a container" in_it 'docker run --rm hello-world'
+  try "a desktop starts" in_it 'export DISPLAY=:77; Xvnc :77 -rfbport -1 -SecurityTypes None & sleep 2; xdpyinfo; r=$?; kill %1; exit $r'
+  try "the browser starts" in_it '/opt/playwright/chromium-*/chrome-linux*/chrome --headless --dump-dom about:blank'
+  try "the desktop's driver is there" in_it 'cua-driver --version'
+  try "it reaches the internet" in_it 'curl -fsS -m 10 -o /dev/null https://github.com'
+  try "it can't reach this computer" in_it "$(declare -f opens); ! opens $(lan) 22 && ! opens 10.77.0.1 22"
+  for p in 80 443 53 22; do if opens "$gate" $p 2>/dev/null; then
+    try "it can't reach the router" in_it "$(declare -f opens); ! opens $gate $p"; p=; break
+  fi; done
+  [ -z "$p" ] || echo "      the router answers on none of its usual ports, so that says nothing"
+  exit $bad
+}
+
+back() {
+  is_ours "${1:-}"
+  [ -n "${2:-}" ] || { echo "Nights to go back to:"; incus storage volume snapshot list $W "$1-work" -f csv -c n; return; }
+  incus storage volume snapshot list $W "$1-work" -f csv -c n | grep -qx "$2" || die "There's no night called $2."
+  incus stop "$1" 2>/dev/null || true
+  # The system may be younger than that night, made new since. Then it stays, and /work alone goes back.
+  incus snapshot restore "$1" "$2" 2>/dev/null || echo "The system stays as it is: it has no copy of that night."
+  incus storage volume snapshot restore $W "$1-work" "$2"
+  incus start "$1"; echo "$1 is as it was on $2."
+}
+
+fresh() {
+  is_ours "${1:-}"
+  incus stop "$1" 2>/dev/null || true
+  incus snapshot list "$1" -f csv -c n | while read -r s; do incus snapshot delete "$1" "$s"; done   # Incus asks for it
+  incus rebuild --quiet $IMAGE "$1"; incus start "$1"; settle "$1"
+}
+
+remove() {
+  is_ours "${1:-}"; local n; n=$(number "$1")
+  read -rp "This deletes $1 with its projects, logins and nights. Its name again, to be sure: " sure
+  [ "$sure" = "$1" ] || die "Nothing deleted."
+  incus delete --force "$1"; incus storage volume delete $W "$1-work"
+  incus network forward port remove $W "$(lan)" tcp $((2200 + n)) || true   # a machine that was never finished has none
+  incus network forward port remove $W "$(lan)" tcp $((2900 + 100 * n))-$((2999 + 100 * n)) || true
+}
+
+case ${1:-} in
+  setup|make|list|check|back|fresh|remove) [ "$(id -u)" = 0 ] || die "Run it with sudo."; "$@";;
+  *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0"; exit 2;;
+esac

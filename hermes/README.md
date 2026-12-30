@@ -23,6 +23,7 @@ An env can run several copies side by side, each with its own web address, login
 - **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then searches and reads what stands on [Recall](../recall/)'s shelves My apps and The house, and can't change it. It looks there before the web when you ask about something of yours. Whoever can chat with this Hermes can ask it about them, so what only you should see stays on Mine. When the library is away, Hermes works on without it and finds it again by itself.
 - **A voice:** `provide voice localai:api`, for [LocalAI](../localai/)'s models `transcribe` and `speak`. Then you can dictate, have an answer read aloud, or hold a whole conversation, and none of it leaves the cluster. It listens for English until you choose another language in Hermes's settings. Your browser gives a page its microphone only if it trusts the env's certificate. To change the voice, set `config.tts.openai.voice` to another of [Kokoro's](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md), such as `bf_emma`.
 - **Pictures:** `provide studio localai:api`, for LocalAI's model `picture`. Ask Hermes to draw something, and it shows in the chat. LocalAI answers with a link to its own address, so this need also lets Hermes's web tools open private addresses. The pod still reaches only what its grants allow.
+- **A machine of its own:** `provide workshop <address>/32 <port>/TCP`, [below](#a-machine-of-its-own).
 - **The internet:** `internet`, for web search, chat platforms and plugins. Without it Hermes still chats.
 - **A login:** the web app doesn't start without one, so until then the pod runs but isn't Ready. Seal a Secret named `hermes-credentials` into the app's namespace, with `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`, `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` and `HERMES_DASHBOARD_BASIC_AUTH_SECRET` (a long random string that signs the session cookie). It can also hold a chat platform's token.
 
@@ -33,7 +34,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.5.0
+    version: v0.6.0
     grants:
       - provide model llama-cpp:api
       - internet
@@ -73,11 +74,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.5.0
+    version: v0.6.0
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.5.0
+    version: v0.6.0
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
@@ -97,6 +98,36 @@ Behind [Switchboard](../switchboard/), a factory's one line is `provide model sw
 `kanban.max_in_progress` is how many tasks run at once. Set it for a copy that works a board: left out, Hermes sizes it from the node's memory, not the pod's. `auto_decompose` is Hermes's own splitter, for whatever lands in the board's Triage column. It never sees the code, so leave the splitting to the planner.
 
 An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMounts`, `extraEnv` or `extraResources` drops the entries here, and Hermes won't start without them.
+
+## A machine of its own
+
+In its pod Hermes has no root and no Docker, and what it starts ends with the pod. Give it a machine, and its terminal, files, browser and [Agent Screen](https://hermes-agent.nousresearch.com/docs/user-guide/features/bot-screen) are there instead. It may do anything on it, and what it builds stays up. Hermes itself, with its conversations and logins, stays in the pod.
+
+[`workshop/workshop`](workshop/workshop) makes such machines: virtual ones, on a spare computer with Ubuntu 26.04. They reach the internet, and nothing on your LAN, on that computer or on each other. Every night each keeps a copy of itself for a week, so `workshop back <name> <day>` undoes a bad one. Those copies are on the same disk, so push what you can't lose to Git.
+
+1. **A key:** `ssh-keygen -t ed25519 -N '' -C hermes -f hermes`. Seal the file `hermes` as `key` in a Secret named `hermes-workshop`, in the app's namespace.
+2. **The machine,** on the spare computer:
+
+   ```bash
+   git clone https://github.com/<owner>/jarvis-apps && cd jarvis-apps/hermes/workshop
+   sudo ./workshop setup
+   sudo ./workshop make chat --key hermes.pub
+   sudo ./workshop check chat
+   ```
+
+3. **The way there,** in the env. The address is the spare computer's, inside the env's `lan_cidrs`:
+
+   ```yaml
+       grants:
+         - provide workshop <address>/32 2201/TCP
+       values:
+         config:
+           terminal: {backend: ssh, ssh_host: <address>, ssh_port: 2201, cwd: /work}
+   ```
+
+4. **What Hermes should know of it** is a skill. Once, in the `hermes-agent` container: `hermes skills install https://raw.githubusercontent.com/<owner>/jarvis-apps/main/hermes/workshop/SKILL.md`.
+
+A second copy gets a second machine: `workshop list` says on which port. Not a code factory yet, whose cards get their folders in the pod.
 
 ## A code factory
 
