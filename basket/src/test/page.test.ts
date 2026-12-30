@@ -73,3 +73,8 @@ test("a ticked box is leaf, and a long line wraps under it", async () => {
   expect(css).toMatch(/#list li \{[^}]*align-items: flex-start/s);
   expect(css).toMatch(/#list label \{[^}]*align-items: flex-start/s);
 });
+
+test("the item field can shrink so Add stays on the phone", async () => {
+  const css = await (await fetch(`${base}/page.css`)).text();
+  expect(css).toMatch(/#item \{[^}]*min-width: 0/s);
+});
