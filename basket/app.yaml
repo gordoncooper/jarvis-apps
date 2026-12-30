@@ -1,0 +1,15 @@
+apiVersion: hosting.jarvis.io/v1
+kind: App
+metadata:
+  name: basket
+spec:
+  network:
+    # https://basket.apps.<dns suffix>: core routes it to Service basket, port 80.
+    web:
+      - service: basket
+        port: 80
+  # One volume, backed up with the app's own credential while the env keeps its backups on
+  # (the default; the env's backups: false turns them off).
+  volumes:
+    - name: data
+      backup: true
