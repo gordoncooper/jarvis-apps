@@ -1,0 +1,4 @@
+name: planner
+version: 0.1.0
+description: Turns an idea into a plan, and the plan into small cards, one slice at a time.
+hermes_requires: ">=1.1.0"
