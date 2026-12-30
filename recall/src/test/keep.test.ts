@@ -423,3 +423,71 @@ test("another site can't write here", async () => {
   const from = (origin: string) => fetch(`${recall.url}/api/note`, { method: "POST", headers: { origin }, body: JSON.stringify({ text: "hello there" }) }).then((r) => r.status);
   expect([await from("http://evil.example"), await from(recall.url)]).toEqual([403, 200]);
 });
+
+function emptyDb(path: string): void {
+  const db = new Database(path, { create: true, readwrite: true });
+  db.run("PRAGMA page_size = 4096");
+  db.run("VACUUM");
+  db.close();
+}
+
+test("a copy with no tables is skipped for the newest whole one", async () => {
+  let recall = also(await start({ RECALL_COPY_MS: "200" }));
+  await recall.ask("/api/note", { text: "The quokka was copied in time." });
+  const folder = join(recall.data, "copies");
+  for (let i = 0; i < 100 && !readdirSync(folder).some((f) => f.endsWith(".db") && readFileSync(join(folder, f)).includes("quokka")); i++) await Bun.sleep(100);
+  expect(readdirSync(folder).some((f) => f.endsWith(".db") && readFileSync(join(folder, f)).includes("quokka"))).toBe(true);
+  await recall.stop();
+  const newer = `recall-${new Date(Date.now() + 10_000).toISOString().slice(0, 19).replaceAll(":", "-")}.db`;
+  emptyDb(join(folder, newer));
+  for (const end of ["", "-wal", "-shm"]) rmSync(join(recall.data, `recall.db${end}`), { force: true });
+  recall = also(await start({}, recall.data));
+  expect((await recall.find("quokka")).results).toHaveLength(1);
+  expect((await recall.ask("/api/state")).said).toStartWith("The library was gone, so this is the copy made");
+}, 30_000);
+
+test("a library with no tables goes back to a whole copy and says so", async () => {
+  let recall = also(await start({ RECALL_COPY_MS: "200" }));
+  await recall.ask("/api/note", { text: "The quokka was copied in time." });
+  const folder = join(recall.data, "copies");
+  for (let i = 0; i < 100 && !readdirSync(folder).some((f) => f.endsWith(".db") && readFileSync(join(folder, f)).includes("quokka")); i++) await Bun.sleep(100);
+  expect(readdirSync(folder).some((f) => f.endsWith(".db") && readFileSync(join(folder, f)).includes("quokka"))).toBe(true);
+  await recall.stop();
+  for (const end of ["", "-wal", "-shm"]) rmSync(join(recall.data, `recall.db${end}`), { force: true });
+  emptyDb(join(recall.data, "recall.db"));
+  recall = also(await start({}, recall.data));
+  expect((await recall.find("quokka")).results).toHaveLength(1);
+  expect((await recall.ask("/api/state")).said).toContain("this is the copy made");
+}, 30_000);
+
+test("a first start cut short leaves no notice when there are no copies", async () => {
+  const data = mkdtempSync(join(tmpdir(), "recall-short-"));
+  emptyDb(join(data, "recall.db"));
+  const recall = also(await start({}, data));
+  expect(await recall.ask("/api/state")).toMatchObject({ said: "", shut: false });
+  await recall.ask("/api/note", { text: "The quokka starts fresh." });
+  expect((await recall.find("quokka")).results).toHaveLength(1);
+  await recall.stop();
+  rmSync(data, { recursive: true, force: true });
+}, 30_000);
+
+test("an hourly copy never keeps a database with no tables or pushes out good ones", async () => {
+  const recall = also(await start({ RECALL_COPY_MS: "200" })), folder = join(recall.data, "copies");
+  const snap = () => readdirSync(folder).filter((f) => f.endsWith(".db")).sort().map((f) => [f, readFileSync(join(folder, f)).length]);
+  await recall.ask("/api/note", { text: "The quokka stays backed up." });
+  for (let i = 0; i < 100 && snap().length < 3; i++) { await recall.ask("/api/note", { text: `Note ${i}.` }); await Bun.sleep(100); }
+  await recall.stop();
+  await Bun.sleep(1100);
+  const before = snap();
+  expect(before).toHaveLength(3);
+  for (const end of ["", "-wal", "-shm"]) rmSync(join(recall.data, `recall.db${end}`), { force: true });
+  const runCopy = () => Bun.spawnSync([process.execPath, "--smol", "--no-install", join(import.meta.dir, "../src/copy.ts")], { env: { ...process.env, RECALL_DATA: recall.data } });
+  writeFileSync(join(recall.data, "recall.db"), "");
+  expect(runCopy().exitCode).not.toBe(0);
+  expect(snap()).toEqual(before);
+  rmSync(join(recall.data, "recall.db"), { force: true });
+  emptyDb(join(recall.data, "recall.db"));
+  expect(runCopy().exitCode).not.toBe(0);
+  expect(snap()).toEqual(before);
+  expect(readdirSync(folder).includes("part")).toBe(false);
+}, 30_000);

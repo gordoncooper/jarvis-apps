@@ -75,15 +75,18 @@ export function open(cache: number, readonly = false): Database {
   return db;
 }
 
-/** Damaged, or empty where it shouldn't be. Anything else that goes wrong, such as a full disk, is thrown: it says nothing about the data. */
-function damaged(path: string): boolean {
-  if (!statSync(path).size) return true;
+/** Whole, empty of tables, or damaged. Anything else that goes wrong, such as a full disk, is thrown: it says nothing about the data. */
+function state(path: string): "whole" | "empty" | "damaged" {
+  if (!statSync(path).size) return "damaged";
   try {
     const db = new Database(path, { readwrite: true });
-    try { return (db.query("PRAGMA quick_check(1)").get() as { quick_check: string }).quick_check !== "ok"; } finally { db.close(); }
+    try {
+      if ((db.query("PRAGMA quick_check(1)").get() as { quick_check: string }).quick_check !== "ok") return "damaged";
+      return db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get() ? "whole" : "empty";
+    } finally { db.close(); }
   } catch (error) {
     // SQLITE_ERROR is a schema that can't be read.
-    if (/CORRUPT|NOTADB|^SQLITE_ERROR$/.test(String((error as { code?: string }).code))) return true;
+    if (/CORRUPT|NOTADB|^SQLITE_ERROR$/.test(String((error as { code?: string }).code))) return "damaged";
     throw error;
   }
 }
@@ -93,10 +96,10 @@ export function prepare(): void {
   for (const folder of [DATA, FILES, PARTS, COPIED]) mkdirSync(folder, { recursive: true });
   for (const name of readdirSync(PARTS)) rmSync(join(PARTS, name), { force: true, recursive: true });
   for (const end of ["", "-journal"]) rmSync(PARTIAL + end, { force: true });
-  const there = existsSync(LIVE);
+  const there = existsSync(LIVE), live = there ? state(LIVE) : "gone";
   let said = "";
-  if (there ? damaged(LIVE) : copies().length) {
-    const copy = copies().find((name) => !damaged(join(COPIED, name))), aside = `recall.db.damaged-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}`;
+  if (live !== "whole" && (live === "damaged" || copies().length)) {
+    const copy = copies().find((name) => state(join(COPIED, name)) === "whole"), aside = `recall.db.damaged-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}`;
     const kept = there && statSync(LIVE).size ? ` The damaged one is kept as ${aside}.` : "";
     if (copy) {
       // The copy is whole on this disk, and knows what it is, before anything moves. Then one rename puts it in place, so
@@ -111,7 +114,7 @@ export function prepare(): void {
       if (kept) try { linkSync(LIVE, join(DATA, aside)); } catch { renameSync(LIVE, join(DATA, aside)); } // not every disk has links
       for (const end of ["-wal", "-shm"]) if (existsSync(LIVE + end)) renameSync(LIVE + end, join(DATA, aside + end));
       renameSync(back, LIVE);
-    } else if (kept) {
+    } else if (kept && live === "damaged") {
       for (const end of ["", "-wal", "-shm"]) if (existsSync(LIVE + end)) renameSync(LIVE + end, join(DATA, aside + end));
       said = `The library was damaged and there was no copy to go back to, so it starts empty.${kept}`;
     }

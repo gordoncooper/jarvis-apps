@@ -5,7 +5,7 @@ import { statfsSync } from "node:fs";
 const MB = 1024 * 1024;
 const need = (value: string | undefined) => (!value || /\.invalid(:|$)/.test(value) ? "" : `http://${value.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`);
 
-export const VERSION = "0.3.1";
+export const VERSION = "0.3.2";
 export const DATA = process.env.RECALL_DATA || "/data";
 /** Not RECALL_PORT: Kubernetes puts the address of the Service called recall in that one. */
 export const PORT = Number(process.env.RECALL_LISTEN || 8080);
