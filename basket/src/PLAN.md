@@ -22,6 +22,7 @@ Anyone who can reach the house apps can open it. There is no account and no extr
 - Keep a private list per person
 - Need an app-store install, a login, internet egress, or the LAN
 - Work on a phone that has never opened Basket at home (the page and list have to be fetched once on the house network)
+- Keep the page for later on a phone that does not trust the address's certificate (say that in the app README, last slice)
 
 ## Shape
 
@@ -33,7 +34,7 @@ This file lives at `basket/src/PLAN.md` while the app has a `src/` (`ci/pack --c
 | --- | --- |
 | Folder / `metadata.name` | `basket` |
 | App file | `apiVersion: hosting.jarvis.io/v1` (same as notes) |
-| Version | `0.1.0` |
+| Version | `0.2.0` (slice 1 shipped `0.1.0`) |
 | Address | `https://basket.apps.<dns suffix>` |
 | Catalog | title `Basket`; tagline `The house shopping list, on every phone.`; category `Every day` |
 | Grants | none |
@@ -51,7 +52,7 @@ Files:
 ```
 basket/
   app.yaml
-  VERSION                 # 0.1.0
+  VERSION                 # 0.2.0
   catalog.yaml            # last slice
   README.md               # last slice
   icon.svg                # last slice (library also accepts src/src/icon.svg)
@@ -61,13 +62,15 @@ basket/
   src/src/icon.svg
   src/src/web/index.html
   src/src/web/app.js
+  src/src/web/away.js               # slice 2: waiting changes on the phone
   src/src/web/page.css
-  src/src/web/manifest.webmanifest   # slice 2
-  src/src/web/sw.js                  # slice 2
+  src/src/web/manifest.webmanifest  # slice 2
+  src/src/web/sw.js                 # slice 2
+  src/src/web/icon.png              # slice 2, 180×180 touch icon
   src/test/store.test.ts
   src/test/server.test.ts
-  src/test/page.test.ts              # slice 1 page
-  src/test/offline.test.ts           # slice 2
+  src/test/page.test.ts             # slice 1 page
+  src/test/offline.test.ts          # slice 2: runs away.js
   deploy/basket.yaml
   deploy/bundle/          # ci/pack
   deploy/kustomization.yaml
@@ -77,12 +80,17 @@ After any change under `src/src/`, run `ci/pack basket` and commit what it write
 
 ### The list on disk
 
-`DATA_DIR/list.json`. Missing file = empty list. `openStore` creates the directory. Write `list.json.part`, fsync, rename over `list.json` (recall `src/src/lock.ts`). One in-memory copy; each change writes through.
+`DATA_DIR/list.json` is `{ items, gone }`. Missing file = empty list. Missing `gone` is `[]`. `openStore` creates the directory. Write `list.json.part`, fsync, rename over `list.json` (recall `src/src/lock.ts`). One in-memory copy; each change writes through. `GET /api/list` still returns `{ items }` only; `gone` stays on disk.
 
-Unreadable JSON, or a file whose value is not `{ items: array }`: rename to `list.json.bad-<Date.now()>` and start empty. Malformed entries in a good file are dropped.
+Unreadable JSON, or a file whose value is not `{ items: array }`: rename to `list.json.bad-<Date.now()>` and start empty. Malformed entries in a good file are dropped. Malformed `gone` entries (not a 16-hex id) are dropped; a non-array `gone` is `[]`.
 
 ```ts
 type Item = { id: string; text: string; bought: boolean; added: number }
+
+type Op =
+  | { op: "add"; id: string; text: string; added: number }
+  | { op: "bought"; id: string; bought: boolean }
+  | { op: "delete"; id: string };
 ```
 
 ```ts
@@ -100,6 +108,7 @@ export function openStore(dir: string): {
   setBought(id: string, bought: boolean): Item | null;
   remove(id: string): boolean;
   clearBought(): Item[];
+  sync(ops: Op[]): { items: Item[]; dropped: number };
 };
 ```
 
@@ -113,6 +122,8 @@ export function openStore(dir: string): {
 - No quantity field, no categories, no editor
 - `setBought` / `remove` on an unknown id: `null` / `false`, no throw
 - `clearBought`: drops every item whose `bought` is true; returns what's left
+- `gone`: ids that have been removed (`remove` and `clearBought` append them). An `add` of an id in `gone` does not put it back (the phone retried an add that the house already took, then someone removed). `sync` skips that add; it is not `dropped`
+- `sync(ops)`: apply in order in memory, **one save at the end**. If any op is `Rejected` (empty text, bad id, `bought` not a boolean, unknown `op`), throw and **do not save**. Unknown ids on bought/delete are skipped. An add of an id already on the list is skipped (idempotent). An add that would be the 201st distinct id is skipped and counted in `dropped`. Returns `{ items, dropped }`
 
 ### HTTP
 
@@ -126,10 +137,10 @@ JSON in and out. POST (and slice 2's sync) need `Content-Type: application/json`
 | `POST` | `/api/items/:id/bought` | body `{ bought }` (boolean) → the `Item` |
 | `DELETE` | `/api/items/:id` | `{ ok: true }` |
 | `POST` | `/api/clear` | drops every bought item; `{ items }` of what's left |
-| `POST` | `/api/sync` | slice 2 |
+| `POST` | `/api/sync` | body `{ ops }` → `{ items, dropped }` (slice 2) |
 | `GET` | `/api/events` | SSE (slice 3) |
 
-Unknown or odd id → 404 `{ "error": "Not on the list." }`. `bought` not a boolean → 400 `{ "error": "Say whether it's bought." }`. Cross-site write → 403 `{ "error": "Only Basket's own page can do that." }`. Missing JSON content type on POST → 415 `{ "error": "Send JSON." }`. Bad JSON → 400 `{ "error": "That isn't JSON." }`. JSON answers carry `cache-control: no-store` and `x-content-type-options: nosniff`.
+Unknown or odd id → 404 `{ "error": "Not on the list." }`. `bought` not a boolean → 400 `{ "error": "Say whether it's bought." }`. Cross-site write → 403 `{ "error": "Only Basket's own page can do that." }`. Missing JSON content type on POST → 415 `{ "error": "Send JSON." }`. Bad JSON → 400 `{ "error": "That isn't JSON." }`. `ops` missing or not an array → 400 `{ "error": "Send a list of changes." }`. More than 200 ops → 400 `{ "error": "The list is full." }`. Unknown `op` → 400 `{ "error": "That isn't a change." }`. JSON answers carry `cache-control: no-store` and `x-content-type-options: nosniff`.
 
 `PORT` default 8080. `DATA_DIR` default `/data/basket`. Static files from `web/` the way arcade serves `web/`. `GET /` is `index.html`. `GET /icon.svg` is `src/src/icon.svg`.
 
@@ -137,24 +148,45 @@ Unknown or odd id → 404 `{ "error": "Not on the list." }`. `bought` not a bool
 
 The shop has no path to the house. After the page has been opened at home once:
 
-- A service worker `web/sw.js` caches `/`, `/app.js`, `/page.css`, `/icon.svg`, `/manifest.webmanifest` under cache name `basket`. `/api/` is never served from cache. Other GETs: cache, then network (network updates the cache)
-- The page registers `navigator.serviceWorker.register("/sw.js")`
+- A service worker `web/sw.js` caches `/`, `/app.js`, `/away.js`, `/page.css`, `/icon.svg`, `/icon.png`, `/manifest.webmanifest` under cache name `basket`. `/api/` is never served from cache. Other GETs: cache, then network (network updates the cache)
+- The page registers `navigator.serviceWorker.register("/sw.js")` except on `/?source=sample`
 - `localStorage` key `basket.list` holds `{ items }`. Key `basket.pending` holds `Op[]`
 
+Waiting changes live in `web/away.js`, a module with no DOM. `offline.test.ts` imports it and **runs** it (a fake `storage` and a fake `postSync`). Tests must not look for words in the source. The page is the only caller.
+
 ```ts
-type Op =
-  | { op: "add"; id: string; text: string; added: number }
-  | { op: "bought"; id: string; bought: boolean }
-  | { op: "delete"; id: string };
+export const LIST_KEY = "basket.list";
+export const PENDING_KEY = "basket.pending";
+
+export function newId(): string;            // 16 lowercase hex
+export function cleanText(text: unknown): string; // throws Error("Type something.") / Error("That's too long.")
+export function loadList(storage): Item[];
+export function loadPending(storage): Op[];
+export function applyOp(items: Item[], op: Op): Item[];
+export function queue(storage, op: Op): Item[];
+export async function flush(storage, postSync: (ops: Op[]) => Promise<{ items: Item[]; dropped: number }>): Promise<{
+  status: "ok" | "away" | "empty" | "busy" | "error";
+  items?: Item[];
+  dropped?: number;
+  error?: Error;
+}>;
 ```
 
 No `clear` op: **Clear bought** queues a `delete` for each locally bought id.
 
-Every action applies locally first, appends to pending, then `flush`: `POST /api/sync` `{ ops }` → `{ items, dropped }`. Success replaces the local list and clears pending. A network error keeps pending and shows `#away`: `Away. Changes wait until you're home.` Hidden when a flush or `GET /api/list` succeeds. Retry flush on load, on `online`, and when the page becomes visible.
+Every action applies locally first (`queue`), so a ticked box stays ticked with no house connection, then `flush`. `flush` snapshots `pending`, calls `postSync(sent)`, and on success:
 
-`POST /api/sync`: max 200 ops. Apply in order, one save at the end. `add` is `store.add(text, id, added)` (idempotent on id). Unknown ids on bought/delete are skipped. An add that would be the 201st distinct id is skipped and counted in `dropped`. Other `Rejected` (empty text, bad id) → 400 and no save. `dropped > 0` → still 200; the page shows `The list is full.`
+1. Drops only those sent ops. Ops appended while the request was on its way stay.
+2. Sets the local list to the server's `items`, then `applyOp` of each remaining pending op on top, so the person still sees the change they made during the wait.
+3. Does not clear pending that arrived during the wait.
 
-Add-to-home-screen in this slice: `manifest.webmanifest` name and short_name `Basket`, `display: standalone`, `start_url: /`, `background_color: #f6f1e8`, `theme_color: #2f6b4f`, icons `/icon.svg` and a PNG touch icon. Apple meta tags as on arcade's `web/index.html`.
+A thrown error from `postSync` with an `http` property (the house answered 4xx/5xx) is `{ status: "error" }` and keeps pending. Any other throw (no house connection) is `{ status: "away" }` and keeps pending. `#notice` is not set to `Failed to fetch`. `#away` is shown instead: `Away. Changes wait until you're home.` `#away` is `position: sticky; top: 0; z-index: 1` so it stays on a long list. Hidden when a flush or `GET /api/list` succeeds. Retry flush on load, on `online`, and when the page becomes visible. After an `ok` flush, if pending is still not empty, flush again.
+
+`queue` refuses a 201st pending op, or a local add that would be a 201st item, with `Error("The list is full.")` and does not change storage.
+
+`POST /api/sync` calls `store.sync(ops)`. `dropped > 0` → still 200; the page shows `The list is full.`
+
+Add-to-home-screen in this slice: `manifest.webmanifest` name and short_name `Basket`, `display: standalone`, `start_url: /`, `background_color: #f6f1e8`, `theme_color: #2f6b4f`, icons `/icon.svg` (`sizes: any`) and `/icon.png` (`sizes: 180x180`). Apple meta tags as on arcade's `web/index.html`.
 
 ### Live (slice 3)
 
@@ -175,15 +207,17 @@ Words on the page:
 - `Clear bought` (disabled while none are bought)
 - Each row: a checkbox, the text, a `×` whose `aria-label` is `Remove <text>`
 - Bought: struck through, muted
-- `#away` (hidden until slice 2): `Away. Changes wait until you're home.`
-- `#notice` `role="status"`: error sentences from the server; cleared on the next success
+- `#away`: `Away. Changes wait until you're home.` Hidden until a catch-up fails. Sticky at the top of the viewport so a long list does not hide it
+- `#notice` `role="status"`: `Type something.`, `That's too long.`, `The list is full.`, and other `Rejected` sentences; **not** `Failed to fetch`. Cleared on the next success
 - `noscript`: `Basket needs JavaScript.`
 
-Colours: paper `#f6f1e8`, ink `#1c1917`, leaf `#2f6b4f`, bought `#7a736c`. `theme-color` `#2f6b4f`. A ticked box is leaf (`accent-color: var(--leaf)` on `#list input[type="checkbox"]`), not the browser's blue. `#list li` and `#list label` use `align-items: flex-start`, so a wrapping line stays under the first line and the checkbox and `×` stay at the top of the row. The checkbox has `flex-shrink: 0`. `#item` has `min-width: 0` so **Add** stays on a 360-wide phone. `#list label` has `min-width: 0`, and `#list label span` has `min-width: 0; overflow-wrap: anywhere`, so a long word wraps instead of pushing `×` off the screen. `#list li > button` is `padding: 0; display: flex; align-items: flex-start; justify-content: center`, so the `×` sits even with the checkbox and the first line.
+Colours: paper `#f6f1e8`, ink `#1c1917`, leaf `#2f6b4f`, bought `#7a736c`. `theme-color` `#2f6b4f`. A ticked box is leaf (`accent-color: var(--leaf)` on `#list input[type="checkbox"]`), not the browser's blue. `#list li` and `#list label` use `align-items: flex-start`, so a wrapping line stays under the first line and the checkbox and `×` stay at the top of the row. The checkbox has `flex-shrink: 0`. `#item` has `min-width: 0` so **Add** stays on a 360-wide phone. `#list label` has `min-width: 0`, and `#list label span` has `min-width: 0; overflow-wrap: anywhere`, so a long word wraps instead of pushing `×` off the screen. `#list li > button` is `padding: 0; display: flex; align-items: flex-start; justify-content: center`, so the `×` sits even with the checkbox and the first line. `#away` is `position: sticky; top: 0; z-index: 1` (and `display: none` while `[hidden]`).
 
-`ci/look basket` opens `/?source=sample` (desk 1280×900, phone 360×780). In `app.js`, that query draws three stand-in rows in the page (Milk; Eggs, bought; `The olive oil from the place by the station`) so a look sees a checkbox, a struck-through line, a wrapping line, a `×`, and Clear bought enabled. Sample does not write `list.json`. Clicks still go to the real server.
+`ci/look basket` opens `/?source=sample` (desk 1280×900, phone 360×780). In `app.js`, that query draws three stand-in rows in the page (Milk; Eggs, bought; `The olive oil from the place by the station`) so a look sees a checkbox, a struck-through line, a wrapping line, a `×`, and Clear bought enabled. Sample does not write `list.json` and does not write `localStorage`. Clicks still go to the real server. Sample does not register the service worker.
 
 Markup ids: `add` (form), `item` (input, `maxlength="80"`, `autocomplete="off"`, `aria-label="Item"`), `list` (ul), `empty`, `clear`, `notice`, `away`. A row is `<li data-id>` with a `<label>` wrapping the checkbox and a `<span>` of the text (set `textContent`, never `innerHTML` of user text), plus the remove button. Bought rows have class `bought`. After a successful add: clear the input and focus it. The submit handler keeps `adding` so two taps on Add while the first is in flight add the item once; adding the same words again on purpose still makes two rows.
+
+On load (not sample): draw `loadList(localStorage)` at once if it has rows, then catch up (`flush` if pending, else `GET /api/list`). Every add, tick, remove, and clear goes through `queue` then catch up — one path at home and in the shop.
 
 Root README (last slice) gains a row: `| [basket](basket/) | The house shopping list, on every phone | Nothing |`
 
@@ -191,10 +225,10 @@ Root README (last slice) gains a row: `| [basket](basket/) | The house shopping 
 
 Each slice is something a person can use. Cards for a slice are written only when that slice starts.
 
-1. **The list, at home.** Open the page, add a line, tick it, remove it, clear the bought ones. The file on the volume still has them after a restart. Another phone sees a change only if it reloads. App file, deploy, store, server, page.
-2. **In the shop.** Service worker so the page and last list load with no house connection. Tick, add, remove, clear while away; catch up at home. Add to home screen.
+1. **The list, at home.** Open the page, add a line, tick it, remove it, clear the bought ones. The file on the volume still has them after a restart. Another phone sees a change only if it reloads. App file, deploy, store, server, page. Shipped as `0.1.0`.
+2. **In the shop.** Service worker so the page and last list load with no house connection. Tick, add, remove, clear while away; catch up at home without losing a change that was still on its way, and without bringing back an item the house already removed. Add to home screen. `0.2.0`.
 3. **Live at home.** SSE so every open page on the house network updates without a refresh.
-4. **A house app.** App README, catalog, root README row, take this plan out.
+4. **A house app.** App README (including: a phone keeps the page for later only if it trusts the address's certificate), catalog, root README row, take this plan out.
 
 ## Copy from
 
