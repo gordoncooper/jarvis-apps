@@ -104,3 +104,83 @@ test("a given id is kept, and adding it again is the same item", () => {
     expect((e as Error).message).toBe("Not an id.");
   }
 });
+
+test("an id that was added then removed does not come back", () => {
+  const store = openStore(dir());
+  const item = store.add("Milk", "abcdabcdabcdabcd", 1);
+  expect(store.remove(item.id)).toBe(true);
+  expect(store.list()).toEqual([]);
+  expect(store.add("Milk", "abcdabcdabcdabcd", 1)).toEqual({
+    id: "abcdabcdabcdabcd",
+    text: "Milk",
+    bought: false,
+    added: 1,
+  });
+  expect(store.list()).toEqual([]);
+  expect(store.sync([{ op: "add", id: "abcdabcdabcdabcd", text: "Milk", added: 1 }])).toEqual({
+    items: [],
+    dropped: 0,
+  });
+  expect(store.list()).toEqual([]);
+});
+
+test("sync applies a batch with one save, and a bad op saves nothing", () => {
+  const d = dir();
+  const store = openStore(d);
+  const milk = store.add("Milk", "aaaaaaaaaaaaaaaa", 1);
+  const before = readFileSync(join(d, "list.json"), "utf8");
+  try {
+    store.sync([
+      { op: "bought", id: milk.id, bought: true },
+      { op: "add", id: "bbbbbbbbbbbbbbbb", text: "  ", added: 2 },
+    ]);
+    throw new Error("should have refused");
+  } catch (e) {
+    expect(e).toBeInstanceOf(Rejected);
+    expect((e as Error).message).toBe("Type something.");
+  }
+  expect(readFileSync(join(d, "list.json"), "utf8")).toBe(before);
+  expect(store.list()).toEqual([milk]);
+
+  expect(
+    store.sync([
+      { op: "bought", id: milk.id, bought: true },
+      { op: "add", id: "bbbbbbbbbbbbbbbb", text: "Eggs", added: 2 },
+      { op: "delete", id: "cccccccccccccccc" },
+    ]),
+  ).toEqual({
+    items: [
+      { id: milk.id, text: "Milk", bought: true, added: 1 },
+      { id: "bbbbbbbbbbbbbbbb", text: "Eggs", bought: false, added: 2 },
+    ],
+    dropped: 0,
+  });
+  const onDisk = JSON.parse(readFileSync(join(d, "list.json"), "utf8")) as {
+    items: unknown;
+    gone: string[];
+  };
+  expect(onDisk.items).toEqual(store.list());
+  expect(onDisk.gone).toEqual([]);
+  expect(Array.isArray(onDisk.gone)).toBe(true);
+});
+
+test("a full list drops a new add in sync, and gone survives a restart", () => {
+  const d = dir();
+  const store = openStore(d);
+  store.add("keep", "aaaaaaaaaaaaaaaa", 1);
+  store.add("drop me", "bbbbbbbbbbbbbbbb", 2);
+  store.remove("bbbbbbbbbbbbbbbb");
+  for (let i = 0; i < 199; i++) store.add(`n${i}`);
+  expect(store.list().length).toBe(200);
+  const result = store.sync([
+    { op: "add", id: "cccccccccccccccc", text: "one more", added: 3 },
+    { op: "add", id: "bbbbbbbbbbbbbbbb", text: "drop me", added: 2 },
+  ]);
+  expect(result.dropped).toBe(1);
+  expect(result.items.length).toBe(200);
+  expect(result.items.some((i) => i.id === "cccccccccccccccc")).toBe(false);
+  expect(result.items.some((i) => i.id === "bbbbbbbbbbbbbbbb")).toBe(false);
+  const again = openStore(d);
+  expect(again.list().some((i) => i.id === "bbbbbbbbbbbbbbbb")).toBe(false);
+  expect(again.sync([{ op: "add", id: "bbbbbbbbbbbbbbbb", text: "drop me", added: 2 }]).items.some((i) => i.id === "bbbbbbbbbbbbbbbb")).toBe(false);
+});
