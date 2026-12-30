@@ -11,6 +11,11 @@ hooks:
     - matcher: ^kanban_complete$
       command: >-
         echo '{"action": "block", "message": "Hand it over with kanban_request_review. Only the reviewer completes this card, also when a look at the whole slice comes after it."}'
+    # A pull request's address in a comment keeps Hermes from starting that card again for a day.
+    - matcher: ^kanban_comment$
+      command: >-
+        sh -c 'grep -qE "github\.com/[^/ ]+/[^/ ]+/pull/[0-9]"
+        && echo "{\"action\": \"block\", \"message\": \"Write the pull request as #12, not as an address: with an address in a comment, this card cannot start again for a day.\"}"; true'
     # The login does what it may do. Reading its token only helps to go around that.
     - matcher: ^(terminal|read_file|search_files)$
       command: >-

@@ -181,9 +181,10 @@ hermes kanban assign <card> none && hermes kanban assign <card> planner
 **When a card goes wrong for the third time,** the reviewer blocks it. Give that one card to a stronger model:
 
 ```bash
+hermes kanban comment <card> "<what to fix>"
 hermes kanban set-model <card> <model> --provider <provider>
 hermes kanban assign <card> builder
-hermes kanban promote <card> "<what to fix>"
+hermes kanban promote <card>
 ```
 
 ## Storage
