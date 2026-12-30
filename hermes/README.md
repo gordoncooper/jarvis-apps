@@ -172,6 +172,12 @@ hermes kanban create "Plan: <name>" --body "<the idea>" --assignee planner --wor
 
 **It waits for you twice:** its card blocks with the plan before anything is built, and the next slice's card waits until you've merged the one before. Unblock either on the board, with a comment about what you want changed.
 
+**A card that stays in Ready with "respawn guarded: active_pr"** under Activity has a comment with a pull request's address in it. Hermes takes that for finished work and waits a day. This starts it now:
+
+```bash
+hermes kanban assign <card> none && hermes kanban assign <card> planner
+```
+
 **When a card goes wrong for the third time,** the reviewer blocks it. Give that one card to a stronger model:
 
 ```bash
