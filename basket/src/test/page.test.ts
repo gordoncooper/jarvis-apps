@@ -100,3 +100,13 @@ test("the × sits with the words and the box", async () => {
   expect(css).toMatch(/#list li > button \{[^}]*display: flex/s);
   expect(css).toMatch(/#list li > button \{[^}]*align-items: flex-start/s);
 });
+
+test("the away banner stays on a long list", async () => {
+  const css = await (await fetch(`${base}/page.css`)).text();
+  expect(css).toMatch(/#away \{[^}]*position: sticky/s);
+  expect(css).toMatch(/#away \{[^}]*top: 0/s);
+  expect(css).toMatch(/#away \{[^}]*z-index: 1/s);
+  const js = await (await fetch(`${base}/app.js`)).text();
+  expect(js).toContain("from \"./away.js\"");
+  expect(js).toContain("notice.textContent = \"\"");
+});

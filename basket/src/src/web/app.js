@@ -1,5 +1,5 @@
-// Basket's page: the list on this phone, against the house server. Rows are built
-// with createElement; the item's text goes in through textContent, never innerHTML.
+import { LIST_KEY, loadList, loadPending, queue, flush, newId, cleanText } from "./away.js";
+
 const away = document.getElementById("away"),
   notice = document.getElementById("notice"),
   empty = document.getElementById("empty"),
@@ -8,8 +8,8 @@ const away = document.getElementById("away"),
   add = document.getElementById("add"),
   item = document.getElementById("item");
 
-// JSON in and out. A write sends content-type: application/json. An error body
-// { error } becomes Error(data.error || "Basket did not answer.").
+const sample = new URLSearchParams(location.search).get("source") === "sample";
+
 async function api(path, init) {
   const r = await fetch(path, init);
   let data = null;
@@ -27,6 +27,26 @@ const post = (path, body) =>
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+
+async function postSync(ops) {
+  const r = await fetch("/api/sync", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ops }),
+  });
+  let data = null;
+  try {
+    data = await r.json();
+  } catch {
+    data = null;
+  }
+  if (!r.ok) {
+    const err = new Error((data && data.error) || "Basket did not answer.");
+    err.http = r.status;
+    throw err;
+  }
+  return data;
+}
 
 function draw(items) {
   list.textContent = "";
@@ -49,22 +69,28 @@ function draw(items) {
     remove.setAttribute("aria-label", `Remove ${it.text}`);
 
     box.addEventListener("change", async () => {
-      try {
-        await post(`/api/items/${it.id}/bought`, { bought: box.checked });
-        notice.textContent = "";
-      } catch (err) {
-        notice.textContent = err.message;
+      if (sample) {
+        try {
+          await post(`/api/items/${it.id}/bought`, { bought: box.checked });
+          notice.textContent = "";
+        } catch (err) {
+          notice.textContent = err.message;
+        }
+        return;
       }
-      await reload();
+      await act({ op: "bought", id: it.id, bought: box.checked });
     });
     remove.addEventListener("click", async () => {
-      try {
-        await api(`/api/items/${it.id}`, { method: "DELETE" });
-        notice.textContent = "";
-      } catch (err) {
-        notice.textContent = err.message;
+      if (sample) {
+        try {
+          await api(`/api/items/${it.id}`, { method: "DELETE" });
+          notice.textContent = "";
+        } catch (err) {
+          notice.textContent = err.message;
+        }
+        return;
       }
-      await reload();
+      await act({ op: "delete", id: it.id });
     });
 
     li.append(label, remove);
@@ -75,9 +101,47 @@ function draw(items) {
   clear.disabled = !items.some((it) => it.bought);
 }
 
-async function reload() {
+async function catchUp() {
   try {
-    draw((await api("/api/list")).items);
+    if (loadPending(localStorage).length) {
+      const r = await flush(localStorage, postSync);
+      if (r.status === "ok") {
+        away.hidden = true;
+        notice.textContent = r.dropped > 0 ? "The list is full." : "";
+        draw(loadList(localStorage));
+        if (loadPending(localStorage).length) return catchUp();
+        return;
+      }
+      if (r.status === "error") {
+        away.hidden = true;
+        notice.textContent = r.error.message;
+        draw(loadList(localStorage));
+        return;
+      }
+      if (r.status === "away" || r.status === "busy") {
+        away.hidden = false;
+        notice.textContent = "";
+        draw(loadList(localStorage));
+        return;
+      }
+    }
+    const data = await api("/api/list");
+    localStorage.setItem(LIST_KEY, JSON.stringify({ items: data.items }));
+    away.hidden = true;
+    notice.textContent = "";
+    draw(data.items);
+  } catch {
+    away.hidden = false;
+    notice.textContent = "";
+    draw(loadList(localStorage));
+  }
+}
+
+async function act(op) {
+  try {
+    draw(queue(localStorage, op));
+    notice.textContent = "";
+    await catchUp();
   } catch (err) {
     notice.textContent = err.message;
   }
@@ -89,11 +153,19 @@ add.addEventListener("submit", async (event) => {
   if (adding) return;
   adding = true;
   try {
-    await post("/api/items", { text: item.value });
+    if (sample) {
+      await post("/api/items", { text: item.value });
+      item.value = "";
+      item.focus();
+      notice.textContent = "";
+      return;
+    }
+    const text = cleanText(item.value);
+    draw(queue(localStorage, { op: "add", id: newId(), text, added: Date.now() }));
     item.value = "";
     item.focus();
     notice.textContent = "";
-    await reload();
+    await catchUp();
   } catch (err) {
     notice.textContent = err.message;
   } finally {
@@ -102,21 +174,39 @@ add.addEventListener("submit", async (event) => {
 });
 
 clear.addEventListener("click", async () => {
+  if (sample) {
+    try {
+      await post("/api/clear", {});
+      notice.textContent = "";
+    } catch (err) {
+      notice.textContent = err.message;
+    }
+    return;
+  }
   try {
-    await post("/api/clear", {});
+    for (const it of loadList(localStorage)) {
+      if (it.bought) queue(localStorage, { op: "delete", id: it.id });
+    }
+    draw(loadList(localStorage));
     notice.textContent = "";
+    await catchUp();
   } catch (err) {
     notice.textContent = err.message;
   }
-  await reload();
 });
 
-if (new URLSearchParams(location.search).get("source") === "sample") {
+if (sample) {
   draw([
     { id: "aaaaaaaaaaaaaaaa", text: "Milk", bought: false, added: 1 },
     { id: "bbbbbbbbbbbbbbbb", text: "Eggs", bought: true, added: 2 },
     { id: "cccccccccccccccc", text: "The olive oil from the place by the station", bought: false, added: 3 },
   ]);
 } else {
-  await reload();
+  const local = loadList(localStorage);
+  if (local.length) draw(local);
+  window.addEventListener("online", () => catchUp());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") catchUp();
+  });
+  await catchUp();
 }
