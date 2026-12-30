@@ -140,7 +140,7 @@ hermes kanban create "<title>" --body "<what, and what done looks like>" \
   --assignee builder --workspace worktree --completion-contract <owner>/<repo>
 ```
 
-The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board, but its own form for a new card can't set that option. Its chat can: run `hermes tools enable kanban` once, start a new chat, and ask for a card with that completion contract.
+The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board once you switch it on, in each browser: **Hermes Market**, **Installed**, **Kanban**. A card there also has what its agent did, since the chats of cards don't show in the list of chats. The board's own form for a new card can't set that option. Its chat can: run `hermes tools enable kanban` once, start a new chat, and ask for a card with that completion contract.
 
 **The roles look at the pages they work on,** if the repository says how (jarvis-apps has `ci/look`) and the model reads images. Say so in this copy's entry, under `local`, the name the roles call it by: `config: {providers: {model: {models: {local: {supports_vision: true}}}}}`.
 
