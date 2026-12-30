@@ -143,3 +143,9 @@ test("the service worker is served and does not cache /api/", async () => {
   const js = await (await fetch(`${base}/app.js`)).text();
   expect(js).toContain('navigator.serviceWorker.register("/sw.js")');
 });
+
+test("a busy catch-up does not show the away banner", async () => {
+  const js = await (await fetch(`${base}/app.js`)).text();
+  expect(js).toContain('r.status === "busy"');
+  expect(js).not.toMatch(/r\.status === "away" \|\| r\.status === "busy"/);
+});

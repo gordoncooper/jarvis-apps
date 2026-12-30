@@ -118,7 +118,11 @@ async function catchUp() {
         draw(loadList(localStorage));
         return;
       }
-      if (r.status === "away" || r.status === "busy") {
+      if (r.status === "busy") {
+        draw(loadList(localStorage));
+        return;
+      }
+      if (r.status === "away") {
         away.hidden = false;
         notice.textContent = "";
         draw(loadList(localStorage));
