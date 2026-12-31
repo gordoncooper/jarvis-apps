@@ -8,9 +8,9 @@ An env can run several copies side by side, each with its own web address, login
 
 | Where | What belongs there | When it applies |
 | --- | --- | --- |
-| `app.yaml` here | The image, volumes and security settings; the model server's and the web app's address | Every start |
-| The env's `values` | Size, time zone, which model is served, limits that suit the hardware | Every start |
-| Hermes itself | Personality, memory, skills, plugins, chat platforms, schedules, the model you pick | Kept on its volume, which is backed up |
+| This folder | What every home wants the same: the image, volumes and security settings, short tool lists, a factory's roles and how it's set up | Every start |
+| The env's entry | What's about this home and its hardware: size, time zone, the model it serves, what Hermes may reach, a factory's repository, the sealed logins | Every start |
+| Hermes's own pages | What's about a person: signing in to a model's provider, which model each agent uses, personality, memory, skills, schedules | Kept on its volume, which is backed up |
 
 **Settings under `config:` are pinned.** At every start Hermes reads them over the settings on its volume, and it refuses to change them from the web app or the command line. So a value belongs under `config:` only if Git should win.
 
@@ -32,20 +32,17 @@ An env can run several copies side by side, each with its own web address, login
 - **A login:** the web app doesn't start without one, so until then the pod runs but isn't Ready. Seal a Secret named `hermes-credentials` into the app's namespace, with `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`, `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` and `HERMES_DASHBOARD_BASIC_AUTH_SECRET` (a long random string that signs the session cookie). It can also hold a chat platform's token.
 
   Keep each credential in one place. A key typed into Hermes is saved in its volume's `.env`, which silently beats the sealed one.
-- **The Gateway as a trusted proxy:** `webapp.trustedProxies` with the pods' range, so sign-in cookies are marked secure. Only the Gateway can reach the web app's port.
 - **A time zone:** `env: {TZ: <Area/City>}`. Without it, "remind me at 9" means 9 UTC.
 
 ```yaml
 apps:
   hermes:
-    version: v0.5.1
+    version: v0.6.0
     grants:
       - provide model llama-cpp:api
       - internet
     values:
       env: {TZ: Europe/Paris}
-      webapp:
-        trustedProxies: [10.42.0.0/16]
       config:
         model:
           default: <model id>
@@ -78,28 +75,23 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.5.1
+    version: v0.6.0
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.5.1
+    version: v0.6.0
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
       - internet
     values:
+      env: {TZ: Europe/Paris, FACTORY_REPOSITORY: <owner>/<repo>}      # this line makes it a code factory
       resources:
         requests: {cpu: "1", memory: 6Gi}
         limits: {memory: 6Gi}
-      config:
-        terminal: {cwd: /work}
-        kanban: {max_in_progress: 1, auto_decompose: false}
-        plugins: {auto_apply: false}
 ```
 
-Behind [Switchboard](../switchboard/), a factory's one line is `provide model switchboard:background`: nobody waits for it, so all of it gives way. Add `agent: {local_stream_stale_timeout: 14400}` to its `config`. That lane is silent until an answer is whole, and Hermes gives up on a model that says nothing for 900 seconds.
-
-`kanban.max_in_progress` is how many tasks run at once. Set it for a copy that works a board: left out, Hermes sizes it from the node's memory, not the pod's. `auto_decompose` is Hermes's own splitter, for whatever lands in the board's Triage column. It never sees the code, so leave the splitting to the planner.
+Behind [Switchboard](../switchboard/), a factory's one line is `provide model switchboard:background`: nobody waits for it, so all of it gives way.
 
 An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMounts`, `extraEnv` or `extraResources` drops the entries here, and Hermes won't start without them.
 
@@ -113,31 +105,11 @@ A copy can turn cards into pull requests, on Hermes's own [task board](https://h
 - **A classic token** for that account, with the scopes `repo` and `read:org`. Leave out `workflow`, so it can't edit the CI that judges it.
 - **A ruleset on `main`** that requires the CI check and one approval. It has to be a ruleset: Hermes reads the required checks as this account, and GitHub shows a classic protection rule to admins only. Hermes won't finish a card when it sees no required check.
 
-**Then once, in the `hermes-agent` container:**
+**Then in the env:** name the repository, as [above](#two-copies), and seal the token as `token` in a Secret named `hermes-factory`, in the app's namespace. Before every start Hermes then sets itself up: GitHub's tool and login, a clone of the repository, the three roles of this version, and a board. What it did is in the log of the start-up step: `kubectl -n app-hermes-factory logs deploy/hermes -c factory`.
 
-```bash
-hermes pm install gh
-# Hermes finds a new tool at its next start. Its CI check needs this one now.
-mkdir -p /opt/data/.local/bin && ln -sf /opt/data/tools/gh-*/bin/gh /opt/data/.local/bin/gh
-export GH_CONFIG_DIR=/opt/data/gh PATH="$PATH:/opt/data/.local/bin"
-gh auth login --with-token        # paste the token, Enter, Ctrl-D
+**Then on its pages:** the three roles start on the env's model. [Give two of them a better one](#from-an-idea-to-a-project). To see the board, switch it on in each browser: **Hermes Market**, **Installed**, **Kanban**.
 
-cd /work
-git clone https://github.com/<owner>/jarvis-apps roles
-gh repo clone <owner>/<repo> -- --no-checkout      # no files: each card gets a folder of its own
-git -C <repo> config core.hooksPath /work/roles/hermes/roles/git-hooks
-git -C <repo> config credential.https://github.com.helper '!gh auth git-credential'
-git -C <repo> config user.name "<name>"
-git -C <repo> config user.email "<email>"
-
-for role in planner builder reviewer; do
-  hermes profile install roles/hermes/roles/$role -y
-  echo GH_CONFIG_DIR=/opt/data/gh >> /opt/data/profiles/$role/.env
-done
-echo GH_CONFIG_DIR=/opt/data/gh >> /opt/data/.env      # this copy's own chat too: type /reload in it
-
-hermes kanban boards create <board> --default-workdir /work/<repo> --switch
-```
+**What you set on a page stays,** also when a new version brings new roles. Only a role's **Instructions** come fresh each time: change those in `roles/`. One card runs at a time; `config.kanban.max_in_progress` in the env's entry allows more, if the model can serve them.
 
 **A card** says what to change and what done looks like:
 
@@ -146,34 +118,19 @@ hermes kanban create "<title>" --body "<what, and what done looks like>" \
   --assignee builder --workspace worktree --completion-contract <owner>/<repo>
 ```
 
-The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board once you switch it on, in each browser: **Hermes Market**, **Installed**, **Kanban**. A card there also has what its agent did, since the chats of cards don't show in the list of chats. The board's own form for a new card can't set that option. Its chat can, with a skill that knows how: [say what you'd like changed](#from-an-idea-to-a-project).
+The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. On the board, a card also has what its agent did, since the chats of cards don't show in the list of chats. The board's own form for a new card can't set that option. Its chat can, with a skill that knows how: [say what you'd like changed](#from-an-idea-to-a-project).
 
 **The roles look at the pages they work on,** if the repository says how (jarvis-apps has `ci/look`) and the model reads images. Say so in this copy's entry, under `local`, the name the roles call it by: `config: {providers: {model: {models: {local: {supports_vision: true}}}}}`.
 
 **Keep cards small,** and read what comes out. Where both roles run on the same model, the reviewer misses what the builder misses. On a 35B, one clear change in one or two files came out right; a feature across an app's server, page and tests came out wrong, with every check green and the reviewer's approval on it.
 
-To change a role, change it in `roles/`. Then, in the container, `git -C /work/roles pull` and, from `/work`, `hermes profile update <role> --force-config -y`. Without `--force-config` the role keeps its old settings. With it, a model you gave the role yourself is gone, so give it again.
-
 ### From an idea to a project
 
 The planner turns an idea into a plan, and the plan into cards small enough for the builder. It works in slices, each something you can use, and the first is the thinnest version that runs from end to end. All cards of a slice land on one pull request, so what you try and merge is a slice, not a card. Only then does it write the next slice's cards, with what the last one taught it.
 
-**Give the planner the strongest model you have,** and the reviewer one from another maker than the builder's. They think, the builder does the bulk of the work, and it can be the small one. With another provider signed in on this copy's page, in the container:
+**Give the planner the strongest model you have,** and the reviewer one from another maker than the builder's. They think, the builder does the bulk of the work, and it can be the small one. Sign in to the provider on Hermes's page, and pick the model on each agent's own page, under **Agents**.
 
-```bash
-hermes -p planner config set model.provider <provider>
-hermes -p planner config set model.default <model>
-```
-
-**To start one,** talk to this copy's chat, with a skill for it. Once, in the container:
-
-```bash
-hermes tools enable kanban
-hermes config set approvals.tools.kanban_create ask      # it shows you each card, and files it once you say yes
-hermes skills install https://raw.githubusercontent.com/<owner>/jarvis-apps/main/hermes/roles/start-project/SKILL.md
-```
-
-Then start a new chat and say what you'd like to have, or what you'd like changed in something that's there. It talks that over with you first. One small change becomes a card for the builder, and anything larger goes to the planner. To have it built by another model than the builder's, say that too: "Use grok-4.6 to build it." That model then reviews those cards as well. Without the chat, a card does it too:
+**To start one,** open a new chat with **Hermes** and say what you'd like to have, or what you'd like changed in something that's there. It talks that over with you, shows you what it will put on the board, and does so once you say yes. One small change becomes a card for the builder, and anything larger goes to the planner. To have it built by another model than the builder's, say that too: "Use grok-4.6 to build it." That model then reviews those cards as well. Without the chat, a card does it too:
 
 ```bash
 hermes kanban create "Plan: <name>" --body "<the idea>" --assignee planner --workspace worktree
@@ -205,7 +162,7 @@ A backup copies files while Hermes writes, and a database caught that way can re
 
 ## Upgrading
 
-1. Move the chart (`version` and `digest`) and the image together. The image is named three times in `app.yaml`. Read both changelogs, then bump `VERSION`.
+1. Move the chart (`version` and `digest`) and the image together. The image is named four times in `app.yaml`, and `ROLES` there names this version. Read both changelogs, then bump `VERSION`.
 2. Once an env runs the new version, `hermes doctor` in the `hermes-agent` container confirms it, and lists the pinned settings.
 
 Upgrade through Git, not `hermes update`: the image is read-only.
