@@ -77,7 +77,7 @@ async function runTurns(turns: string[]): Promise<{ answers: string[]; added: st
     model,
     tools: createTools({ cluster }),
     house,
-    voice: { pace: 0.4, up: async () => true, listen: async () => hears, speak: async () => { throw new Error("silent"); } },
+    voice: { pace: () => ({}), up: async () => true, listen: async () => hears, async *speak() { throw new Error("silent"); } } as any,
     send(message: any) {
       if (message.t === "heard") {
         if (message.kind !== "words") done(`heard as ${message.kind}`);

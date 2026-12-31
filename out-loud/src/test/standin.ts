@@ -1,7 +1,7 @@
 // Stands in for the model, the voice and cluster-read, with the delays real ones have. It knows the recordings in
 // clips/ by their sound, so a word clipped off the front of a turn goes missing here too.
 import { readdirSync, readFileSync } from "node:fs";
-import { unwav, wav } from "../src/server/voice.ts";
+import { unwav, wav } from "../src/server/sound.ts";
 
 const CLIPS = `${import.meta.dir}/clips`;
 const texts: Record<string, string> = Object.fromEntries(Object.entries<[string, string]>(JSON.parse(readFileSync(`${CLIPS}/said.json`, "utf8"))).map(([name, [, text]]) => [name, text]));
@@ -67,12 +67,21 @@ export interface Paces {
   first: number;                // ms to the model's first word
   words: number;                // words a second after that
   speak: number;                // seconds of work per second of speech
+  stream: number;               // seconds to its first sound, if it sends speech while it makes it; 0: all of a piece at once
+  breaks: number;               // so many of the next pieces break off in the middle of a word
+  how: string;                  // "error" (it says so behind the sound) or "end" (it just stops)
+  mute: string[];               // voices that make no sound
+  voices: string[];             // what it lists, as "<model> <voice>"
   off: string[];                // "model", "waking", "voice", "hear", "speak", "stall", "part" (it never says that only part was for it), "cluster"
 }
 // Parakeet on a card, a 35B model on another, and Kokoro on a CPU (LocalAI's was timed at half a second per second).
-export const PACES: Paces = { hear: 120, first: 220, words: 45, speak: 0.45, off: [] };
+export const PACES: Paces = { hear: 120, first: 220, words: 45, speak: 0.45, stream: 0, breaks: 0, how: "error", mute: [], voices: [], off: [] };
 
 const speech = unwav(readFileSync(`${CLIPS}/answer.wav`)).pcm;
+// Where a word begins after a pause in it, so that no two pieces need to sound the same.
+const WORDS = [0, 55_760, 84_400, 109_040, 143_920];
+// The middle of a word, near there.
+const loudAt = (pcm: Int16Array, near: number) => { let at = Math.floor(near); while (Math.abs(pcm[at]) < 4000) at++; return at + 1; };
 export function standin(paces: Paces = structuredClone(PACES), port = 0) {
   const log: { what: string; at: number; [more: string]: unknown }[] = [], note = (what: string, more = {}) => { log.push({ what, at: performance.now(), ...more }); };
   const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((resolve, reject) => { const timer = setTimeout(resolve, ms); signal.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("gone")); }); });
@@ -116,16 +125,34 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
           await sleep(Math.max(0, paces.hear - worked), signal);
           return Response.json({ text });
         }
-        if (pathname === "/v1/audio/speech") {
+        if (pathname === "/v1/audio/speech" || pathname === "/whole") {
           if (off("voice") || off("speak")) return new Response("no", { status: 500 });
-          const { input } = (await request.json()) as { input: string }, seconds = Math.max(0.4, input.length / 15);
-          note("speak", { text: input });
+          const { input, model, voice } = (await request.json()) as { input: string; model: string; voice?: string }, seconds = Math.max(0.4, input.length / 15);
+          if (pathname !== "/whole") note("speak", { text: input, model, voice });
           if (off("stall")) await sleep(1e9, signal);
-          await sleep(seconds * paces.speak * 1000, signal);
-          // Speech of about the right length, after the quiet a real voice begins with.
-          const quiet = 0.25 * 16000, pcm = new Int16Array(quiet + seconds * 16000);
-          for (let i = quiet; i < pcm.length; i++) pcm[i] = speech[(i - quiet) % speech.length];
-          return new Response(wav(pcm, 16000) as BodyInit, { headers: { "content-type": "audio/wav" } });
+          // Speech of about the right length, after the quiet a real voice begins with, and with its sound dying away.
+          const quiet = 0.25 * 16000, pcm = new Int16Array(quiet + seconds * 16000), from = WORDS[Number(Bun.hash(input)) % WORDS.length];
+          for (let i = quiet; i < pcm.length; i++) pcm[i] = speech[(from + i - quiet) % speech.length] * Math.min(1, (pcm.length - i) / 800);
+          const breaks = paces.breaks > 0 && paces.breaks--, whole = !breaks && !paces.mute.includes(voice ?? "");
+          if (pathname === "/whole") return new Response(wav(pcm, 16000) as BodyInit);
+          if (!paces.stream && whole) { await sleep(seconds * paces.speak * 1000, signal); return new Response(wav(pcm, 16000) as BodyInit, { headers: { "content-type": "audio/wav" } }); }
+          const bytes = wav(pcm, 16000), until = whole ? bytes.length : breaks ? 44 + 2 * loudAt(pcm, pcm.length / 2) : 44;
+          bytes.fill(255, 4, 8); bytes.fill(255, 40, 44);
+          return new Response(new ReadableStream({
+            // Twice as much each time, as real ones do, up to two thirds of a second.
+            async start(out) {
+              try {
+                out.enqueue(bytes.slice(0, 44)); await sleep(paces.stream * 1000, signal);
+                for (let at = 44, long = 0.08; at < until; long = Math.min(0.64, long * 2)) { const to = Math.min(until, at + long * 32000); await sleep((to - at) / 32 * paces.speak, signal); out.enqueue(bytes.slice(at, to)); at = to; }
+                if (!whole && paces.how === "error") out.enqueue(new TextEncoder().encode('{"error":{"message":"the engine is gone"}}'));
+                out.close();
+              } catch { try { out.close(); } catch { /* they had gone */ } }
+            },
+          }), { headers: { "content-type": "audio/wav" } });
+        }
+        if (pathname === "/v1/audio/voices" && paces.voices.length) {
+          const list = Map.groupBy(paces.voices.map((each) => each.split(" ")), ([model]) => model);
+          return Response.json({ data: [...list].map(([model, voices]) => ({ model, voices: voices.map(([, name]) => ({ name })) })) });
         }
         if (pathname === "/v1/chat/completions") {
           if (off("model")) return new Response("no", { status: 502 });

@@ -1,11 +1,14 @@
 // Jarvis out loud: serves the page, and holds one conversation per open page over a WebSocket.
+import { LINES } from "./page/lines.js";
 import { createAloud } from "./server/aloud.ts";
 import { createCluster } from "./server/cluster.ts";
 import { createConversation } from "./server/conversation.ts";
 import { createHouse } from "./server/house.ts";
 import { createModel } from "./server/model.ts";
+import { say } from "./server/say.ts";
+import { gather, type Sound, wav } from "./server/sound.ts";
 import { createTools } from "./server/tools.ts";
-import { createVoice, type Sound } from "./server/voice.ts";
+import { createVoice } from "./server/voice.ts";
 
 // Where a need is, as host:port; one the env doesn't provide is a name in .invalid, or empty.
 const need = (name: string) => { const at = process.env[name]; return at && !/\.invalid(:|$)/.test(at) ? `http://${at}` : null; };
@@ -44,17 +47,31 @@ function page(request: Request, path: string): Response {
   return new Response((small ? file.small : file.body) as BodyInit, { headers: { ...file.headers, ...RULES, vary: "accept-encoding", ...(small ? { "content-encoding": "gzip" } : {}) } });
 }
 
+// One of its fixed lines in one of the voices, for a page to keep.
+async function line(request: Request, query: URLSearchParams): Promise<Response> {
+  const text = query.get("say") ?? "";
+  if (!voice || !Object.values(LINES).includes(text)) return new Response("Not one of its lines", { status: 404 });
+  // Whoever is waiting for an answer goes first.
+  if (voice.busy) return new Response("Busy", { status: 503 });
+  try {
+    const { rate, pcm } = await gather(voice.speak(say(text), { voice: query.get("voice") ?? "", signal: request.signal, strictly: true }));
+    return new Response(wav(pcm, rate) as BodyInit, { headers: { "content-type": "audio/wav", "cache-control": "no-store" } });
+  } catch { return new Response("Not a sound", { status: 502 }); }
+}
+
 // ---- is everything it needs there?
 
 type State = "ok" | "waking" | "down" | "none";
 const needs: Record<"model" | "voice", State> & { cluster: boolean; knowledge: boolean } = { model: model ? "ok" : "none", voice: voice ? "ok" : "none", cluster: Boolean(at.cluster), knowledge: Boolean(at.knowledge) };
 const misses = { model: 0, voice: 0 };
 const check = async () => {
-  const [m, v] = await Promise.all([model?.up(), voice?.up()]);
+  const [m, v] = await Promise.all([model?.up(), voice?.up(), voice?.list()]);
   const now = { model: m ?? "none", voice: !voice ? "none" : v ? "ok" : "down" } as Record<"model" | "voice", State>;
   // A busy server can miss one question; two in a row is trouble.
   for (const key of ["model", "voice"] as const) if (now[key] !== "down" || needs[key] === "down" || ++misses[key] > 1) { needs[key] = now[key]; misses[key] = 0; }
 };
+
+const state = () => ({ t: "needs", needs, edition, voices: voice?.speakers ?? [] });
 
 // ---- conversations
 
@@ -63,7 +80,7 @@ const open = new Set<Bun.ServerWebSocket<Socket>>(), GONE = 35_000;
 const server = Bun.serve<Socket>({
   port: Number(process.env.PORT ?? 8080),
   async fetch(request, server) {
-    const { pathname } = new URL(request.url);
+    const { pathname, searchParams } = new URL(request.url);
     if (pathname === "/healthz") return new Response("ok\n");
     if (pathname === "/talk") {
       // Another site open in the same browser may not talk to it.
@@ -71,6 +88,8 @@ const server = Bun.serve<Socket>({
       if (origin && origin.replace(/^https?:\/\//, "") !== request.headers.get("host")) return new Response("Not from there", { status: 403 });
       return server.upgrade(request, { data: { talk: null, heard: performance.now() } }) ? (undefined as unknown as Response) : new Response("A WebSocket goes here", { status: 426 });
     }
+    // Nobody waits for it, so a slow voice gets its time.
+    if (pathname === "/line" && request.method === "GET") { server.timeout(request, 120); return line(request, searchParams); }
     return request.method === "GET" || request.method === "HEAD" ? page(request, pathname) : new Response(null, { status: 405 });
   },
   websocket: {
@@ -85,7 +104,7 @@ const server = Bun.serve<Socket>({
       socket.data.talk = createConversation({ voice, model, tools, house, send, aloud });
       socket.subscribe("needs");
       await check();
-      if (socket.readyState === WebSocket.OPEN) send({ t: "needs", needs, edition });
+      if (socket.readyState === WebSocket.OPEN) send(state());
     },
     pong(socket) { socket.data.heard = performance.now(); },
     message(socket, message) {
@@ -100,7 +119,7 @@ const server = Bun.serve<Socket>({
 setInterval(async () => {
   for (const socket of open) if (performance.now() - socket.data.heard > GONE) { open.delete(socket); socket.terminate(); } else socket.ping();
   if (!server.subscriberCount("needs")) return;
-  await check(); server.publish("needs", JSON.stringify({ t: "needs", needs, edition }));
+  await check(); server.publish("needs", JSON.stringify(state()));
 }, 10_000);
 process.on("SIGTERM", () => { void server.stop(true); process.exit(0); });
 console.log(`listening on ${server.port}: model ${at.model ?? "none"}, voice ${at.voice ?? "none"}, cluster ${at.cluster ?? "none"}, knowledge ${at.knowledge ?? "none"}`);

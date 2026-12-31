@@ -64,6 +64,13 @@ describe("pieces", () => {
     ["We open at 9 a.m. on weekdays in the U.S. too.", ["We open at 9 a.m.", "on weekdays in the U.S. too."]],
     ["", []], ["…", []],
   ])("%p", (text, pieces) => { expect(cut(text)).toEqual(pieces); expect(cut(text, 1)).toEqual(pieces); expect(cut(text, 1000)).toEqual(pieces); });
+  test("a voice that's heard while it still works gets whole phrases from the first on", () => {
+    const first = (text: string, how: object) => { const out: string[] = [], pieces = createPieces((piece) => out.push(piece), how); for (const word of text.match(/\S+\s*/g)!) pieces.push(word); pieces.end(); return out[0]; };
+    const text = "I'd roast a big tray of vegetables and a chicken beside it. Then rest.", long = "I would take the bus to the harbour with the children in the morning and walk back along the river after lunch.";
+    expect(first(text, { pace: 0.2 })).toBe("I'd roast a big tray of vegetables"); expect(first(text, { pace: 0.2, flows: true })).toBe("I'd roast a big tray of vegetables and a chicken beside it.");
+    expect(first(`Well, ${text}`, { pace: 0.2, flows: true })).toStartWith("Well, I'd roast"); expect(first(`Of course, ${text}`, { pace: 0.2, flows: true })).toBe("Of course,");
+    expect(first(long, { pace: 0.2, flows: true }).split(" ").length).toBeWithin(9, 15);
+  });
   test("a long sentence is cut where it breathes, and no word is lost", () => {
     const text = "The north line runs again after two days of storms, the harbour opens in the morning, the school stays shut until the roof is mended and the ferry, which was tied up all week, goes back to its usual times on Monday.";
     const pieces = cut(text);

@@ -1,10 +1,10 @@
-// Draws the figure in each state for the README (picture.webp), and times it: node test/e2e/figure.mjs [WIDTHxHEIGHT]
+// Draws the figure in each state for the README (picture.webp), and times it: node tools/figure.mjs [WIDTHxHEIGHT]
 import { execFileSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
-import { home, launch, sleep } from './harness.mjs';
+import { home, launch, sleep } from '../test/e2e/harness.mjs';
 
 const STATES = ['asleep', 'ready', 'hearing', 'thinking', 'speaking', 'trouble'];
-const [width, height] = (process.argv[2] ?? '800x1280').split('x').map(Number), out = new URL('../../../picture.webp', import.meta.url).pathname;
+const [width, height] = (process.argv[2] ?? '800x1280').split('x').map(Number), out = new URL('../../picture.webp', import.meta.url).pathname;
 const h = await home({ needs: [], port: 8700 }), browser = await launch();
 // The page's own figure, moved by hand: each call is `seconds` of a state, with a voice in it, and draws the last frame.
 const setup = async ({ w, h, scale = 1, fine = 1 }) => {
