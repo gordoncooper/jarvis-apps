@@ -36,7 +36,7 @@ test('the sample: twelve findings are four problems, what is broken first, and e
 });
 
 test('a healthy cluster has none', () => {
-  assert.deepEqual(incidents(analyze(JSON.parse(fs.readFileSync(new URL('../tools/fixtures/k3s-default.json', import.meta.url))).items)), []);
+  assert.deepEqual(incidents(analyze(JSON.parse(fs.readFileSync(new URL('./k3s-default.json', import.meta.url))).items)), []);
   assert.deepEqual(incidents(null), []);
 });
 

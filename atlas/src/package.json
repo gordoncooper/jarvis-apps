@@ -1,6 +1,6 @@
 {
   "name": "@jarvis/atlas",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "private": true,
   "type": "module",
   "description": "Jarvis Atlas: a k3s cluster as one 3D world at three elevations",
