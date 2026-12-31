@@ -84,7 +84,7 @@ check() {
   is_ours "${1:-}"; local name=$1 bad=0 n gate p
   n=$(number "$name"); gate=$(ip -4 route show default | grep -oP 'via \K\S+' | head -1)
   try() { if "${@:2}" >/dev/null 2>&1; then echo "PASS  $1"; else echo "FAIL  $1"; bad=1; fi; }
-  in_it() { incus exec "$name" --user "$(incus exec "$name" -- id -u hermes)" --env HOME=/work/.home -- bash -c "$1"; }
+  in_it() { incus exec "$name" -- su -l hermes -c "$1"; }     # as SSH would: its groups, its home
   opens() { timeout 4 bash -c "</dev/tcp/$1/$2"; }
   not() { ! "$@"; }
   try "SSH answers on this computer's port $((2200 + n))" opens "$(lan)" $((2200 + n))
@@ -92,7 +92,7 @@ check() {
   try "it may do anything there" in_it 'sudo -n true'
   try "/work is on a disk of its own" in_it 'mountpoint -q /work'
   try "Docker runs a container" in_it 'docker run --rm hello-world'
-  try "a desktop starts" in_it 'export DISPLAY=:77; Xvnc :77 -rfbport -1 -SecurityTypes None & sleep 2; xdpyinfo; r=$?; kill %1; exit $r'
+  try "a desktop starts" in_it 'export DISPLAY=:77; Xvnc :77 -rfbport -1 -rfbunixpath /tmp/check.sock -SecurityTypes None & sleep 3; xdpyinfo; r=$?; kill $!; exit $r'
   try "the browser starts" in_it '/opt/playwright/chromium-*/chrome-linux*/chrome --headless --dump-dom about:blank'
   try "the desktop's driver is there" in_it 'cua-driver --version'
   try "it reaches the internet" in_it 'curl -fsS -m 10 -o /dev/null https://github.com'
@@ -132,6 +132,8 @@ remove() {
 }
 
 case ${1:-} in
-  setup|make|list|check|back|fresh|remove) [ "$(id -u)" = 0 ] || die "Run it with sudo."; "$@";;
+  setup|make|list|check|back|fresh|remove) [ "$(id -u)" = 0 ] || die "Run it with sudo."
+    # Without a person at the keyboard, incus waits for settings on its standard input.
+    if [ "$1" = remove ]; then "$@"; else "$@" </dev/null; fi;;
   *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0"; exit 2;;
 esac
