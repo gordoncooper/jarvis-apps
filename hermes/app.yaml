@@ -57,6 +57,8 @@ spec:
       webapp:
         enabled: true
         publicUrl: https://${app_host}
+        # The pods' range, so sign-in cookies are marked secure. Only the Gateway can reach the port.
+        trustedProxies: [10.42.0.0/16]
         # Ready means the Webapp answers, so with no login sealed the pod runs but isn't Ready.
         readinessProbe:
           enabled: true
@@ -100,6 +102,23 @@ spec:
                 "cron" (dict "model_provider" "background" "model" $model)
                 "delegation" (dict "provider" "background" "model" $model)
                 "agent" (dict "local_stream_stale_timeout" 14400)) }}
+          {{- end }}
+          {{- if $.Values.env.FACTORY_REPOSITORY }}
+          {{- /* A code factory. One card at a time suits one model; Hermes would size it from the node's memory. Its own
+                 splitter never sees the code, so the planner does that. A model behind a queue is silent for long. The
+                 roles have tool lists of their own, which one here would replace. */}}
+          {{- $config = merge $config (dict
+                "kanban" (dict "max_in_progress" 1)
+                "agent" (dict "local_stream_stale_timeout" 14400)) }}
+          {{- if not (hasKey $config.kanban "auto_decompose") }}{{ $_ := set $config.kanban "auto_decompose" false }}{{ end }}
+          {{- if eq $config.terminal.cwd "/opt/data/workspace" }}{{ $_ := set $config.terminal "cwd" "/work" }}{{ end }}
+          {{- else }}
+          {{- /* For a shorter prompt, these tools are described only when the model asks for one: Hermes's own list, and
+                 the last three. */}}
+          {{- $config = merge $config (dict "tools" (dict "tool_search" (dict "defer" (list "computer_use" "session_search"
+                "image_generate" "todo_list" "process_manage" "cronjob_manage" "browser_vault" "text_to_speech" "drive_preview"
+                "gui_tour" "desktop_preview" "annotate_preview" "manage_catalog" "show_tip" "desktop_project" "close_terminal"
+                "set_theme" "read_terminal" "read_window_below" "focus_pane" "manage_connections" "skill_manage" "execute_code")))) }}
           {{- end }}
           {{- with "${need_knowledge:=}" }}
           {{- $config = merge $config (dict "mcp_servers" (dict "knowledge" (dict "url" (printf "http://%s/mcp" .)))) }}
@@ -175,6 +194,10 @@ spec:
         - name: work
           persistentVolumeClaim:
             claimName: work
+        - name: factory # optional, sealed by the env: a code factory's GitHub token
+          secret:
+            secretName: hermes-factory
+            optional: true
       extraVolumeMounts:
         - name: run
           mountPath: /run
@@ -249,6 +272,59 @@ spec:
               subPath: hermes-home
             - name: tmp
               mountPath: /tmp
+        # Sets a code factory up, if the env names a repository for one, with the roles of this version. Hermes starts
+        # without them too, so a GitHub that can't be reached doesn't keep the pod from starting.
+        - name: factory
+          image: nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
+          command:
+            - /bin/bash
+            - -c
+            - |
+              [ -n "$FACTORY_REPOSITORY" ] || exit 0
+              export PATH="/opt/hermes/bin:$PATH"
+              for try in 1 2 3 4 5 6; do
+                [ -d /work/roles/.git ] || git clone -q --no-checkout https://github.com/gordoncooper/jarvis-apps /work/roles || { sleep 10; continue; }
+                git -C /work/roles fetch -q --depth 1 origin "refs/tags/$ROLES" && git -C /work/roles checkout -q --detach FETCH_HEAD && break
+                sleep 10
+              done
+              /opt/hermes/.venv/bin/python /work/roles/hermes/roles/setup || true
+          env:
+            - name: ROLES
+              value: hermes/v0.6.0
+            - name: FACTORY_REPOSITORY
+              valueFrom:
+                secretKeyRef: {name: hermes-env, key: FACTORY_REPOSITORY, optional: true}
+            - name: HERMES_HOME
+              value: /opt/data
+            - name: HERMES_MANAGED_DIR
+              value: /etc/hermes-managed
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
+              subPath: hermes-home
+            - name: tmp
+              mountPath: /tmp
+            - name: managed
+              mountPath: /etc/hermes-managed
+              readOnly: true
+            - name: factory
+              mountPath: /etc/hermes-factory
+              readOnly: true
+            - name: work
+              mountPath: /work
       # A backup copies files while Hermes writes, and a live database can restore corrupt. So a safe
       # copy goes beside them every hour, keeping three; snapshots made by hand are left alone.
       extraContainers:
