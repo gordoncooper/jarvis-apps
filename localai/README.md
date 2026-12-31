@@ -64,7 +64,7 @@ All but Parakeet are Apache 2.0. For `speak`:
 - **Name no `voice`.** One that Qwen doesn't have gives a 200 without sound, and Kokoro then answers everyone for a minute. Hermes names one until its next version, so on a card give it one of Qwen's: `config.tts.openai: {model: speak-qwen, voice: /voices/june.wav}` in its entry.
 - **Take a WAV without sound as a failure.** A streamed one never says how long it is.
 - **Send `stream: true`.** Qwen's sound comes while it speaks, Kokoro's when all of it is spoken. Without it, requests that overlap can share a file.
-- **Send a limit.** Now and then Qwen misses the end of a sentence and goes on, for up to 164 seconds. Everyone else waits, and hanging up doesn't stop it. A second of sound takes 12.5 of `max_new_tokens`; 20, and 9 for each word, is about twice what's needed. Don't lower the temperature, which makes it miss more often.
+- **Send a limit.** Qwen can miss the end of a sentence and go on, for up to 164 seconds. Everyone else waits, and hanging up doesn't stop it. A second of sound takes 12.5 of `max_new_tokens`; 20, and 9 for each word, is about twice what's needed. Leave the temperature as it is, too: the one time this was seen, it had been lowered to 0.3.
 - **Send a sentence at a time,** never an empty text, with decimals and prices in words. To Kokoro every full stop ends a sentence, the one in 21.5 too.
 
 **On a card, `/v1/models` lists `speak-qwen` and `speak-kokoro` too,** in no fixed order. Bench, Jarvis out loud, Recall and Town take the first chat model they find there, and until their next versions that can be one of these two. Give them another model server for `chat`.
