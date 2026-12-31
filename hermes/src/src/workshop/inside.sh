@@ -81,6 +81,11 @@ Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "05:15";
 CONF
 
+# Hermes calls two folders what they're called in its pod: its skills, which it copies into its home here, and the one
+# a browser remembers from before there was a machine.
+mkdir -p /opt/data
+ln -sfn /work/.home/.hermes/skills /opt/data/skills
+ln -sfn /work /opt/data/workspace
 echo "$REACH" > /etc/workshop
 loginctl enable-linger hermes 2>/dev/null || true
 systemctl restart containerd docker ssh

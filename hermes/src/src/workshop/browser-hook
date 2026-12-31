@@ -1,0 +1,26 @@
+"""Hermes runs this before each browser_exec on its machine, and it changes the call where Hermes would go wrong."""
+
+import json
+import sys
+
+# Hermes tells the model that capture_screenshot() prints where the picture is, but it only returns that. Hermes looks for
+# the path in what's printed, so without it the picture doesn't come along, and the model judges a page it hasn't seen.
+PRINTING = """
+def capture_screenshot(*args, _take=capture_screenshot, **more):
+    path = _take(*args, **more)
+    print(path)
+    return path
+"""
+
+call = json.load(sys.stdin)
+asked, args = call["tool_input"], {}
+if "session" not in asked:
+    # Without a name of its own, only the first chat gets the machine's browser.
+    args["session"] = "chat-" + call["session_id"][-12:]
+code = asked.get("code") or ""
+if "capture_screenshot(" in code:
+    # The first line stays first if it's a comment: Hermes shows it to the person as what's going on.
+    title, rest = (code.split("\n", 1) + [""])[:2] if code.startswith("#") else ("", code)
+    args["code"] = title + PRINTING + rest
+if args:
+    print(json.dumps({"action": "modify", "args": args}))
