@@ -100,13 +100,13 @@ An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMoun
 
 In its pod Hermes has no root and no Docker, and what it starts ends with the pod. Give it a machine, and its terminal, files, browser and [Agent Screen](https://hermes-agent.nousresearch.com/docs/user-guide/features/bot-screen) are there instead. It may do anything on it, and what it builds stays up. Hermes itself, with its conversations and logins, stays in the pod.
 
-[`workshop/workshop`](workshop/workshop) makes such machines: virtual ones, on a spare computer with Ubuntu 26.04. They reach the internet, and nothing on your LAN, on that computer or on each other. Every night each keeps a copy of itself for a week, so `workshop back <name> <day>` undoes a bad one. Those copies are on the same disk, so push what you can't lose to Git.
+[`workshop`](src/src/workshop/workshop) makes such machines: virtual ones, on a spare computer with Ubuntu 26.04. They reach the internet, and nothing on your LAN, on that computer or on each other. Every night each keeps a copy of itself for a week, so `workshop back <name> <day>` undoes a bad one. Those copies are on the same disk, so push what you can't lose to Git.
 
 1. **A key:** `ssh-keygen -t ed25519 -N '' -C hermes -f hermes`. Seal the file `hermes` as `key` in a Secret named `hermes-workshop`, in the app's namespace.
 2. **The machine,** on the spare computer:
 
    ```bash
-   git clone https://github.com/<owner>/jarvis-apps && cd jarvis-apps/hermes/workshop
+   git clone https://github.com/<owner>/jarvis-apps && cd jarvis-apps/hermes/src/src/workshop
    sudo ./workshop setup
    sudo ./workshop make chat --key hermes.pub
    sudo ./workshop check chat
@@ -129,7 +129,7 @@ A second copy gets a second machine. Not a code factory yet, whose cards get the
 
 ## A code factory
 
-A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. A third role, the **planner**, writes the cards for [anything larger than one](#from-an-idea-to-a-project). All three ship with a short tool list (deferred tools are described only when asked); an env's own `tools:` setting wins. They're in [roles/](roles/), with two Git hooks: nothing is committed in the clone that cards share, and the reviewer can't push.
+A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. A third role, the **planner**, writes the cards for [anything larger than one](#from-an-idea-to-a-project). All three ship with a short tool list (deferred tools are described only when asked); an env's own `tools:` setting wins. They're in [src/src/roles/](src/src/roles/), with two Git hooks: nothing is committed in the clone that cards share, and the reviewer can't push.
 
 **First, on GitHub:**
 
@@ -141,7 +141,7 @@ A copy can turn cards into pull requests, on Hermes's own [task board](https://h
 
 **Then on its pages:** the three roles start on the env's model. [Give two of them a better one](#from-an-idea-to-a-project). To see the board, switch it on in each browser: **Hermes Market**, **Installed**, **Kanban**.
 
-**What you set on a page stays,** also when a new version brings new roles. Only a role's **Instructions** come fresh each time: change those in `roles/`. One card runs at a time; `config.kanban.max_in_progress` in the env's entry allows more, if the model can serve them.
+**What you set on a page stays,** also when a new version brings new roles. Only a role's **Instructions** come fresh each time: change those in `src/src/roles/`. One card runs at a time; `config.kanban.max_in_progress` in the env's entry allows more, if the model can serve them.
 
 **A card** says what to change and what done looks like:
 

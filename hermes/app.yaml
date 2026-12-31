@@ -116,7 +116,7 @@ spec:
           {{- end }}
           {{- end }}
           {{- with $.Values.env.WORKSHOP }}
-          {{- /* The machine that workshop/ makes, at <address>[:<port>]. Its browser shows on the Agent Screen, and opens
+          {{- /* The machine that src/src/workshop/ makes, at <address>[:<port>]. Its browser shows on the Agent Screen, and opens
                  what runs there. Each chat has a connection of its own to it, and Hermes gives the browser to the first one
                  alone, unless the others give theirs a name: so the hook names each. */}}
           {{- $at := splitList ":" . }}
@@ -324,7 +324,7 @@ spec:
               for try in 1 2 3; do
                 # Hermes may have edited a skill where it found it, so --force.
                 timeout 60 git -C roles fetch -q --depth 1 origin "refs/tags/$VERSION" && git -C roles checkout -q --force --detach FETCH_HEAD \
-                  && { /opt/hermes/.venv/bin/python roles/hermes/setup; exit 0; }
+                  && { /opt/hermes/.venv/bin/python roles/hermes/src/src/setup; exit 0; }
                 sleep 10
               done
               echo "[setup] GitHub can't be reached. What's there stays."

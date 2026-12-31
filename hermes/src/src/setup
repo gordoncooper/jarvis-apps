@@ -93,15 +93,13 @@ def roles():
     for role in ("planner", "builder", "reviewer"):
         home = HOME / "profiles" / role
         config, shipped = home / "config.yaml", home / ".shipped.yaml"
-        if config.exists():
-            # A role from before this step has no copy of what we shipped. Its model is what people change.
-            now = read(config)
-            changes = chosen(read(shipped), now) if shipped.exists() else {"model": now["model"]} if "model" in now else {}
-            run("hermes", "profile", "update", role, "--force-config", "-y")
-            if changes:
-                config.write_text(yaml.safe_dump(laid_over(read(config), changes), sort_keys=False))
-        else:
-            run("hermes", "profile", "install", str(ROLES / role), "-y")
+        # A role from before this step has no copy of what we shipped. Its model is what people change.
+        now = read(config)
+        changes = chosen(read(shipped), now) if shipped.exists() else {"model": now["model"]} if "model" in now else {}
+        # --force brings one that's there up to date, and leaves alone what isn't ours.
+        run("hermes", "profile", "install", str(ROLES / role), "--force", "-y")
+        if changes:
+            config.write_text(yaml.safe_dump(laid_over(read(config), changes), sort_keys=False))
         shipped.write_text((ROLES / role / "config.yaml").read_text())
         add_line(home / ".env", f"GH_CONFIG_DIR={GH}")
 
@@ -114,13 +112,14 @@ def board():
 
 
 def skill(folder, wanted=True):
-    """Whether Hermes looks for skills in this folder of ours. They come fresh with each version."""
+    """Whether Hermes looks for skills in this folder of ours. They come fresh with each version. Says if that's a change."""
     from hermes_cli.config import read_raw_config, set_config_value
 
-    folders = [str(one) for one in (read_raw_config().get("skills") or {}).get("external_dirs") or []]
-    if (str(folder) in folders) != wanted:
-        folders = [*folders, str(folder)] if wanted else [one for one in folders if one != str(folder)]
+    was = [str(one) for one in (read_raw_config().get("skills") or {}).get("external_dirs") or []]
+    folders = [one for one in was if one != str(folder)] + [str(folder)] * wanted
+    if changed := set(folders) != set(was):
         set_config_value("skills.external_dirs", json.dumps(folders))
+    return changed
 
 
 def chat():
@@ -131,6 +130,8 @@ def chat():
     add_line(HOME / ".env", f"GH_CONFIG_DIR={GH}")
     marks = HOME / ".factory.json"
     done = json.loads(marks.read_text()) if marks.exists() else []
+    if skill("/work/roles/hermes/roles", wanted=False):  # its place in 0.6.0
+        skill(ROLES)
     for name, step in {
         "board": lambda: run("hermes", "tools", "enable", "kanban"),
         "ask": lambda: set_config_value("approvals.tools.kanban_create", "ask"),
