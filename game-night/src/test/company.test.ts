@@ -70,6 +70,23 @@ function firstMoment(x: ReturnType<typeof begun>) {
   throw new Error(`no moment: ${JSON.stringify(x.tv.v).slice(0, 300)}`)
 }
 
+test('who tells it is picked with the story, for every table in the house, and not in the middle of one', async () => {
+  const server = Bun.serve({ port: 0, fetch: () => Response.json({ data: [{ model: 'speak-well', voices: [{ name: '/clips/old_tom.wav' }] }] }) }), t = theatre()
+  try {
+    t.world.voice = new Voice(`http://localhost:${server.port}`, t.store)
+    await t.world.voice.sample('?')
+    const one = t.table('BCDF'), other = t.table('GHJK'), sam = t.phone(one.r, 'device-of-Sam-0000'), ana = t.phone(other.r, 'device-of-Ana-0000')
+    join_(one.r, sam, 'Sam', 'lead'); join_(other.r, ana, 'Ana', 'lead')
+    const chosen = (r: Room, s: Fake) => { r.push(); return s.got.filter(m => m.shelf).at(-1)!.shelf.voices.chosen }
+    expect(chosen(one.r, sam)).toBe('')
+    one.r.hear(sam, { t: 'voice', id: 'speak-well /clips/old_tom.wav' })
+    expect([chosen(one.r, sam), chosen(other.r, ana)]).toEqual(Array(2).fill('speak-well /clips/old_tom.wav'))
+    one.r.hear(sam, { t: 'begin', adventure: 'dragon', tone: 'family' })
+    one.r.hear(sam, { t: 'voice', id: '' })
+    expect(chosen(other.r, ana)).toBe('speak-well /clips/old_tom.wav')
+  } finally { void server.stop(true) }
+})
+
 describe('coming in', () => {
   test('one part each, whoever was first', () => {
     const t = theatre(), { r } = t.table('BCDF'), a = t.phone(r, 'device-a-00000000'), b = t.phone(r, 'device-b-00000000')

@@ -31,7 +31,7 @@ const TABLES = 48, SAMPLES = 8
 const all = () => [...rooms.values()]
 const world: World = {
   shelf: adventures, store,
-  model: new Model(need('MODEL')), voice: new Voice(need('VOICE')),
+  model: new Model(need('MODEL')), voice: new Voice(need('VOICE'), store),
   studio: new Studio(need('STUDIO'), join(data, 'pictures'), () => all().forEach(r => r.push())),
   holder: id => all().find(r => r.g.c.id === id),
 }
@@ -159,7 +159,7 @@ const server = Bun.serve<{ seat?: Seat }>({
   idleTimeout: 60,
   maxRequestBodySize: 16_384,
   async fetch(req, server) {
-    const { pathname } = new URL(req.url)
+    const { pathname, searchParams } = new URL(req.url)
     if (pathname === '/ws') {
       if (!ours(req)) return new Response('no', { status: 403 })
       return server.upgrade(req, { data: {} }) ? undefined : new Response('websocket only', { status: 426 })
@@ -168,8 +168,8 @@ const server = Bun.serve<{ seat?: Seat }>({
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('no', { status: 405 })
     if (pathname === '/healthz') return new Response('ok\n')
     if (pathname === '/api/status') return Response.json({ storyteller: world.model.status(), voice: world.voice.status(), studio: world.studio.status(), tables: rooms.size })
-    if (pathname.startsWith('/audio/')) {
-      const clip = await world.voice.clip(pathname.slice(7).replace(/\.wav$/, ''))
+    if (pathname.startsWith('/audio/') || pathname === '/voice') {
+      const clip = await (pathname === '/voice' ? world.voice.sample(searchParams.get('id') ?? '') : world.voice.clip(pathname.slice(7).replace(/\.wav$/, '')))
       return clip ? new Response(clip as Uint8Array<ArrayBuffer>, { headers: { ...SAFE, 'content-type': 'audio/wav', 'cache-control': 'private, max-age=3600' } }) : new Response('gone', { status: 404 })
     }
     if (pathname.startsWith('/picture/')) {
