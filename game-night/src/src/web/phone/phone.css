@@ -117,6 +117,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px
 .poster { position: relative; padding: 14px; text-align: center; } .poster h2 { margin: 8px 0 2px; } .poster .tagline { color: #ffd98f; } .poster .about { margin-top: 5px; color: #f0dcb4; font-size: 1.0625rem; } .pic { display: block; line-height: 0; } .pic canvas { border-radius: 2px; max-width: 100%; }
 .shelf { display: flex; flex-direction: column; gap: 9px; } .book { position: relative; display: flex; align-items: center; gap: 12px; padding: 9px 12px; } .book .pic { flex: none; } .book .say > * { display: block; } .book small { color: #e7c792; }
 .thumbs { display: flex; gap: 8px; } .thumb { flex: 1 1 0; flex-direction: column; opacity: .62; padding: 0; } .thumb[aria-pressed=true] { opacity: 1; outline: 3px solid #ffcf7c; outline-offset: 1px; border-radius: 3px; } .thumb small { color: #edcf98; }
+.teller { display: flex; gap: 9px; } .teller > :first-child { flex: 1 1 0; min-width: 0; } .teller > :last-child { flex: none; width: 5.75rem; }
 .tones { display: flex; gap: 8px; } .tone { flex: 1 1 0; min-width: 0; min-height: 50px; padding: 0 6px; justify-content: center; font: 900 min(1.0625rem, 4.7vw)/1 Besley, Georgia, serif; }
 
 /* the bottom */

@@ -10,7 +10,7 @@ You're a broke travelling theatre company, famous for one play. The goat has eat
 
 1. Open the page on the TV and point a phone at the code. No app, no account.
 2. Everybody takes a part. There are six, so one to six can play, and three to five is best.
-3. Somebody picks one of three stories and how dark it may get. **Family** is for everybody on the sofa, **Shivers** and **Midnight** aren't.
+3. Somebody picks one of three stories, how dark it may get, and who tells it. **Family** is for everybody on the sofa, **Shivers** and **Midnight** aren't.
 4. When the light is on you, your phone shows what you can do. Pick something, or make something up.
 
 | | |
@@ -28,7 +28,7 @@ You're a broke travelling theatre company, famous for one play. The goat has eat
 ```yaml
 apps:
   game-night:
-    version: v0.1.2
+    version: v0.2.0
     grants:
       - provide model llama-cpp:api
       - provide voice localai:api
@@ -39,8 +39,8 @@ Where Switchboard runs, make the first one `provide model switchboard:chat`: peo
 
 | Need | What answers it | Without it |
 | --- | --- | --- |
-| `model` | An OpenAI-compatible chat server. It takes the first model `/v1/models` lists that isn't one of [localai](../localai/)'s for speech, embeddings or pictures, and stays with it | Your own ideas still work, told in lines written for them |
-| `voice` | An OpenAI-compatible speech server with a model named `speak` that returns WAV. If it lists a voice called Silas, as localai does since 0.2.0, he tells the story. Otherwise it's the server's own voice | The narrator's words are on the screen, which they are anyway |
+| `model` | An OpenAI-compatible chat server. It takes the first model `/v1/models` lists that isn't called `transcribe`, `speak`, `embeddings` or `picture`, and stays with it | Your own ideas still work, told in lines written for them |
+| `voice` | An OpenAI-compatible speech server with a model named `speak` that returns WAV. If it lists voices at `/v1/audio/voices`, whoever picks the story can hear them and choose who tells it. That choice is for the whole house. Until then, and when that voice fails, it's the server's own | The narrator's words are on the screen, which they are anyway |
 | `studio` | An OpenAI-compatible image server with a model named `picture` | Every scene is cut from paper by the page itself |
 
 It works with none of the three. It asks for no internet.
@@ -60,7 +60,7 @@ The adventures are written, and the code holds everything that has to be right: 
 
 ## What it keeps
 
-One SQLite file on the volume `data`: the 200 companies played last, with the names people gave, what they made up, how their stories ended, and the evening they're in the middle of. **Forget this company**, on the Table page of whoever picks the story, deletes one before an evening begins: at once from that file, and within three hours from the copies. The env's own backups keep it for as long as they keep anything. A clean copy is made beside it each hour, keeping three. If the file is damaged, empty or gone at the start, the newest good copy takes its place, and a damaged one is put aside rather than deleted. If there are copies and none can be put back, because the disk is full, say, the app stops and says so in its log, rather than start again with nothing. Pictures the studio painted are kept too, so a second evening has them from the start.
+One SQLite file on the volume `data`: the 200 companies played last, with the names people gave, what they made up, how their stories ended, and the evening they're in the middle of. Beside them, who tells the stories. **Forget this company**, on the Table page of whoever picks the story, deletes one before an evening begins: at once from that file, and within three hours from the copies. The env's own backups keep it for as long as they keep anything. A clean copy is made beside it each hour, keeping three. If the file is damaged, empty or gone at the start, the newest good copy takes its place, and a damaged one is put aside rather than deleted. If there are copies and none can be put back, because the disk is full, say, the app stops and says so in its log, rather than start again with nothing. Pictures the studio painted are kept too, so a second evening has them from the start.
 
 ## Limits
 

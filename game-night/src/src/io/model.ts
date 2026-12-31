@@ -9,7 +9,7 @@ export const TIMES = { first: 25_000, whole: 60_000, away: 15_000, tardy: 12_000
 const LONGEST = 16_000
 type Style = 'schema' | 'json' | 'plain'
 /** What a shared server calls the models that don't talk. It lists them all, in any order. */
-const OTHERS = ['transcribe', 'speak', 'speak-qwen', 'speak-kokoro', 'embeddings', 'picture']
+const OTHERS = ['transcribe', 'speak', 'embeddings', 'picture']
 
 export class Model {
   private name?: string

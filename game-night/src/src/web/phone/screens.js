@@ -9,6 +9,8 @@ const T = {}
 const Screens = (() => {
 'use strict'
 const WAY = { bold: 'Bold', sharp: 'Sharp', warm: 'Warm' }
+/* The speech server's own voice, which needs no name to be asked for. */
+const USUAL = { id: '', name: 'The usual voice' }
 /* The door is sent all this for whoever is outside. Somebody already in, changing their mind, isn't. */
 const PARTS = {
   lead: ['the Lead', 'bold', 'Always the hero, on stage.', 'a wooden sword', 'Big Entrance', 'One star before you’ve even thrown.'],
@@ -228,6 +230,7 @@ const SCREEN = {
         h('section', { class: 'poster', key: 'poster', paper: 'plain', 'aria-label': 'Tonight’s adventure' }, roomy && h('span', { class: 'pic wide', canvas: Cut.poster(pick.id, U.wide - 28 - 20, 104) }), h('h2', {}, pick.title), h('p', { class: 'tagline' }, pick.tagline), (innerHeight > 700 || pick.played) && h('p', { class: 'about' }, innerHeight > 700 ? pick.about : '', pick.played ? ' You’ve played this one.' : '')),
         h('div', { class: 'tones', key: 'tones', role: 'group', 'aria-label': 'How dark it gets' }, s.tones.map(t => button('tone', t === tone ? 'mine' : 'quiet', () => T.set({ pick: { ...U.pick, tone: t.id } }), { key: t.id, 'aria-pressed': String(t === tone) }, h('span', {}, t.name)))),
         tone && line(tone.line, 'why'),
+        s.voices && button('choice small center', 'quiet', () => T.open('voices'), { key: 'voices' }, h('span', { class: 'say' }, `Told by ${(s.voices.list.find(x => x.id === s.voices.chosen) || { name: 'the usual voice' }).name}`)),
         button('choice go center tall stay', 'go', () => T.begin(pick.id, tone.id), { key: 'begin' }, h('span', { class: 'say' }, alone ? 'Begin, on my own' : 'Begin')))]
   },
 }
@@ -332,6 +335,13 @@ const SHEET = {
       v.me.host && on && sure(U, 'stop', 'Stop tonight’s adventure', 'For everybody. The story so far is lost.', 'Yes, stop it for everybody', () => T.stop()),
       v.me.host && !on && v.company && sure(U, 'fresh', 'Start a new company', `${v.company} is kept for another night.`, 'Yes, a new company', () => T.fresh()),
       v.me.host && !on && sure(U, 'forget', 'Forget this company', 'Everybody’s name, and everything you made up. It can’t be brought back.', 'Yes, forget all of it', () => T.forget())]
+  },
+  voices(v, U) {
+    const { chosen = '', list = [] } = U.shelf.voices || {}, several = new Set(list.map(x => x.model)).size > 1
+    return [h('h2', { 'data-title': '', tabindex: '-1' }, 'Who tells the story?'), h('p', { class: 'note' }, 'For every story in this house, until somebody picks another.'),
+      [USUAL, ...list].map((x, n) => h('div', { class: 'teller', key: x.id, role: 'group', 'aria-label': x.name },
+        button('choice small', x.id === chosen ? 'mine' : 'plain', () => T.ask({ t: 'voice', id: x.id }, `voice${x.id}`), { 'data-cut': n % 3, 'aria-pressed': String(x.id === chosen) }, h('span', { class: 'say' }, h('b', {}, x.name), several && x.model && h('small', {}, x.model))),
+        button('choice small center', 'quiet', () => T.hear(x.id), { 'aria-label': `Hear ${x.name}` }, h('span', { class: 'say' }, U.hearing === x.id ? 'Listen…' : 'Hear'))))]
   },
   parts(v, U) {
     const by = {}; for (const f of v.friends) by[f.role] = f.name

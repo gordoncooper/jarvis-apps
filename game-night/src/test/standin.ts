@@ -9,8 +9,6 @@
 //   stall     says one good sentence, and then nothing, with the line still open
 //   endless   never stops
 //   off       503, as llama-server says while a model loads
-// VOICES picks what the voice server has: `card`, both of LocalAI's engines; `processor`, one of them;
-// `old`, a server that lists no voices.
 import { deflateSync } from 'node:zlib'
 
 const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)]!
@@ -54,25 +52,22 @@ function answer(user: string, schema: { properties?: Record<string, { enum?: str
   return JSON.stringify({ narration: GOOD.attempt(name, uses), ...choices })
 }
 
-const KOKORO = [{ name: 'bm_fable', language: 'en' }, { name: 'silas+bm_lewis.6+bm_fable.4', language: 'en' }]
-const VOICES: Record<string, { model: string; voices: { name: string; language?: string }[] }[]> = {
-  card: [{ model: 'speak-kokoro', voices: KOKORO }, { model: 'speak-qwen', voices: [{ name: '/voices/silas.wav' }, { name: '/voices/wren.wav' }] }],
-  processor: [{ model: 'speak', voices: KOKORO }],
-  old: [],
-}
-const voices = VOICES[process.env.VOICES ?? 'card']!
+interface Speech { input: string; model: string; voice?: string; stream?: boolean }
+/** Its voices, by the model that has them. */
+const VOICES = [
+  { model: 'speak-well', voices: [{ name: '/clips/old_tom.wav' }, { name: '/clips/captain_bartholomew_the_third.wav' }] },
+  { model: 'speak-fast', voices: [{ name: 'aunt_mabel', language: 'en' }, { name: 'old_tom+gravel.6', language: 'en' }] },
+]
 /** Lines spoken, by who spoke them. */
 const spoke: Record<string, number> = {}
-interface Speech { input: string; model: string; voice?: string; stream?: boolean; params?: { max_new_tokens?: string } }
-/** As the shared voice does it: a streamed answer doesn't say how long it is, one in a voice the
- *  model hasn't got is a silence that says it went well, and it stops at the limit it's given. */
-function speech({ input, model, voice, stream, params }: Speech): Response {
-  const its = voices.find(v => v.model === model)?.voices
+/** As a shared voice does it: a streamed answer doesn't say how long it is, and one in a voice the
+ *  model hasn't got is a silence that says it went well. */
+function speech({ input, model, voice, stream }: Speech): Response {
+  const its = VOICES.find(v => v.model === model)?.voices
   if (model !== 'speak' && !its) return new Response('no such model', { status: 500 })
-  const has = !voice || its?.some(v => v.name === voice), long = Math.min(0.4 + input.split(/\s+/).length * 0.28, Number(params?.max_new_tokens ?? 2048) / 12.5)
-  const who = `${model}${voice ? ` as ${voice}` : ''}${has ? '' : ', silent'}`
+  const who = voice ?? model
   spoke[who] = (spoke[who] ?? 0) + 1
-  const sound = wav(has ? long : 0)
+  const sound = wav(voice && !its?.some(v => v.name === voice) ? 0 : 0.4 + input.split(/\s+/).length * 0.28)
   if (stream) for (const at of [4, 40]) new DataView(sound.buffer).setUint32(at, 0xFFFFFFFF, true)
   return new Response(sound as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'audio/wav' } })
 }
@@ -103,7 +98,7 @@ export function standin(port = 0, speed = Number(process.env.SPEED ?? 1)) {
       if (pathname === '/mode') { mode = await req.text(); return new Response(mode) }
       if (pathname === '/seen') return Response.json({ seen, most, spoke })
       if (pathname === '/v1/models') return mode === 'off' ? Response.json({ error: { message: 'Loading model' } }, { status: 503 }) : Response.json({ object: 'list', data: [{ id: 'stand-in-35b' }] })
-      if (pathname === '/v1/audio/voices') return Response.json({ data: voices })
+      if (pathname === '/v1/audio/voices') return Response.json({ data: VOICES })
       if (pathname === '/v1/audio/speech') { return speech(await req.json() as Speech) }
       if (pathname === '/v1/images/generations') { if ((await req.json() as { model: string }).model !== 'picture') return new Response('no such model', { status: 500 }); await Bun.sleep(400); return Response.json({ data: [{ b64_json: Buffer.from(png(896, 512, seen.length * 31)).toString('base64') }] }) }
       if (pathname !== '/v1/chat/completions') return new Response('no', { status: 404 })

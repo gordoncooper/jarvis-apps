@@ -3,7 +3,6 @@
 //
 //   node test/browser.mjs [folder for screenshots] [dragon|house|duchess] [seed]
 //   STUDIO= node test/browser.mjs ...     with the scenes as they're cut, and no pictures
-//   VOICES=processor node test/browser.mjs ...     another voice server (test/standin.ts lists them)
 //
 // What it does on purpose: two people tapping at once, a phone locked in the middle of its moment
 // and one that never comes back, somebody late, somebody leaving, the TV reloaded in the middle of
@@ -161,6 +160,15 @@ await shot(phones[1].page, 'phone-foyer-guest', 300)
 await shot(tv, 'tv-foyer-company', 800)
 const title = { dragon: 'The Dragon', house: 'The House', duchess: 'The Duchess' }[adventure]
 await phones[0].tap(`.thumb[aria-label^="${title}"]`)
+// Who tells it: heard first, and then chosen.
+await phones[0].tap('button:has-text("Told by the usual voice")')
+await phones[0].tap('[aria-label="Hear Captain Bartholomew The Third"]')
+await phones[0].page.locator('button:has-text("Listen…")').waitFor({ timeout: 3000 }).catch(() => check(false, 'a voice can be heard'))
+await phones[0].tap('.teller:has-text("Captain Bartholomew") .choice[aria-pressed]')
+await phones[0].page.locator('.teller:has-text("Captain Bartholomew") [aria-pressed=true]').waitFor({ timeout: 3000 }).catch(() => check(false, 'a voice can be chosen'))
+await shot(phones[0].page, 'phone-voices', 300)
+await phones[0].tap('button:has-text("Put it away")')
+await shot(phones[0].page, 'phone-foyer-told-by', 300)
 await phones[0].tap('button:has-text("Begin")')
 while (last(tvFrames).at === 'foyer') await sleep(100)
 log('curtain up on', adventure)
@@ -270,11 +278,12 @@ for (const [name, set] of mine) {
 const heard = [...new Set(tvFrames.flatMap(f => { const m = JSON.parse(f); return m.v?.telling?.lines?.filter(l => l.model).map(l => l.text) ?? [] }))]
 check(!heard.some(l => /Gandromedon|language model|key|Philippa|dies|XP|她/.test(l)), 'none of the nonsense was read out')
 const { seen, most, spoke } = await (await fetch(`http://localhost:${STAND}/seen`)).json()
+check(Object.keys(spoke).join() === '/clips/captain_bartholomew_the_third.wav', `all of it was told by the voice that was chosen: ${JSON.stringify(spoke)}`)
 check(most <= 1, `the storyteller was asked one thing at a time (${most})`)
 for (const who of ['Ana', 'Bea', 'TV']) check(plain[who] > 20, `${who} played in ordinary requests`)
 const longest = Math.max(...seen.map(s => s.system.length + s.user.length))
 check(errors.length === 0, `no page had an error: ${[...new Set(errors)].join(' | ')}`)
-const report = { adventure, minutes: Number(((Date.now() - began) / 60_000).toFixed(1)), happened: [...done], asked: seen.length, longestPrompt: longest, linesFromTheStoryteller: heard.length, toldBy: spoke, inOrdinaryRequests: plain, private: [...mine.values()].reduce((a, s) => a + s.size, 0), wrong }
+const report = { adventure, minutes: Number(((Date.now() - began) / 60_000).toFixed(1)), happened: [...done], asked: seen.length, longestPrompt: longest, linesFromTheStoryteller: heard.length, spoke, inOrdinaryRequests: plain, private: [...mine.values()].reduce((a, s) => a + s.size, 0), wrong }
 writeFileSync(join(shots, 'report.json'), JSON.stringify(report, null, 2))
 console.log(JSON.stringify(report, null, 2))
 await browser.close()
