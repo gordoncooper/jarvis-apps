@@ -2,7 +2,8 @@
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createModel, createUnthink, createUntool, type Delta } from "../src/server/model.ts";
-import { createVoice, trim, unwav, wav } from "../src/server/voice.ts";
+import { createVoice } from "../src/server/voice.ts";
+import { gather, unwav, wav } from "../src/server/sound.ts";
 import { createEcho, SAME } from "../src/page/echo.js";
 
 const MODELS: { id: string; status?: { value: string } }[] = [{ id: "asleep", status: { value: "unloaded" } }, { id: "awake", status: { value: "loaded" } }]; let models = MODELS;

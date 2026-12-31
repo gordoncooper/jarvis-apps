@@ -1,7 +1,7 @@
 // Stands in for the model, the voice and cluster-read, with the delays real ones have. It knows the recordings in
 // clips/ by their sound, so a word clipped off the front of a turn goes missing here too.
 import { readdirSync, readFileSync } from "node:fs";
-import { unwav, wav } from "../src/server/voice.ts";
+import { unwav, wav } from "../src/server/sound.ts";
 
 const CLIPS = `${import.meta.dir}/clips`;
 const texts: Record<string, string> = Object.fromEntries(Object.entries<[string, string]>(JSON.parse(readFileSync(`${CLIPS}/said.json`, "utf8"))).map(([name, [, text]]) => [name, text]));

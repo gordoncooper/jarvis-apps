@@ -18,6 +18,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
   let answeredAt = -Infinity;                     // when they had last heard an answer to its end
   let leaving = 0, blipped = true;                // the answer after which it sleeps; whether the wait has been filled
   let trying = 0, leaks = 0, echoes = 0;          // while it says hello: is this a device that hears itself?
+  let choosing = null;                            // the voice somebody listens to, before they choose: its turn, and whom to tell
   let latest = { id: 0, text: '' };               // the last words that came, shown only once they're a turn
   let joined = { id: 0, text: '' };               // a question that nothing was heard of yet when this turn went on with it
   let voiceAt = 0, activeAt = performance.now(), level = 0, needs = null, online = false, deaf = true;
@@ -32,7 +33,8 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       perform(turns.sounding(real));
     },
     onDone(id, text) {
-      active(); answeredAt = performance.now(); entry(id).answer ||= text;
+      active(); answeredAt = performance.now();
+      if (!chose(id, text)) entry(id).answer ||= text;
       const { speech } = turns.state;
       perform(turns.silent());
       if (trying === id) { trying = 0; if (leaks >= 12) does.leak(); }
@@ -44,6 +46,8 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
   const active = () => { activeAt = performance.now(); }, whole = (id, text) => (joined.id === id ? `${joined.text} ${text}` : text);
   // What was asked and what was heard of the answer, by turn. It lives as long as the page does.
   const entry = id => { let it = log.find(each => each.id === id); if (!it) log.push(it = { id, asked: '', answer: '' }); return it; };
+  // A voice that said its line for somebody who's choosing: that's no part of the talk.
+  const chose = (id, text = ' ') => { if (choosing?.id !== id) return false; choosing.done(Boolean(text)); choosing = null; return true; };
   const strike = id => { const n = log.findIndex(each => each.id === id); if (n >= 0) log.splice(n, 1); };
   const unhear = id => { if (talk.heard.id === id) talk.heard = { id: 0, text: '' }; };
   // Sound since they last fell silent, sent for a turn that came to nothing, may be the start of the next.
@@ -87,7 +91,8 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       trying = 0; blipped = true;
       for (const { id, text } of mouth.stop()) {
         if (leaving === id) leaving = 0;
-        link.message({ t: 'stop', id, text }); entry(id).answer = `${text} —`.trim();
+        link.message({ t: 'stop', id, text });
+        if (!chose(id)) entry(id).answer = `${text} —`.trim();
         if (turns.state.turn) unhear(id);
       }
     },
@@ -99,6 +104,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       const { id, text } = cut;
       if (leaving === id) leaving = 0;
       link.message({ t: 'cut', id, by, text, join });
+      if (chose(id)) return;
       if (!join) { entry(id).answer = `${text} —`.trim(); return; }
       const { asked } = entry(id);
       strike(id);
@@ -147,12 +153,8 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       perform(turns.words({ ...message, begun: mouth.begun }));
     },
     line({ id, name, bye }) { if (bye) leaving = id; if (name === 'yes') perform(turns.expect(id)); mouth.add(id, LINES[name], clips[name] ?? null, ['look', 'still', 'novoice'].includes(name)); },
-    piece({ id, text, rate, pcm }) {
-      let buffer = null;
-      if (pcm?.length) { buffer = audio.createBuffer(1, pcm.length, rate); const to = buffer.getChannelData(0); for (let i = 0; i < pcm.length; i++) to[i] = pcm[i] / 32768; }
-      mouth.add(id, text, buffer);
-      perform(turns.ready(id));
-    },
+    piece({ id, text, ...sound }) { mouth.add(id, text, sound.pcm?.length ? sound : null); perform(turns.ready(id)); },
+    sound({ id, ...sound }) { mouth.more(id, sound); },
     timing({ id, first, piece, sound }) { Object.assign(clocks.get(id) ?? {}, { first, piece, sound }); },
     end({ id }) { mouth.end(id); perform(turns.ready(id)); },
     // Where the answer has it from.
@@ -164,7 +166,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
   };
 
   const talk = {
-    log, timings, heard: { id: 0, text: '' }, silent: false, bus: mouth.bus,
+    log, timings, heard: { id: 0, text: '' }, silent: false, voice: '', bus: mouth.bus,
     receive(message) {
       if (message.t !== 'resumed' && awaited.has(message.id)) {
         // Words are worth having all the same, and so is news of others.
@@ -184,6 +186,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       // An answer that's being heard is heard out, as far as it came.
       if (turns.state.floor === 'sounding' && mouth.begun && !turns.state.turn) {
         const { id } = mouth.said;
+        mouth.cutOff();
         if (!mouth.whole) { mouth.add(id, LINES.broke, clips.broke ?? null); mouth.end(id); }
         entry(id).answer = mouth.said.parts.map(part => part.text).join(' ');
         return;
@@ -213,7 +216,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       if (floor !== 'free') active(); else if (!asleep && mode !== 'hold' && !deaf && !turn && now - activeAt > patience()) this.sleep();
     },
     // What the server needs to know when the line comes back: it keeps nothing.
-    greeting: () => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, quiet: talk.silent, history: exchanges(log) }),
+    greeting: () => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, quiet: talk.silent, voice: talk.voice, history: exchanges(log) }),
     type(text, spoken = false) { if (!online) { again &&= Boolean(pending); pending += (pending && ' ') + text; return; } typed = text; again = spoken; perform(turns.typed()); },
     press() { if (!deaf && online) perform(turns.press()); }, release() { perform(turns.release()); },
     hush() { pending = ''; perform(turns.hush()); },
@@ -229,6 +232,14 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       link.message({ t: 'says', name });            // for others in the same room
       mouth.add(id, LINES[name], clips[name] ?? null); mouth.end(id); mouth.release(id);
       return id;
+    },
+    // It answers in this voice from now on; '' is the server's own.
+    speakAs(who) { talk.voice = who; link.message({ t: 'voice', who }); },
+    // Says a line in one of the voices. Tells whether there was a sound, once it's over or cut short.
+    hear(who) {
+      if (!online) return Promise.resolve(false);
+      talk.wake(); perform(turns.hush());
+      return new Promise(done => { const id = turns.announce(); choosing = { id, done }; link.message({ t: 'hear', id, who }); mouth.release(id); });
     },
     // The first thing it says is also a test: an open microphone is no use if it hears the speaker. For that second
     // it can't be talked over.

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createVad, FRAME } from "../src/page/vad.js";
-import { unwav } from "../src/server/voice.ts";
+import { unwav } from "../src/server/sound.ts";
 
 const weights = readFileSync(`${import.meta.dir}/../src/page/vad.bin`), clips = `${import.meta.dir}/clips`;
 const vad = () => createVad(weights.buffer.slice(weights.byteOffset, weights.byteOffset + weights.length));

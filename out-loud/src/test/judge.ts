@@ -29,7 +29,7 @@ async function ask(said: string, before: typeof EGGS = []): Promise<{ did: strin
   let answer = "", part = false; const { promise, resolve } = Promise.withResolvers<string>();
   const talk = createConversation({
     model, tools: createTools({ cluster: async () => "5 machines, all up. node3 processor 61%, memory 38%; node1 processor 12%, memory 40%. Nothing is failing." }),
-    voice: { pace: 0.4, up: async () => true, listen: async () => said, speak: async () => { throw new Error("nobody listens"); } },
+    voice: { pace: () => 0.4, up: async () => true, listen: async () => said, async *speak() { throw new Error("nobody listens"); } } as any,
     send(message: any) {
       if (message.t === "piece") answer += `${answer && " "}${message.text}`;
       if (message.t === "part") part = true;
