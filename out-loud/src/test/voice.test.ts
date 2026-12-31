@@ -72,8 +72,8 @@ describe("speech", () => {
   test("is heard from its first sound on, while the rest is still being made", async () => {
     set({ stream: 0.05 }); const voice = createVoice(at), { got, ms } = await hear(voice, TEXT);
     expect(got[0].ms).toBeLessThan(ms * 0.55); expect(got.length).toBeGreaterThan(2); expect(voice.pace()).toMatchObject({ flows: true });
-    // Nor does it ever run dry on the way.
-    let until = got[0].ms; for (const { ms, pcm } of got) { expect(ms).toBeLessThanOrEqual(until + 5); until += pcm.length / 16; }
+    // Nor does it ever run dry on the way, though this voice sends twice as much each time, and takes twice as long.
+    set({ stream: 0.05, speak: 0.6 }); for (const each of [got, (await hear(createVoice(at), TEXT)).got]) { let until = each[0].ms; for (const { ms, pcm } of each) { expect(ms).toBeLessThanOrEqual(until + 30); until += pcm.length / 16; } }
     set(); const all = createVoice(at); await hear(all, TEXT); expect(all.pace().flows).toBe(false);
   });
   test("that comes slower than it plays stops only between words, and leaves out no word", async () => {
@@ -89,10 +89,10 @@ describe("speech", () => {
       expect(loud(all.subarray(from))).toBeLessThan(700);
     }
   }, 20_000);
-  test("without a pause, a little slower than it plays, waits until it will last to the end", async () => {
-    const steady = Bun.serve({ port: 0, fetch: () => new Response(new ReadableStream({ async start(out) { const head = wav(tone(100, 16000), 16000); head.fill(255, 40, 44); out.enqueue(head.slice(0, 44)); for (let n = 0; n < 20; n++) { await Bun.sleep(150); out.enqueue(new Uint8Array(tone(100, 16000).buffer)); } out.close(); } })) });
+  test("without a pause, in two halves each time, a little slower than it plays, waits until it will last to the end", async () => {
+    const steady = Bun.serve({ port: 0, fetch: () => new Response(new ReadableStream({ async start(out) { const head = wav(tone(100, 16000), 16000); head.fill(255, 40, 44); out.enqueue(head.slice(0, 44)); for (let n = 0; n < 20; n++) { const bytes = new Uint8Array(tone(100, 16000).buffer); await Bun.sleep(150); out.enqueue(bytes.slice(0, 1600)); await Bun.sleep(3); out.enqueue(bytes.slice(1600)); } out.close(); } })) });
     const { got } = await hear(createVoice(`http://127.0.0.1:${steady.port}`), "It's a word that never ends, they say."); void steady.stop(true); let until = got[0].ms; expect(got.length).toBeGreaterThan(2); expect(got[0].ms).toBeLessThan(2500);
-    for (const { ms, pcm } of got) { expect(ms).toBeLessThan(until + 5); until += pcm.length / 16; }
+    for (const { ms, pcm } of got) { expect(ms).toBeLessThan(until + 30); until += pcm.length / 16; }
   });
   test("that goes on for minutes, past the end of its sentence, is cut", async () => {
     const forever = Bun.serve({ port: 0, fetch: ({ signal }) => new Response(new ReadableStream({ async start(out) { const head = wav(tone(100, 16000), 16000); head.fill(255, 40, 44); out.enqueue(head); while (!signal.aborted) { out.enqueue(new Uint8Array(tone(500, 16000).buffer)); await Bun.sleep(5); } out.close(); } })) });

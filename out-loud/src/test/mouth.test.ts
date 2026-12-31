@@ -1,6 +1,7 @@
 // The page's end of a voice that's still speaking: sound in stretches, whose end nobody knows until it's there.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createMouth } from "../src/page/mouth.js";
+import { createResampler } from "../src/page/pcm.js";
 import { madeUpTime, pass, realTime, speaker } from "./room.ts";
 
 beforeAll(madeUpTime);
@@ -17,6 +18,14 @@ function mouth({ rate = 48000 } = {}) {
 }
 const said = (it: ReturnType<typeof mouth>) => it.mouth.said?.parts[0].done;
 
+test("sound in stretches is the same samples as in one, in the speaker's rate, and still the same sound", () => {
+  const wave = (rate: number, n: number) => Math.sin(2 * Math.PI * 440 * n / rate) / 3 + Math.sin(2 * Math.PI * 3100 * n / rate) / 6;
+  for (const [from, to] of [[24000, 48000], [24000, 44100], [16000, 48000], [48000, 44100]]) {
+    const pcm = Int16Array.from({ length: from / 4 }, (_, n) => 32768 * wave(from, n)), whole = createResampler(from, to)(pcm, true), step = createResampler(from, to), parts: number[] = [];
+    for (let at = 0, size = 1; at < pcm.length; at += size, size = (size * 7) % 997 + 1) parts.push(...step(pcm.subarray(at, at + size), at + size >= pcm.length));
+    expect(whole.length).toBe(to / 4); expect(parts).toEqual([...whole]); for (let n = 100; n < whole.length - 100; n++) if (Math.abs(whole[n] - wave(to, n)) > 2e-4) throw new Error(`${from} to ${to}: off at ${n}`);
+  }
+});
 test("stretches meet on the very sample, at any rate, and the whole of it is played once", async () => {
   for (const rate of [48000, 44100, 24000]) {
     const it = mouth({ rate }), sizes = [0.08, 0.16, 0.3271, 0.64, 0.05, 0.64]; it.mouth.release(1);
