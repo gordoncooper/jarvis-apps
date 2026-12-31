@@ -92,7 +92,7 @@ check() {
   try "it may do anything there" in_it 'sudo -n true'
   try "/work is on a disk of its own" in_it 'mountpoint -q /work'
   try "Docker runs a container" in_it 'docker run --rm hello-world'
-  try "a desktop starts" in_it 'export DISPLAY=:77; Xvnc :77 -rfbport -1 -rfbunixpath /tmp/check.sock -SecurityTypes None & sleep 3; xdpyinfo; r=$?; kill $!; exit $r'
+  try "a desktop starts" in_it 'rm -f /tmp/check.sock; export DISPLAY=:77; Xvnc :77 -rfbport -1 -rfbunixpath /tmp/check.sock -SecurityTypes None & timeout 30 bash -c "until xdpyinfo; do sleep 1; done"; r=$?; kill $!; exit $r'
   try "the browser starts" in_it '/opt/playwright/chromium-*/chrome-linux*/chrome --headless --dump-dom about:blank'
   try "the desktop's driver is there" in_it 'cua-driver --version'
   try "it reaches the internet" in_it 'curl -fsS -m 10 -o /dev/null https://github.com'

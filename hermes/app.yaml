@@ -15,9 +15,9 @@ spec:
       - background
       # Optional: a library to look things up in, over the Model Context Protocol, such as recall:apps.
       - knowledge
-      # Optional: speech to text and text to speech, under LocalAI's names transcribe and speak.
+      # Optional: speech to text and text to speech, as the models transcribe and speak.
       - voice
-      # Optional: pictures, under LocalAI's name picture.
+      # Optional: pictures, as the model picture.
       - studio
       # Optional: a machine of its own to work on, over SSH.
       - workshop
@@ -92,7 +92,7 @@ spec:
           value: /work/.cache
         - name: npm_config_cache
           value: /work/.cache/npm
-        # Hermes draws only with a key, and LocalAI asks for none.
+        # Hermes draws only with a key, and a server of one's own asks for none.
         - name: HERMES_STUDIO_KEY
           value: none
       extraResources:
@@ -149,8 +149,8 @@ spec:
           {{- $config = merge $config (dict "mcp_servers" (dict "knowledge" (dict "url" (printf "http://%s/mcp" .)))) }}
           {{- end }}
           {{- with "${need_voice:=}" }}
-          {{- /* LocalAI knows none of OpenAI's voices, so one is named. It answers a request for raw sound with a WAV file,
-                 whose header would click before each sentence, so no streaming: Hermes then unpacks a file for each. */}}
+          {{- /* Hermes's own voice is one of OpenAI's, which other servers don't have, so one is named. No streaming: asked
+                 for raw sound, some answer with a WAV file, whose header clicks before each sentence. */}}
           {{- $server := dict "base_url" (printf "http://%s/v1" .) "api_key" "none" }}
           {{- $config = merge $config (dict
                 "stt" (dict "provider" "openai" "openai" (merge (dict "model" "transcribe") $server))
@@ -158,7 +158,7 @@ spec:
                 "voice" (dict "client_direct" false)) }}
           {{- end }}
           {{- with "${need_studio:=}" }}
-          {{- /* LocalAI answers with a link to the picture at its own, private address, which Hermes opens only with
+          {{- /* The answer can be a link to the picture at the server's private address, which Hermes opens only with
                  allow_private_urls. */}}
           {{- $config = merge $config (dict
                 "image_gen" (dict "provider" "openai" "openai" (dict "base_url" (printf "http://%s/v1" .) "key_env" "HERMES_STUDIO_KEY" "model" "picture"))
