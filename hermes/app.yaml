@@ -54,6 +54,11 @@ spec:
             base_url: http://${need_model:=model.invalid}/v1
         terminal:
           cwd: /opt/data/workspace
+        plugins:
+          auto_apply: false # a plugin's new version waits for a person
+        tools:
+          connectors:
+            enabled: false # Hermes's hosted sign-ins, one more tool in every prompt
       webapp:
         enabled: true
         publicUrl: https://${app_host}
