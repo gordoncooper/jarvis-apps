@@ -72,6 +72,7 @@ export class Store {
       if (old && !db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'company'").get()) throw new Damaged('there is nothing in it')
       db.run('CREATE TABLE IF NOT EXISTS company (id TEXT PRIMARY KEY, at INTEGER NOT NULL, state TEXT NOT NULL)')
       db.run('CREATE TABLE IF NOT EXISTS stage (code TEXT PRIMARY KEY, company TEXT NOT NULL, at INTEGER NOT NULL)')
+      db.run('CREATE TABLE IF NOT EXISTS setting (name TEXT PRIMARY KEY, value TEXT NOT NULL)')
       return db
     } catch (e) { db.close(); throw e }
   }
@@ -112,6 +113,10 @@ export class Store {
 
   bind(code: string, company: string) { this.db.run('INSERT INTO stage VALUES (?1, ?2, ?3) ON CONFLICT (code) DO UPDATE SET company = ?2, at = ?3', [code, company, Date.now()]) }
   bound(code: string): string | undefined { return (this.db.query('SELECT company FROM stage WHERE code = ?').get(code) as { company: string } | null)?.company }
+
+  /** What's chosen once for the whole house. */
+  setting(name: string): string | undefined { return (this.db.query('SELECT value FROM setting WHERE name = ?').get(name) as { value: string } | null)?.value }
+  set(name: string, value: string) { this.db.run('INSERT INTO setting VALUES (?1, ?2) ON CONFLICT (name) DO UPDATE SET value = ?2', [name, value]) }
 
   /** A clean copy, and only the newest three. It has its name once it's whole. */
   copy() {

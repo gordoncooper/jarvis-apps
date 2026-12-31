@@ -26,6 +26,6 @@ for (const [n, id] of Object.keys(adventures).entries()) for (const tone of ['fa
   if (n === 0) { g.goodnight(); for (const p of g.cast) seen.set(`foyer ${tone} ${p.id}`, phoneView(g, p.id)!) }
 }
 console.log(JSON.stringify({
-  shelf: { adventures: shelfView(adventures), tones: Object.entries(TONES).map(([id, t]) => ({ id, name: t.name, line: t.line })), done: [{ title: 'The Dragon of Little Sorrow', ending: 'The Dragon, Slain' }] },
+  shelf: { adventures: shelfView(adventures), tones: Object.entries(TONES).map(([id, t]) => ({ id, name: t.name, line: t.line })), done: [{ title: 'The Dragon of Little Sorrow', ending: 'The Dragon, Slain' }], voices: { chosen: 'a b', list: [{ id: 'a b', name: 'Captain Bartholomew The Third Of Nowhere', model: 'speak-well' }] } },
   views: [...seen].map(([sort, view]) => ({ sort, view })),
 }))
