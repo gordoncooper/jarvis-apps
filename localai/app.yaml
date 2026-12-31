@@ -171,7 +171,7 @@ spec:
           edmund: 853e856e82e8c26151db47266d7ddbd6d738bf8b8bb11d027da1686e9182a029
           june: c33a5af8a1a6b1799288a930f302e470a4cfaecf1ed8723f28aa29d911d56ac7
           silas: ed77efd6372029cf5fd47b8f4c55eef1d4a1200caf65073b446683f1307b4ef2
-          uncle_fu: 85de6eb96186de210a1c93cdc7da82abb303cd82b59ac1fa88c09993bd1790b4
+          uncle_fu: 000f47c4ca5bef5df8a78ff2111cf6e744e27f069f9889184fc868fcbddfed4a
           wren: 8e4bf3d995b74152b5222f6a2b78d824bc4bbd0f5c308369245e63718d6f3165
       # Makes `models` a list of whole configs, for each place below that reads it.
       whole: |-

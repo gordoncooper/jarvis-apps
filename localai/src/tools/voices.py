@@ -47,8 +47,8 @@ VOICES = {
     "june": DESIGN | {"instructions": "An American woman in her forties with a low, smooth, slightly husky voice, like a late-night radio host. Relaxed, intimate and reassuring, never sleepy. Natural conversation, clean studio sound."},
     "silas": {"model": "speak-kokoro", "language": "en", "voice": "bm_lewis.6+bm_fable.4", "input": EVENING},
     "edmund": {"model": "speak-kokoro", "language": "en", "voice": "bm_george.5+bm_lewis.5", "input": EVENING},
-    # Without a seed, so he says it a little differently each time.
-    "uncle_fu": {"model": "presets", "voice": "uncle_fu", "input": "The bins go out on Wednesday, and the spare key is with Mrs. Albright, two doors down."},
+    # Without a seed, so he says it a little differently each time. Of five such recordings, this one spoke most like the rest.
+    "uncle_fu": {"model": "presets", "voice": "uncle_fu", "input": "Rain ticked against the glass. Somewhere below, a door opened that had been locked for eleven years, and the old house held its breath."},
 }
 
 
