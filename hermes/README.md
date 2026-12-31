@@ -38,7 +38,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.5.0
+    version: v0.5.1
     grants:
       - provide model llama-cpp:api
       - internet
@@ -78,11 +78,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.5.0
+    version: v0.5.1
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.5.0
+    version: v0.5.1
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
@@ -134,6 +134,7 @@ for role in planner builder reviewer; do
   hermes profile install roles/hermes/roles/$role -y
   echo GH_CONFIG_DIR=/opt/data/gh >> /opt/data/profiles/$role/.env
 done
+echo GH_CONFIG_DIR=/opt/data/gh >> /opt/data/.env      # this copy's own chat too: type /reload in it
 
 hermes kanban boards create <board> --default-workdir /work/<repo> --switch
 ```
@@ -164,7 +165,15 @@ hermes -p planner config set model.provider <provider>
 hermes -p planner config set model.default <model>
 ```
 
-**To start one,** talk to this copy's chat, with a skill for it. Once, in the container: `hermes tools enable kanban` and `hermes skills install https://raw.githubusercontent.com/<owner>/jarvis-apps/main/hermes/roles/start-project/SKILL.md`. Then start a new chat and say what you'd like to have, or what you'd like changed in something that's there. It talks that over with you first. One small change becomes a card for the builder, and anything larger goes to the planner. To have it built by another model than the builder's, say that too: "Use grok-4.6 to build it." That model then reviews those cards as well. Without the chat, a card does it too:
+**To start one,** talk to this copy's chat, with a skill for it. Once, in the container:
+
+```bash
+hermes tools enable kanban
+hermes config set approvals.tools.kanban_create ask      # it shows you each card, and files it once you say yes
+hermes skills install https://raw.githubusercontent.com/<owner>/jarvis-apps/main/hermes/roles/start-project/SKILL.md
+```
+
+Then start a new chat and say what you'd like to have, or what you'd like changed in something that's there. It talks that over with you first. One small change becomes a card for the builder, and anything larger goes to the planner. To have it built by another model than the builder's, say that too: "Use grok-4.6 to build it." That model then reviews those cards as well. Without the chat, a card does it too:
 
 ```bash
 hermes kanban create "Plan: <name>" --body "<the idea>" --assignee planner --workspace worktree
