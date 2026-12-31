@@ -86,7 +86,7 @@ const STARTS = 3;                                 // answers begun for one turn 
 const TURNS_KEPT = 16, LETTERS_KEPT = 16000;      // what the model is told of before
 const STILL = 6000, LATE = 45_000, BRIEF_EVERY = 10 * 60_000; // silence after which it says it's still at it, gives up, and refreshes tool briefs
 const LINES_READ = 8;                             // lines recited at once on "What have I told you?"
-const TRY = "Hello, I\u2019m Jarvis. It looks like rain tonight, so take an umbrella."; // what a voice says to somebody who's choosing one
+const TRY = "Hello, I\u2019m Jarvis, and this is how I\u2019d sound from now on."; // what a voice says to somebody who's choosing one
 
 // whole: what the answer would have been, had nobody cut in.
 // asked: their words, where its answer drew on the library: what's asked next may be about the same.

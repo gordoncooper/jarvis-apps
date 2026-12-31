@@ -77,15 +77,16 @@ dialog input { width: 1.2rem; height: 1.2rem; }
 body:has(#voices[open]) #words { visibility: hidden; }
 #voices { position: fixed; inset: auto 0 0; margin: 0 auto; width: min(30rem, 100%); max-width: none; max-height: min(34rem, 62%); border-radius: 1.4rem 1.4rem 0 0; padding-top: 1rem; gap: .4rem; }
 #voices::backdrop { background: none; }
-#speakers { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; padding: .3rem 0; border-top: 1px solid #ffffff1f; }
-#speakers li { display: flex; }
-#speakers button { min-height: 2.9rem; padding: 0 .9rem; border-radius: 1.4rem; }
+#voices small { margin-left: .4em; color: var(--dim); font-size: .8rem; font-weight: 400; }
+/* The last row fades, so that it shows there are more. */
+#speakers { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; padding: .3rem 0 2.4rem; border-top: 1px solid #ffffff1f; mask-image: linear-gradient(#000 calc(100% - 2.4rem), transparent); }
+#speakers li { display: flex; align-items: center; }
+#speakers button { min-height: 2.9rem; padding: 0 .9rem; border-radius: 1.5rem; }
 #speakers .pick { flex: 1; min-width: 0; text-align: left; font-size: 1.15rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #speakers .pick::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .6em; border-radius: 50%; border: .1em solid var(--dim); }
 #speakers .pick[aria-pressed="true"]::before { background: var(--persimmon); border-color: var(--persimmon); }
-#speakers small { margin-left: .6em; color: var(--dim); font-size: .8em; }
-#speakers .hear { flex: none; width: 5.6rem; padding: 0; color: var(--dim); }
-@media (hover: hover) { #speakers button:hover { background: #ffffff12; color: var(--paper); } }
+#speakers .hear { flex: none; width: 5.6rem; min-height: 2.75rem; margin: .1rem 0; padding: 0; background: #ffffff12; }
+@media (hover: hover) { #speakers button:hover { background: #ffffff24; } }
 
 #timings { position: fixed; top: env(safe-area-inset-top); left: 0; padding: .6rem; font: 12px/1.5 ui-monospace, monospace; color: var(--dim); pointer-events: none; }
 

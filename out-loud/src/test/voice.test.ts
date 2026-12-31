@@ -45,12 +45,15 @@ describe("where the words are", () => {
     const it = words(900, 80, 300, 150, 200, 90, 100); expect(ms(it.take(false))).toBeWithin(1400, 1430); expect(it.open).toBe(false); expect(ms(it.take(false))).toBe(0); expect(ms(it.end(true))).toBeWithin(390, 420);
     const one = words(300, 200, 400); expect(ms(one.take(false))).toBe(0); one.push(spoken(400, 200, 50)); expect(ms(one.take(false))).toBeWithin(1450, 1500); expect(words(900, 80, 300).take(false).pcm.length).toBe(0);
   });
+  test("a word that's begun is gone on with, to its end if that's there", () => {
+    const it = words(500); it.take(true); it.push(spoken(300)); expect(it.take(false)).toMatchObject({ open: true }); it.push(spoken(200, 200, 100)); const { pcm, open } = it.take(false); expect(open).toBe(false); expect(pcm.length / 24).toBeWithin(390, 420);
+  });
   test("the quiet in front goes, and a faint sound that stands alone in it", () => {
     const it = createWords(24000), faint = tone(50).map((x) => x / 20); it.push(new Int16Array(3000)); it.push(faint); it.push(new Int16Array(6000)); expect(it.there).toBe(0); it.push(spoken(500)); expect(ms(it.take(true))).toBeWithin(490, 520);
     expect(ms(words(0, 100, 500).take(true))).toBeWithin(490, 520);
   });
   test("a pause it has waited through isn't made again", () => {
-    const go = (waited: number) => { const it = words(900, 120); it.take(false); it.push(spoken(0, 300, 900)); return ms(it.take(true, waited)); }; expect(go(0)).toBeGreaterThan(1200); expect(go(2)).toBeWithin(880, 920); expect(go(0.1)).toBeWithin(1130, 1190);
+    const go = (waited: number) => { const it = words(900, 120); it.take(false); it.push(spoken(0, 300, 900)); return ms(it.take(true, waited)); }; expect(go(0)).toBeGreaterThan(1200); expect(go(2)).toBeWithin(980, 1020); expect(go(0.1)).toBeWithin(1130, 1190);
   });
   test("a word that's begun and never finished fades out, and one that isn't begun isn't said", () => {
     const it = words(500); expect(it.take(true)).toMatchObject({ open: true }); const { pcm, open } = it.end(false); expect([open, pcm.at(-1)]).toEqual([false, 0]); expect(loud(pcm.subarray(-48))).toBeLessThan(1500); expect(loud(pcm)).toBeGreaterThan(5000);

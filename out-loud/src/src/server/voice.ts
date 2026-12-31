@@ -48,7 +48,7 @@ export function createVoice(address: string) {
     const its = way(one), stop = new AbortController(), began = performance.now(), read = createUnwav(), seconds = text.length * its.letter;
     // Several times what it lately took, and what may still be in front of it: past that they'd rather read.
     let timer = setTimeout(() => stop.abort(), Math.min(12_000, 4000 + seconds * its.pace * 4000));
-    let words = createWords(0), first = 0, last = 0, longest = 0, wait = 0, wrong: string | undefined;
+    let words = createWords(0), first = 0, last = 0, longest = 0, wait = 0, endless = false, wrong: string | undefined;
     try {
       const { voice, language, model } = one;
       const { body } = await reply(await fetch(`${address}/v1/audio/speech`, {
@@ -63,16 +63,16 @@ export function createVoice(address: string) {
         // Played from the first sound on, it would have run dry by this much here.
         wait = Math.max(wait, (now - began) / 1000 - words.given - words.there);
         if (last && now - last > TOGETHER) longest = Math.max(longest, (now - last) / 1000);
-        last = now; clearTimeout(timer); timer = setTimeout(() => stop.abort(), Math.max(3000, longest * 3000));
+        last = now; clearTimeout(timer); timer = setTimeout(() => stop.abort(), Math.max(4000, longest * 3000));
         words.push(pcm);
         // What there has to be, for the page not to run dry: an engine may send twice as much each time, and take twice as
         // long for it; and one that's slower than it plays falls behind until the end.
         const ahead = lead(), next = 2 * longest + JITTER, behind = ((now - first) / 1000 / (words.come - pcm.length / read.rate || 1) - 1) * (seconds * 1.2 - words.given - words.there);
-        const soon = longest > 0 && ahead < next && (words.open || Math.max(0, ahead) + words.there >= Math.max(next, behind));
+        const soon = longest > 0 && ahead < next && Math.max(0, ahead) + words.there >= Math.max(next, behind);
         const sound = words.take(soon, -ahead);
         if (sound.pcm.length) yield sound;
         // One that has missed the end of its sentence may go on for minutes.
-        if (words.come > 3 + 2.5 * seconds) break;
+        if ((endless = words.come > 3 + 2.5 * seconds)) break;
       }
       words.push(read.push(new Uint8Array(0), true));
       // An engine may stop without a word about it. Speech fades at its end, and isn't over in half the time.
@@ -84,7 +84,7 @@ export function createVoice(address: string) {
     const slow = stop.signal.aborted, pause = !words.open, sound = words.end(!wrong);
     stop.abort();
     if (sound.pcm.length) yield sound;
-    if (!wrong && words.given > 0.3) {
+    if (!wrong && !endless && words.given > 0.3) {
       // A word or two says little about any of it.
       const share = Math.min(0.3, words.given / 10);
       its.pace += share * (Math.min(2, wait / words.given) - its.pace); its.letter += share * (words.given / text.length - its.letter); its.loudest = words.loudest;

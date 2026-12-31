@@ -84,13 +84,13 @@ export function createWords(rate: number, before = 8000) {
   let kept = new Int16Array(0), begun = false, open = false, given = 0, come = 0, loudest = 0;
   const size = (seconds: number) => Math.round(seconds * rate), share = (part: number) => Math.max(60, part * (come > rate ? loudest : Math.max(loudest, before)));
   const give = (end: number, mid: boolean): Sound => { const pcm = kept.slice(0, end); kept = kept.slice(end); given += pcm.length; if (pcm.length) open = mid; return { rate, pcm, open }; };
-  // Drops the quiet in front, and a faint sound that stands alone in it, but no more than `most`.
-  const skip = (most: number) => {
+  // Drops the quiet in front, and a faint sound that stands alone in it: all but `keep`, and no more than `most`.
+  const skip = (keep: number, most = Infinity) => {
     const loud = share(0.1), floor = share(0.012), gap = size(GAP / 2);
     let at = kept.findIndex((x) => Math.abs(x) >= loud), run = 0;
     if (at < 0) return;
     for (; at > 0 && run < gap; at--) run = Math.abs(kept[at - 1]) < floor ? run + 1 : 0;
-    begun = true; kept = kept.slice(Math.max(0, Math.min(at + run - size(LEAD), most)));
+    begun = true; kept = kept.slice(Math.max(0, Math.min(at + run - size(keep), most)));
   };
   // Where the quiet at its end begins.
   const tail = () => { const floor = share(0.012); let at = kept.length; while (at > 0 && Math.abs(kept[at - 1]) < floor) at--; return at; };
@@ -118,16 +118,16 @@ export function createWords(rate: number, before = 8000) {
       come += more.length;
       const all = new Int16Array(kept.length + more.length); all.set(kept); all.set(more, kept.length); kept = all;
       for (const x of more) loudest = Math.max(loudest, Math.abs(x));
-      if (!begun) skip(Infinity);
+      if (!begun) skip(LEAD);
     },
-    // Whole words, if there are any. `all`: the rest too. `waited`: seconds it has been quiet by now, which is as good a
-    // pause as the one the voice makes there.
+    // Whole words, if there are any, and the rest of one that's begun. `all`: the rest in any case. `waited`: seconds it
+    // has been quiet by now, which is as good a pause as the one the voice makes there.
     take(all: boolean, waited = 0): Sound {
       if (!begun) return give(0, open);
-      if (waited > 0 && !open) skip(size(waited));
-      // The last of an open word stays, so that there's something to fade out if no more comes.
-      if (all && !pause()) return give(Math.max(0, kept.length - size(LEAD)), true);
+      if (waited > 0 && !open) skip(2 * TAIL, size(waited));
       const end = between();
+      // The last of an open word stays, so that there's something to fade out if no more comes.
+      if (all ? !pause() : open && !end) return give(Math.max(0, kept.length - size(LEAD)), true);
       return give(all || open || end >= size(LEAST) ? end : 0, false);
     },
     // Nothing more comes. Without the end of its last word, that word isn't handed on either, unless it's begun.
