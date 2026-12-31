@@ -19,7 +19,6 @@ Four words used here:
 
 - **Fits:** an app's own manifests, a vendor's Helm chart, or a plain image in a general chart. Web pages, data with backups, ports on the LAN, other apps, LAN devices and the internet.
 - **Belongs in core instead:** cluster-wide objects, a program on every node, an app's own Ingress or LoadBalancer.
-- **Not yet:** volumes on a NAS.
 
 Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/write-a-hosted-app.md#what-fits) has the full table.
 
