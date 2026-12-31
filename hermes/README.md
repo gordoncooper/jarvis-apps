@@ -20,14 +20,15 @@ An env can run several copies side by side, each with its own web address, login
 ## What an env gives it
 
 - **A model:** `provide model <app>:<port>`, any OpenAI-compatible server. Name the model it serves in `config.model.default`. If the model reads images, say so with `supports_vision` (below), or Hermes turns each picture into text first.
-- **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then searches and reads what stands on [Recall](../recall/)'s shelves My apps and The house, and can't change it. Whoever can chat with this Hermes can ask it about them, so what only you should see stays on Mine. When the library is away, Hermes works on without it and finds it again by itself.
+- **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then has the tools that server offers: with `recall:apps` it searches and reads, and changes nothing ([what it can see](../recall/)). Whoever can chat with this Hermes can ask it about all of that, so give it only what they may know. When the library is away, Hermes works on without it and finds it again by itself.
 
   Tell Hermes once what the library is for, or its model leaves the library out about four times in ten. That belongs in its soul, on its page under **Agents**, its name, **Instructions**, after what's there:
 
   > You help the people of one home. What they've written down, saved or asked to have remembered is in their library, so look there first when a question is about them, their home or their things.
 
-- **A voice:** `provide voice localai:api`, for [LocalAI](../localai/)'s models `transcribe` and `speak`. Then you can dictate, have an answer read aloud, or hold a whole conversation, and none of it leaves the cluster. It listens for English until you choose another language in Hermes's settings. Your browser gives a page its microphone only if it trusts the env's certificate. To change the voice, set `config.tts.openai.voice` to another of [Kokoro's](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md), such as `bf_emma`.
-- **Pictures:** `provide studio localai:api`, for LocalAI's model `picture`. Ask Hermes to draw something, and it shows in the chat. LocalAI answers with a link to its own address, so this need also lets Hermes's web tools open private addresses. The pod still reaches only what its grants allow.
+- **A voice:** `provide voice localai:api`, or another server that speaks OpenAI's API, with the models `transcribe` and `speak`. Then you can dictate, have an answer read aloud, or hold a whole conversation, and none of it leaves the cluster. It listens for English until you choose another language in Hermes's settings. Your browser gives a page its microphone only if it trusts the env's certificate. For another voice, set `model` and `voice` under `config.tts.openai`, as that server lists them (`GET /v1/audio/voices`).
+- **Pictures:** `provide studio localai:api`, or another server that speaks OpenAI's API, with the model `picture`. Ask Hermes to draw something, and it shows in the chat. The server may answer with a link to its own address, so this need also lets Hermes's web tools open private addresses. The pod still reaches only what its grants allow.
+- **A machine of its own:** `provide workshop <address>/32 <port>/TCP`, [below](#a-machine-of-its-own).
 - **The internet:** `internet`, for web search, chat platforms and plugins. Without it Hermes still chats.
 - **A login:** the web app doesn't start without one, so until then the pod runs but isn't Ready. Seal a Secret named `hermes-credentials` into the app's namespace, with `HERMES_DASHBOARD_BASIC_AUTH_USERNAME`, `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` and `HERMES_DASHBOARD_BASIC_AUTH_SECRET` (a long random string that signs the session cookie). It can also hold a chat platform's token.
 
@@ -37,7 +38,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.6.0
+    version: v0.7.0
     grants:
       - provide model llama-cpp:api
       - internet
@@ -75,11 +76,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.6.0
+    version: v0.7.0
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.6.0
+    version: v0.7.0
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
@@ -95,9 +96,40 @@ Behind [Switchboard](../switchboard/), a factory's one line is `provide model sw
 
 An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMounts`, `extraEnv` or `extraResources` drops the entries here, and Hermes won't start without them.
 
+## A machine of its own
+
+In its pod Hermes has no root and no Docker, and what it starts ends with the pod. Give it a machine, and its terminal, files, browser and [Agent Screen](https://hermes-agent.nousresearch.com/docs/user-guide/features/bot-screen) are there instead. It may do anything on it, and what it builds stays up. Hermes itself, with its conversations and logins, stays in the pod.
+
+[`workshop`](src/src/workshop/workshop) makes such machines: virtual ones, on a spare computer with Ubuntu 26.04. They reach the internet, and nothing on your LAN, on that computer or on each other. Every night each keeps a copy of itself for a week, so `workshop back <name> <day>` undoes a bad one. Those copies are on the same disk, so push what you can't lose to Git.
+
+1. **A key:** `ssh-keygen -t ed25519 -N '' -C hermes -f hermes`. Seal the file `hermes` as `key` in a Secret named `hermes-workshop`, in the app's namespace.
+2. **The machine,** on the spare computer:
+
+   ```bash
+   git clone https://github.com/<owner>/jarvis-apps && cd jarvis-apps/hermes/src/src/workshop
+   sudo ./workshop setup
+   sudo ./workshop make chat --key hermes.pub
+   sudo ./workshop check chat
+   ```
+
+3. **The way there,** in the env. The address is the spare computer's, inside the env's `lan_cidrs`, and the port is the one `workshop list` shows:
+
+   ```yaml
+       grants:
+         - provide workshop <address>/32 2201/TCP
+       values:
+         env: {WORKSHOP: "<address>:2201"}      # this line makes Hermes work there
+   ```
+
+Hermes learns at its next start how to keep something running there for others to open. Take the line out, and it works in its pod again; the machine stays as it is.
+
+**What you can set:** the machine's size when you make it (`--cpus`, `--memory`, `--disk`), and in the env anything under `config:`, which wins over what the line brings. `browser: {headed: false}` keeps its browser off the Agent Screen, for example, and `terminal: {cwd: /work/<folder>}` starts it somewhere else.
+
+A second copy gets a second machine. Not a code factory yet, whose cards get their folders in the pod.
+
 ## A code factory
 
-A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. A third role, the **planner**, writes the cards for [anything larger than one](#from-an-idea-to-a-project). All three ship with a short tool list (deferred tools are described only when asked); an env's own `tools:` setting wins. They're in [roles/](roles/), with two Git hooks: nothing is committed in the clone that cards share, and the reviewer can't push.
+A copy can turn cards into pull requests, on Hermes's own [task board](https://hermes-agent.nousresearch.com/docs/user-guide/features/kanban). The **builder** takes a card, writes the change in its own worktree and opens a pull request. The **reviewer** checks it against the card, then approves it or sends it back. A person merges. A third role, the **planner**, writes the cards for [anything larger than one](#from-an-idea-to-a-project). All three ship with a short tool list (deferred tools are described only when asked); an env's own `tools:` setting wins. They're in [src/src/roles/](src/src/roles/), with two Git hooks: nothing is committed in the clone that cards share, and the reviewer can't push.
 
 **First, on GitHub:**
 
@@ -105,11 +137,11 @@ A copy can turn cards into pull requests, on Hermes's own [task board](https://h
 - **A classic token** for that account, with the scopes `repo` and `read:org`. Leave out `workflow`, so it can't edit the CI that judges it.
 - **A ruleset on `main`** that requires the CI check and one approval. It has to be a ruleset: Hermes reads the required checks as this account, and GitHub shows a classic protection rule to admins only. Hermes won't finish a card when it sees no required check.
 
-**Then in the env:** name the repository, as [above](#two-copies), and seal the token as `token` in a Secret named `hermes-factory`, in the app's namespace. Before every start Hermes then sets itself up: GitHub's tool and login, a clone of the repository, the three roles of this version, and a board. What it did is in the log of the start-up step: `kubectl -n app-hermes-factory logs deploy/hermes -c factory`.
+**Then in the env:** name the repository, as [above](#two-copies), and seal the token as `token` in a Secret named `hermes-factory`, in the app's namespace. Before every start Hermes then sets itself up: GitHub's tool and login, a clone of the repository, the three roles of this version, and a board. What it did is in the log of the start-up step: `kubectl -n app-hermes-factory logs deploy/hermes -c setup`.
 
 **Then on its pages:** the three roles start on the env's model. [Give two of them a better one](#from-an-idea-to-a-project). To see the board, switch it on in each browser: **Hermes Market**, **Installed**, **Kanban**.
 
-**What you set on a page stays,** also when a new version brings new roles. Only a role's **Instructions** come fresh each time: change those in `roles/`. One card runs at a time; `config.kanban.max_in_progress` in the env's entry allows more, if the model can serve them.
+**What you set on a page stays,** also when a new version brings new roles. Only a role's **Instructions** come fresh each time: change those in `src/src/roles/`. One card runs at a time; `config.kanban.max_in_progress` in the env's entry allows more, if the model can serve them.
 
 **A card** says what to change and what done looks like:
 
@@ -162,8 +194,9 @@ A backup copies files while Hermes writes, and a database caught that way can re
 
 ## Upgrading
 
-1. Move the chart (`version` and `digest`) and the image together. The image is named four times in `app.yaml`, and `ROLES` there names this version. Read both changelogs, then bump `VERSION`.
-2. Once an env runs the new version, `hermes doctor` in the `hermes-agent` container confirms it, and lists the pinned settings.
+1. Move the chart (`version` and `digest`) and the image together. The image is named four times in `app.yaml`, and `VERSION` there names this one. Read both changelogs, then bump `VERSION`.
+2. If the new Hermes's own `docker/sandbox-desktop.Dockerfile` names another `cua-driver`, take its version and both sums over into `src/src/workshop/inside.sh`, and Playwright's newest version with them. `sudo ./workshop fresh <name>` then brings a [machine](#a-machine-of-its-own) up to date.
+3. Once an env runs the new version, `hermes doctor` in the `hermes-agent` container confirms it, and lists the pinned settings.
 
 Upgrade through Git, not `hermes update`: the image is read-only.
 
