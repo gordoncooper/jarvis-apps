@@ -173,7 +173,7 @@ spec:
           silas: ed77efd6372029cf5fd47b8f4c55eef1d4a1200caf65073b446683f1307b4ef2
           uncle_fu: 85de6eb96186de210a1c93cdc7da82abb303cd82b59ac1fa88c09993bd1790b4
           wren: 8e4bf3d995b74152b5222f6a2b78d824bc4bbd0f5c308369245e63718d6f3165
-      # Makes `models` a list of whole configs, for the four places below that read it.
+      # Makes `models` a list of whole configs, for each place below that reads it.
       whole: |-
         {{- $card := hasKey .Values.controllers.localai.containers.localai.resources.limits "nvidia.com/gpu" }}
         {{- $ready := dict }}
