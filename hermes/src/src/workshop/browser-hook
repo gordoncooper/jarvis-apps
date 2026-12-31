@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Hermes runs this before each browser_exec on its machine, and it changes the call where Hermes would go wrong."""
 
 import json

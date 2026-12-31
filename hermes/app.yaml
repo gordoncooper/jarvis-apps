@@ -125,7 +125,7 @@ spec:
                 "terminal" (dict "ssh_host" (first $at) "ssh_port" (int (ternary (last $at) "2201" (gt (len $at) 1)))
                   "ssh_user" "hermes" "ssh_key" "/etc/hermes-workshop/key")
                 "hooks_auto_accept" true
-                "hooks" (dict "pre_tool_call" (list (dict "matcher" "browser_exec" "command" "/opt/hermes/.venv/bin/python /work/roles/hermes/src/src/workshop/browser-hook")))) }}
+                "hooks" (dict "pre_tool_call" (list (dict "matcher" "browser_exec" "command" "/work/roles/hermes/src/src/workshop/browser-hook")))) }}
           {{- end }}
           {{- if $.Values.env.FACTORY_REPOSITORY }}
           {{- /* A code factory. One card at a time suits one model; Hermes would size it from the node's memory. Its own
@@ -329,7 +329,7 @@ spec:
               echo "[setup] GitHub can't be reached. What's there stays."
           env:
             - name: VERSION
-              value: hermes/v0.7.1
+              value: hermes/v0.7.2
             - name: HERMES_HOME
               value: /opt/data
             - name: HERMES_MANAGED_DIR
