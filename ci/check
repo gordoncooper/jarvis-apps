@@ -101,8 +101,7 @@ def main() -> int:
         run("versions", sys.executable, "ci/check-versions", *([asked.since] if asked.since else []))
         run("this repository's own tests", pytest(), "-q", "ci")
     for app in asked.app or (touched(changed(asked.since)) if asked.since else apps()):
-        if (ROOT / app / "src").is_dir():
-            run(f"{app}: its bundle", sys.executable, "ci/pack", "--check", app)
+        run(f"{app}: its layout", sys.executable, "ci/pack", "--check", app)
         tests = ROOT / app / "src/test"
         # One process per app, so none stops another's.
         if python := sorted(map(str, tests.glob("test_*.py"))):

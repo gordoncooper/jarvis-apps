@@ -1,10 +1,11 @@
 """ci/pack: the bundle holds src/src/ and nothing else, in the same bytes on every run, and --check fails on any other, and on
-an app that keeps what it's made from beside its src/."""
+an app that keeps a file outside the layout."""
 
 import importlib.machinery
 import importlib.util
 import io
 import os
+import subprocess
 import tarfile
 from pathlib import Path
 
@@ -21,15 +22,22 @@ SHAPES = {
 }
 
 
-@pytest.fixture(params=SHAPES)
-def app(request, tmp_path, monkeypatch):
-    """An app of each shape, packed, whose bundle takes more than one part."""
+@pytest.fixture
+def root(tmp_path, monkeypatch):
+    """A repository with no app in it."""
     monkeypatch.setattr(pack, "ROOT", tmp_path)
+    subprocess.run(["git", "init", "-q", tmp_path], check=True)
+    return tmp_path
+
+
+@pytest.fixture(params=SHAPES)
+def app(request, root, monkeypatch):
+    """An app of each shape, packed, whose bundle takes more than one part."""
     monkeypatch.setattr(pack, "PART_BYTES", 4096)
-    app = tmp_path / request.param
+    app = root / request.param
     write(app / "src/src", SHAPES[request.param])
-    write(app / "src", {"package.json": b"{}", "test/a.test.ts": b"", "tools/fetch.sh": b""})
-    write(app, {name: b"" for name in pack.BESIDE if name != "deploy"})
+    write(app / "src", {"test/a.test.ts": b"", "tools/fetch.sh": b"", **{name: b"" for name in pack.INSIDE if name not in ("src", "test", "tools")}})
+    write(app, {name: b"" for name in pack.BESIDE if name not in ("deploy", "src")})
     write(app / "deploy", {"web.yaml": b"kind: Deployment\n"})
     assert pack.main([app.name]) == 0
     return app
@@ -89,14 +97,13 @@ def test_check_fails_until_the_app_is_packed_again(app, capsys, path, data, says
     assert (pack.main([app.name]), pack.main(["--check"])) == (0, 0)
 
 
-def test_an_app_with_a_chart_has_nothing_to_pack(tmp_path, monkeypatch, capsys):
+def test_an_app_with_a_chart_has_nothing_to_pack(root, capsys):
     """And needs no deploy/. One without a chart does."""
-    monkeypatch.setattr(pack, "ROOT", tmp_path)
-    write(tmp_path / "speech", {"app.yaml": b"spec:\n  chart:\n    version: 1.0.0\n", "src/src/voices/a.wav": b"RIFF"})
+    write(root / "speech", {"app.yaml": b"spec:\n  chart:\n    version: 1.0.0\n", "src/src/voices/a.wav": b"RIFF"})
     assert (pack.main(["--check"]), pack.main(["speech"])) == (0, 0)
     assert "speech: nothing to pack" in capsys.readouterr().out
-    assert not (tmp_path / "speech/deploy").exists()
-    write(tmp_path / "speech", {"app.yaml": b"spec:\n  volumes: []\n"})
+    assert not (root / "speech/deploy").exists()
+    write(root / "speech", {"app.yaml": b"spec:\n  volumes: []\n"})
     assert pack.main(["--check"]) == 1
     assert "deploy/ holds no manifest" in capsys.readouterr().err
 
@@ -113,25 +120,29 @@ def test_a_link_in_src_is_refused(app, capsys):
     ("tools/fetch.sh", "tools/ belongs at src/tools/"),
     ("package.json", "package.json belongs at src/package.json"),
     ("board.webp", "board.webp belongs at picture.webp, the one picture an app keeps"),
+    ("roles/a.yaml", "roles/ belongs in src/src/, src/test/ or src/tools/"),
+    ("src/voices/a.wav", "src/voices/ belongs in src/src/, src/test/ or src/tools/"),
+    ("src/scripts/fetch.sh", "src/scripts/ belongs at src/tools/"),
+    ("src/README.md", "src/README.md belongs at src/tools/README.md"),
 ])  # fmt: skip
-@pytest.mark.parametrize("name", ["page", "atlas", "tests-alone"])
-def test_check_names_what_stands_beside_src_and_its_place(tmp_path, monkeypatch, capsys, name, path, says):
-    """For every app with a src/: one ci/pack packs, one with a script of its own, and one that ships upstream's software."""
-    monkeypatch.setattr(pack, "ROOT", tmp_path)
-    write(tmp_path / name, {"app.yaml": b"", "deploy/web.yaml": b"kind: Deployment\n", "src/test/a.test.ts": b"", **({} if name == "tests-alone" else {"src/src/index.html": b""})})
-    write(tmp_path / name, {script: b"" for app, script in pack.OWN_SCRIPT.items() if app == name})
+@pytest.mark.parametrize("name", ["page", "atlas", "tests-alone", "no-code"])
+def test_check_names_what_the_layout_has_no_place_for_and_where_it_belongs(root, capsys, name, path, says):
+    """For every app: one ci/pack packs, one with a script of its own, one with tests alone, and one without a src/."""
+    write(root, {".gitignore": b"node_modules/\n"})
+    write(root / name, {"app.yaml": b"", "deploy/web.yaml": b"kind: Deployment\n", "node_modules/a.js": b""})
+    write(root / name, {} if name == "no-code" else {"src/test/a.test.ts": b"", "src/node_modules/a.js": b""})
+    write(root / name, {"src/src/index.html": b""} if name in ("page", "atlas") else {})
+    write(root / name, {script: b"" for app, script in pack.OWN_SCRIPT.items() if app == name})
     assert pack.main([name]) == (0 if name == "page" else 1)
-    write(tmp_path / "no-code", {"app.yaml": b"", "roles/a.yaml": b""})
     assert (pack.main(["--check"]), capsys.readouterr().out.count("the layout holds")) == (0, 1)
-    write(tmp_path / name, {path: b""})
+    write(root / name, {path: b""})
     assert pack.main(["--check"]) == 1
-    assert capsys.readouterr().err.startswith(f"{name}: {says}. Beside src/ stand only README.md, ")
+    assert capsys.readouterr().err.startswith(f"{name}: {says}. ")
 
 
 @pytest.mark.parametrize(("script", "status"), [('test "$1" = --check\n', 0), ("false\n", 1)], ids=["passes", "fails"])
-def test_an_app_with_a_script_of_its_own_is_checked_by_it(tmp_path, monkeypatch, capsys, script, status):
-    monkeypatch.setattr(pack, "ROOT", tmp_path)
-    write(tmp_path / "atlas", {"src/src/index.html": b"", pack.OWN_SCRIPT["atlas"]: script.encode()})
+def test_an_app_with_a_script_of_its_own_is_checked_by_it(root, capsys, script, status):
+    write(root / "atlas", {"app.yaml": b"", "src/src/index.html": b"", pack.OWN_SCRIPT["atlas"]: script.encode()})
     assert pack.main(["--check"]) == status
     assert ("pack-jarvis-app.sh --check failed" in capsys.readouterr().err) == bool(status)
 
