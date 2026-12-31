@@ -1,37 +1,67 @@
 # Contributing
 
-Changes come as pull requests against `main`. The repository owner reviews and merges every one.
+Changes come as pull requests against `main`. The repository's owner reviews and merges every one.
 
-## Adding or changing an app
+Read [AGENTS.md](AGENTS.md) first: it has the rules for how an app is written. [README.md](README.md) says how one is put together. This page has the steps.
 
-- One folder per app, named after it, holding `app.yaml` and, unless the app is a chart, `deploy/` ([README.md](README.md)). Jarvis's `docs/write-a-hosted-app.md` walks through it, and `core/feature/app-hosting/CONTRACT.md` holds the rules.
-- Ask for nothing the app does not need. An env grants anything risky (root, host paths, LAN, extra hostnames) itself; this repository cannot.
-- Pin images by version and digest (`image: <repo>:<version>@sha256:...`).
-- Bump the app's `VERSION` in any PR that changes the app ([README.md](README.md#versions)).
-- This repository is public, and nothing from a real home or cluster goes in, whether in code, prompts, tests, commits or pull request text: no person's or agent's name, LAN address, machine name, numeric user ID or secret, and no fact about a person, a house or its hardware. Say what an app needs, not what it was tried on. Make examples up, and let an app read names while it runs.
+## Change an app
 
-## Before you push
+`<app>` is the app's folder. Do all of it in one checkout, from its root.
 
-Run what CI runs. The first command does everything but the app-file check, for the apps you changed, and fetches the Bun and pytest it needs. The second is the app-file check, with the jarvis CLI installed at the release CI uses (the README's [Add an app](README.md#add-an-app)):
+1. **Change only what the task needs,** in one app's folder. In an app with a `src/src/`, the code is there. Never edit `<app>/deploy/bundle/` or `<app>/deploy/kustomization.yaml` by hand: step 4 writes them.
+2. **Add a test** in `<app>/src/test/` for new behaviour. It has to fail without your change.
+3. **Raise the version,** once per pull request: the last number for a fix, the middle one for something new. Write it in `<app>/VERSION`, and in the example entry in `<app>/README.md` if there is one.
+4. **Pack the code,** after your last change to it, if the app has a `src/src/`:
 
-```bash
-ci/check --since origin/main
-jarvis app check $(ls -d */ | grep -vx ci/)
-```
+   ```bash
+   ci/pack <app>
+   ```
 
-If your change shows on a page, look at it. This puts the parts you changed beside what they were, on a desk and on a phone, and prints where the pictures are and what else changed size (`--help` has the rest):
+5. **Commit everything,** with what `ci/pack` wrote. Do it before the next step: the check for a forgotten version sees only what's committed.
+6. **Run the checks.** They can take a few minutes. The last line has to be "All of it passes.":
 
-```bash
-ci/look <app>
-```
+   ```bash
+   git fetch origin
+   ci/check --since origin/main
+   ```
 
-To see an app run before a cluster has it, start its pod in Docker from its own `deploy/`, held to the limits it states (Linux only; `--help` has the rest):
+7. **Look at the page,** if your change shows on one. This makes pictures of before and after, on a desk and on a phone, and prints where they are:
+
+   ```bash
+   ci/look <app>
+   ```
+
+8. **Open the pull request.** Say which app, what's different for the person who uses it, what you ran, and what you didn't check.
+
+If you change something after step 4, do steps 4 to 7 again.
+
+CI runs step 6 too, and checks each `app.yaml`. To check that yourself, install the `jarvis` command as Jarvis's [Quickstart](https://github.com/gordoncooper/jarvis/blob/main/docs/quickstart.md#2-install-the-tools) says, at the release that `.github/workflows/ci.yml` names, and run `jarvis app check <app>`.
+
+## What never goes in
+
+This repository is public. Nothing from a real home or cluster goes in: not in code, prompts, tests, commits or the text of a pull request.
+
+- No person's or agent's name.
+- No LAN address, machine name, user ID or secret.
+- No fact about a person, a house or its hardware.
+
+Say what an app needs, not what it was tried on. Make examples up. A name that an app has to know, it reads while it runs.
+
+## The app file and the manifests
+
+- **Ask for as little as the app can work with.** Each ask is something an env's owner has to allow.
+- **Name each image by version and digest:** `image: <repo>:<version>@sha256:<digest>`. With a digest alone, Renovate follows `latest`.
+- **Give each container probes,** in the app's manifests or its chart's values. Nothing here checks that for you.
+
+## Run an app's pod without a cluster
+
+This starts it in Docker from its own `deploy/`, under the limits it states. It needs Linux, and a checkout of Jarvis at `<core>`:
 
 ```bash
 mise -C <core> exec -- <core>/.venv/bin/python "$PWD/ci/podrun.py" up "$PWD/<app>" /tmp/<app>
 ```
 
-Then fill in the pull request description: which app, what changed, and what it asks for.
+`--help` has the rest, for this and for each script in `ci/`.
 
 ## License
 
