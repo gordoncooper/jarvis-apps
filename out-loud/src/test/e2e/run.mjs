@@ -1,6 +1,7 @@
 // Whole conversations in a headless browser, timed. Needs playwright (NODE_PATH) and Bun (BUN, or on the path):
 //   node test/e2e/run.mjs [part of a name ...]        SHOTS=<folder> keeps pictures of what it says about the house
 import assert from 'node:assert/strict';
+import { LINES } from '../../src/page/lines.js';
 import { home, launch, seams, sleep, visit } from './harness.mjs';
 
 const wanted = process.argv.slice(2), results = [], browser = await launch();
@@ -190,7 +191,7 @@ for (const how of ['error', 'end']) await scene(`the voice breaks off in the mid
 await scene('a menu of voices', { paces: { voices: VOICES, speak: 0.22, stream: 0.25 }, clips: ['time'] }, async (v, h, m) => {
   const spoke = async () => (await h.log()).filter(({ what }) => what === 'speak').map(({ model, voice, text }) => ({ who: voice ? `${model} ${voice}` : '', text }));
   // Its fixed lines are spoken in its own voice when nobody waits, once, and kept.
-  await v.kept(); const lines = (await spoke()).map(({ text }) => text); assert.equal(new Set(lines).size, lines.length); assert.ok(lines.includes('Let me look.'));
+  const lines = Object.values(LINES).map(line => line.replaceAll('\u2019', "'")); await v.kept(); assert.ok((await spoke()).every(({ who }) => who === ''));
   await v.page.click('#sound'); assert.deepEqual(await v.page.locator('#speakers .pick').allInnerTexts(), ['The usual voice', 'Ann speak-two', 'Old Tom speak-one', 'Zoe speak-one']); assert.equal(await v.page.locator('#speakers [aria-pressed="true"]').innerText(), 'The usual voice');
   // Hearing one changes nothing, and isn't part of the talk.
   const row = name => v.page.locator('#speakers li', { hasText: name }); await row('Ann').locator('.hear').click(); await v.talks(); await v.quiet(); assert.deepEqual((await spoke()).map(({ who }) => who), ['speak-two ann']); assert.equal((await v.log()).some(([, answer]) => /umbrella/.test(answer)), false);

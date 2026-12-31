@@ -73,8 +73,9 @@ export async function gather(sounds: AsyncIterable<Sound>): Promise<Sound> {
   return { rate, pcm: all };
 }
 
-// Quiet this long is between words. The one inside "kettle" or "stopping" is shorter.
-const GAP = 0.11, HOP = 0.005, LEAD = 0.015, TAIL = 0.05;
+// Quiet as long as GAP is between words: the one inside "kettle" or "stopping" is shorter. And a stretch is at least LEAST,
+// since one word and then a long wait is worse than the wait.
+const GAP = 0.11, LEAST = 0.8, HOP = 0.005, LEAD = 0.015, TAIL = 0.05;
 
 // One spoken piece as it comes. It leaves out the quiet around it, up to half a second before the first word, which
 // would be heard as a slow answer, and hands the rest on in stretches that end between words, or wherever it's asked to.
@@ -125,7 +126,9 @@ export function createWords(rate: number, before = 8000) {
       if (!begun) return give(0, open);
       if (waited > 0 && !open) skip(size(waited));
       // The last of an open word stays, so that there's something to fade out if no more comes.
-      return !all || pause() ? give(between(), false) : give(Math.max(0, kept.length - size(LEAD)), true);
+      if (all && !pause()) return give(Math.max(0, kept.length - size(LEAD)), true);
+      const end = between();
+      return give(all || open || end >= size(LEAST) ? end : 0, false);
     },
     // Nothing more comes. Without the end of its last word, that word isn't handed on either, unless it's begun.
     end(whole: boolean): Sound {
