@@ -28,6 +28,8 @@ Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/write
 <name>/
   app.yaml        # the app file: what the app is and what it asks for (kind App)
   deploy/         # its Kubernetes manifests. An app that names a Helm chart in app.yaml has none
+                  # A script or settings file that one mounts as it is may stand here too, as paperless/deploy/db.py does:
+                  # kustomize can't reach outside this folder
   VERSION         # <major>.<minor>.<patch>
   README.md       # for people: what it does, how to turn it on, what to do when it breaks
   catalog.yaml    # optional: its card in the library/ app (title, tagline, category, and extras: needs it works without)
@@ -35,8 +37,9 @@ Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/write
   picture.webp    # optional: its one picture, for the README and that card
   src/            # only for an app with code or tests of our own
     src/          # the code that ships, every file as it is, libraries and fonts included
-    test/         # its tests: *.test.ts and *.test.mjs run on Bun, test_*.py on pytest
-    tools/        # scripts that made something in src/, such as one that fetches its libraries
+                  # An app with a chart keeps files of its own here too: its pod fetches them from the app's tag
+    test/         # what says whether the app is right, or how good it is. *.test.ts and *.test.mjs run on Bun, test_*.py on pytest
+    tools/        # what made a file that's kept here, such as a script that fetches its libraries
 ci/               # this repository's own checks, not an app
 ```
 
