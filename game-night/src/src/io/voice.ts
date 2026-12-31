@@ -2,10 +2,14 @@
 // extra: with none, or a slow one, the words are on the screen just the same.
 import { log } from './log'
 
-/** The name a shared speech server gives the model that speaks. */
-const MODEL = 'speak'
-/** A storyteller's voice first; a server that hasn't got it is asked for its own. */
-const VOICES = ['bm_fable', undefined]
+/** The model that speaks in the server's own voice, and needs no name for it. */
+const OWN = 'speak'
+/** A voice, by the model that has it. One that failed rests for a while. */
+interface Teller { model: string; voice?: string; language?: string; rest?: number }
+/** Silas tells it, in the better of the two ways LocalAI may have him: by a clip, or as a blend of two voices. */
+const SILAS = [/(^|\/)silas\.wav$/, /^silas\+/]
+/** How long a server's list of voices holds, and how long a voice rests. */
+const LISTED = 300_000, REST = 60_000
 const KEEP = 40
 /** How long a TV waits for a clip that's nearly there. */
 const PATIENCE = 1200
@@ -14,10 +18,8 @@ interface Clip { text: string; due: number; wanted: number; state: 'waiting' | '
 
 export class Voice {
   private clips = new Map<string, Clip>()
-  private voice = 0
-  /** The first voice has spoken here, so silence isn't for want of it. */
-  private known = false
-  private strange = 0
+  private silas: Teller[] = []
+  private listed = 0
   /** Clips in a row with nothing in them. */
   private bad = 0
   private down = 0
@@ -74,12 +76,13 @@ export class Voice {
     const input = spoken(text)
     if (!/[\p{L}\d]/u.test(input)) return
     try {
-      let got = await this.ask(input, VOICES[this.voice])
-      if (!got.sound && !this.voice && !this.known) {
-        // It may not have that voice: one server says so, another says nothing at all. Its own will do.
-        const own = await this.ask(input, undefined)
-        if (own.sound) { got = own; if (++this.strange > 1) this.voice = 1 }
-      } else if (got.sound && !this.voice) this.known = true
+      for (const his of await this.find()) {
+        if (his.rest! > Date.now()) continue
+        const { sound } = await this.ask(input, his).catch(() => ({ sound: undefined }))
+        if (sound) { this.bad = 0; return sound }
+        his.rest = Date.now() + REST
+      }
+      const got = await this.ask(input, { model: OWN })
       if (got.sound) { this.bad = 0; return got.sound }
       // One bad clip is one silent line. Three in a row is a voice that isn't well.
       if (++this.bad > 2) { this.bad = 0; this.down = Date.now() + 60_000 }
@@ -89,11 +92,21 @@ export class Voice {
       throw e
     }
   }
-  private async ask(input: string, voice: string | undefined): Promise<{ status: number; sound?: Uint8Array }> {
+  /** Where the server has Silas, best first. An older one lists no voices. */
+  private async find(): Promise<Teller[]> {
+    if (Date.now() - this.listed < LISTED) return this.silas
+    const r = await fetch(`${this.base}/v1/audio/voices`, { signal: AbortSignal.timeout(5000) })
+    const { data } = (r.ok ? await r.json().catch(() => ({})) : {}) as { data?: { model: string; voices?: { name: string; language?: string }[] }[] }
+    const all = (data ?? []).flatMap(({ model, voices }) => (voices ?? []).map(({ name, language }) => ({ model, voice: name, language, rest: 0 })))
+    this.listed = Date.now()
+    return this.silas = SILAS.flatMap(as => all.find(t => as.test(t.voice)) ?? [])
+  }
+  private async ask(input: string, { model, voice, language }: Teller): Promise<{ status: number; sound?: Uint8Array }> {
     const r = await fetch(`${this.base}/v1/audio/speech`, {
       method: 'POST', signal: AbortSignal.timeout(20_000), headers: { 'content-type': 'application/json' },
-      // Streamed, because on a shared server answers that aren't can end up in each other's file.
-      body: JSON.stringify({ model: MODEL, input, response_format: 'wav', stream: true, ...(voice ? { voice } : {}) }),
+      // Streamed, because on a shared server answers that aren't can end up in each other's file. The limit is for a line
+      // that misses its end, which would go on for minutes: about twice what these words take, in steps of 0.08 seconds.
+      body: JSON.stringify({ model, input, voice, language, response_format: 'wav', stream: true, params: { max_new_tokens: String(20 + Math.round(1.3 * input.length)) } }),
     })
     const body = new Uint8Array(await r.arrayBuffer())
     return { status: r.status, sound: r.ok && body.length > 1000 ? whole(body) : undefined }

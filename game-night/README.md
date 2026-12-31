@@ -28,19 +28,19 @@ You're a broke travelling theatre company, famous for one play. The goat has eat
 ```yaml
 apps:
   game-night:
-    version: v0.1.1
+    version: v0.1.2
     grants:
       - provide model llama-cpp:api
-      - provide voice localai-voice:api
-      - provide studio localai-studio:api
+      - provide voice localai:api
+      - provide studio localai:api
 ```
 
 Where Switchboard runs, make the first one `provide model switchboard:chat`: people are waiting for the answer.
 
 | Need | What answers it | Without it |
 | --- | --- | --- |
-| `model` | An OpenAI-compatible chat server. It takes the first model `/v1/models` lists that isn't called `transcribe`, `speak`, `embeddings` or `picture`, and stays with it | Your own ideas still work, told in lines written for them |
-| `voice` | An OpenAI-compatible speech server with a model named `speak` that returns WAV | The narrator's words are on the screen, which they are anyway |
+| `model` | An OpenAI-compatible chat server. It takes the first model `/v1/models` lists that isn't one of [localai](../localai/)'s for speech, embeddings or pictures, and stays with it | Your own ideas still work, told in lines written for them |
+| `voice` | An OpenAI-compatible speech server with a model named `speak` that returns WAV. If it lists a voice called Silas, as localai does since 0.2.0, he tells the story. Otherwise it's the server's own voice | The narrator's words are on the screen, which they are anyway |
 | `studio` | An OpenAI-compatible image server with a model named `picture` | Every scene is cut from paper by the page itself |
 
 It works with none of the three. It asks for no internet.

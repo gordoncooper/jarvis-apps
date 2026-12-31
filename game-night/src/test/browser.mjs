@@ -3,6 +3,7 @@
 //
 //   node test/browser.mjs [folder for screenshots] [dragon|house|duchess] [seed]
 //   STUDIO= node test/browser.mjs ...     with the scenes as they're cut, and no pictures
+//   VOICES=processor node test/browser.mjs ...     another voice server (test/standin.ts lists them)
 //
 // What it does on purpose: two people tapping at once, a phone locked in the middle of its moment
 // and one that never comes back, somebody late, somebody leaving, the TV reloaded in the middle of
@@ -268,12 +269,12 @@ for (const [name, set] of mine) {
 }
 const heard = [...new Set(tvFrames.flatMap(f => { const m = JSON.parse(f); return m.v?.telling?.lines?.filter(l => l.model).map(l => l.text) ?? [] }))]
 check(!heard.some(l => /Gandromedon|language model|key|Philippa|dies|XP|她/.test(l)), 'none of the nonsense was read out')
-const { seen, most } = await (await fetch(`http://localhost:${STAND}/seen`)).json()
+const { seen, most, spoke } = await (await fetch(`http://localhost:${STAND}/seen`)).json()
 check(most <= 1, `the storyteller was asked one thing at a time (${most})`)
 for (const who of ['Ana', 'Bea', 'TV']) check(plain[who] > 20, `${who} played in ordinary requests`)
 const longest = Math.max(...seen.map(s => s.system.length + s.user.length))
 check(errors.length === 0, `no page had an error: ${[...new Set(errors)].join(' | ')}`)
-const report = { adventure, minutes: Number(((Date.now() - began) / 60_000).toFixed(1)), happened: [...done], asked: seen.length, longestPrompt: longest, linesFromTheStoryteller: heard.length, inOrdinaryRequests: plain, private: [...mine.values()].reduce((a, s) => a + s.size, 0), wrong }
+const report = { adventure, minutes: Number(((Date.now() - began) / 60_000).toFixed(1)), happened: [...done], asked: seen.length, longestPrompt: longest, linesFromTheStoryteller: heard.length, toldBy: spoke, inOrdinaryRequests: plain, private: [...mine.values()].reduce((a, s) => a + s.size, 0), wrong }
 writeFileSync(join(shots, 'report.json'), JSON.stringify(report, null, 2))
 console.log(JSON.stringify(report, null, 2))
 await browser.close()

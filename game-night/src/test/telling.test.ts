@@ -78,7 +78,7 @@ test.each([['hang', 900], ['stall', 1300], ['endless', 900], ['off', 400]])('one
 })
 
 test('a shared server lists its models in another order every time, and most of them don’t talk', async () => {
-  const all = ['transcribe', 'chat', 'speak', 'embeddings', 'picture', 'another']
+  const all = ['transcribe', 'chat', 'speak', 'speak-qwen', 'speak-kokoro', 'embeddings', 'picture', 'another']
   let list = all
   const shared = Bun.serve({ port: 0, fetch: () => Response.json({ data: list.map(id => ({ id })) }) })
   const read = async (m: any) => { m.asked = 0; return m.which(new AbortController().signal) }
@@ -89,7 +89,7 @@ test('a shared server lists its models in another order every time, and most of 
     for (let i = 1; i < all.length; i++) { list = [...all.slice(i), ...all.slice(0, i)]; expect([list[0], await read(model)]).toEqual([list[0], 'chat']) }
     list = all.filter(m => m !== 'chat')
     expect(await read(model)).toBe('another')
-    list = ['transcribe', 'speak', 'embeddings', 'picture']
+    list = ['transcribe', 'speak', 'speak-qwen', 'speak-kokoro', 'embeddings', 'picture']
     await expect(read(model)).rejects.toThrow('none that talks')
   } finally { void shared.stop(true) }
 })
