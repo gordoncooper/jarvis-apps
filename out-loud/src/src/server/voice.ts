@@ -23,7 +23,7 @@ export const called = (voice: string) =>
 export function rest(text: string, part: number, pause: boolean): string {
   const heard = part * text.length; let best = 0, least = heard;
   if (heard) for (const { index } of [...text.matchAll(/(?<=\s)\S/g), { index: text.length }]) {
-    const off = index > heard ? (pause ? 1.5 : 4) * (index - heard) : heard - index, miss = off - (pause && /[,;:.!?]\s+$/.test(text.slice(0, index)) ? 12 : 0);
+    const off = index > heard ? (pause ? 1.5 : 4) * (index - heard) : heard - index, miss = off - (pause && /[,;:.!?]\s+$/.test(text.slice(0, index)) ? Math.min(12, heard) : 0);
     if (miss < least) { least = miss; best = index; }
   }
   return text.slice(best);
@@ -37,10 +37,10 @@ interface Went { part: number; pause: boolean; wrong?: string; slow?: boolean }
 export function createVoice(address: string) {
   let speakers: Speaker[] = [], asked = -Infinity, speaking = 0;
   const unwell = new Map<string, number>();
-  // By voice, lately: how long it's waited for, for a second of speech that then goes on without a stop; seconds a letter
-  // takes it; and how loud it gets.
-  const ways = new Map<string, { pace: number; letter: number; loudest?: number }>();
-  const way = ({ id }: Speaker) => { let it = ways.get(id); if (!it) ways.set(id, (it = { pace: 0.4, letter: LETTER })); return it; };
+  // By voice, lately: how long it's waited for, for a second of speech that then goes on without a stop; whether it's heard
+  // well before it's through, so that a longer piece starts no later; seconds a letter takes it; and how loud it gets.
+  const ways = new Map<string, { pace: number; flows: boolean; letter: number; loudest?: number }>();
+  const way = ({ id }: Speaker) => { let it = ways.get(id); if (!it) ways.set(id, (it = { pace: 0.4, flows: false, letter: LETTER })); return it; };
   const find = (id = "") => speakers.find((each) => each.id === id) ?? OWN;
 
   // One request. Its sound comes as soon as it can be played without running dry, and else whole words at a time.
@@ -48,7 +48,7 @@ export function createVoice(address: string) {
     const its = way(one), stop = new AbortController(), began = performance.now(), read = createUnwav(), seconds = text.length * its.letter;
     // Several times what it lately took, and what may still be in front of it: past that they'd rather read.
     let timer = setTimeout(() => stop.abort(), Math.min(12_000, 4000 + seconds * its.pace * 4000));
-    let words = createWords(0), last = 0, longest = 0, wait = 0, wrong: string | undefined;
+    let words = createWords(0), first = 0, last = 0, longest = 0, wait = 0, wrong: string | undefined;
     try {
       const { voice, language, model } = one;
       const { body } = await reply(await fetch(`${address}/v1/audio/speech`, {
@@ -59,22 +59,24 @@ export function createVoice(address: string) {
       for await (const bytes of body!) {
         const pcm = read.push(bytes), now = performance.now();
         if (!pcm.length) continue;
-        if (!last) words = createWords(read.rate, its.loudest);
+        if (!first) { words = createWords(read.rate, its.loudest); first = now; }
         // Played from the first sound on, it would have run dry by this much here.
         wait = Math.max(wait, (now - began) / 1000 - words.given - words.there);
         if (last && now - last > TOGETHER) longest = Math.max(longest, (now - last) / 1000);
         last = now; clearTimeout(timer); timer = setTimeout(() => stop.abort(), Math.max(3000, longest * 3000));
         words.push(pcm);
-        // An engine may send twice as much each time, and take twice as long for it.
-        const ahead = lead(), next = 2 * longest + JITTER, soon = longest > 0 && ahead < next && (words.open || Math.max(0, ahead) + words.there >= next);
+        // What there has to be, for the page not to run dry: an engine may send twice as much each time, and take twice as
+        // long for it; and one that's slower than it plays falls behind until the end.
+        const ahead = lead(), next = 2 * longest + JITTER, behind = ((now - first) / 1000 / (words.come - pcm.length / read.rate || 1) - 1) * (seconds * 1.2 - words.given - words.there);
+        const soon = longest > 0 && ahead < next && (words.open || Math.max(0, ahead) + words.there >= Math.max(next, behind));
         const sound = words.take(soon, -ahead);
         if (sound.pcm.length) yield sound;
         // One that has missed the end of its sentence may go on for minutes.
         if (words.come > 3 + 2.5 * seconds) break;
       }
       words.push(read.push(new Uint8Array(0), true));
-      // Speech dies away at its end, and isn't over in half the time.
-      wrong = !words.come ? "voice sent no sound" : read.broken || !words.done || words.come < seconds * 0.4 ? "voice broke off" : undefined;
+      // An engine may stop without a word about it. Speech fades at its end, and isn't over in half the time.
+      wrong = !words.come ? "voice sent no sound" : read.broken || words.given + words.there < seconds * (words.faded ? 0.45 : 0.8) ? "voice broke off" : undefined;
     } catch (error) {
       if (signal.aborted) throw error;
       wrong = stop.signal.aborted ? "voice took too long" : (error as Error).message;
@@ -83,15 +85,17 @@ export function createVoice(address: string) {
     stop.abort();
     if (sound.pcm.length) yield sound;
     if (!wrong && words.given > 0.3) {
-      its.pace = its.pace * 0.7 + 0.3 * Math.min(2, wait / words.given); its.loudest = words.loudest;
-      if (text.length > 20) its.letter = its.letter * 0.7 + 0.3 * (words.given / text.length);
+      // A word or two says little about any of it.
+      const share = Math.min(0.3, words.given / 10);
+      its.pace += share * (Math.min(2, wait / words.given) - its.pace); its.letter += share * (words.given / text.length - its.letter); its.loudest = words.loudest;
+      if (words.given > 1.5) its.flows = wait < 0.6 * (last - began) / 1000;
     }
     return { part: words.given / seconds, pause, wrong, slow };
   }
 
   return {
-    // Seconds of waiting for a second of speech, lately.
-    pace: (id?: string) => way(find(id)).pace,
+    // Seconds of waiting for a second of speech, and whether that's so for a long piece too, lately.
+    pace(id?: string) { const { pace, flows } = way(find(id)); return { pace, flows }; },
     // Seconds it's likely to speak on this.
     takes: (text: string, id?: string) => text.length * way(find(id)).letter,
     get speakers() { return speakers.map(({ id, name, model }) => ({ id, name, model })); },

@@ -12,17 +12,18 @@ test("a turn is answered, once, and nothing is left behind", async () => {
   expect(it.log).toEqual([["What time is it?", expect.stringMatching(/^Right you are\..*I'll try\.$/)]]); expect(it.asked).toHaveLength(1);
 });
 test("an answer plays without gaps or overlaps, with a voice of any speed it can keep up with", async () => {
-  for (const speak of [0.1, 0.35, 0.6]) {
-    const it = await room({ reply: () => LONG, pace: { speak } }); await it.say("How do I make eggs?"); await it.quiet();
-    const { sounds } = it.audio; expect(sounds.length).toBeGreaterThan(2);
+  for (const stream of [0, 0.32]) for (const speak of [0.1, 0.35, 0.6]) {
+    const it = await room({ reply: () => LONG, pace: { speak, stream } }); await it.say("How do I make eggs?"); await it.quiet();
+    // What comes in stretches is one sound, or there'd be more of them here.
+    const { sounds } = it.audio; expect(sounds.length).toBe(it.shared.texts.length - 1);
     for (let i = 1; i < sounds.length; i++) { const gap = sounds[i].at - sounds[i - 1].until; expect(gap).toBeGreaterThan(0); expect([speak, gap < 0.45]).toEqual([speak, true]); }
   }
 });
 
 describe("whoever cuts in, whenever", () => {
   test("is heard whole, and both sides remember the same", async () => {
-    for (let after = 0; after < 6000; after += 170) {
-      const it = await room({ reply: (said) => (said.includes("toast") ? "Off it goes." : LONG) });
+    for (const stream of [0, 0.32]) for (let after = 0; after < 6000; after += 170) {
+      const it = await room({ reply: (said) => (said.includes("toast") ? "Off it goes." : LONG), pace: { stream, speak: stream ? 0.6 : 0.35 } });
       await it.say("How do I make eggs?", 200 + after, "No, tell me about toast."); expect(await it.quiet()).toBe(true);
       const last = it.log.at(-1)!; expect([after, last[0].endsWith("No, tell me about toast.")]).toEqual([after, true]); expect(last[1]).toBe("Off it goes.");
       if (it.log.length === 2 && it.asked.at(-1)!.length === 4) expect(it.asked.at(-1)!.at(-2)).toBe(it.log[0][1]);
@@ -32,6 +33,15 @@ describe("whoever cuts in, whenever", () => {
     for (const noise of ["Mm-hmm.", "Okay, cool.", "Ah, I see.", -180, -420]) for (const after of [100, 900, 2300]) {
       const it = await room({ reply: () => LONG }); await it.say("How do I make eggs?"); await it.speaks(); await it.say(after, noise); expect(await it.quiet()).toBe(true);
       expect([noise, after, it.log]).toEqual([noise, after, [["How do I make eggs?", LONG]]]); expect(it.asked).toHaveLength(1);
+    }
+  });
+  test("a nod or a remark, while the piece still comes, costs no sound of it, with a voice of any speed", async () => {
+    for (const speak of [0.3, 0.9, 1.6]) for (const noise of ["Mm-hmm.", "Shoes on, please."]) for (const after of [100, 700, 1500, 2900]) {
+      const it = await room({ reply: (said) => (/eggs/.test(said) ? LONG : "[pass]"), pace: { speak, stream: 0.32 } }); await it.say("How do I make eggs?"); await it.speaks(); await it.say(after, noise); expect(await it.quiet()).toBe(true); expect(it.log).toEqual([["How do I make eggs?", LONG]]);
+      // Of each piece that was made, every moment was heard, in order.
+      const reached = new Map<number, number>(); for (const { text, from, at, until } of it.audio.sounds) { if (until <= at) continue; const to = reached.get(text) ?? 0; expect([speak, noise, after, from <= to + 0.02]).toEqual([speak, noise, after, true]); reached.set(text, Math.max(to, from + until - at)); }
+      for (const [text, to] of reached) expect([speak, noise, after, to]).toEqual([speak, noise, after, expect.closeTo(Math.max(0.4, it.shared.texts[text].length / 15), 1)]);
+      expect([...reached.keys()].sort((a, b) => a - b).map((text) => it.shared.texts[text]).join(" ").toLowerCase()).toBe(LONG.toLowerCase());
     }
   });
   test("what follows a nod isn't clipped, however soon it comes", async () => {
@@ -132,7 +142,7 @@ test("no conversation hangs, wastes the model or leaves a question hanging", asy
   let seed = 11; const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
   for (let round = 0; round < Number(process.env.ROUNDS ?? 150); round++) {
     const passes = random() < 0.4, telly = random() < 0.3, trail: string[] = [], how = round % 3 ? "open" : "name";
-    const it = await room({ doze: pick([3000, 60_000]), reply: () => pick([LONG, "Yes.", "It's ten past nine, and it looks like rain. Shall I go on?", "  ", ...(passes ? ["[pass]"] : [])]), pace: { hear: pick([80, 300, 1400, 4000, 8000]), first: pick([150, 900, 4000, 9000]), words: pick([10, 45]), speak: pick([0.15, 0.5, 1.2]), delay: pick([3, 60, 200]) } });
+    const it = await room({ doze: pick([3000, 60_000]), reply: () => pick([LONG, "Yes.", "It's ten past nine, and it looks like rain. Shall I go on?", "  ", ...(passes ? ["[pass]"] : [])]), pace: { hear: pick([80, 300, 1400, 4000, 8000]), first: pick([150, 900, 4000, 9000]), words: pick([10, 45]), speak: pick([0.15, 0.5, 1.2]), stream: pick([0, 0, 0.32]), delay: pick([3, 60, 200]) } });
     it.talk.mode(how); let wasted = 0, longest = 0; setInterval(() => { const { floor, state } = it.talk.now; wasted = floor === "free" && state !== "hearing" && (it.busy.model || it.busy.voice) ? wasted + 50 : 0; longest = Math.max(longest, wasted); }, 50);
     const events: Record<string, () => unknown> = {
       hold: async () => { it.talk.press(); await it.say(pick([0, 300]), pick(["Yeah.", "What time is it?"])); it.talk.release(); }, touch: async () => { it.talk.press(); await pass(80); it.talk.release(); },

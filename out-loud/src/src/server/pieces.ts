@@ -1,4 +1,4 @@
-// Cuts an answer, as it's being written, into pieces to speak one at a time. The voice sends nothing until a piece is
+// Cuts an answer, as it's being written, into pieces to speak one at a time. Some voices send nothing until a piece is
 // whole, so the first is a clause, cut as soon as one can stand alone; the rest are sentences, which sound better.
 
 // A full stop after these ends no sentence.
@@ -42,12 +42,13 @@ function wordEnd(text: string, words: number, most: number): number {
   return 0;
 }
 
-// `pace` is how long the voice works on a second of speech. A piece no longer than what's being said meanwhile leaves
+// `pace` is how long a second of speech is waited for. A piece no longer than what's being said meanwhile leaves
 // no gap: with a slow voice they start short and grow, with a quick one they're whole sentences from the second on.
 // The first is as few words as a slow voice needs to be heard in about a second; and the slower it is, the less a piece
-// may run over.
+// may run over. One that `flows` speaks while it still works on the rest: its first piece is cut at a comma, or not at all,
+// since a cut anywhere else is heard as the end of a sentence that isn't one.
 const TAIL = 14;
-export function createPieces(emit: (piece: string) => void, pace = 0.4) {
+export function createPieces(emit: (piece: string) => void, { pace = 0.4, flows = false } = {}) {
   const few = Math.min(9, Math.max(4, Math.round(2.5 / pace))), spare = Math.max(0, Math.min(TAIL, (0.72 - pace) * 45));
   let text = "", said = 0, opening = 0;
   const cut = (end: number) => {
@@ -63,7 +64,7 @@ export function createPieces(emit: (piece: string) => void, pace = 0.4) {
       for (;;) {
         const end = sentenceEnd(text), most = said ? Math.min(150, Math.max(few * 4, (said - pace * (said - opening)) / pace)) : 0;
         let at = end;
-        if (!said) { const ends = [end, clauseEnd(text, 9), wordEnd(text, 3, few)].filter(Boolean); at = ends.length ? Math.min(...ends) : 0; if (end && end - at < TAIL) at = end; }
+        if (!said) { const ends = [end, clauseEnd(text, 9), flows ? wordEnd(text, 9, 14) : wordEnd(text, 3, few)].filter(Boolean); at = ends.length ? Math.min(...ends) : 0; if (end && end - at < TAIL) at = end; }
         // A word or two too long is better than a word or two left over.
         else if ((end || text.length) > most + spare) { at = clauseEnd(text, 16) || wordEnd(text, 5, Math.max(6, most / 5)); if (end && end - at < TAIL) at = end; }
         if (!at) return;

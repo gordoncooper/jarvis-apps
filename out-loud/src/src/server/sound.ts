@@ -135,6 +135,6 @@ export function createWords(rate: number, before = 8000) {
       return sound;
     },
     // Whether what has come stops as speech does, with its sound dying away.
-    get done() { const floor = share(0.06); return kept.subarray(-size(HOP * 2)).every((x) => Math.abs(x) < floor); },
+    get faded() { const floor = share(0.15); return kept.subarray(-size(HOP)).every((x) => Math.abs(x) < floor); },
   };
 }

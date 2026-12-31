@@ -125,7 +125,7 @@ export function createMouth(audio, { onStart, onDone }) {
     // `filler`: a recorded line that fills a wait, not the answer itself.
     add(id, text, sound, filler = false) {
       if (gone.has(id)) return;
-      const part = { text, filler, bits: [], next: 0, seconds: 0, about: sound?.about ?? 0, from: 0, word: 0, whole: true };
+      const part = { text, filler, bits: [], next: 0, seconds: 0, about: sound?.about ?? 0, from: 0, word: 0, done: 0, whole: true };
       if (sound?.pcm) grow(part, sound); else { part.seconds = sound ? sound.duration : silence(text); part.bits.push({ buffer: sound ?? null, at: 0, seconds: part.seconds, start: Infinity }); }
       answer(id).parts.push(part);
       schedule();
@@ -190,11 +190,12 @@ export function createMouth(audio, { onStart, onDone }) {
     tick() {
       if (now?.released && now.ended && !held && now.next >= now.parts.length && audio.currentTime >= now.ends) finish();
     },
-    // For the words on screen: the parts so far, and how much of them has been said.
+    // For the words on screen: the parts so far, and how much of them has been said. That never goes back, though a piece
+    // may turn out longer than it seemed.
     get said() {
       if (!now) return null;
       const { k, at } = held ?? place(now, audio.currentTime - (audio.outputLatency || 0));
-      return { id: now.id, parts: now.parts.map((part, n) => ({ text: part.text, filler: part.filler, sound: part.bits.some(({ buffer }) => buffer), done: n < k ? 1 : n > k ? 0 : at / long(part) })) };
+      return { id: now.id, parts: now.parts.map((part, n) => ({ text: part.text, filler: part.filler, sound: part.bits.some(({ buffer }) => buffer), done: n < k ? 1 : n > k ? 0 : (part.done = Math.max(part.done, at / long(part))) })) };
     },
     // How loud it is right now, 0 to 1. With no sound to measure, syllables at a reading pace.
     get level() {

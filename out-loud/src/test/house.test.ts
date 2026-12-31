@@ -48,7 +48,7 @@ const good: Brain = (said, { messages, tools }) => {
 function talk({ house = at.house as House | null, brain = good, tools = [] as ReturnType<typeof createTools> } = {}) {
   const sent: any[] = [], asked: { messages: Message[]; tools: string[]; must: boolean }[] = []; let ids = 0, hears = "";
   const it = createConversation({
-    house, tools, voice: { pace: () => 0.4, takes: () => 1, up: async () => true, listen: async () => hears, async *speak() { yield { rate: 24000, pcm }; } } as any,
+    house, tools, voice: { pace: () => ({}), takes: () => 1, up: async () => true, listen: async () => hears, async *speak() { yield { rate: 24000, pcm }; } } as any,
     model: { up: async () => "ok", async *think(messages, tools: any, _signal, must = false) { const given = { messages: structuredClone(messages), tools: tools.map((tool: any) => tool.function.name), must }; asked.push(given); const says = brain(messages.findLast(({ role }) => role === "user")!.content!, given); for (const delta of (typeof says === "string" ? says.match(/\S+\s*/g)!.map((text) => ({ text })) : [says].flat().flatMap((each) => Object.entries(each)).map(([name, args]) => ({ call: { id: "", name, args: JSON.stringify(args) } }))) as Delta[]) yield delta; } },
     send: (message) => sent.push(message),
   });

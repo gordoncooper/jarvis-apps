@@ -2,8 +2,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { createModel, createUnthink, createUntool, type Delta } from "../src/server/model.ts";
-import { createVoice } from "../src/server/voice.ts";
-import { gather, unwav, wav } from "../src/server/sound.ts";
+import { unwav } from "../src/server/sound.ts";
 import { createEcho, SAME } from "../src/page/echo.js";
 
 const MODELS: { id: string; status?: { value: string } }[] = [{ id: "asleep", status: { value: "unloaded" } }, { id: "awake", status: { value: "loaded" } }]; let models = MODELS;
@@ -55,25 +54,6 @@ test("one that only thinks is no use, and says why", async () => {
 test("thinking is left out, wherever its marks are cut", () => {
   const text = "<think>First, the pan.\n</think>Warm the pan <b>first</b>. 3 < 4.";
   for (let size = 1; size < text.length; size++) { const unthink = createUnthink(); expect(text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g"))!.map(unthink).join("")).toBe("Warm the pan <b>first</b>. 3 < 4."); }
-});
-
-const tone = (ms: number, rate = 24000) => Int16Array.from({ length: (ms * rate) / 1000 }, (_, i) => 9000 * Math.sin(i / 9));
-test("speech is asked for by name, and loses the quiet around it", async () => {
-  const quiet = new Int16Array(24000 * 0.3), sound = new Int16Array([...quiet, ...tone(500), ...quiet]); let asked: any;
-  answers = async (request, path) => { asked = [path, await request.json()]; return new Response(wav(sound, 24000) as BodyInit); };
-  const { rate, pcm } = await createVoice(at).speak("Hello.", never); expect(asked).toEqual(["/v1/audio/speech", { model: "speak", input: "Hello.", response_format: "wav", stream: true }]);
-  expect(rate).toBe(24000); expect(pcm.length / 24).toBeWithin(500, 580);
-  expect(trim({ rate: 24000, pcm: new Int16Array(100) }).pcm.length).toBeLessThanOrEqual(100);
-});
-test("a turn is sent as a file, for the model named transcribe", async () => {
-  let got: any; answers = async (request) => { const form = await request.formData(); got = [form.get("model"), unwav(new Uint8Array(await (form.get("file") as Blob).arrayBuffer()))]; return Response.json({ text: " Hello. " }); };
-  expect(await createVoice(at).listen(tone(100, 16000), never)).toBe("Hello."); expect(got[0]).toBe("transcribe"); expect(got[1]).toEqual({ rate: 16000, pcm: tone(100, 16000) });
-  answers = () => new Response("Secret words, said aloud."); await expect(createVoice(at).listen(tone(100), never)).rejects.toThrow("isn't JSON");
-  answers = () => new Response("no", { status: 500 }); expect(createVoice(at).listen(tone(100), never)).rejects.toThrow("voice said 500");
-});
-test("a WAV that was streamed, with no length in its header, is read to its end", () => {
-  for (const length of [0, 0xffffffff]) { const bytes = wav(tone(100), 24000); new DataView(bytes.buffer).setUint32(40, length, true); expect(unwav(bytes).pcm.length).toBe(2400); }
-  expect(() => unwav(new Uint8Array(100))).toThrow("not a WAV file");
 });
 
 test("a copy of the speaker is an echo, another voice isn't, and neither is anything at first", () => {

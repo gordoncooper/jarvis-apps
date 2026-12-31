@@ -26,9 +26,10 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((done, gone)
 
 // ---- what the browser has
 
-const param = () => ({ value: 1, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
+// What's laid down for a value, by time.
+const param = () => ({ value: 1, plan: [] as [number, number][], cancelScheduledValues(from: number) { this.plan = this.plan.filter(([at]) => at < from); }, setValueAtTime(to: number, at: number) { this.plan.push([at, to]); }, linearRampToValueAtTime(to: number, at: number) { this.plan.push([at, to]); }, exponentialRampToValueAtTime() {}, setTargetAtTime() {} });
 const node = () => ({ gain: param(), frequency: param(), out: null as unknown, connect(to: any) { this.out = to; return to; }, disconnect() { this.out = null; }, start() {}, stop() {}, getFloatTimeDomainData(wave: Float32Array) { wave.fill(0); } });
-function speaker() {
+export function speaker(sampleRate = 16000) {
   const sounds: { at: number; from: number; until: number; name: string; long: number; text: number; words?: number[] }[] = [], taps: number[] = [];
   // Speech that comes in stretches is one sound here, if each begins on the very sample the last one ended on.
   const lay = (at: number, from: number, { duration, name, data = [] }: any) => {
@@ -37,7 +38,7 @@ function speaker() {
     sounds.push({ at, from: from + start / 1000, until: at + duration - from, name, long: long / 1000, text }); return sounds.at(-1)!;
   };
   return {
-    sounds, taps, destination: node(), outputLatency: 0, sampleRate: 16000,
+    sounds, taps, destination: node(), outputLatency: 0, sampleRate,
     get currentTime() { return now / 1000; },
     createGain: node, createAnalyser: node,
     createOscillator: () => ({ ...node(), start: () => taps.push(now) }),
@@ -59,7 +60,7 @@ export async function room({ reply = (_said: string): string => "Right you are. 
   const talks = (send: any) => createConversation({
     waits, tools: [], send, aloud, house,
     voice: {
-      pace: () => pace.speak, takes: (text: string) => text.length / 15, up: async () => true,
+      pace: () => ({ pace: pace.speak, flows: false }), takes: (text: string) => text.length / 15, up: async () => true,
       // It hears a word when most of it is there: each sample is the number of the word it belongs to.
       async listen(pcm: Int16Array, signal: AbortSignal) {
         const heard = new Map<number, number>(); for (let i = 0; i < pcm.length; i += 512) if (pcm[i]) heard.set(pcm[i], (heard.get(pcm[i]) ?? 0) + 32); for (const [word, ms] of heard) whole[word] = Math.max(whole[word] ?? 0, ms / lengths[word]);
