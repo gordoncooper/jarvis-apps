@@ -1,6 +1,6 @@
 #!/bin/sh
 # test/walls.ts in each browser named, with the switches each one needs to start on a machine without a screen:
-#   tools/walls.sh chrome firefox webkit
+#   test/walls.sh chrome firefox webkit
 # CHROME and FIREFOX name another program. WebKit is GTK's: on Debian and Ubuntu, `apt install webkit2gtk-driver xvfb`.
 set -u
 cd "$(dirname "$0")/.."
