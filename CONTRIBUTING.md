@@ -18,7 +18,7 @@ Read [AGENTS.md](AGENTS.md) first: it has the rules for how an app is written. [
    ```
 
 5. **Commit everything,** with what `ci/pack` wrote. Do it before the next step: the check for a forgotten version sees only what's committed.
-6. **Run the checks.** The last line has to be "All of it passes.":
+6. **Run the checks.** They can take a few minutes. The last line has to be "All of it passes.":
 
    ```bash
    git fetch origin
