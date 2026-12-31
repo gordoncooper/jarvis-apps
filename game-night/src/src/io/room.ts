@@ -165,6 +165,7 @@ export class Room {
       } else if (!p) return
       else if (m.t === 'fresh') { if (!this.g.c.evening) this.swap(undefined) }
       else if (m.t === 'forget') { if (!this.g.c.evening) this.forget() }
+      else if (m.t === 'voice') { if (this.keep && !this.g.c.evening) this.world.voice.choose(text('id')) }
       else if (m.t === 'begin') {
         const tone = text('tone') as Tone
         if (this.g.c.evening || !Object.hasOwn(this.world.shelf, text('adventure')) || !Object.hasOwn(TONES, tone)) return
@@ -249,6 +250,7 @@ export class Room {
     return {
       adventures: shelfView(this.world.shelf, this.g),
       tones: Object.entries(TONES).map(([key, t]) => ({ id: key, name: t.name, line: t.line })),
+      voices: this.keep ? this.world.voice.offer() : undefined,
       done: this.g.c.done.map(d => ({ title: this.world.shelf[d.adventure]?.title, ending: this.world.shelf[d.adventure]?.endings.find(x => x.id === d.ending)?.title })),
     }
   }

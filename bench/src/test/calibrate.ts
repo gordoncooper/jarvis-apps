@@ -1,5 +1,5 @@
 // How often Bench's rules are wrong, tried on made-up models whose true gap is known.
-//   bun tools/calibrate.ts [trials]
+//   bun test/calibrate.ts [trials]
 // A task has a difficulty and each model a leaning on it, so some tasks are always right, some never, and the two models
 // agree on more than chance would have. Every trial draws new tasks: the range has to hold for tasks like these, not only these.
 import { coinToss, gapOver, mayBeBetter, quicker, type Gap } from '../src/shared/stats';

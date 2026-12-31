@@ -1,7 +1,6 @@
 // data/sim.js: simulated telemetry for the example lab, one sample per second.
 //
-// The shape is the contract a real source fills (node_exporter, kube-state-metrics, SNMP or the node side
-// for unmanaged switches, the inference server's own metrics); docs/DATA.md describes it in full:
+// The shape every source fills:
 //   { t, simulated, dev: { <device key>: DeviceMetrics }, alerts: { <device key>: [{ sev, t }] },
 //     pods: { '<namespace>/<name>': { cpu_m, mem_mi, rx_kbps, tx_kbps } },
 //     totals: { watts, cpu, rx, tx } }                         rx, tx: every machine's own port, added up

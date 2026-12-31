@@ -11,7 +11,7 @@
 # Tools & versions:
 #   - Node 22 (docker image node:22-alpine) + pinned npm devDependencies in package-lock.json
 #     (esbuild, gltfpack, three)
-#   - Python 3.13 + pinned packages in models/requirements.txt (only needed for --rebuild-models)
+#   - Python 3.13 + pinned packages in tools/models/requirements.txt (only needed for --rebuild-models)
 set -euo pipefail
 
 REBUILD_MODELS=0
@@ -35,9 +35,9 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$SRC_DIR/node_modules" "$SRC_DIR/dist" "$WORK"' EXIT
 
 if [ "$REBUILD_MODELS" -eq 1 ]; then
-  echo "Rebuilding 3D models from models/*.py in python:3.13-slim..."
+  echo "Rebuilding 3D models from tools/models/ in python:3.13-slim..."
   docker run --rm -e HOME=/tmp -u "$(id -u):$(id -g)" \
-    -v "$SRC_DIR:/work" -w /work/models python:3.13-slim \
+    -v "$SRC_DIR:/work" -w /work/tools/models python:3.13-slim \
     sh -c 'python3 -m venv /tmp/venv && /tmp/venv/bin/pip install -q -r requirements.txt && for s in */build.py; do echo "  building $s"; /tmp/venv/bin/python "$s"; done && /tmp/venv/bin/python verify.py --install'
 fi
 
@@ -49,12 +49,12 @@ for d in "$SRC_DIR"/src/drop-ins/*/; do
   fi
 done
 
-BUILD_FLAGS="--jarvis-app"
+BUILD_FLAGS=""
 if [ "$CHECK" -eq 1 ]; then
-  BUILD_FLAGS="--jarvis-app --app-only"
+  BUILD_FLAGS="--app-only"
 elif [ "$HAS_GLBS" -eq 0 ]; then
-  echo "Note: uncompressed src/drop-ins/*/model.glb not present; rebuilding app.tar.gz only (pass --rebuild-models to regenerate models.tar.gz from models/*.py)."
-  BUILD_FLAGS="--jarvis-app --app-only"
+  echo "Note: uncompressed src/drop-ins/*/model.glb not present; rebuilding app.tar.gz only (pass --rebuild-models to regenerate models.tar.gz from tools/models/)."
+  BUILD_FLAGS="--app-only"
 fi
 
 if [ "$CHECK" -eq 1 ]; then
@@ -65,7 +65,7 @@ if [ "$CHECK" -eq 1 ]; then
   # By what's in the files: an archive's own bytes hold the time of each build.
   mkdir "$WORK/shipped" "$WORK/built"
   cat "$BUNDLE_DIR"/app.part.* | tar -xz -C "$WORK/shipped"
-  tar -xzf "$SRC_DIR/dist/jarvis-app/app.tar.gz" -C "$WORK/built"
+  tar -xzf "$SRC_DIR/dist/app.tar.gz" -C "$WORK/built"
   (cd "$WORK" && diff -rq shipped built) || { echo "deploy/bundle/app.part.* isn't what src/ builds: run src/tools/pack-jarvis-app.sh and commit what it writes" >&2; exit 1; }
 else
   echo "Building & testing Atlas in node:22-alpine..."
@@ -75,11 +75,11 @@ else
 
   mkdir -p "$BUNDLE_DIR"
   rm -f "$BUNDLE_DIR"/app.part.*
-  split -b 170k -d -a 1 "$SRC_DIR/dist/jarvis-app/app.tar.gz" "$BUNDLE_DIR/app.part."
+  split -b 170k -d -a 1 "$SRC_DIR/dist/app.tar.gz" "$BUNDLE_DIR/app.part."
 
-  if [ -f "$SRC_DIR/dist/jarvis-app/models.tar.gz" ]; then
+  if [ -f "$SRC_DIR/dist/models.tar.gz" ]; then
     rm -f "$BUNDLE_DIR"/models.part.*
-    split -b 150k -d -a 1 "$SRC_DIR/dist/jarvis-app/models.tar.gz" "$BUNDLE_DIR/models.part."
+    split -b 150k -d -a 1 "$SRC_DIR/dist/models.tar.gz" "$BUNDLE_DIR/models.part."
   fi
 
   echo "Updated $BUNDLE_DIR:"

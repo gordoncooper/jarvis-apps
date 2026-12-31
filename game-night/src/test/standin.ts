@@ -53,11 +53,21 @@ function answer(user: string, schema: { properties?: Record<string, { enum?: str
 }
 
 interface Speech { input: string; model: string; voice?: string; stream?: boolean }
-/** As the shared voice does it: a streamed answer doesn't say how long it is, and one in a voice it
- *  hasn't got (here, the storyteller's) is a silence that says it went well. */
+/** Its voices, by the model that has them. */
+const VOICES = [
+  { model: 'speak-well', voices: [{ name: '/clips/old_tom.wav' }, { name: '/clips/captain_bartholomew_the_third.wav' }] },
+  { model: 'speak-fast', voices: [{ name: 'aunt_mabel', language: 'en' }, { name: 'old_tom+gravel.6', language: 'en' }] },
+]
+/** Lines spoken, by who spoke them. */
+const spoke: Record<string, number> = {}
+/** As a shared voice does it: a streamed answer doesn't say how long it is, and one in a voice the
+ *  model hasn't got is a silence that says it went well. */
 function speech({ input, model, voice, stream }: Speech): Response {
-  if (model !== 'speak') return new Response('no such model', { status: 500 })
-  const sound = wav(voice ? 0 : 0.4 + input.split(/\s+/).length * 0.28)
+  const its = VOICES.find(v => v.model === model)?.voices
+  if (model !== 'speak' && !its) return new Response('no such model', { status: 500 })
+  const who = voice ?? model
+  spoke[who] = (spoke[who] ?? 0) + 1
+  const sound = wav(voice && !its?.some(v => v.name === voice) ? 0 : 0.4 + input.split(/\s+/).length * 0.28)
   if (stream) for (const at of [4, 40]) new DataView(sound.buffer).setUint32(at, 0xFFFFFFFF, true)
   return new Response(sound as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'audio/wav' } })
 }
@@ -86,8 +96,9 @@ export function standin(port = 0, speed = Number(process.env.SPEED ?? 1)) {
     async fetch(req) {
       const { pathname } = new URL(req.url)
       if (pathname === '/mode') { mode = await req.text(); return new Response(mode) }
-      if (pathname === '/seen') return Response.json({ seen, most })
+      if (pathname === '/seen') return Response.json({ seen, most, spoke })
       if (pathname === '/v1/models') return mode === 'off' ? Response.json({ error: { message: 'Loading model' } }, { status: 503 }) : Response.json({ object: 'list', data: [{ id: 'stand-in-35b' }] })
+      if (pathname === '/v1/audio/voices') return Response.json({ data: VOICES })
       if (pathname === '/v1/audio/speech') { return speech(await req.json() as Speech) }
       if (pathname === '/v1/images/generations') { if ((await req.json() as { model: string }).model !== 'picture') return new Response('no such model', { status: 500 }); await Bun.sleep(400); return Response.json({ data: [{ b64_json: Buffer.from(png(896, 512, seen.length * 31)).toString('base64') }] }) }
       if (pathname !== '/v1/chat/completions') return new Response('no', { status: 404 })

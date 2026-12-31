@@ -1,11 +1,9 @@
-// tools/build.mjs: src/ → dist/. Needs esbuild, gltfpack and three@0.160.0 in node_modules (npm ci).
+// tools/build.mjs: src/ → what ships. Needs esbuild, gltfpack and three in node_modules (npm ci).
 //
-//   node tools/build.mjs              dist/lib/  the library an app imports: atlas.js (ESM, three.js bundled
-//                                                and tree-shaken, code-split), atlas.css, atlas.d.ts, drop-ins/,
-//                                                schema/
-//                                     dist/app/  the standalone page (index.html), the same code
-//   node tools/build.mjs --artifact   pub/       a single-file standalone page: no .glb served
-//                                                there, so the models ship as base64 JSON only
+//   node tools/build.mjs              dist/app.tar.gz and dist/models.tar.gz; pack-jarvis-app.sh splits them
+//   node tools/build.mjs --app-only   dist/app.tar.gz
+//   node tools/build.mjs --artifact   pub/, the sample cluster as one page for a host that serves no .glb:
+//                                     its models are base64 in JSON
 //
 // Models are meshopt-compressed with gltfpack (lossless geometry; node names and materials kept, so the
 // manifests still bind).
@@ -16,12 +14,11 @@ import path from 'node:path';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const src = path.join(root, 'src'), mods = path.join(root, 'node_modules');
-const artifact = process.argv.includes('--artifact'), jarvisApp = process.argv.includes('--jarvis-app'), appOnly = process.argv.includes('--app-only');
+const artifact = process.argv.includes('--artifact'), appOnly = process.argv.includes('--app-only');
 const common = { bundle: true, splitting: true, format: 'esm', target: 'es2022', minify: true, legalComments: 'none', metafile: true, nodePaths: [mods], logLevel: 'warning', chunkNames: 'chunks/[name]-[hash]' };
-const report = [];
 
-/** The drop-in models: manifest + compressed model (and its base64 copy, for hosts that serve no .glb). */
-function models(to, { glb = true, b64 = true, raw = false } = {}) {
+/** The drop-in models: manifest + compressed model, or its base64 copies for a host that serves no .glb. */
+function models(to, { glb, b64 }) {
   const gltfpack = path.join(mods, '.bin', 'gltfpack');
   const catalog = [];
   for (const id of fs.readdirSync(path.join(src, 'drop-ins')).sort()) {
@@ -44,7 +41,7 @@ function models(to, { glb = true, b64 = true, raw = false } = {}) {
       const toB64 = (b) => JSON.stringify({ format: 'glb', encoding: 'base64', bytes: b.length, data: b.toString('base64') });
       fs.writeFileSync(path.join(dir, 'model.glb.b64.json'), toB64(fs.readFileSync(packed)));
       // where the WebAssembly decoder is blocked, assets.js falls back to the uncompressed model
-      if (raw) fs.writeFileSync(path.join(dir, 'model.raw.glb.b64.json'), toB64(fs.readFileSync(path.join(from, 'model.glb'))));
+      fs.writeFileSync(path.join(dir, 'model.raw.glb.b64.json'), toB64(fs.readFileSync(path.join(from, 'model.glb'))));
     }
     if (!glb) fs.rmSync(packed);
   }
@@ -65,42 +62,23 @@ async function app(out) {
   return r;
 }
 
-if (jarvisApp) {
-  const out = path.join(root, 'dist', 'jarvis-app'), web = path.join(out, 'web'), mod = path.join(out, 'mod');
-  fs.rmSync(out, { recursive: true, force: true });
-  report.push(await app(web));
-  // Hosted jarvis-apps/atlas defaults to live /api (while ?source=sample remains available)
+const out = path.join(root, artifact ? 'pub' : 'dist');
+fs.rmSync(out, { recursive: true, force: true });
+let page;
+if (artifact) {
+  page = await app(out);
+  models(out, { glb: false, b64: true });
+} else {
+  const web = path.join(out, 'web'), mod = path.join(out, 'mod');
+  page = await app(web);
+  // In a cluster Atlas reads the live feed; ?source=sample still shows the sample.
   const idx = path.join(web, 'index.html');
   fs.writeFileSync(idx, fs.readFileSync(idx, 'utf8').replace('<div id="atlas"></div>', '<div id="atlas" data-default-source="/api"></div>'));
-  execFileSync('tar', ['-czf', path.join(out, 'app.tar.gz'), '-C', web, '.']);
-  const packed = ['app.tar.gz'];
-  if (!appOnly) {
-    models(mod, { glb: true, b64: false, raw: false });
-    execFileSync('tar', ['-czf', path.join(out, 'models.tar.gz'), '-C', path.join(mod, 'drop-ins'), '.']);
-    packed.push('models.tar.gz');
+  const packed = { 'app.tar.gz': web };
+  if (!appOnly) { models(mod, { glb: true, b64: false }); packed['models.tar.gz'] = path.join(mod, 'drop-ins'); }
+  for (const [name, from] of Object.entries(packed)) {
+    execFileSync('tar', ['-czf', path.join(out, name), '-C', from, '.']);
+    console.log(`dist/${name}`.padEnd(48), (fs.statSync(path.join(out, name)).size / 1024).toFixed(1) + ' KB');
   }
-  for (const name of packed) {
-    const b = fs.statSync(path.join(out, name)).size;
-    console.log(`dist/jarvis-app/${name}`.padEnd(48), (b / 1024).toFixed(1) + ' KB');
-  }
-} else if (artifact) {
-  const out = path.join(root, 'pub');
-  fs.rmSync(out, { recursive: true, force: true });
-  report.push(await app(out));
-  models(out, { glb: false, raw: true });
-} else {
-  const dist = path.join(root, 'dist'), lib = path.join(dist, 'lib');
-  fs.rmSync(dist, { recursive: true, force: true });
-  // the library
-  report.push(await build({ ...common, entryPoints: { atlas: path.join(src, 'index.js') }, outdir: lib, sourcemap: true }));
-  await build({ entryPoints: [path.join(src, 'shell', 'atlas.css')], outfile: path.join(lib, 'atlas.css'), bundle: true, loader: { '.woff2': 'file', '.avif': 'dataurl' }, assetNames: 'fonts/[name]', minify: true, logLevel: 'warning' });
-  fs.copyFileSync(path.join(src, 'atlas.d.ts'), path.join(lib, 'atlas.d.ts'));
-  fs.cpSync(path.join(root, 'schema'), path.join(lib, 'schema'), { recursive: true });
-  models(lib, { raw: true });
-  // the standalone page, sharing the models
-  const appDir = path.join(dist, 'app');
-  report.push(await app(appDir));
-  fs.cpSync(path.join(lib, 'drop-ins'), path.join(appDir, 'drop-ins'), { recursive: true });
 }
-
-for (const r of report) for (const [f, o] of Object.entries(r.metafile.outputs)) if (!f.endsWith('.map')) console.log(path.relative(root, f).padEnd(48), (o.bytes / 1024).toFixed(1) + ' KB');
+for (const [f, o] of Object.entries(page.metafile.outputs)) console.log(path.relative(root, f).padEnd(48), (o.bytes / 1024).toFixed(1) + ' KB');

@@ -1,4 +1,4 @@
-// core/assets.js: drop-in models, loaded once and shared by every Atlas on the page.
+// core/assets.js: drop-in models, loaded once.
 //
 //   const base = await dropIn('minipc-1');    // cached; the base is never added to a scene
 //   const node = base.clone();                // independent LEDs/health, shared geometry
@@ -16,10 +16,7 @@ loader.setMeshoptDecoder(MeshoptDecoder);
 // The decoder is WebAssembly. Where a host's policy blocks it, go straight to the uncompressed copy.
 const meshoptOK = MeshoptDecoder.ready.then(() => true, () => false);
 const cache = new Map();
-let root = new URL('./drop-ins/', document.baseURI);
-
-/** Where the drop-in folders live (default ./drop-ins/ next to the page). */
-export function setDropInRoot(url) { root = new URL(url, document.baseURI); }
+const root = new URL('./drop-ins/', document.baseURI);
 
 let hidden = 0, savedCIB = null;   // GLTFLoader decodes textures through blob: fetches when createImageBitmap exists
 const hideCIB = () => { if (hidden++ === 0) { savedCIB = window.createImageBitmap; window.createImageBitmap = undefined; } };

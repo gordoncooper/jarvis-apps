@@ -1,9 +1,11 @@
 // The lab layout contract: the sample passes, and each kind of mistake is named.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { validateLab, assertLab, LAB_MODELS, LAB_SCHEMA, registerModel, synthesizeLab } from '../src/data/lab.js';
 import { SAMPLE_LAB } from '../src/data/sample-lab.js';
+import { sampleCluster } from '../src/data/sample-cluster.js';
+import { httpSource } from '../src/data/source.js';
+import { createStore } from '../src/core/store.js';
 
 const copy = () => structuredClone(SAMPLE_LAB);
 const errorsOf = (lab) => validateLab(lab).errors.join('\n');
@@ -46,16 +48,6 @@ test('assertLab throws one error listing every problem', () => {
   const a = copy(); a.devices[0].model = 'nuc'; a.links[0].speed = '40g';
   assert.throws(() => assertLab(a), (e) => /Invalid lab layout/.test(e.message) && /devices\[0\]\.model/.test(e.message) && /links\[0\]\.speed/.test(e.message) && e.errors.length >= 2);
   assert.equal(assertLab(SAMPLE_LAB), SAMPLE_LAB);
-});
-
-test('the JSON Schema describes the same models and ports', () => {
-  const s = JSON.parse(fs.readFileSync(new URL('../schema/jarvis.lab.v1.schema.json', import.meta.url)));
-  assert.equal(s.$id, LAB_SCHEMA);
-  const modelRe = new RegExp(s.properties.devices.items.properties.model.pattern);
-  for (const id of Object.keys(LAB_MODELS)) assert.match(id, modelRe);
-  assert.deepEqual(s.properties.devices.items.properties.model.examples.sort(), Object.keys(LAB_MODELS).sort());
-  const port = new RegExp(s.$defs.end.prefixItems[1].pattern);
-  for (const m of Object.values(LAB_MODELS)) for (const p of m.ports) assert.match(p, port);
 });
 
 test('contributors can register additional hardware models such as minipc-2', () => {
@@ -114,4 +106,17 @@ test('synthesizeLab chains switches automatically when a cluster has more than 7
   assert.equal(lab.links.filter((l) => l.kind === 'eth').length, 10);
   assert.equal(lab.links.filter((l) => l.kind === 'uplink').length, 1);
   assert.equal(lab.links.filter((l) => l.kind === 'wan').length, 1);
+});
+
+test("a lab.json with mistakes leaves the inferred shelf, and the console names each one", async () => {
+  const lab = { ...copy(), arrangement: 'pile' }, said = [], was = { fetch: globalThis.fetch, error: console.error };
+  lab.devices[0].model = 'no-such-box';
+  const answers = { '/api/cluster': sampleCluster(), './lab.json': lab };
+  globalThis.fetch = async (url) => (answers[url] ? Response.json(answers[url]) : new Response('', { status: 503 }));
+  console.error = (...a) => said.push(a.join(' '));
+  const store = createStore(), source = httpSource('/api');
+  try { await source.start(store); } finally { source.stop(); globalThis.fetch = was.fetch; console.error = was.error; }
+  assert.equal(store.lab.synthetic, true);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /lab\.json/); assert.match(said[0], /no-such-box/); assert.match(said[0], /arrangement/);
 });

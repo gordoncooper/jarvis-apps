@@ -7,8 +7,6 @@
 .atlas button,.atlas input,.atlas textarea{font:inherit;color:inherit}
 .atlas button{cursor:pointer;background:none;border:0}
 @media (prefers-reduced-motion:reduce){.atlas,.atlas *,.atlas *::before,.atlas *::after{animation:none!important;transition:none!important}}
-/* chrome 'bare': only the world, for an app that brings its own panels */
-.atlas.bare [data-panel],.atlas.bare [data-trim],.atlas.bare [data-fold]{display:none!important}
 /* ---------- the stage fills the root ---------- */
 .atlas .stage{
   --text:#dde5f0;--dim:#8794aa;--rule2:#243044;--warn:#ffc233;--crit:#ff4d5e;--info:#4fd8ff;--sel:#4fd8ff;

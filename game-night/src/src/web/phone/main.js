@@ -90,7 +90,7 @@ function got(m) {
   U.view = v; U.door = null; U.nowhere = ''; U.code = Net.code
   if (m.shelf) U.shelf = m.shelf
   if (T.flight && !(T.flight.still && T.flight.still(v))) T.flight = null
-  if (v.at !== 'foyer') { U.night = false; if (U.sheet === 'parts') U.sheet = null }
+  if (v.at !== 'foyer') { U.night = false; if (U.sheet === 'parts' || U.sheet === 'voices') U.sheet = null }
   Feel.awake(v.at !== 'foyer' && !v.paused)
 
   /* A half-typed idea outlives every view that comes while the question is still the same. */
@@ -177,6 +177,10 @@ Object.assign(T, {
   },
   claim(pid) { T.ask({ t: 'claim', pid }, `claim${pid}`) },
   carry(id) { T.ask({ t: 'open', id }, `open${id}`) },
+  hear(id) {
+    U.hearing = id; paint()
+    Feel.hear(`/voice?id=${encodeURIComponent(id)}`).catch(() => say('Not a sound from that one. Try another.')).then(() => { if (U.hearing === id) { U.hearing = null; paint() } })
+  },
   code(input) {
     const code = input.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4)
     if (input.value !== code) input.value = code

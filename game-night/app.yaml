@@ -8,9 +8,8 @@ spec:
     web:
       - service: game-night
         port: 80
-    # Three OpenAI-compatible servers, each an extra: the storyteller (provide model llama-cpp:api),
-    # the narrator's voice (provide voice localai-voice:api) and painted scenes (provide studio
-    # localai-studio:api). With none of them the whole evening still plays.
+    # Three OpenAI-compatible servers, each an extra: the storyteller, the narrator's voice and painted
+    # scenes. With none of them the whole evening still plays.
     needs: [model, voice, studio]
   # The companies and their evenings, with a clean copy each hour, and the pictures painted for them.
   volumes:
