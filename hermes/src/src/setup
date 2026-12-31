@@ -1,8 +1,9 @@
 #!/opt/hermes/.venv/bin/python
-"""Makes this copy of Hermes a code factory, and brings it up to date. The app's start-up step runs it before Hermes
-starts, every time, so whatever it does has to be safe to repeat. What a person chose on Hermes's pages stays.
+"""Sets this copy of Hermes up the way its env asks for, and brings it up to date. The app's start-up step runs it before
+Hermes starts, every time, so whatever it does has to be safe to repeat. What a person chose on Hermes's pages stays.
 
-FACTORY_REPOSITORY names the repository the factory works on, as <owner>/<name>."""
+FACTORY_REPOSITORY, as <owner>/<name>, makes it a code factory for that repository.
+WORKSHOP, as <address>[:<port>], gives it a machine to work on. app.yaml has its settings, so here it's only the skill."""
 
 import json
 import os
@@ -11,9 +12,10 @@ from pathlib import Path
 
 import yaml
 
-REPOSITORY = os.environ["FACTORY_REPOSITORY"]
+REPOSITORY = os.environ.get("FACTORY_REPOSITORY", "")
 NAME = REPOSITORY.rsplit("/", 1)[-1]
 HERE = Path(__file__).resolve().parent
+ROLES = HERE / "roles"
 HOME = Path(os.environ["HERMES_HOME"])
 CLONE = Path("/work") / NAME
 GH = HOME / "gh"  # GitHub's login, for the chat and the roles alike
@@ -22,8 +24,8 @@ BIN = HOME / ".local/bin"
 os.environ.update(GH_CONFIG_DIR=str(GH), PATH=f"{os.environ['PATH']}:{BIN}")
 
 
-def run(*command, **more):
-    done = subprocess.run(command, text=True, capture_output=True, **more)
+def run(*command, timeout=120, **more):
+    done = subprocess.run(command, text=True, capture_output=True, timeout=timeout, **more)
     if done.returncode:
         raise RuntimeError(f"{' '.join(command[:4])}: {(done.stderr or done.stdout).strip()[-300:]}")
     return done.stdout.strip()
@@ -58,9 +60,9 @@ def clone():
     """The repository, without files: each card gets a folder of its own. Commits carry the login's name."""
     helper = ("credential.https://github.com.helper", "!gh auth git-credential")
     if not (CLONE / ".git").exists():
-        run("git", "-c", "=".join(helper), "clone", "-q", "--no-checkout", f"https://github.com/{REPOSITORY}", str(CLONE))
+        run("git", "-c", "=".join(helper), "clone", "-q", "--no-checkout", f"https://github.com/{REPOSITORY}", str(CLONE), timeout=900)
     config = ("git", "-C", str(CLONE), "config")
-    run(*config, "core.hooksPath", str(HERE / "git-hooks"))
+    run(*config, "core.hooksPath", str(ROLES / "git-hooks"))
     run(*config, *helper)
     if subprocess.run((*config, "user.email"), capture_output=True).returncode:
         me = json.loads(run("gh", "api", "user"))
@@ -91,16 +93,14 @@ def roles():
     for role in ("planner", "builder", "reviewer"):
         home = HOME / "profiles" / role
         config, shipped = home / "config.yaml", home / ".shipped.yaml"
-        if config.exists():
-            # A role from before this step has no copy of what we shipped. Its model is what people change.
-            now = read(config)
-            changes = chosen(read(shipped), now) if shipped.exists() else {"model": now["model"]} if "model" in now else {}
-            run("hermes", "profile", "update", role, "--force-config", "-y")
-            if changes:
-                config.write_text(yaml.safe_dump(laid_over(read(config), changes), sort_keys=False))
-        else:
-            run("hermes", "profile", "install", str(HERE / role), "-y")
-        shipped.write_text((HERE / role / "config.yaml").read_text())
+        # A role from before this step has no copy of what we shipped. Its model is what people change.
+        now = read(config)
+        changes = chosen(read(shipped), now) if shipped.exists() else {"model": now["model"]} if "model" in now else {}
+        # --force brings one that's there up to date, and leaves alone what isn't ours.
+        run("hermes", "profile", "install", str(ROLES / role), "--force", "-y")
+        if changes:
+            config.write_text(yaml.safe_dump(laid_over(read(config), changes), sort_keys=False))
+        shipped.write_text((ROLES / role / "config.yaml").read_text())
         add_line(home / ".env", f"GH_CONFIG_DIR={GH}")
 
 
@@ -111,28 +111,45 @@ def board():
         run("hermes", "kanban", "boards", "create", NAME, "--default-workdir", str(CLONE), "--switch")
 
 
-def chat():
-    """The copy's own chat: it can use the board, asks before it files a card, and knows the skill. Each once, so that
-    a person can take it back."""
+def skill(folder, wanted=True):
+    """Whether Hermes looks for skills in this folder of ours. They come fresh with each version. Says if that's a change."""
     from hermes_cli.config import read_raw_config, set_config_value
+
+    was = [str(one) for one in (read_raw_config().get("skills") or {}).get("external_dirs") or []]
+    folders = [one for one in was if one != str(folder)] + [str(folder)] * wanted
+    if changed := set(folders) != set(was):
+        set_config_value("skills.external_dirs", json.dumps(folders))
+    return changed
+
+
+def chat():
+    """The factory's own chat: it can use the board, asks before it files a card, and knows the skill. Each once, so that
+    a person can take it back."""
+    from hermes_cli.config import set_config_value
 
     add_line(HOME / ".env", f"GH_CONFIG_DIR={GH}")
     marks = HOME / ".factory.json"
     done = json.loads(marks.read_text()) if marks.exists() else []
-    skills = [str(folder) for folder in (read_raw_config().get("skills") or {}).get("external_dirs") or []]
+    if skill("/work/roles/hermes/roles", wanted=False):  # its place in 0.6.0
+        skill(ROLES)
     for name, step in {
         "board": lambda: run("hermes", "tools", "enable", "kanban"),
         "ask": lambda: set_config_value("approvals.tools.kanban_create", "ask"),
-        "skill": lambda: str(HERE) in skills or set_config_value("skills.external_dirs", json.dumps([*skills, str(HERE)])),
+        "skill": lambda: skill(ROLES),
     }.items():
         if name not in done:
             step()
             marks.write_text(json.dumps(done := [*done, name]))
 
 
-for step in (github, clone, roles, board, chat):
+def workshop():
+    """What Hermes should know of its machine, for as long as it has one."""
+    skill(HERE / "workshop", wanted=bool(os.environ.get("WORKSHOP")))
+
+
+for step in (*((github, clone, roles, board, chat) if REPOSITORY else ()), workshop):
     try:
         step()
-        print(f"[factory] {step.__name__}: ready")
+        print(f"[setup] {step.__name__}: ready")
     except Exception as problem:
-        print(f"[factory] {step.__name__}: {problem}")
+        print(f"[setup] {step.__name__}: {problem}")

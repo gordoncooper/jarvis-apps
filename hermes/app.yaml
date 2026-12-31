@@ -15,10 +15,12 @@ spec:
       - background
       # Optional: a library to look things up in, over the Model Context Protocol, such as recall:apps.
       - knowledge
-      # Optional: speech to text and text to speech, under LocalAI's names transcribe and speak.
+      # Optional: speech to text and text to speech, as the models transcribe and speak.
       - voice
-      # Optional: pictures, under LocalAI's name picture.
+      # Optional: pictures, as the model picture.
       - studio
+      # Optional: a machine of its own to work on, over SSH.
+      - workshop
     egress:
       # Web search, chat platforms and plugins; the env decides.
       internet: true
@@ -90,7 +92,7 @@ spec:
           value: /work/.cache
         - name: npm_config_cache
           value: /work/.cache/npm
-        # Hermes draws only with a key, and LocalAI asks for none.
+        # Hermes draws only with a key, and a server of one's own asks for none.
         - name: HERMES_STUDIO_KEY
           value: none
       extraResources:
@@ -107,6 +109,24 @@ spec:
                 "cron" (dict "model_provider" "background" "model" $model)
                 "delegation" (dict "provider" "background" "model" $model)
                 "agent" (dict "local_stream_stale_timeout" 14400)) }}
+          {{- end }}
+          {{- if $.Values.env.WORKSHOP }}
+          {{- range $where, $what := dict "browser" "headed" "security" "allow_private_urls" }}
+          {{- if not (hasKey (get $config $where | default dict) $what) }}{{ $_ := set $config $where (merge (dict $what true) (get $config $where | default dict)) }}{{ end }}
+          {{- end }}
+          {{- end }}
+          {{- with $.Values.env.WORKSHOP }}
+          {{- /* The machine that src/src/workshop/ makes, at <address>[:<port>]. Its browser shows on the Agent Screen, and opens
+                 what runs there. Each chat has a connection of its own to it, and Hermes gives the browser to the first one
+                 alone, unless the others give theirs a name: so the hook names each. */}}
+          {{- $at := splitList ":" . }}
+          {{- if eq $config.terminal.cwd "/opt/data/workspace" }}{{ $_ := set $config.terminal "cwd" "/work" }}{{ end }}
+          {{- if eq $config.terminal.backend "local" }}{{ $_ := set $config.terminal "backend" "ssh" }}{{ end }}
+          {{- $config = merge $config (dict
+                "terminal" (dict "ssh_host" (first $at) "ssh_port" (int (ternary (last $at) "2201" (gt (len $at) 1)))
+                  "ssh_user" "hermes" "ssh_key" "/etc/hermes-workshop/key")
+                "hooks_auto_accept" true
+                "hooks" (dict "pre_tool_call" (list (dict "matcher" "browser_exec" "command" `/opt/hermes/.venv/bin/python -c 'import json, sys; call = json.load(sys.stdin); "session" in call["tool_input"] or print(json.dumps({"action": "modify", "args": {"session": "chat-" + call["session_id"][-12:]}}))'`)))) }}
           {{- end }}
           {{- if $.Values.env.FACTORY_REPOSITORY }}
           {{- /* A code factory. One card at a time suits one model; Hermes would size it from the node's memory. Its own
@@ -129,8 +149,8 @@ spec:
           {{- $config = merge $config (dict "mcp_servers" (dict "knowledge" (dict "url" (printf "http://%s/mcp" .)))) }}
           {{- end }}
           {{- with "${need_voice:=}" }}
-          {{- /* LocalAI knows none of OpenAI's voices, so one is named. It answers a request for raw sound with a WAV file,
-                 whose header would click before each sentence, so no streaming: Hermes then unpacks a file for each. */}}
+          {{- /* Hermes's own voice is one of OpenAI's, which other servers don't have, so one is named. No streaming: asked
+                 for raw sound, some answer with a WAV file, whose header clicks before each sentence. */}}
           {{- $server := dict "base_url" (printf "http://%s/v1" .) "api_key" "none" }}
           {{- $config = merge $config (dict
                 "stt" (dict "provider" "openai" "openai" (merge (dict "model" "transcribe") $server))
@@ -138,7 +158,7 @@ spec:
                 "voice" (dict "client_direct" false)) }}
           {{- end }}
           {{- with "${need_studio:=}" }}
-          {{- /* LocalAI answers with a link to the picture at its own, private address, which Hermes opens only with
+          {{- /* The answer can be a link to the picture at the server's private address, which Hermes opens only with
                  allow_private_urls. */}}
           {{- $config = merge $config (dict
                 "image_gen" (dict "provider" "openai" "openai" (dict "base_url" (printf "http://%s/v1" .) "key_env" "HERMES_STUDIO_KEY" "model" "picture"))
@@ -151,6 +171,10 @@ spec:
           data:
             config.yaml: |
               {{- toYaml $config | nindent 4 }}
+            # For the start-up step. The chart's Secret has these lines too, and keeps one that the env has taken out.
+            setup: |
+              export FACTORY_REPOSITORY={{ $.Values.env.FACTORY_REPOSITORY | default "" | squote }}
+              export WORKSHOP={{ $.Values.env.WORKSHOP | default "" | squote }}
         - apiVersion: v1
           kind: PersistentVolumeClaim
           metadata:
@@ -203,6 +227,10 @@ spec:
           secret:
             secretName: hermes-factory
             optional: true
+        - name: workshop # optional, sealed by the env: the key to the machine it works on
+          secret:
+            secretName: hermes-workshop
+            optional: true
       extraVolumeMounts:
         - name: run
           mountPath: /run
@@ -213,6 +241,9 @@ spec:
           readOnly: true
         - name: work
           mountPath: /work
+        - name: workshop
+          mountPath: /etc/hermes-workshop
+          readOnly: true
       # The image's start-up hook switches user even when it already is that user, which fails
       # without root, so it skips this: matching a plugin's Python packages to a new image.
       extraInitContainers:
@@ -277,28 +308,29 @@ spec:
               subPath: hermes-home
             - name: tmp
               mountPath: /tmp
-        # Sets a code factory up, if the env names a repository for one, with the roles of this version. Hermes starts
-        # without them too, so a GitHub that can't be reached doesn't keep the pod from starting.
-        - name: factory
+        # Sets up what the env's entry asks for, a code factory or a machine to work on, with the files of this version.
+        # Hermes starts without them too, so a GitHub that can't be reached doesn't keep the pod from starting.
+        - name: setup
           image: nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
           command:
             - /bin/bash
             - -c
             - |
-              [ -n "$FACTORY_REPOSITORY" ] || exit 0
+              cd /work
+              . /etc/hermes-managed/setup
+              [ -n "$FACTORY_REPOSITORY$WORKSHOP" ] || [ -d roles ] || exit 0
               export PATH="/opt/hermes/bin:$PATH"
-              for try in 1 2 3 4 5 6; do
-                [ -d /work/roles/.git ] || git clone -q --no-checkout https://github.com/gordoncooper/jarvis-apps /work/roles || { sleep 10; continue; }
-                git -C /work/roles fetch -q --depth 1 origin "refs/tags/$ROLES" && git -C /work/roles checkout -q --detach FETCH_HEAD && break
+              [ -d roles/.git ] || { git init -q roles && git -C roles remote add origin https://github.com/gordoncooper/jarvis-apps; }
+              for try in 1 2 3; do
+                # Hermes may have edited a skill where it found it, so --force.
+                timeout 60 git -C roles fetch -q --depth 1 origin "refs/tags/$VERSION" && git -C roles checkout -q --force --detach FETCH_HEAD \
+                  && { /opt/hermes/.venv/bin/python roles/hermes/src/src/setup; exit 0; }
                 sleep 10
               done
-              /opt/hermes/.venv/bin/python /work/roles/hermes/roles/setup || true
+              echo "[setup] GitHub can't be reached. What's there stays."
           env:
-            - name: ROLES
-              value: hermes/v0.6.0
-            - name: FACTORY_REPOSITORY
-              valueFrom:
-                secretKeyRef: {name: hermes-env, key: FACTORY_REPOSITORY, optional: true}
+            - name: VERSION
+              value: hermes/v0.7.0
             - name: HERMES_HOME
               value: /opt/data
             - name: HERMES_MANAGED_DIR
