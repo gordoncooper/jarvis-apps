@@ -38,7 +38,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.5.0
+    version: v0.5.1
     grants:
       - provide model llama-cpp:api
       - internet
@@ -78,11 +78,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.5.0
+    version: v0.5.1
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.5.0
+    version: v0.5.1
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
@@ -134,6 +134,7 @@ for role in planner builder reviewer; do
   hermes profile install roles/hermes/roles/$role -y
   echo GH_CONFIG_DIR=/opt/data/gh >> /opt/data/profiles/$role/.env
 done
+echo GH_CONFIG_DIR=/opt/data/gh >> /opt/data/.env      # this copy's own chat too: type /reload in it
 
 hermes kanban boards create <board> --default-workdir /work/<repo> --switch
 ```
