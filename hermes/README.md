@@ -103,9 +103,10 @@ In its pod Hermes has no root and no Docker, and what it starts ends with the po
 [`workshop`](src/src/workshop/workshop) makes such machines: virtual ones, on a spare computer with Ubuntu 26.04. They reach the internet, and nothing on your LAN, on that computer or on each other. Every night each keeps a copy of itself for a week, so `workshop back <name> <day>` undoes a bad one. Those copies are on the same disk, so push what you can't lose to Git.
 
 1. **A key:** `ssh-keygen -t ed25519 -N '' -C hermes -f hermes`. Seal the file `hermes` as `key` in a Secret named `hermes-workshop`, in the app's namespace.
-2. **The machine,** on the spare computer:
+2. **The machine,** on the spare computer: a fresh Ubuntu 26.04 will do, with an address that stays the same.
 
    ```bash
+   sudo apt-get install -y git
    git clone https://github.com/<owner>/jarvis-apps && cd jarvis-apps/hermes/src/src/workshop
    sudo ./workshop setup
    sudo ./workshop make chat --key hermes.pub
