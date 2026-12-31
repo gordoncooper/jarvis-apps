@@ -61,7 +61,7 @@ All but Parakeet are Apache 2.0. For `speak`:
 {"model": "speak", "input": "The kettle has just boiled.", "stream": true, "params": {"max_new_tokens": "70"}}
 ```
 
-- **Name no `voice`.** One that Qwen doesn't have gives a 200 without sound, and Kokoro then answers everyone for a minute.
+- **Name no `voice`.** One that Qwen doesn't have gives a 200 without sound, and Kokoro then answers everyone for a minute. Hermes names one until its next version, so on a card give it one of Qwen's: `config.tts.openai: {model: speak-qwen, voice: /voices/june.wav}` in its entry.
 - **Take a WAV without sound as a failure.** A streamed one never says how long it is.
 - **Send `stream: true`.** Qwen's sound comes while it speaks, Kokoro's when all of it is spoken. Without it, requests that overlap can share a file.
 - **Send a limit.** Now and then Qwen misses the end of a sentence and goes on, for up to 164 seconds. Everyone else waits, and hanging up doesn't stop it. A second of sound takes 12.5 of `max_new_tokens`; 20, and 9 for each word, is about twice what's needed. Don't lower the temperature, which makes it miss more often.
