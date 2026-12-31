@@ -1,69 +1,108 @@
 # jarvis-apps
 
-Hosted apps for a Jarvis cluster: one folder per app. Everything here is **untrusted**. A Jarvis env decides which of these apps it runs and what each may do, and the cluster holds every app to that. Nothing in this repository can switch an app on, grant it anything, or reach the cluster's core.
+Hosted apps for a Jarvis cluster: one folder per app.
 
-The rules an app follows are in Jarvis's `core/feature/app-hosting/CONTRACT.md`, and the walkthrough is `docs/write-a-hosted-app.md`. This README is the short version.
+Everything here is **untrusted**. Nothing in this repository can switch an app on, give it a right, or reach the cluster's core. Each cluster's own settings decide which apps run and what each may do.
+
+**Changing an app?** Follow the steps in [CONTRIBUTING.md](CONTRIBUTING.md), and the rules in [AGENTS.md](AGENTS.md). This page says how an app is put together. The full rules are Jarvis's [CONTRACT.md](https://github.com/gordoncooper/jarvis/blob/main/core/feature/app-hosting/CONTRACT.md), and its [Write a hosted app](https://github.com/gordoncooper/jarvis/blob/main/docs/write-a-hosted-app.md) goes through a first app.
+
+Four words used here:
+
+| Word | Meaning |
+| --- | --- |
+| core | [Jarvis](https://github.com/gordoncooper/jarvis) itself, which runs the cluster |
+| env | One cluster's settings, in its owner's own repository. Its app list is `envs/<env>/values/apps.yaml` |
+| need | Something an app wants to reach, such as `model`. The app names the need, and the env says what answers it |
+| grant | One line in an env that opens one thing for one app |
 
 ## What fits
 
-Most apps fit as they are: their own manifests, a vendor's Helm chart, or a bare image through a generic chart; web pages over HTTPS, kept data with backups, ports on the LAN, other apps, LAN devices and the internet, each opened by the env. Cluster-wide objects, per-node agents and an app's own Ingress or LoadBalancer belong in a core feature instead. NAS volumes aren't built yet. The full table, with what brings each missing piece and the way round today, is Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/write-a-hosted-app.md#what-fits).
+- **Fits:** an app's own manifests, a vendor's Helm chart, or a plain image in a general chart. Web pages, data with backups, ports on the LAN, other apps, LAN devices and the internet.
+- **Belongs in core instead:** cluster-wide objects, a program on every node, an app's own Ingress or LoadBalancer.
+
+Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/write-a-hosted-app.md#what-fits) has the full table.
 
 ## Layout
 
 ```text
 <name>/
-  app.yaml        # the app file: the whole definition of the app (kind App)
-  deploy/         # the app's Kubernetes objects: plain manifests, or a kustomization;
-                  # or none, when app.yaml names an upstream Helm chart (chart:) instead
-  VERSION         # <major>.<minor>.<patch>; main tags each new one <name>/v<VERSION>
-  README.md       # optional; nothing outside app.yaml and deploy/ (or the chart) reaches the cluster
-  catalog.yaml    # optional: how the library/ app shows it (title, tagline, category, and extras: the needs it works without)
-  icon.svg        # optional, for the same; src/src/icon.svg does as well, where the app's own page uses it
-  picture.webp    # optional, for the same and for the README: the one picture an app keeps
-  src/            # where there's code of our own: all it takes to make the app again from nothing
+  app.yaml        # the app file: what the app is and what it asks for (kind App)
+  deploy/         # its Kubernetes manifests. An app that names a Helm chart in app.yaml has none
+                  # A script or settings file that one mounts as it is may stand here too, as paperless/deploy/db.py does:
+                  # kustomize can't reach outside this folder
+  VERSION         # <major>.<minor>.<patch>
+  README.md       # for people: what it does, how to turn it on, what to do when it breaks
+  catalog.yaml    # optional: its card in the library/ app (title, tagline, category, and extras: needs it works without)
+  icon.svg        # optional: its icon there. src/src/icon.svg does as well
+  picture.webp    # optional: its one picture, for the README and that card
+  src/            # only for an app with code or tests of our own
     src/          # the code that ships, every file as it is, libraries and fonts included
-    test/         # its tests and what they read: *.test.ts and *.test.mjs run on Bun, test_*.py with pytest
-    tools/        # each script that made something in src/, such as the one that fetches its libraries
-    package.json  # and its like
-ci/               # this repository's own checks (not an app)
+                  # An app with a chart keeps files of its own here too: its pod fetches them from the app's tag
+    test/         # what says whether the app is right, or how good it is. *.test.ts and *.test.mjs run on Bun, test_*.py on pytest
+    tools/        # what made a file that's kept here, such as a script that fetches its libraries
+ci/               # this repository's own checks, not an app
 ```
 
-- The folder name is the app's name: a lowercase DNS label of at most 59 characters. It must match `metadata.name` in `app.yaml`.
-- The app's namespace is `app-<name>`. Each web entry in `app.yaml` (a Service and its port) gets an address, and core makes its HTTPRoute on the apps door: `https://<name>.apps.<dns suffix>` for the entry with no name, `https://<name>-<entry>.apps.<dns suffix>` for a named one. An app ships no route and keeps its chart's Ingress off; the cluster refuses an Ingress. One whose routing a Service and port cannot express marks its entry `ownRoute: true` and ships that entry's HTTPRoute, with hostname `${app_host}`.
-- Defaults: 500m CPU, counted by requests, and 512Mi memory for the whole app, nothing risky, and a closed network: no web address without `network.web`, no LAN port, no egress beyond DNS (no internet, no LAN, no other app), and no other app may call it.
-- The network section of `app.yaml` says what the app serves and what it must reach, in its own words. None of it opens anything: the env decides each opening ([How an app is turned on](#how-an-app-is-turned-on)). An app never names another app, a LAN address or a LAN port number.
+With a `src/`, nothing else may stand beside it: `ci/pack --check` names what doesn't belong, and its place.
 
-  ```yaml
-  network:
-    web:                  # absent = no web address
-      - service: web      # a Service in the app's namespace, served at https://<name>.apps.<dns suffix>
-        port: 80          # its port, plain HTTP
-      - name: admin       # https://<name>-admin.apps.<dns suffix>
-        service: admin
-        port: 8080
-    ports:                # named ports: what the app serves, under names it picks
-      - name: game        # a DNS label that says what the port is: http, sql, mqtt-tls, game
-        service: minecraft  # a ClusterIP Service of the app's, with a selector
-        port: 25565       # that Service's port
-        protocol: TCP     # or UDP
-    needs: [database]     # what the app must reach; the env says where each comes from
-    egress:
-      internet: true      # asks for any port to the internet, never the LAN or the cluster; default false
-      lan: true           # asks for the whole LAN; default false
-  ```
+### The app file
 
-  A `deploy/` app reads the address of a need the env provides as `${need_<need>}`, and the LAN number of one of its named ports as `${lan_port_<named port>}`, dashes as underscores, with a default (`${need_database:=db.invalid}`) where an env may provide none. A chart app gets them from the env's `values`.
-- The image and the probes are the app's own concern; the cluster does not check them. This repository's convention is to pin images by version and digest (`image: <repo>:<version>@sha256:...`; with a digest alone, Renovate follows `latest`) and to put probes in the app's own `deploy/` manifests or chart values.
+- **Name:** `metadata.name` is the folder's name: lowercase letters, digits and dashes, 59 characters at most. The app runs in namespace `app-<name>`.
+- **Size:** 500m CPU and 512Mi memory for the whole app. One that needs more says so under `resources`, and the env has to give it.
+- **Data:** each volume stands under `volumes`, with `backup: true` for what can't be made again. An app without one writes `volumes: []`.
+- **Network:** closed. Without a line below, an app has no web address, no LAN port, no internet, and no other app can call it.
 
-**An app with code of its own** runs it on a stock image; no image is built. Its code is `<name>/src/src/`, where every file ships as it is. `ci/pack <name>` puts that folder in ConfigMaps under `deploy/bundle/` and writes `deploy/kustomization.yaml`, which adds them to the Deployment named after the app as volume `bundle`; an init container unpacks it with `cat /bundle/* | tar -x -C <an emptyDir>`. From there `nginxinc/nginx-unprivileged` serves a page alone, with `/api/` proxied to its need, and `oven/bun` runs a page with a server, `server.ts` as it is. Pack again after a change and commit what it writes: CI's `ci/pack --check` fails when the bundle isn't its `src/src/`, so what ships is what was reviewed. Atlas packs itself, with its own script.
+```yaml
+network:
+  web:                    # web addresses
+    - service: web        # https://<name>.apps.<dns suffix> goes to this Service of the app
+      port: 80            # plain HTTP. Core adds the certificate
+    - name: admin         # a second one: https://<name>-admin.apps.<dns suffix>
+      service: admin
+      port: 8080
+  ports:                  # what other apps or the LAN may call, once an env allows it
+    - name: game          # says what the port is: http, sql, game
+      service: myapp
+      port: 25565
+      protocol: TCP       # or UDP
+  needs: [database]       # what the app wants to reach
+  egress:
+    internet: true        # asks for the internet
+    lan: true             # asks for the whole LAN
+```
 
-What an app is made from stays inside its `src/`: with one, nothing but the files above stands beside it, and `ci/pack --check` names any other and its place. An app that ships upstream's software has a `src/` for tests or tools of our own alone. CI runs the tests in `src/test/` for each app a pull request changes, and for all of them on `main` or when something they share changes. On your machine it's `ci/check <name>`, which fetches the Bun and pytest it needs.
+These lines only ask. The env opens each one with a grant ([How an app is turned on](#how-an-app-is-turned-on)).
+
+- **Never write another app's name, a LAN address or a LAN port number here.** Those are the env's.
+- **Ship no Ingress.** Core makes each web entry's route, and the cluster refuses an Ingress. Only an app whose routing a Service and a port can't express sets `ownRoute: true` on the entry, and ships an HTTPRoute with hostname `${app_host}`.
+
+An app's manifests, and a chart's values, get three things from the env, and nothing else:
+
+| Write | It becomes |
+| --- | --- |
+| `${need_database:=db.invalid}` | The address and port of what answers the need `database`. The part after `:=` counts when the env gives none |
+| `${lan_port_game}` | The LAN port number of the named port `game` |
+| `${app_host}` | The app's web address, without `https://` |
+
+A dash in a name becomes an underscore: the need `my-db` is `${need_my_db}`.
+
+### An app with code of its own
+
+It runs on a stock image. No image is built here.
+
+1. The code is in `<name>/src/src/`.
+2. `ci/pack <name>` puts all of it into `<name>/deploy/bundle/` and writes `<name>/deploy/kustomization.yaml`. Never edit those two by hand.
+3. In the cluster, an init container unpacks the bundle, and the app starts from there: `nginxinc/nginx-unprivileged` serves a page alone, and `oven/bun` runs `server.ts` for a page with a server.
+
+So a change in `src/src/` reaches nobody until it's packed again and committed. CI fails when the two differ. Atlas is packed by its own script, `atlas/src/tools/pack-jarvis-app.sh`.
 
 ## Versions
 
-An env runs an app at a tag, never at `main`: the app's entry in its `values/apps.yaml` pins `version: v<version>`, and Flux reads `refs/tags/<name>/v<version>`. Each app's `VERSION` is its version. When a change to an app reaches `main`, `.github/workflows/tag-apps.yml` tags `<name>/v<VERSION>` if that tag is new; Renovate in the env repository then offers the bump. A change to an app whose `VERSION` is already tagged fails CI (`ci/check-versions`): bump `VERSION` in the same PR, so a tag never moves under an env that pins it.
+1. An app's version is in its `VERSION` file.
+2. When a change reaches `main`, CI tags it `<name>/v<version>`.
+3. An env runs an app at such a tag, never at `main`. So a change arrives when the env moves its `version` line, which Renovate offers to do there.
 
-An app whose file says `hosting.jarvis.io/v1` needs Jarvis v0.15.0 or later.
+A tag never moves. That's why every pull request that changes an app raises its `VERSION`, and CI fails when it didn't. An app whose file says `hosting.jarvis.io/v1` needs Jarvis v0.15.0 or later.
 
 ## Apps
 
@@ -90,51 +129,52 @@ An app whose file says `hosting.jarvis.io/v1` needs Jarvis v0.15.0 or later.
 | [gpu-demo](gpu-demo/) | Example: asks for a card by its memory, and prints it | A 16 GB card |
 | [model-check](model-check/) | Example: checks that an app can reach your language model | A language model |
 
-All run restricted: non-root, capabilities dropped, read-only root filesystem, `hosted-app` priority, and memory request equal to limit. All but gpu-demo, which only prints its card and sleeps, have probes.
-
-Copy an example to start a new app.
+All of them run as a user without rights: not root, no capabilities, and a root filesystem they can't write to.
 
 ## How an app is turned on
 
-Not here. An env runs an app only when **both** of these are true, and both live in the env's own repository:
+Not here. Two things have to be true, both in the env's own repository:
 
-1. **App hosting is on for the env.** It is an optional Jarvis component and off by default.
-2. **The env lists the app** under `apps` in `envs/<env>/values/apps.yaml`, one entry per app, pinned to a tag:
+1. **App hosting is on.** It's an optional part of Jarvis, off by default.
+2. **The env lists the app** in `envs/<env>/values/apps.yaml`, with a version and its grants:
 
    ```yaml
    repository: https://github.com/<owner>/jarvis-apps
    apps:
      notes:
-       version: v0.4.2
+       version: v<version>
      hello-web:
-       version: v0.4.2
+       version: v<version>
        grants:
          - internet
-         - provide files notes:http
+         - provide files notes:http      # the need `files` is answered by port `http` of the app `notes`
      lan-demo:
-       version: v0.3.2
+       version: v<version>
        grants:
          - lan-port http 8080
    ```
 
-The env then renders its wiring with `jarvis render` and commits the result. Listing an app switches it on and grants it nothing.
+Then `jarvis render`, and commit what it writes. An app listed without grants runs with everything closed.
 
-Each opening is a grant under the app's entry that matches an ask in its file: `privileged`, `root`, `host-network` or `host-path` for its `risky` items, `gpu` for its GPU, `internet`, `lan-all` for the whole LAN, `lan-port <named port> <number>` to put a named port on the LAN, and a `provide` line for each need, from another app's named port or a LAN address. LAN addresses and port numbers live only in the env's repository, never here. A risky ask without its grant is refused; an internet, LAN or need ask without one stays closed. A grant in this repository grants nothing. An app with a `backup: true` volume is backed up with its own credential, which the env mints while it keeps the app's `backups` on (the default).
+Each grant answers something the app file asks for:
 
-After you merge here, an env that lists the app keeps running its pinned tag. The change reaches it when the env moves the pin ([Versions](#versions)).
+| Grant | Opens |
+| --- | --- |
+| `internet` | The internet |
+| `provide <need> <app>:<port>` | A need, from another app's named port. A LAN address works too |
+| `lan-port <port> <number>` | A named port, at this number on the LAN |
+| `lan-all` | The whole LAN |
+| `gpu 8G <node>` | A graphics card of at least that size, on that machine. `gpu` alone takes any |
+| `privileged`, `root`, `host-network`, `host-path` | What the app file lists under `risky` |
+
+Without its grant, a risky ask or one for a card is refused. Any other stays closed, and the app runs without it. A volume with `backup: true` is backed up, unless the env turns the app's `backups` off.
 
 ## Add an app
 
-1. Make `<name>/` with `app.yaml` and `deploy/`, or `app.yaml` alone naming a chart. Start from the example closest to what you need.
-2. Run the same check CI runs, with the jarvis CLI at the release `.github/workflows/ci.yml` uses (the `app-check` Action's tag), installed as core's [Quickstart](https://github.com/gordoncooper/jarvis/blob/main/docs/quickstart.md#2-install-the-tools) says:
-
-   ```sh
-   mise exec uv -- uv tool install "git+https://github.com/gordoncooper/jarvis@<tag>"
-   jarvis app check $(ls -d */ | grep -vx ci/)
-   ```
-
-3. Open a PR. CI runs Jarvis's `app-check` Action at that release over every top-level folder but `ci/`. It fails if any app file is invalid, or if any such folder has no `app.yaml`. Set the new app's `VERSION` (start at `0.1.0`).
-4. Ask the env's owner to list the app and pin it, and to add any grant it needs.
+1. Copy the example closest to what you need, such as [notes](notes/), and rename the folder and `metadata.name`.
+2. Set its `VERSION` to `0.1.0`, and add it to the [table above](#apps).
+3. Go on with the steps in [CONTRIBUTING.md](CONTRIBUTING.md).
+4. Once it's merged, ask the env's owner to list it.
 
 ## License
 

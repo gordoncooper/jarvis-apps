@@ -1,4 +1,4 @@
-// What scale.ts and tools/backup-growth.ts read: twelve big projects' sources, 210 MB in all, each fetched from PyPI once.
+// What scale.ts and backup-growth.ts read: twelve big projects' sources, 210 MB in all, each fetched from PyPI once.
 
 import { existsSync, mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";

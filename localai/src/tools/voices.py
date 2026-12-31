@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Makes the clips in src/voices/, which Qwen speaks like.
+"""Makes the clips in src/src/voices/, which Qwen speaks like.
 
     python3 localai/src/tools/voices.py http://<address>:8080 <folder> [<voice> ...]
 
 The server is a copy of this app with these `values`, on a CPU too (16 GiB of memory). Then listen, copy the one you like
-to src/voices/, and pin its sha256 under `clips` in app.yaml.
+to src/src/voices/, and pin its sha256 under `clips` in app.yaml.
 
     models:
       - speak-kokoro

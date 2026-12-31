@@ -11,7 +11,7 @@ Six games made by hand ship with it, so there's something to play from the first
 ```yaml
 apps:
   arcade:
-    version: v0.2.1
+    version: v0.2.2
     grants:
       - provide model llama-cpp:api
 ```
@@ -68,7 +68,7 @@ One SQLite file on the volume `data`, with a safe copy beside it each hour, keep
 ```bash
 bun test ./arcade/src/test/                                        # the kit, the check, the builds, the records, the server
 node arcade/src/test/browser.mjs /tmp/shots                        # making, playing, changing, scoring and taking down, as two people; needs Playwright
-arcade/src/tools/walls.sh chrome firefox webkit                    # 93 ways out of a game's frame, in each browser
+arcade/src/test/walls.sh chrome firefox webkit                     # 93 ways out of a game's frame, in each browser
 node arcade/src/tools/try.mjs arcade/src/src/games/night-post.js   # one game: the check, then the robot; --shots <dir> for pictures
 node arcade/src/tools/rig.mjs 9000                                 # plays a game step by step, with time standing still in between
 bun arcade/src/tools/ask.ts game "a goat on the moon"              # what the model is asked, word for word
