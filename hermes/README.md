@@ -133,9 +133,14 @@ For the day that disk dies. On the spare computer, write into `/etc/workshop-off
 ```bash
 RESTIC_REPOSITORY=rest:http://<login>:<password>@<another computer>:8000/
 RESTIC_PASSWORD=<a long one>
+# These are optional, and this is what you get without them:
+# WHEN is a time as systemd writes it, so "Sun 03:00" (without the quotes) is once a week.
+WHEN=04:45
+KEEP_DAILY=7
+KEEP_WEEKLY=4
 ```
 
-`sudo ./workshop offsite` then copies everything in every machine's `/work`, and does it again each night. It keeps a week of days and a month of weeks. `sudo ./workshop restore chat` brings the newest one back.
+`sudo ./workshop offsite` then copies everything in every machine's `/work`, and from then on it happens by itself. Run it again after a change to that file. That computer is outside the cluster, so an env's files don't reach it by themselves: keep the file with the env, sealed, and put it there when it changes. `sudo ./workshop restore chat` brings the newest copy back.
 
 ### A new spare computer
 

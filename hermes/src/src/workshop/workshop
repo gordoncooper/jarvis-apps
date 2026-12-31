@@ -8,7 +8,7 @@
 #   workshop check <name>                     whether it has what Hermes needs, and reaches only what it should
 #   workshop back <name> [<day>]              as it was that night; without a day, says which nights there are
 #   workshop fresh <name>                     a new system; /work, home, logins and containers stay
-#   workshop offsite                          a copy of every machine's /work somewhere else, now and every night
+#   workshop offsite                          a copy of every machine's /work somewhere else, now and from now on
 #   workshop restore <name> [<copy>]          /work from there, the newest or the one you name
 #   workshop remove <name>                    the machine and everything in it
 set -euo pipefail
@@ -125,10 +125,11 @@ fresh() {
   incus rebuild --quiet $IMAGE "$1"; incus start "$1"; settle "$1"
 }
 
-# Where the copies go, for restic. The machines never see it.
+# Where the copies go, for restic, and when, and how many stay. The machines never see it.
 elsewhere() {
   [ -r /etc/workshop-offsite ] || die "Put RESTIC_REPOSITORY=... and RESTIC_PASSWORD=... into /etc/workshop-offsite, for root's eyes only."
-  set -a; . /etc/workshop-offsite; set +a
+  WHEN=04:45 KEEP_DAILY=7 KEEP_WEEKLY=4; local line
+  while read -r line || [ -n "$line" ]; do case $line in RESTIC_*=*|WHEN=*|KEEP_*=*) export "$line";; esac; done </etc/workshop-offsite
   command -v restic >/dev/null || apt-get install -yq restic
 }
 
@@ -146,10 +147,10 @@ offsite() {
     incus storage volume snapshot delete $W "$name-work" offsite
     mkdir -p /var/lib/workshop; touch "/var/lib/workshop/$name"
   done
-  restic forget --quiet --group-by host --keep-daily 7 --keep-weekly 4 --prune
+  restic forget --quiet --group-by host --keep-daily "$KEEP_DAILY" --keep-weekly "$KEEP_WEEKLY" --prune
   printf '[Service]\nType=oneshot\nExecStart=%s/workshop offsite\n' "$here" >/etc/systemd/system/workshop-offsite.service
-  printf '[Timer]\nOnCalendar=04:45\nPersistent=true\n[Install]\nWantedBy=timers.target\n' >/etc/systemd/system/workshop-offsite.timer
-  systemctl daemon-reload; systemctl enable --quiet --now workshop-offsite.timer
+  printf '[Timer]\nOnCalendar=%s\nPersistent=true\n[Install]\nWantedBy=timers.target\n' "$WHEN" >/etc/systemd/system/workshop-offsite.timer
+  systemctl daemon-reload; systemctl enable --quiet workshop-offsite.timer; systemctl restart workshop-offsite.timer
   restic snapshots --compact
 }
 
