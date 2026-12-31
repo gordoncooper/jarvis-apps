@@ -3,7 +3,10 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createResampler } from '../../src/page/pcm.js';
 
+// As the server reads it: 16-bit, one channel, its header 44 bytes long.
+const unwav = bytes => { const view = new DataView(bytes.buffer); return { rate: view.getUint32(24, true), pcm: new Int16Array(bytes.buffer.slice(44)) }; };
 const { chromium } = createRequire(import.meta.url)('playwright');
 export const APP = new URL('../..', import.meta.url).pathname, BUN = process.env.BUN ?? 'bun';
 export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -21,6 +24,8 @@ export async function home({ needs = ['MODEL', 'VOICE', 'CLUSTER'], port = 8100 
   const ask = async (path, body) => { const answer = await fetch(`http://127.0.0.1:${at}${path}`, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }); return path === '/log' ? answer.json() : null; };
   return {
     url: `http://localhost:${port}/`, pace: paces => ask('/pace', paces), says: (...list) => ask('/say', list), knows: names => ask('/knows', names), hears: words => ask('/hears', words), log: () => ask('/log'),
+    // What its voice makes of a text, at this rate.
+    async speech(text, rate) { const { pcm, rate: from } = unwav(new Uint8Array(await (await fetch(`http://127.0.0.1:${at}/whole`, { method: 'POST', body: JSON.stringify({ input: text }) })).arrayBuffer())); return createResampler(from, rate)(pcm, true); },
     // What it was told, as it stands in Recall; and Recall going away.
     told: async () => (await (await fetch(shelf.house, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list', arguments: { source: 'told to jarvis' } } }) })).json()).result.structuredContent.docs.map(({ title }) => title), shut: () => { recall.kill(); },
     stop: () => { app.kill(); }, start, close() { app.kill(); standin.kill(); recall?.kill(); },
@@ -34,7 +39,7 @@ function room({ leak, mic }) {
   const Real = window.AudioContext, room = window.room = { mic: [], out: [], voice: [], gain: leak, clips: {} };
   window.AudioContext = class extends Real {
     constructor(options) {
-      super(options);
+      super({ ...options, sampleRate: 48000 });    // three times the stand-in's, so a stretch cut off anywhere is still the same samples
       const real = this.destination, speaker = this.createGain(), listen = this.createAnalyser(); listen.fftSize = 1024; speaker.connect(real); speaker.connect(listen);
       room.audio = this; room.speaker = speaker; room.person = this.createGain(); room.sent = this.createMediaStreamDestination(); room.person.connect(room.sent);
       const noise = super.createBufferSource(), hiss = this.createBuffer(1, this.sampleRate, this.sampleRate); hiss.getChannelData(0).forEach((_, i, all) => { all[i] = (Math.random() - 0.5) * 0.004; }); noise.buffer = hiss; noise.loop = true; noise.connect(room.sent); noise.start();
@@ -70,6 +75,37 @@ function room({ leak, mic }) {
   navigator.mediaDevices.getUserMedia = async () => { if (!mic) throw new DOMException('Permission denied', 'NotAllowedError'); return room.stream = room.sent.stream.clone(); };
 }
 
+// Everything the page plays, sample by sample. The page's rules leave no room for that, so `visit` gets `bypassCSP`.
+const TAP = `registerProcessor('tap', class extends AudioWorkletProcessor { process([[sound]]) { this.port.postMessage(sound ? sound.slice() : new Float32Array(128)); return true; } });`;
+const record = async page => {
+  await page.evaluate(async code => { const { audio, speaker } = room, played = room.played = []; await audio.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))); const tap = new AudioWorkletNode(audio, 'tap'); tap.port.onmessage = ({ data }) => played.push(data); speaker.connect(tap).connect(audio.createMediaStreamDestination()); }, TAP);
+};
+const played = async page => { const [rate, text] = await page.evaluate(async () => { const bytes = new Uint8Array(await new Blob(room.played).arrayBuffer()); let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768)); return [room.audio.sampleRate, btoa(text)]; }), bytes = Buffer.from(text, 'base64'); return { rate, sound: new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)) }; };
+
+// Holds what was played against what the voice made. Returns where the two part, in seconds of that speech: how long it
+// waited there, and how loud the speech is in the 20 ms before. Nothing is left out or said twice if `whole`. `from`, `to`:
+// which stretch of what was played that is.
+export function seams({ rate, sound }, speech, from = 0) {
+  const loudest = speech.reduce((most, x) => Math.max(most, Math.abs(x)), 0), start = speech.findIndex(x => Math.abs(x) > loudest * 0.1), CLOSE = 0.004;
+  let end = speech.length; while (Math.abs(speech[end - 1]) < loudest * 0.02) end--;
+  // Where the speech from `at` on is in what was played, from `from` on.
+  const find = (at, from) => { for (let lag = from; lag + 1200 < sound.length; lag++) { let n = 0; while (n < 1200 && Math.abs(sound[lag + n] - speech[at + n]) < CLOSE) n++; if (n === 1200) return lag - at; } return null; };
+  const parts = []; let lag = find(start, from), at = start;
+  if (lag === null) return { whole: false, parts, worst: 1 };
+  let worst = 0;
+  for (; at < end; at++) {
+    const off = Math.abs(sound[at + lag] - speech[at]);
+    if (off < CLOSE) { worst = Math.max(worst, off); continue; }
+    // It goes on with the next sound there is. Quiet that it waited through may be missing.
+    let on = at; while (on < end && Math.abs(speech[on]) < loudest * 0.02) on++;
+    let loud = 0; for (let i = Math.max(0, at - rate / 50); i <= at; i++) loud = Math.max(loud, Math.abs(speech[i]));
+    const next = find(on, at + lag); parts.push({ at: +(at / rate).toFixed(2), waited: next === null ? null : Math.round((next + on - lag - at) / rate * 1000), loud: +(loud / loudest).toFixed(3) });
+    if (next === null) return { whole: false, parts, worst };
+    lag = next; at = on;
+  }
+  return { whole: true, parts, worst: +worst.toFixed(5), to: at + lag };
+}
+
 // Where the processor has to draw, it takes so much of it that a scene would time the drawing and not the talking.
 function noFigure() { const real = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (kind, options) { const gl = real.call(this, kind, options), named = gl?.getExtension?.('WEBGL_debug_renderer_info'); return named && /swiftshader|llvmpipe|software/i.test(gl.getParameter(named.UNMASKED_RENDERER_WEBGL)) ? null : gl; }; }
 
@@ -90,9 +126,12 @@ export async function visit(browser, url, { leak = 0, mic = true, clips = [], vi
     say: (name, fall) => page.evaluate(([name, fall]) => room.say(name, fall), [name, fall]),
     tv: (gap, gain) => page.evaluate(([gap, gain]) => { void room.tv(['tv-rain', 'tv-letter', 'tv-football'], gap, gain); }, [gap, gain]), tvOff: () => page.evaluate(() => { room.set?.disconnect(); room.set = null; }),
     talks: async () => { await page.waitForFunction(() => jarvis.talk.now.state === 'speaking', null, { polling: 10 }); },
+    // Its fixed lines have been spoken, in the server's own voice or this one.
+    kept: async (voice = '') => { while (!await page.evaluate(async voice => { const { LINES } = await import('/lines.js'); return (await (await caches.open('lines')).keys()).filter(({ url }) => new URL(url).searchParams.get('voice') === voice).length === Object.keys(LINES).length; }, voice)) await sleep(200); },
     // When the first sound louder than `least` came out after t.
     out: async (t, least = 0.01) => (await page.waitForFunction(([t, least]) => room.out.find(([at, loud]) => at > t && loud > least)?.[0], [t, least], { polling: 20 })).jsonValue(),
     voice: async (t, timeout) => (await page.waitForFunction(t => room.voice.find(at => at > t), t, { polling: 20, timeout })).jsonValue(),
+    record: () => record(page), played: () => played(page),
     outs: () => page.evaluate(() => room.out), mics: () => page.evaluate(() => room.mic),
     close: () => page.context().close(),
   };

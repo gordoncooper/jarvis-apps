@@ -9,12 +9,19 @@ export function createAloud() {
   let said: { by: object; words: string[]; until: number }[] = [];
   const busy = new WeakMap<object, number>();     // until when each page has something to say
   return {
-    // `by` starts on this once it's done with what it was saying.
+    // `by` starts on this once it's done with what it was saying. The seconds are those there's sound for by now.
     add(by: object, text: string, seconds: number) {
-      const now = performance.now(), until = Math.max(now, busy.get(by) ?? 0) + seconds * 1000;
-      busy.set(by, until);
-      said = [...said.filter((each) => now - each.until < STAYS), { by, words: bare(say(text)).split(" "), until }];
+      const now = performance.now();
+      said = [...said.filter((each) => now - each.until < STAYS), { by, words: bare(say(text)).split(" "), until: now }];
+      this.more(by, seconds);
     },
+    // There's more sound for the last of it.
+    more(by: object, seconds: number) {
+      const last = said.findLast((each) => each.by === by), until = Math.max(performance.now(), busy.get(by) ?? 0) + seconds * 1000;
+      busy.set(by, until); if (last) last.until = until;
+    },
+    // Seconds of sound a page still has, below zero for as long as it has had none.
+    left(by: object) { return ((busy.get(by) ?? performance.now()) - performance.now()) / 1000; },
     // It was cut short, or never begun. It may still go on with it.
     stop(by: object) { busy.delete(by); },
     // Is this what another page was saying? A recogniser gets a word wrong now and then.

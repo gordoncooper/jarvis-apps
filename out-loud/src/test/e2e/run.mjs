@@ -1,7 +1,8 @@
 // Whole conversations in a headless browser, timed. Needs playwright (NODE_PATH) and Bun (BUN, or on the path):
 //   node test/e2e/run.mjs [part of a name ...]        SHOTS=<folder> keeps pictures of what it says about the house
 import assert from 'node:assert/strict';
-import { home, launch, sleep, visit } from './harness.mjs';
+import { LINES } from '../../src/page/lines.js';
+import { home, launch, seams, sleep, visit } from './harness.mjs';
 
 const wanted = process.argv.slice(2), results = [], browser = await launch();
 let port = 8100;
@@ -18,12 +19,13 @@ async function scene(name, setup, play) {
     assert.deepEqual(v.complaints.filter(text => !(setup.expect ?? /^$/).test(text)), []);
     results.push([name, 'pass', measured]);
   } catch (error) {
-    results.push([name, 'FAIL', { error: error.message.slice(0, 600), log: await v?.log().catch(() => null), now: await v?.now().catch(() => null) }]);
+    results.push([name, 'FAIL', { error: error.message.slice(0, 600), measured, log: await v?.log().catch(() => null), now: await v?.now().catch(() => null) }]);
     await v?.page.screenshot({ path: `/tmp/fail-${name.replace(/\W+/g, '-')}.png` }).catch(() => {});
   } finally { await v?.close(); h.close(); }
   const [, how, what] = results.at(-1);
   console.log(how, name, JSON.stringify(what));
 }
+const VOICES = ['speak-one /clips/old_tom.wav', 'speak-one zoe', 'speak-two ann'];
 const answers = log => log.filter(([asked]) => asked);
 // From the last sound they made to the first Jarvis makes: what a person waits.
 const gapAfter = async (v, name) => { const end = await v.say(name); const spoke = (await v.mics()).filter(([t, loud]) => t <= end + 5 && loud > 0.01).at(-1)[0]; return Math.round(await v.voice(spoke + 60) - spoke); };
@@ -157,6 +159,50 @@ await scene('no voice server', { needs: ['MODEL', 'CLUSTER'], wait: true }, asyn
   const loud = (await v.outs()).filter(([, loud]) => loud > 0.01); m.secondsOutLoud = Math.round((loud.at(-1)[0] - loud[0][0]) / 100) / 10; assert.ok(m.secondsOutLoud > 2);
   await v.page.keyboard.press('t'); await v.page.fill('#line', 'How are the machines doing?'); await v.page.keyboard.press('Enter'); await v.talks(); await v.quiet();
   const [[, answer]] = answers(await v.log()); assert.match(answer, /All five machines are up/);
+});
+// What was played of the last answer, piece by piece, against what its voice made of each.
+async function playedOf(v, h) {
+  const heard = await v.played(), answer = answers(await v.log()).at(-1)[1], pieces = []; let left = answer, from = 0;
+  // Some were asked for and dropped, when they went on.
+  for (const { what, text } of (await h.log()).reverse()) if (what === 'speak' && left.endsWith(text)) { pieces.unshift(text); left = left.slice(0, -text.length).trimEnd(); }
+  assert.equal(left, ''); const out = []; for (const text of pieces) { const speech = await h.speech(text, heard.rate), it = seams(heard, speech, from); from = it.to ?? from; out.push({ text, ...it }); }
+  return { heard, pieces: out };
+}
+// The steepest step from one sample to the next: a click is steeper than speech.
+const steepest = sound => { let most = 0; for (let i = 1; i < sound.length; i++) most = Math.max(most, Math.abs(sound[i] - sound[i - 1])); return most; };
+await scene('speech plays as it arrives, and no seam is heard in it', { paces: { speak: 0.22, stream: 0.25 }, bypassCSP: true }, async (v, h, m) => {
+  await v.kept(); await v.record(); m.gap = await gapAfter(v, 'long'); await v.quiet(); await sleep(200); const { pieces } = await playedOf(v, h);
+  m.pieces = pieces.map(({ text, parts, worst }) => [text.length, parts.length, worst]);
+  // Sample by sample what the voice made, with nothing between two stretches, left out or said twice.
+  for (const { text, whole, parts } of pieces) assert.deepEqual([text, whole, parts], [text, true, []]); assert.ok(m.gap < 2000);
+});
+await scene('a voice that\'s slower than it plays', { paces: { speak: 1.8, stream: 0.4 }, bypassCSP: true }, async (v, h, m) => {
+  await v.record(); m.gap = await gapAfter(v, 'long'); await v.page.waitForFunction(() => jarvis.talk.now.floor === 'free' && !jarvis.talk.said, null, { timeout: 60_000 }); await sleep(200); const { pieces } = await playedOf(v, h);
+  m.pieces = pieces; m.waits = pieces.flatMap(({ parts }) => parts.map(({ at, waited, loud }) => [at, waited, loud]));
+  // It waits inside a piece, and wherever it does there's quiet around it.
+  for (const { text, whole } of pieces) assert.deepEqual([text, whole], [text, true]); assert.ok(m.waits.every(([, , loud]) => loud < 0.05));
+});
+for (const how of ['error', 'end']) await scene(`the voice breaks off in the middle of a word (${how})`, { paces: { speak: 0.22, stream: 0.25 }, bypassCSP: true }, async (v, h, m) => {
+  await v.kept(); await h.log(); await v.record(); await h.pace({ speak: 0.22, stream: 0.25, breaks: 1, how }); await h.says('Everything goes in at once, so you\'re free until it\'s done.'); await v.say('time'); await v.quiet(); await sleep(200);
+  const [first, rest] = (await h.log()).filter(({ what }) => what === 'speak').map(({ text }) => text); m.asked = [first, rest]; assert.ok(first.endsWith(rest) && rest.length < first.length);
+  const { rate, sound } = await v.played(); m.steepest = [sound, await h.speech(first.repeat(5), rate)].map(x => +steepest(x).toFixed(3)); assert.ok(m.steepest[0] <= m.steepest[1]);
+  assert.equal((await v.log()).some(([, answer]) => /voice is out/.test(answer)), false);
+});
+await scene('a menu of voices', { paces: { voices: VOICES, speak: 0.22, stream: 0.25 }, clips: ['time'] }, async (v, h, m) => {
+  const spoke = async () => (await h.log()).filter(({ what }) => what === 'speak').map(({ model, voice, text }) => ({ who: voice ? `${model} ${voice}` : '', text }));
+  // Its fixed lines are spoken in its own voice when nobody waits, once, and kept.
+  const lines = Object.values(LINES).map(line => line.replaceAll('\u2019', "'")); await v.kept(); assert.ok((await spoke()).every(({ who }) => who === ''));
+  await v.page.click('#sound'); assert.deepEqual(await v.page.locator('#speakers .pick').allInnerTexts(), ['The usual voice', 'Ann speak-two', 'Old Tom speak-one', 'Zoe speak-one']); assert.equal(await v.page.locator('#speakers [aria-pressed="true"]').innerText(), 'The usual voice');
+  // Hearing one changes nothing, and isn't part of the talk.
+  const row = name => v.page.locator('#speakers li', { hasText: name }); await row('Ann').locator('.hear').click(); await v.talks(); await v.quiet(); assert.deepEqual((await spoke()).map(({ who }) => who), ['speak-two ann']); assert.equal((await v.log()).some(([, answer]) => /from now on/.test(answer)), false);
+  await h.pace({ voices: VOICES, speak: 0.22, stream: 0.25, mute: ['/clips/old_tom.wav'] }); await row('Old Tom').locator('.hear').click(); await v.page.waitForFunction(() => [...document.querySelectorAll('.hear')].some(({ textContent }) => textContent === 'No sound')); assert.equal(await v.page.locator('#speakers [aria-pressed="true"]').innerText(), 'The usual voice');
+  // Chosen, it answers from now on, and says the fixed lines too.
+  await row('Zoe').locator('.pick').click(); await v.page.keyboard.press('Escape'); await v.kept('speak-one zoe'); assert.deepEqual((await spoke()).filter(({ who }) => who === 'speak-one zoe').map(({ text }) => text), lines); m.gap = await gapAfter(v, 'time'); await v.quiet(); assert.deepEqual([...new Set((await spoke()).map(({ who }) => who))], ['speak-one zoe']);
+  // This device remembers, and has the lines still. Another one starts with the server's own.
+  await v.page.reload(); await v.start(); await v.quiet(); await sleep(400); await v.say('time'); await v.quiet(); const after = await spoke(); assert.ok(after.length < 4 && after.every(({ who }) => who === 'speak-one zoe'));
+  const other = await visit(browser, h.url, { clips: ['time'] }); await other.start(); await other.quiet(); await sleep(400); await other.say('time'); await other.quiet(); assert.ok((await spoke()).every(({ who }) => who === '')); await other.close();
+  // The voice is gone from the server: its own answers, and the choice stays.
+  await h.pace({ voices: VOICES, speak: 0.22, stream: 0.25, mute: ['zoe'] }); await v.say('time'); await v.quiet(); assert.match(answers(await v.log()).at(-1)[1], /^It's \d+:\d\d\.$/); assert.deepEqual((await spoke()).filter(({ text }) => /^It's/.test(text)).map(({ who }) => who).slice(-2), ['speak-one zoe', '']);
 });
 await scene('the voice breaks', { paces: { off: ['speak'] }, expect: /./ }, async (v, h, m) => {
   await v.say('time'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /My voice is out, so I\u2019ll write instead\. It's/);

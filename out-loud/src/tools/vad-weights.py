@@ -1,5 +1,6 @@
 """Take Silero VAD's 16 kHz weights out of upstream's ONNX file, as half floats in the order src/page/vad.js reads them,
-and write what upstream's own runtime makes of a recording, for test/vad.test.ts to compare with.
+and write what upstream's own runtime makes of a recording, for test/vad.test.ts to compare with: three of the clips over a
+faint hiss, one of them at a quarter of its loudness, with quiet around them.
 
   pip install onnx onnxruntime numpy silero-vad==6.3
   python tools/vad-weights.py <site-packages>/silero_vad/data/silero_vad_16k_op15.onnx

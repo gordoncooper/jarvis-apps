@@ -5,6 +5,8 @@ import { type Delta, type Message, ModelError } from "../src/server/model.ts";
 import { createTools, type Tool } from "../src/server/tools.ts";
 
 const pcm = new Int16Array(512), tick = (ms = 5) => Bun.sleep(ms);
+// A voice that sends all of a piece at once.
+const once = (speak: (text: string, signal: AbortSignal) => Promise<{ rate: number; pcm: Int16Array }>) => async function* (text: string, { signal }: { signal: AbortSignal }) { yield await speak(text, signal); };
 interface Asked { messages: Message[]; tools: unknown[]; signal: AbortSignal }
 
 function made({ says = ["Right you are."] as (string | Delta[] | Error)[], hears = ["What time is it?"], tools = [] as Tool[], voice = {}, slow = 0, waits = undefined as Parts["waits"] } = {}) {
@@ -21,11 +23,11 @@ function made({ says = ["Right you are."] as (string | Delta[] | Error)[], hears
   const talk = createConversation({
     tools, waits, model,
     voice: {
-      pace: 0.4, up: async () => true,
+      pace: () => ({}), takes: () => 1, up: async () => true,
       async listen(sound: Int16Array, signal: AbortSignal) { heard.push(sound); await tick(2); if (signal.aborted) throw new Error("gone"); const text = hears.length > 1 ? hears.shift()! : hears[0]; if (text === "!") throw new Error("broken"); return text; },
-      async speak(text: string) { spoken.push(text); await tick(1); return { rate: 24000, pcm }; },
+      speak: once(async (text) => { spoken.push(text); await tick(1); return { rate: 24000, pcm }; }),
       ...voice,
-    },
+    } as Parts["voice"],
     send: (message, sound) => sent.push(sound ? { ...message, sound: true } : message),
   });
   const say = (message: Record<string, unknown>) => talk.message(message as { t: string });
@@ -114,7 +116,7 @@ describe("when something's missing", () => {
     expect((await spoken({ says: [new ModelError("nomodel", "")] })).does("line")).toMatchObject([{ name: "nomodel" }]);
   });
   test("the voice is out: it says so once, and writes", async () => {
-    const it = await spoken({ says: ["One thing. Another thing."], voice: { speak: async () => { throw new Error("no"); } } });
+    const it = await spoken({ says: ["One thing. Another thing."], voice: { speak: once(async () => { throw new Error("no"); }) } });
     expect(it.does("line")).toMatchObject([{ name: "novoice" }]); expect(it.answer()).toBe("One thing. Another thing."); expect(it.does("piece").some(({ sound }) => sound)).toBe(false);
   });
   test("it can't make out words", async () => { const it = await spoken({ hears: ["!"] }); expect(it.does("heard")).toMatchObject([{ kind: "nothing", sorry: "noears" }]); expect(it.asked).toHaveLength(0); });
@@ -131,18 +133,18 @@ describe("when something's missing", () => {
     expect(stalls.does("line").map(({ name }) => name)).toEqual(["still", "late"]); expect(stalls.does("end")).toHaveLength(1);
   });
   test("the voice is out: the rest of the answer isn't held up by trying again", async () => {
-    let tries = 0; const it = await spoken({ says: ["One thing. Another thing. A third thing."], voice: { speak: async () => { tries++; throw new Error("no"); } } });
+    let tries = 0; const it = await spoken({ says: ["One thing. Another thing. A third thing."], voice: { speak: once(async () => { tries++; throw new Error("no"); }) } });
     expect(tries).toBe(2); expect(it.does("piece")).toHaveLength(3);          // the second is only to know when it's back
   });
   test("the voice stalls: it says it's still at it, then writes, and doesn't make the next question wait", async () => {
     let stalled = true; const speak = (_: string, signal: AbortSignal) => stalled ? new Promise<never>((_, no) => { const timer = setTimeout(() => no(new Error("timed out")), 60); signal.addEventListener("abort", () => { clearTimeout(timer); no(new Error("gone")); }); }) : Promise.resolve({ rate: 24000, pcm });
-    const it = made({ says: ["One thing. Another thing."], voice: { speak }, waits: { still: 25, late: 1000 } }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(90);
+    const it = made({ says: ["One thing. Another thing."], voice: { speak: once(speak) }, waits: { still: 25, late: 1000 } }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(90);
     expect(it.sent.filter(({ t }) => t === "line" || t === "piece").map(({ name, text }) => name ?? text)).toEqual(["still", "novoice", "One thing.", "Another thing."]);
     it.say({ t: "say", id: 2, text: "And then?" }); await tick(10); expect(it.does("piece")).toHaveLength(4); expect(it.does("line")).toHaveLength(2);
     stalled = false; await tick(70); it.say({ t: "say", id: 3, text: "And then?" }); await tick(70); it.say({ t: "say", id: 4, text: "And then?" }); await tick(10); expect(it.does("piece").at(-1).sound).toBe(true);
   });
   test("one hiccup of the voice costs one answer its sound, and not the next", async () => {
-    let n = 0; const it = made({ says: ["One thing. Another thing."], voice: { speak: async () => { if (++n === 2) throw new Error("no"); return { rate: 24000, pcm }; } } });
+    let n = 0; const it = made({ says: ["One thing. Another thing."], voice: { speak: once(async () => { if (++n === 2) throw new Error("no"); return { rate: 24000, pcm }; }) } });
     await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(20); it.say({ t: "say", id: 2, text: "And then?" }); await tick(20); expect(it.does("piece").map(({ sound }) => Boolean(sound))).toEqual([true, false, true, true]);
   });
   test("a message that makes no sense, or an answer nobody could say, harms nothing", async () => {
@@ -165,13 +167,46 @@ describe("when something's missing", () => {
   test("the page goes: everything stops", async () => { const it = made({ slow: 20 }); await it.turn(1); it.talk.close(); expect(it.asked[0].signal.aborted).toBe(true); });
 });
 
+test("it speaks in the voice they chose, from the next piece on, and lets them hear one", async () => {
+  const asked: any[] = [], voice = { async *speak(text: string, { voice, strictly = false }: any) { asked.push([text, voice, strictly]); await tick(2); if (voice === "mute") throw new Error("no"); yield { rate: 24000, pcm }; } };
+  const it = made({ says: ["One thing.", "Another thing."], voice }); it.say({ t: "hello", tz: "UTC", voice: "one ann" }); await it.turn(1); await tick(10); it.say({ t: "voice", who: "one zoe" }); it.say({ t: "say", id: 2, text: "And then?" }); await tick(10);
+  expect(asked).toEqual([["One thing.", "one ann", false], ["Another thing.", "one zoe", false]]);
+  it.say({ t: "hear", id: 3, who: "one ann" }); await tick(10); expect(asked.at(-1)).toEqual([expect.stringMatching(/^Hello/), "one ann", true]); expect(it.sent.slice(-3).map(({ t, id }) => [t, id])).toEqual([["piece", 3], ["sound", 3], ["end", 3]]);
+  // One without a sound says nothing, and is no reason to write from now on. None of it was talk.
+  it.say({ t: "hear", id: 4, who: "mute" }); await tick(10); expect(it.sent.at(-1)).toEqual({ t: "end", id: 4 }); expect(it.does("line")).toEqual([]); expect(it.talk.history.map(({ id }) => id)).toEqual([2]);
+});
+
+test("a page that was open before the update gets each piece whole, which is all it knows", async () => {
+  const voice = { async *speak() { for (let n = 0; n < 3; n++) { await tick(1); yield { rate: 24000, pcm }; } } }, sizes = async (hello: object) => { const it = made({ says: ["One thing."], voice }); it.say({ t: "hello", tz: "UTC", ...hello }); await it.turn(1); await tick(20); return [it.does("piece").length, it.does("sound").filter(({ sound }) => sound).length]; };
+  expect(await sizes({})).toEqual([1, 0]); expect(await sizes({ voice: "" })).toEqual([1, 2]);
+});
+
 describe("whoever cut in was talking to someone else", () => {
   const ANSWER = "First this, then that, and then the other thing. And that's all there is to it.";
   test("the answer goes on, with what was still to be said, and is remembered whole", async () => {
-    const voice = { speak: async (_: string, signal: AbortSignal) => { await tick(8); if (signal.aborted) throw new Error("gone"); return { rate: 24000, pcm }; } };
+    const voice = { speak: once(async (_, signal) => { await tick(8); if (signal.aborted) throw new Error("gone"); return { rate: 24000, pcm }; }) };
     const it = made({ says: [ANSWER, "[pass]"], hears: ["What do I do?", "Shoes on, please."], voice }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(6);
     await it.turn(2, { over: true }); it.say({ t: "cut", id: 1, by: 2, text: "First" }); expect(it.talk.history[0].assistant).toBe("First —"); await tick(20);
     expect(it.does("pass")).toEqual([{ t: "pass", id: 2 }]); it.say({ t: "goOn", id: 1 }); await tick(60); expect(it.answer()).toBe(ANSWER); expect(it.does("end")).toEqual([{ t: "end", id: 1 }]); expect(it.talk.history).toMatchObject([{ id: 1, assistant: ANSWER }]);
+  });
+  // A voice that sends a stretch every 10 ms, five to a piece, and what became of each piece.
+  const streams = () => { const pieces: string[] = [], how = { asked: [] as any[], async *speak(text: string, more: any) { how.asked.push({ text, ...more }); for (let n = 0; n < 5; n++) { await tick(10); if (more.signal.aborted) { pieces.push(`dropped ${text}`); throw new Error("gone"); } yield { rate: 24000, pcm }; } pieces.push(text); } }; return { pieces, how }; };
+  test("in the middle of a piece: the voice finishes that, and nothing is asked for twice, or lost", async () => {
+    const { pieces, how } = streams(), it = made({ says: [ANSWER, "[pass]"], hears: ["What do I do?", "Shoes on, please."], voice: how }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(20); expect(it.does("piece")).toHaveLength(1);
+    await it.turn(2, { over: true }); it.say({ t: "cut", id: 1, by: 2, text: "First" }); await tick(60); const first = it.does("piece")[0].text; expect(pieces).toEqual([first]); expect(it.does("sound").filter(({ sound }) => sound)).toHaveLength(4);
+    it.say({ t: "goOn", id: 1 }); await tick(250); expect(it.answer()).toBe(ANSWER); expect(pieces.join(" ")).toBe(ANSWER); expect(it.does("end")).toEqual([{ t: "end", id: 1 }]);
+    // Each piece is told to be over once, after all of its sound.
+    expect(it.does("sound").filter(({ sound }) => !sound)).toHaveLength(pieces.length); expect(it.sent.at(-2)).toEqual({ t: "sound", id: 1 });
+  });
+  test("before the voice has made a sound of it: it isn't asked for that again either", async () => {
+    const asked: string[] = [], voice = { async *speak(text: string, { signal }: any) { asked.push(text); await tick(40); if (signal.aborted) throw new Error("gone"); yield { rate: 24000, pcm }; } }, it = made({ says: [ANSWER, "[pass]"], hears: ["What do I do?", "Shoes on, please."], voice });
+    await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(5); await it.turn(2, { over: true }); it.say({ t: "cut", id: 1, by: 2, text: "" }); await tick(8); it.say({ t: "goOn", id: 1 }); await tick(250); expect(it.answer()).toBe(ANSWER); expect(asked.join(" ")).toBe(ANSWER);
+  });
+  test("or it was for Jarvis: then the voice is let go of", async () => {
+    for (const end of [{ t: "stop", id: 1, text: "First" }, { t: "say", id: 3, text: "What time is it?" }]) {
+      const { pieces, how } = streams(), it = made({ says: [ANSWER, "Ten past nine."], hears: ["What do I do?", "Shoes on, please."], voice: how }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(20);
+      if (end.t === "say") { await it.turn(2, { over: true }); it.say({ t: "cut", id: 1, by: 2, text: "First" }); } it.say(end); await tick(30); expect(pieces[0]).toStartWith("dropped First");
+    }
   });
   test("one that had only got to looking is asked for again", async () => {
     const tools = createTools({ cluster: async () => { await tick(20); return "All up."; } }), look: Delta[] = [{ call: { id: "", name: "look_at_machines", args: "{}" } }];
