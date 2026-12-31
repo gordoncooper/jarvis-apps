@@ -88,7 +88,8 @@ const server = Bun.serve<Socket>({
       if (origin && origin.replace(/^https?:\/\//, "") !== request.headers.get("host")) return new Response("Not from there", { status: 403 });
       return server.upgrade(request, { data: { talk: null, heard: performance.now() } }) ? (undefined as unknown as Response) : new Response("A WebSocket goes here", { status: 426 });
     }
-    if (pathname === "/line" && request.method === "GET") return line(request, searchParams);
+    // Nobody waits for it, so a slow voice gets its time.
+    if (pathname === "/line" && request.method === "GET") { server.timeout(request, 120); return line(request, searchParams); }
     return request.method === "GET" || request.method === "HEAD" ? page(request, pathname) : new Response(null, { status: 405 });
   },
   websocket: {

@@ -1,5 +1,6 @@
 // server.ts as it runs in the pod: what it serves, and who it talks to.
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { unwav } from "../src/server/sound.ts";
 import { standin } from "./standin.ts";
 
 const freePort = () => { const it = Bun.serve({ port: 0, fetch: () => new Response() }), { port } = it; void it.stop(true); return port; };
@@ -38,4 +39,11 @@ test("a page is told what's missing, and when it's back", async () => {
   socket.send("not json"); socket.send(JSON.stringify({ t: "constructor" })); socket.send(new Uint8Array(3));
   paces.off = []; expect(await next(3)).toMatchObject({ model: "ok" });
   socket.close();
+}, 30_000);
+test("a page gets each fixed line in the voice it wants, and nothing else is spoken for it, or while someone waits", async () => {
+  const line = (say: string, voice = "") => fetch(`${at}/line?${new URLSearchParams({ voice, say })}`), sound = async (answer: Response) => unwav(new Uint8Array(await answer.arrayBuffer()));
+  Object.assign(paces, { speak: 0.05, stream: 0.02 }); const look = await line("Let me look."); expect(look.headers.get("content-type")).toBe("audio/wav"); expect(look.headers.get("date")).toBeTruthy(); expect((await sound(look)).pcm.length / 16000).toBeWithin(0.7, 1);
+  expect((await line("Good evening.")).status).toBe(404); expect((await line("Let me look.", "speak-one gone")).status).toBe(502);
+  // A slow one is waited for, past the ten seconds that a server gives a request on its own.
+  Object.assign(paces, { speak: 7 }); const slow = line("Hello. I\u2019m listening."); await Bun.sleep(300); expect((await line("Let me look.")).status).toBe(503); expect((await sound(await slow)).pcm.length).toBeGreaterThan(16000); Object.assign(paces, { speak: 0.45, stream: 0 });
 }, 30_000);
