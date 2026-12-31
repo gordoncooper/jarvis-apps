@@ -89,9 +89,15 @@ describe("speech", () => {
       expect(loud(all.subarray(from))).toBeLessThan(700);
     }
   }, 20_000);
+  test("without a pause, a little slower than it plays, waits until it will last to the end", async () => {
+    const steady = Bun.serve({ port: 0, fetch: () => new Response(new ReadableStream({ async start(out) { const head = wav(tone(100, 16000), 16000); head.fill(255, 40, 44); out.enqueue(head.slice(0, 44)); for (let n = 0; n < 20; n++) { await Bun.sleep(150); out.enqueue(new Uint8Array(tone(100, 16000).buffer)); } out.close(); } })) });
+    const { got } = await hear(createVoice(`http://127.0.0.1:${steady.port}`), "It's a word that never ends, they say."); void steady.stop(true); let until = got[0].ms; expect(got.length).toBeGreaterThan(2); expect(got[0].ms).toBeLessThan(2500);
+    for (const { ms, pcm } of got) { expect(ms).toBeLessThan(until + 5); until += pcm.length / 16; }
+  });
   test("that goes on for minutes, past the end of its sentence, is cut", async () => {
     const forever = Bun.serve({ port: 0, fetch: ({ signal }) => new Response(new ReadableStream({ async start(out) { const head = wav(tone(100, 16000), 16000); head.fill(255, 40, 44); out.enqueue(head); while (!signal.aborted) { out.enqueue(new Uint8Array(tone(500, 16000).buffer)); await Bun.sleep(5); } out.close(); } })) });
-    const { pcm, wrong } = await hear(createVoice(`http://127.0.0.1:${forever.port}`), TEXT); expect(wrong).toBe(""); expect(pcm.length / 16000).toBeWithin(5, 14); void forever.stop(true);
+    // Nor does that tell how fast this voice speaks.
+    const voice = createVoice(`http://127.0.0.1:${forever.port}`), before = voice.takes(TEXT), { pcm, wrong } = await hear(voice, TEXT); expect(wrong).toBe(""); expect(pcm.length / 16000).toBeWithin(5, 14); expect(voice.takes(TEXT)).toBe(before); void forever.stop(true);
   });
 });
 
