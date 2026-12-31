@@ -4,7 +4,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const [app, selector = '', address = '/?source=sample'] = process.argv.slice(2) as [string, string?, string?];
-const SIZES = { desk: [1280, 900], phone: [390, 844] } as const;
+const SIZES = { desk: [1280, 900], phone: [360, 780] } as const;
 const ROOT = resolve(import.meta.dir, '..'), tmp = mkdtempSync(join(tmpdir(), 'look-'));
 const cache = process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), out = join(cache, 'jarvis-apps/look', app);
 
@@ -133,8 +133,9 @@ async function open(url: string, [width, height]: readonly [number, number]) {
 
 type Box = { key: string; name: string; words: string; part: string; w: number; h: number };
 const NAME = `const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].map((c) => '.' + c).join('');`;
-/** Every element's place in the tree, its words with no numbers in them, and its size; and what makes the page scroll sideways. */
-const MEASURE = `(() => {
+/** Every element's place in the tree, its words with no numbers in them, and its size; and what makes the page scroll sideways.
+    A phone's innerWidth grows with a page that's too wide for it, so what counts is the screen's own width. */
+const measure = (width: number) => `(() => {
   ${NAME}
   const key = (e) => { const path = []; for (; e && e !== document.body; e = e.parentElement) path.unshift(name(e) + ':' + [...e.parentElement.children].filter((x) => name(x) === name(e)).indexOf(e)); return path.join('>'); };
   const clipped = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') return true; return false; };
@@ -143,18 +144,18 @@ const MEASURE = `(() => {
   return {
     boxes: all.map((e) => { const r = e.getBoundingClientRect(); return { key: key(e), name: name(e), words: e.innerText.replace(/\\d+/g, '0').replace(/\\s+/g, ' ').trim(),
       part: key(e.closest('section,dialog,article,header,footer,nav,aside,main') ?? document.body), w: Math.round(r.width), h: Math.round(r.height) }; }),
-    sideways: document.documentElement.scrollWidth > innerWidth + 1 ? all.filter((e) => e.getBoundingClientRect().right > innerWidth + 1 && !clipped(e)).map(name).slice(0, 5) : [],
+    sideways: document.documentElement.scrollWidth > ${width} + 1 ? all.filter((e) => e.getBoundingClientRect().right > ${width} + 1 && !clipped(e)).map(name).slice(0, 5) : [],
   };
 })()`;
 /** The part's place on the page, by its key or the selector asked for. */
-const place = (part: string) => `(() => {
+const place = (part: string, width: number) => `(() => {
   ${NAME}
   const find = (path) => path.split('>').filter(Boolean).reduce((e, step) => e && [...e.children].filter((x) => name(x) === step.slice(0, step.lastIndexOf(':')))[+step.slice(step.lastIndexOf(':') + 1)], document.body);
   const e = ${selector ? `document.querySelector(${JSON.stringify(selector)})` : `find(${JSON.stringify(part)})`};
   if (!e) return null;
   e.scrollIntoView();
   const r = e.getBoundingClientRect();
-  return { x: Math.max(0, r.x + scrollX), y: Math.max(0, r.y + scrollY), width: Math.min(r.width, innerWidth), height: Math.min(r.height, 2400) };
+  return { x: Math.max(0, r.x + scrollX), y: Math.max(0, r.y + scrollY), width: Math.min(r.width, ${width}), height: Math.min(r.height, 2400) };
 })()`;
 
 // ---------------------------------------------------------------- before and now
@@ -171,7 +172,7 @@ mkdirSync(out, { recursive: true });
 for (const [size, viewport] of Object.entries(SIZES)) {
   console.log(`\n${size}, ${viewport.join('×')}`);
   const now = await open(sites.now + address, viewport), old = sites.before ? await open(sites.before + address, viewport) : null;
-  const seen: { boxes: Box[]; sideways: string[] } = await now.run(MEASURE), was: typeof seen = old ? await old.run(MEASURE) : { boxes: [], sideways: [] };
+  const seen: { boxes: Box[]; sideways: string[] } = await now.run(measure(viewport[0])), was: typeof seen = old ? await old.run(measure(viewport[0])) : { boxes: [], sideways: [] };
   if (!seen.boxes.length) end(1, `nothing on the page matches ${selector}`);
   const boxBefore = new Map(was.boxes.map((b) => [b.key, b]));
 
@@ -193,7 +194,7 @@ for (const [size, viewport] of Object.entries(SIZES)) {
   for (const [i, part] of parts.entries()) {
     const shots: [string, string][] = [];
     for (const [name, page] of [['before', old], ['now', now]] as const) {
-      const at = await page?.run(place(part));
+      const at = await page?.run(place(part, viewport[0]));
       if (at?.width && at.height) shots.push([name, await page!.picture(at)]);
     }
     const sheet = await open('', [100, 100]), file = join(out, `${size}${parts.length > 1 ? `-${i + 1}` : ''}.png`);

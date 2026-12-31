@@ -176,7 +176,7 @@ hermes kanban create "<title>" --body "<what, and what done looks like>" \
   --assignee builder --workspace worktree --completion-contract <owner>/<repo>
 ```
 
-The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board once you switch it on, in each browser: **Hermes Market**, **Installed**, **Kanban**. A card there also has what its agent did, since the chats of cards don't show in the list of chats. The board's own form for a new card can't set that option. Its chat can: run `hermes tools enable kanban` once, start a new chat, and ask for a card with that completion contract.
+The last option makes Hermes itself wait for CI: the card can't finish until every required check has passed on the pull request's newest commit. The web app shows the board once you switch it on, in each browser: **Hermes Market**, **Installed**, **Kanban**. A card there also has what its agent did, since the chats of cards don't show in the list of chats. The board's own form for a new card can't set that option. Its chat can, with a skill that knows how: [say what you'd like changed](#from-an-idea-to-a-project).
 
 **The roles look at the pages they work on,** if the repository says how (jarvis-apps has `ci/look`) and the model reads images. Say so in this copy's entry, under `local`, the name the roles call it by: `config: {providers: {model: {models: {local: {supports_vision: true}}}}}`.
 
@@ -195,7 +195,7 @@ hermes -p planner config set model.provider <provider>
 hermes -p planner config set model.default <model>
 ```
 
-**To start one,** talk to this copy's chat, with a skill for it. Once, in the container: `hermes tools enable kanban` and `hermes skills install https://raw.githubusercontent.com/<owner>/jarvis-apps/main/hermes/roles/start-project/SKILL.md`. Then say what you'd like to have. Without the chat, a card does it too:
+**To start one,** talk to this copy's chat, with a skill for it. Once, in the container: `hermes tools enable kanban` and `hermes skills install https://raw.githubusercontent.com/<owner>/jarvis-apps/main/hermes/roles/start-project/SKILL.md`. Then start a new chat and say what you'd like to have, or what you'd like changed in something that's there. It talks that over with you first. One small change becomes a card for the builder, and anything larger goes to the planner. To have it built by another model than the builder's, say that too: "Use grok-4.6 to build it." That model then reviews those cards as well. Without the chat, a card does it too:
 
 ```bash
 hermes kanban create "Plan: <name>" --body "<the idea>" --assignee planner --workspace worktree
@@ -203,12 +203,19 @@ hermes kanban create "Plan: <name>" --body "<the idea>" --assignee planner --wor
 
 **It waits for you twice:** its card blocks with the plan before anything is built, and the next slice's card waits until you've merged the one before. Unblock either on the board, with a comment about what you want changed.
 
+**A card that stays in Ready with "respawn guarded: active_pr"** under Activity has a comment with a pull request's address in it. Hermes takes that for finished work and waits a day. This starts it now:
+
+```bash
+hermes kanban assign <card> none && hermes kanban assign <card> planner
+```
+
 **When a card goes wrong for the third time,** the reviewer blocks it. Give that one card to a stronger model:
 
 ```bash
+hermes kanban comment <card> "<what to fix>"
 hermes kanban set-model <card> <model> --provider <provider>
 hermes kanban assign <card> builder
-hermes kanban promote <card> "<what to fix>"
+hermes kanban promote <card>
 ```
 
 ## Storage
