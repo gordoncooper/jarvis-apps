@@ -1,5 +1,5 @@
 // How long a person waits, from their last sound to Jarvis's first word, against stand-ins with real delays:
-//   node test/e2e/times.mjs                       takes about five minutes; keep the machine quiet
+//   node test/e2e/times.mjs                       takes about ten minutes; keep the machine quiet
 import { home, launch, sleep, visit } from './harness.mjs';
 
 // In this order: the length of a first piece follows how quick the voice has been lately.
@@ -7,6 +7,8 @@ const RUNS = [
   ['a question', {}, ['time', 'paris', 'time', 'paris', 'time', 'paris', 'time']],
   ['a twelve-second question', {}, ['long', 'long', 'long']],
   ['a question, with a voice twice as quick', { speak: 0.2 }, ['time', 'paris', 'time', 'paris', 'time', 'paris', 'time']],
+  ['a question, with a voice that sends its speech while it makes it', { speak: 0.22, stream: 0.25 }, ['time', 'paris', 'time', 'paris', 'time', 'paris', 'time']],
+  ['a twelve-second question, with that voice', { speak: 0.22, stream: 0.25 }, ['long', 'long', 'long']],
   ['a question, with everything behind it instant', { hear: 0, first: 0, words: 1000, speak: 0 }, ['time', 'paris', 'time', 'paris', 'time', 'paris', 'time']],
 ];
 const middle = list => [...list].sort((a, b) => a - b)[list.length >> 1];

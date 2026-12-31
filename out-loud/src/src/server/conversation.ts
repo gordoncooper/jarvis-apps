@@ -11,7 +11,7 @@ import { createPieces } from "./pieces.ts";
 import { plain, say } from "./say.ts";
 import { addressed, type Addressed, goesOn, lookup, nameless, recites, unattributed, undoWish, unrelated } from "./told.ts";
 import { type Tool, WRITES } from "./tools.ts";
-import type { Sound } from "./sound.ts";
+import { gather, type Sound } from "./sound.ts";
 import type { Voice } from "./voice.ts";
 
 const PERSON = `You are Jarvis, a warm, sharp friend who lives on this home's cluster (the out-loud app) and knows the place well. You're curious and candid, with opinions and dry humour — happy to chat, explain things properly, brainstorm, joke, or tell a vivid, original story about anything at all. People hear your words read aloud, so write only natural spoken prose: never lists, headings, markdown, symbols, raw links, or emoji.
@@ -143,6 +143,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   const desk = house && createDesk(house);
   let hushed = -Infinity;                         // when somebody last said "never mind"
   let chosen = "";                                // the voice they want, or the server's own
+  let old = false;                                // a page of 0.3.1, open since before the update, takes a piece only whole
   let zone = "UTC", quiet = false, voiceFailed = false, trying = false, closed = false, brief = "";
   const briefStop = new AbortController(), briefProviders = tools.filter((tool) => tool.brief);
   let briefTimer: Timer | undefined;
@@ -240,6 +241,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
 
   const answerTo = (u: Utterance, { text, reply: fixed, bye, upTo }: Words) => reply(u.id, { text: `${u.before} ${text}`.trim(), reply: u.before && !bye ? null : fixed, bye, upTo }, u.committed, u.held, u.after);
   const judge = (u: Utterance, { text, upTo }: Words) => reply(u.id, { text: `${u.before} ${text}`.trim(), reply: null, bye: false, upTo }, false, u.held, u.after, true);
+  const made = (id: number, exchange: Exchange, more: Partial<Answer>): Answer => ({ id, exchange, said: "", upTo: 0, meant: true, stop: new AbortController(), hush: new AbortController(), pieces: [], speaking: Promise.resolve(), written: false, ended: false, addr: { may: false, called: false }, sure: Promise.resolve(), commit() {}, judging: false, decided: false, ...more });
   // `meant`: typed, or said with the button held, so it can't have been for someone else.
   function reply(id: number, { text, reply: fixed, bye, upTo }: Pick<Words, "text" | "reply" | "bye" | "upTo">, committed: boolean, meant: boolean, after = false, judging = false, again = false) {
     cancel();
@@ -249,7 +251,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     const { promise: sure, resolve: commit } = Promise.withResolvers<void>();
     if (committed) commit();
     const exchange: Exchange = { id, user: `[${stamp()}] ${text}`, assistant: "", ours: meant || going || called(text) !== "" };
-    const mine: Answer = (answer = { id, exchange, said: text, upTo, meant, stop: new AbortController(), hush: new AbortController(), pieces: [], speaking: Promise.resolve(), written: false, ended: false, addr, sure, commit, judging, decided: false });
+    const mine: Answer = (answer = made(id, exchange, { said: text, upTo, meant, addr, sure, commit, judging }));
     if (committed) remember(exchange);
     if (!fixed || judging) return void begin(mine);
     exchange.assistant = LINES[fixed]; mine.written = mine.ended = true;
@@ -283,7 +285,8 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       let broke = false;
       if (!quiet && voice && !voiceFailed) {
         try {
-          for await (const sound of voice.speak(piece.spoken, { voice: chosen, signal: hush, lead: () => aloud.left(me) })) { const first = !piece.sent; hand(mine, piece, sound); if (first) more.sent?.(); }
+          const speech = voice.speak(piece.spoken, { voice: chosen, signal: hush, lead: () => aloud.left(me) });
+          for await (const sound of old ? [await gather(speech)] : speech) { const first = !piece.sent; hand(mine, piece, sound); if (first) more.sent?.(); }
         } catch (error) {
           if (hush.aborted) return;
           console.error("voice:", (error as Error).message);
@@ -717,9 +720,9 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   }
 
   const does: Record<string, (message: any) => void> = {
-    hello({ tz, history: before, quiet: silent, voice: who = "" }) {
+    hello({ tz, history: before, quiet: silent, voice: who }) {
       try { new Intl.DateTimeFormat("en", { timeZone: tz }); zone = tz; } catch { zone = "UTC"; }
-      quiet = Boolean(silent); chosen = String(who);
+      quiet = Boolean(silent); chosen = String(who ?? ""); old = who === undefined;
       if (Array.isArray(before)) history = before.slice(-TURNS_KEPT).map((each, n) => ({ id: -1 - n, user: String(each.user).slice(0, 1000), assistant: String(each.assistant).slice(0, 1000) }));
     },
     quiet({ on }) { quiet = Boolean(on); },
@@ -727,7 +730,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     // Somebody who's choosing wants to hear one of the voices, and no other in its place.
     async hear({ id, who = "" }) {
       setAside(null); cancel();
-      const mine: Answer = (answer = { id, exchange: { id, user: "", assistant: TRY }, said: "", upTo: 0, meant: true, stop: new AbortController(), hush: new AbortController(), pieces: [], speaking: Promise.resolve(), written: true, ended: false, addr: { may: false, called: false }, sure: Promise.resolve(), commit() {}, judging: false, decided: true });
+      const mine: Answer = (answer = made(id, { id, user: "", assistant: TRY }, { written: true, decided: true }));
       const piece: Piece = { text: TRY, spoken: say(TRY), begun: true, sent: false }, { signal } = mine.hush;
       mine.speaking = (async () => { if (voice) for await (const sound of voice.speak(piece.spoken, { voice: String(who), signal, lead: () => aloud.left(me), strictly: true })) hand(mine, piece, sound); })().catch(() => { /* then the page has had no sound */ });
       await mine.speaking;

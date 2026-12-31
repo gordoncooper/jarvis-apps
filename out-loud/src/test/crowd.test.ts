@@ -124,7 +124,7 @@ describe("over an answer", () => {
 test("two in one room both answer, and neither answers the other", async () => {
   const REPLIES = ["It's ten past nine.", "That's right, and it's getting late. Anything else?", LONG, "Not really, but I can look at the machines, if you like."];
   for (let round = 0; round < Number(process.env.ROUNDS ?? 48); round++) {
-    const { pick } = chance(round * 7919 + 13), pace = () => ({ delay: pick([3, 30, 80]), hear: pick([80, 200, 500]), first: pick([150, 400, 900]), speak: pick([0.15, 0.45]) }); let next = round; const reply = () => REPLIES[next++ % 4];
+    const { pick } = chance(round * 7919 + 13), pace = () => ({ delay: pick([3, 30, 80]), hear: pick([80, 200, 500]), first: pick([150, 400, 900]), speak: pick([0.15, 0.45]), stream: pick([0, 0.32]) }); let next = round; const reply = () => REPLIES[next++ % 4];
     const one = await room({ reply, pace: pace() }), two = await room({ reply, pace: pace(), beside: one }), rest = () => one.until(() => [one, two].every(({ talk }) => talk.now.floor === "free" && !talk.said), 20_000);
     if (round % 3 === 1) two.talk.sleep(); if (round % 3 === 2) { one.talk.hello(); await pass(5000); expect([round, two.asked.length]).toEqual([round, 0]); }
     for (const ask of ["What time is it?", "Jarvis, is that late for a Tuesday?"]) {
@@ -140,6 +140,8 @@ test("what another page said is known again, in figures or with a word misheard,
   for (const heard of ["What time is it?", "Is it past nine?", "How are the machines?", "It's ten past nine. So when do we have to leave for the station?", ""]) expect([heard, aloud.was(heard, two)]).toEqual([heard, false]);
   aloud.add(one, "Yes.", 0.5); expect(aloud.was("Yes.", two)).toBe(true); await pass(10_000); expect([aloud.was("Yes.", two), aloud.was("all five machines are up", two)]).toEqual([false, true]);
   await pass(25_000); expect(aloud.was("all five machines are up", two)).toBe(false);
+  // One whose sound still comes is being said until that's through.
+  aloud.add(one, "This one comes slowly, bit by bit.", 1); await pass(25_000); expect(aloud.left(one)).toBeCloseTo(-24, 0); aloud.more(one, 1); expect(aloud.left(one)).toBeCloseTo(1, 1); await pass(25_000); expect(aloud.was("comes slowly, bit by bit", two)).toBe(true); await pass(8000); expect(aloud.was("comes slowly, bit by bit", two)).toBe(false);
   // What it never got to say doesn't put off what it says next.
   aloud.add(one, "This one is long.", 60); aloud.stop(one); aloud.add(one, "Yes, it's late.", 1); expect(aloud.was("Yes, it's late.", two)).toBe(true); await pass(35_000); expect(aloud.was("Yes, it's late.", two)).toBe(false);
 });
@@ -152,7 +154,7 @@ test("a family that talks between its questions gets them all answered", async (
   for (let round = 1; round <= rounds; round++) {
     const { random, pick } = chance(round * 7919 + 13);
     const reply = (said: string) => { if (said.startsWith("[Go on")) return "And that's all."; const all = said.replace(/^\[.*?\] /, "").split(/(?<=[.?!])\s+/), mine = all.filter((each) => /best \w+ there is|buy a \w+ these|mend a broken/.test(each)); return !mine.length ? "[pass]" : (mine.length < all.length ? "[part] " : "") + pick(["Yes.", "That one's easy, and it won't take long.", "First you do the one, then you do the other, and after that it's only a matter of waiting."]); };
-    const it = await room({ reply, doze: 600_000, pace: { hear: pick([80, 200, 400]), first: pick([150, 400, 900]), speak: pick([0.15, 0.45]), delay: pick([3, 30, 100]) } }); const asked: string[] = [];
+    const it = await room({ reply, doze: 600_000, pace: { hear: pick([80, 200, 400]), first: pick([150, 400, 900]), speak: pick([0.15, 0.45]), stream: pick([0, 0.32]), delay: pick([3, 30, 100]) } }); const asked: string[] = [];
     for (let turn = 0; turn < 10; turn++) {
       if (random() < 0.55) { asked.push(THINGS[asked.length]); const ask = pick(ASKS)(asked.at(-1)!); await it.say(it.talk.now.asleep ? `Jarvis, ${ask}` : ask); } else await it.say(pick(REMARKS));
       if (random() < 0.5) { await it.quiet(30_000); await pass(pick([300, 1000, 2500])); } else await pass(pick([260, 400, 600, 900, 1500, 2500]));

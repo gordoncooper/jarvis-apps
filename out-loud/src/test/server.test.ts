@@ -45,5 +45,5 @@ test("a page gets each fixed line in the voice it wants, and nothing else is spo
   Object.assign(paces, { speak: 0.05, stream: 0.02 }); const look = await line("Let me look."); expect(look.headers.get("content-type")).toBe("audio/wav"); expect(look.headers.get("date")).toBeTruthy(); expect((await sound(look)).pcm.length / 16000).toBeWithin(0.7, 1);
   expect((await line("Good evening.")).status).toBe(404); expect((await line("Let me look.", "speak-one gone")).status).toBe(502);
   // A slow one is waited for, past the ten seconds that a server gives a request on its own.
-  Object.assign(paces, { speak: 7 }); const slow = line("Hello. I\u2019m listening."); await Bun.sleep(300); expect((await line("Let me look.")).status).toBe(503); expect((await sound(await slow)).pcm.length).toBeGreaterThan(16000); Object.assign(paces, { speak: 0.45, stream: 0 });
+  Object.assign(paces, { speak: 9 }); const slow = line("Hello. I\u2019m listening."); await Bun.sleep(300); expect((await line("Let me look.")).status).toBe(503); expect((await sound(await slow)).pcm.length).toBeGreaterThan(16000); Object.assign(paces, { speak: 0.45, stream: 0 });
 }, 30_000);

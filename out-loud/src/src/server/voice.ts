@@ -135,10 +135,12 @@ export function createVoice(address: string) {
       asked = performance.now();
       try {
         const answer = await fetch(`${address}/v1/audio/voices`, { signal: AbortSignal.timeout(3000) });
+        // One that's only having trouble may be the same when it's well.
+        if (!answer.ok && answer.status !== 404) return;
         const { data } = (answer.ok ? await answer.json() : {}) as { data?: { model: string; voices?: { name: string; language?: string }[] }[] };
         speakers = (data ?? []).flatMap(({ model, voices }) => (voices ?? []).map(({ name: voice, language }) => ({ id: `${model} ${voice}`, name: called(voice), model, voice, language })))
           .sort((a, b) => a.name.localeCompare(b.name) || a.model.localeCompare(b.model));
-      } catch { /* it's away, and may be the same when it's back */ }
+      } catch { asked = -Infinity; }
     },
   };
 }

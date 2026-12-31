@@ -176,6 +176,11 @@ test("it speaks in the voice they chose, from the next piece on, and lets them h
   it.say({ t: "hear", id: 4, who: "mute" }); await tick(10); expect(it.sent.at(-1)).toEqual({ t: "end", id: 4 }); expect(it.does("line")).toEqual([]); expect(it.talk.history.map(({ id }) => id)).toEqual([2]);
 });
 
+test("a page that was open before the update gets each piece whole, which is all it knows", async () => {
+  const voice = { async *speak() { for (let n = 0; n < 3; n++) { await tick(1); yield { rate: 24000, pcm }; } } }, sizes = async (hello: object) => { const it = made({ says: ["One thing."], voice }); it.say({ t: "hello", tz: "UTC", ...hello }); await it.turn(1); await tick(20); return [it.does("piece").length, it.does("sound").filter(({ sound }) => sound).length]; };
+  expect(await sizes({})).toEqual([1, 0]); expect(await sizes({ voice: "" })).toEqual([1, 2]);
+});
+
 describe("whoever cut in was talking to someone else", () => {
   const ANSWER = "First this, then that, and then the other thing. And that's all there is to it.";
   test("the answer goes on, with what was still to be said, and is remembered whole", async () => {
@@ -192,6 +197,10 @@ describe("whoever cut in was talking to someone else", () => {
     it.say({ t: "goOn", id: 1 }); await tick(250); expect(it.answer()).toBe(ANSWER); expect(pieces.join(" ")).toBe(ANSWER); expect(it.does("end")).toEqual([{ t: "end", id: 1 }]);
     // Each piece is told to be over once, after all of its sound.
     expect(it.does("sound").filter(({ sound }) => !sound)).toHaveLength(pieces.length); expect(it.sent.at(-2)).toEqual({ t: "sound", id: 1 });
+  });
+  test("before the voice has made a sound of it: it isn't asked for that again either", async () => {
+    const asked: string[] = [], voice = { async *speak(text: string, { signal }: any) { asked.push(text); await tick(40); if (signal.aborted) throw new Error("gone"); yield { rate: 24000, pcm }; } }, it = made({ says: [ANSWER, "[pass]"], hears: ["What do I do?", "Shoes on, please."], voice });
+    await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(5); await it.turn(2, { over: true }); it.say({ t: "cut", id: 1, by: 2, text: "" }); await tick(8); it.say({ t: "goOn", id: 1 }); await tick(250); expect(it.answer()).toBe(ANSWER); expect(asked.join(" ")).toBe(ANSWER);
   });
   test("or it was for Jarvis: then the voice is let go of", async () => {
     for (const end of [{ t: "stop", id: 1, text: "First" }, { t: "say", id: 3, text: "What time is it?" }]) {

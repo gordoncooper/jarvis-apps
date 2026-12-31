@@ -47,10 +47,13 @@ test("held while more of it comes, it goes on a little before where it stopped, 
   it.mouth.carryOn(); expect(it.laid.slice(1).map(({ name }) => name)).toEqual([1000, 2000, 3000]); expect(it.laid[1].from).toBeCloseTo(at - 0.3, 2);
   it.mouth.end(1); await pass(5000); expect(it.done).toEqual([TEXT]);
 });
-test("the words heard of a piece are counted by how long it will be, and never run ahead or back", async () => {
+test("the words heard of a piece are counted by how long it's likely to be, then by how long it is", async () => {
   const it = mouth(); it.mouth.release(1); it.mouth.add(1, TEXT, it.sound(1000, 1, { about: 5 })); await pass(1000); expect(it.mouth.setAside(false)).toMatchObject({ id: 1, text: "one" });
-  it.mouth.more(1, it.sound(2000, 4, { more: false })); it.mouth.takeUp(); let last = 0; for (let t = 0; t < 4000; t += 50) { await pass(50); expect(said(it)!).toBeGreaterThanOrEqual(last); last = said(it)!; }
-  expect(it.mouth.stop()).toEqual([{ id: 1, text: "one two three four five six seven eight nine", k: 0, at: expect.any(Number) }]);
+  it.mouth.more(1, it.sound(2000, 4, { more: false })); it.mouth.takeUp(); await pass(4000); expect(it.mouth.stop()).toEqual([{ id: 1, text: "one two three four five six seven eight nine", k: 0, at: expect.any(Number) }]);
+});
+test("a piece that turns out longer than it seemed doesn't take back words that were lit", async () => {
+  const it = mouth(); it.mouth.release(1); it.mouth.add(1, TEXT, it.sound(1000, 1, { about: 2 })); let last = 0;
+  for (let n = 1; n < 5; n++) { for (let t = 0; t < 900; t += 50) { await pass(50); expect(said(it)!).toBeGreaterThanOrEqual(last); last = said(it)!; } it.mouth.more(1, it.sound(1000, 1)); }
 });
 test("with the line down, what has come is all there is, and only that was said", async () => {
   const it = mouth(); it.mouth.release(1); it.mouth.add(1, TEXT, it.sound(1000, 1, { about: 1.9 })); await pass(500); it.mouth.cutOff(); it.mouth.end(1); await pass(1000); expect(it.done).toEqual(["one two three four five"]);
