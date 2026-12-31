@@ -28,8 +28,204 @@ spec:
     version: 5.3.0
     digest: sha256:0e13b145656490310ada364d8eb708e5f4f6384c7deb60d3f5f0fa56950ff63a
     values:
-      # What this copy runs: LocalAI model configs, picked by the env. README.md has ready lists.
+      # What this copy runs. A name is one of `ready`, below. A map with a ready one's name lies over it, and one that
+      # names a backend of its own is a whole LocalAI model config.
       models: []
+      # Who `speak` is. `own` names clips of the env's own, in its Secret localai-voices.
+      voices:
+        qwen: wren
+        kokoro: af_heart
+        own: []
+      # The models an env can name. What stands under `card` lies over the rest where the container asks for a card.
+      ready:
+        transcribe:
+          backend: parakeet-cpp
+          known_usecases: [transcript]
+          parameters:
+            model: parakeet/tdt-0.6b-v3-q8_0.gguf
+          options: ["vad_model:parakeet/silero-vad-f16.gguf"]
+          download_files:
+            - filename: parakeet/tdt-0.6b-v3-q8_0.gguf
+              uri: https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/tdt-0.6b-v3-q8_0.gguf
+              sha256: 4d69a4a6683f4f2d952bad794c1357ca6eb628027695b4699c5a9ad4cd07d757
+            - filename: parakeet/silero-vad-f16.gguf
+              uri: https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/silero-vad-f16.gguf
+              sha256: 8160489282352accc0e95925c2f6bf3d76fb8f7bccdce5c7e46808cb15e8443c
+          card:
+            parameters:
+              model: parakeet/tdt-0.6b-v3-f16.gguf
+            download_files:
+              - filename: parakeet/tdt-0.6b-v3-f16.gguf
+                uri: https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/tdt-0.6b-v3-f16.gguf
+                sha256: 8ba47343e1e919895aca90e099150a01ed203ee0942d8ed31e27295efc5abb22
+              - filename: parakeet/silero-vad-f16.gguf
+                uri: https://huggingface.co/mudler/parakeet-cpp-gguf/resolve/07a08a3a405d20c5434b9a1442f6e6cf571f57ad/silero-vad-f16.gguf
+                sha256: 8160489282352accc0e95925c2f6bf3d76fb8f7bccdce5c7e46808cb15e8443c
+        # On a card. On a CPU it's Kokoro alone, because Qwen speaks slower than it plays there.
+        speak:
+          failover:
+            targets:
+              - model: speak-qwen
+              - model: speak-kokoro
+            # A call that names a voice Qwen doesn't have fails, and shouldn't take Qwen from everybody else.
+            trip: {errors: 3}
+            recovery: {min_dwell: 10s}
+        # Speaks like the clip it's given (`clips`, below).
+        speak-qwen:
+          backend: qwen3-tts-cpp
+          known_usecases: [tts]
+          parameters:
+            model: qwen3-tts-0.6b/qwen-talker-0.6b-base-Q4_K_M.gguf
+          download_files:
+            - filename: qwen3-tts-0.6b/qwen-talker-0.6b-base-Q4_K_M.gguf
+              uri: https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/b7ee2e8c7459c3bea99da23e3d178125a7d1713c/qwen-talker-0.6b-base-Q4_K_M.gguf
+              sha256: 4b468ec7b1f62b90ef4ca316c0aa57deadfd54b2cf9651703ea753cedaf04226
+            - filename: qwen3-tts-0.6b/qwen-tokenizer-12hz-Q4_K_M.gguf
+              uri: https://huggingface.co/Serveurperso/Qwen3-TTS-GGUF/resolve/b7ee2e8c7459c3bea99da23e3d178125a7d1713c/qwen-tokenizer-12hz-Q4_K_M.gguf
+              sha256: cf3788b4d50aaa665fb6e57c170396aae03a3555fea52d2b5d0cda902d658039
+        speak-kokoro:
+          backend: kokoros
+          known_usecases: [tts]
+          parameters:
+            model: kokoro/kokoro-v1.0.onnx
+          tts:
+            # British English is `en` to Kokoro; `en-gb` gives silence. A blend is written in tenths, and Kokoro passes
+            # over the name in front of it, which is there for people and apps to know it by.
+            voices:
+              - {name: af_heart, language: en-us}
+              - {name: am_eric, language: en-us}
+              - {name: am_fenrir, language: en-us}
+              - {name: am_michael, language: en-us}
+              - {name: bf_emma, language: en}
+              - {name: bm_daniel, language: en}
+              - {name: bm_fable, language: en}
+              - {name: bm_george, language: en}
+              - {name: bm_lewis, language: en}
+              - {name: edmund+bm_george.5+bm_lewis.5, language: en}
+              - {name: silas+bm_lewis.6+bm_fable.4, language: en}
+          download_files:
+            - filename: kokoro/kokoro-v1.0.onnx
+              uri: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx
+              sha256: 7d5df8ecf7d4b1878015a32686053fd0eebe2bc377234608764cc0ef3636a6c5
+            - filename: kokoro/voices-v1.0.bin
+              uri: https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin
+              sha256: bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d
+        # An app that searches by meaning has to learn everything again when this file changes.
+        embeddings:
+          backend: llama-cpp
+          known_usecases: [embeddings]
+          embeddings: true
+          context_size: 4096
+          parameters:
+            model: qwen3-embedding-0.6b/Qwen3-Embedding-0.6B-Q8_0.gguf
+          download_files:
+            - filename: qwen3-embedding-0.6b/Qwen3-Embedding-0.6B-Q8_0.gguf
+              uri: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF/resolve/370f27d7550e0def9b39c1f16d3fbaa13aa67728/Qwen3-Embedding-0.6B-Q8_0.gguf
+              sha256: 06507c7b42688469c4e7298b0a1e16deff06caf291cf0a5b278c308249c3e439
+        # Four steps. What the card isn't using waits in the pod's memory, and a large picture is finished in tiles.
+        picture:
+          backend: stablediffusion-ggml
+          known_usecases: [image]
+          parameters:
+            model: flux.2-klein-4b/flux-2-klein-4b-Q4_0.gguf
+          step: 4
+          cfg_scale: 1
+          options:
+            - diffusion_model
+            - vae_path:flux.2-klein-4b/flux2-vae.safetensors
+            - llm_path:flux.2-klein-4b/Qwen3-4B-Q4_K_M.gguf
+            - sampler:euler
+            - offload_params_to_cpu:true
+            - vae_tiling:true
+            - vae_tile_size:512
+          download_files:
+            - filename: flux.2-klein-4b/flux-2-klein-4b-Q4_0.gguf
+              uri: https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf
+              sha256: d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4
+            - filename: flux.2-klein-4b/flux2-vae.safetensors
+              uri: https://huggingface.co/Comfy-Org/Flux-2-Klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors
+              sha256: 868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3
+            - filename: flux.2-klein-4b/Qwen3-4B-Q4_K_M.gguf
+              uri: https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf
+              sha256: f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a
+        chat:
+          backend: llama-cpp
+          known_usecases: [chat]
+          context_size: 8192
+          reasoning_effort: none
+          parameters:
+            model: qwen3.5-2b/Qwen3.5-2B-Q4_K_M.gguf
+          options:
+            - use_jinja:true
+            - cache_ram:1024
+          template:
+            use_tokenizer_template: true
+          function:
+            grammar:
+              disable: true
+          download_files:
+            - filename: qwen3.5-2b/Qwen3.5-2B-Q4_K_M.gguf
+              uri: https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf
+              sha256: aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223
+      # The voices Qwen has from the app: src/voices/ at this version's tag, since they're too big for a Helm release.
+      clips:
+        from: https://raw.githubusercontent.com/gordoncooper/jarvis-apps/refs/tags/localai/v0.2.0/localai/src/voices
+        sha256:
+          edmund: 853e856e82e8c26151db47266d7ddbd6d738bf8b8bb11d027da1686e9182a029
+          june: c33a5af8a1a6b1799288a930f302e470a4cfaecf1ed8723f28aa29d911d56ac7
+          silas: ed77efd6372029cf5fd47b8f4c55eef1d4a1200caf65073b446683f1307b4ef2
+          uncle_fu: 000f47c4ca5bef5df8a78ff2111cf6e744e27f069f9889184fc868fcbddfed4a
+          wren: 8e4bf3d995b74152b5222f6a2b78d824bc4bbd0f5c308369245e63718d6f3165
+      # Makes `models` a list of whole configs, for each place below that reads it.
+      whole: |-
+        {{- $card := hasKey .Values.controllers.localai.containers.localai.resources.limits "nvidia.com/gpu" }}
+        {{- $ready := dict }}
+        {{- range $name, $model := .Values.ready }}
+        {{- $over := $card | ternary ($model.card | default dict) dict }}
+        {{- $_ := set $ready $name (mergeOverwrite (omit $model "card" | deepCopy) (deepCopy $over) (dict "name" $name "ready" true)) }}
+        {{- end }}
+        {{- $qwen := index $ready "speak-qwen" }}
+        {{- $voices := list }}
+        {{- range $voice, $sha256 := .Values.clips.sha256 }}
+        {{- $voices = append $voices $voice }}
+        {{- $file := dict "filename" (printf "voices/%s.wav" $voice) "uri" (printf "%s/%s.wav" $.Values.clips.from $voice) "sha256" $sha256 }}
+        {{- $_ := set $qwen "download_files" (append $qwen.download_files $file) }}
+        {{- end }}
+        {{- $voices = concat $voices .Values.voices.own | uniq }}
+        {{- if not (has .Values.voices.qwen $voices) }}
+        {{- fail (printf "voices.qwen: there is no %s, only %s. Name a clip of your own under voices.own too" .Values.voices.qwen (join ", " $voices)) }}
+        {{- end }}
+        {{- $listed := list }}
+        {{- range $voices }}{{ $listed = append $listed (dict "name" (printf "/voices/%s.wav" .)) }}{{ end }}
+        {{- $_ := set $qwen "tts" (dict "voice" (printf "/voices/%s.wav" .Values.voices.qwen) "voices" $listed) }}
+        {{- $kokoro := index $ready "speak-kokoro" }}
+        {{- $voice := .Values.voices.kokoro }}
+        {{- range $kokoro.tts.voices }}{{ if hasPrefix (printf "%s+" $voice) .name }}{{ $voice = .name }}{{ end }}{{ end }}
+        {{- $_ := set $kokoro.tts "voice" $voice }}
+        {{- $_ := set $kokoro "options" (list (regexMatch "(^|\\+)b[fm]_" $voice | ternary "lang_code:en" "lang_code:en-us")) }}
+        {{- if not $card }}{{ $_ := set $ready "speak" (merge (dict "name" "speak") (deepCopy $kokoro)) }}{{ end }}
+        {{- $models := list }}
+        {{- $names := list }}
+        {{- range .Values.models }}
+        {{- $model := . }}
+        {{- if kindIs "string" . }}{{ $model = dict "name" . }}{{ end }}
+        {{- if not (or $model.backend $model.failover $model.alias) }}
+        {{- if not (hasKey $ready $model.name) }}
+        {{- fail (printf "models: %s is none of %s, and names no backend" $model.name (keys $ready | sortAlpha | join ", ")) }}
+        {{- end }}
+        {{- $model = mergeOverwrite (index $ready $model.name | deepCopy) $model }}
+        {{- end }}
+        {{- $models = append $models $model }}
+        {{- $names = append $names $model.name }}
+        {{- end }}
+        {{- /* The ready models that a failover is made of come with it. */}}
+        {{- range $models }}{{ range (dig "failover" "targets" list .) }}
+        {{- if and (hasKey $ready .model) (not (has .model $names)) }}
+        {{- $models = append $models (index $ready .model) }}
+        {{- $names = append $names .model }}
+        {{- end }}
+        {{- end }}{{ end }}
+        {{- toYaml $models }}
       # LocalAI's image and backends come in one build for a CPU and one for an NVIDIA card. A copy whose container
       # asks for nvidia.com/gpu gets cuda13, any other cpu. They belong to one LocalAI release: move every tag and
       # digest below, and the README's version, together, then run src/test/check.py. Renovate reads the repository beside
@@ -52,6 +248,9 @@ spec:
         parakeet-cpp:
           cpu: v5.3.1-cpu-parakeet-cpp@sha256:65f6b189d60cf227c6920cbfbe9ebd27dca80f4e492e267ec78386d0d43a5ef3
           cuda13: v5.3.1-gpu-nvidia-cuda-13-parakeet-cpp@sha256:b17a4530f3652af346e3c77c30bd9c9501fb2f2a261052ed59068016b89b7c6a
+        qwen3-tts-cpp:
+          cpu: v5.3.1-cpu-qwen3-tts-cpp@sha256:231d4acf8d513fda6f9deef68fca2fd5924bee6eed457152980f219d28e13381
+          cuda13: v5.3.1-gpu-nvidia-cuda-13-qwen3-tts-cpp@sha256:2e86f1545a13a27c75049bda01eab403b5b838df9e3c8ae09cdf605dbd39aee2
         stablediffusion-ggml:
           cpu: v5.3.1-cpu-stablediffusion-ggml@sha256:2ba3d444584458e20d79d5e2cae30f1b6eb8af842dd7fbac5be0857e62c5a77e
           cuda13: v5.3.1-gpu-nvidia-cuda-13-stablediffusion-ggml@sha256:171f1cdecbca3754e699a97b067ab2aae7ef596af8c2c92e1ef6ae6d5bcc017f
@@ -62,6 +261,8 @@ spec:
           # A model's prompt template is LocalAI's to read, not Helm's.
           excludePaths:
             - [models]
+            - [ready]
+            - [whole]
       defaultPodOptions:
         # LocalAI may take 41 s to stop: 20 s for requests in flight, then its backends.
         terminationGracePeriodSeconds: 60
@@ -97,23 +298,26 @@ spec:
                 BACKENDS: |-
                   {{- $build := ternary "cuda13" "cpu" (hasKey .Values.controllers.localai.containers.localai.resources.limits "nvidia.com/gpu") }}
                   {{- $lines := list }}
-                  {{- range $model := .Values.models }}
-                  {{- $name := required (printf "model %s names no backend" $model.name) $model.backend }}
+                  {{- range tpl .Values.whole . | fromYamlArray }}
+                  {{- with $name := .backend }}
                   {{- $pin := index $.Values.backends $name | default dict }}
                   {{- $tag := index $pin $build | default $pin.cpu | required (printf "backend %s has no pin: add backends.%s.cpu, a tag with its digest" $name $name) }}
                   {{- $lines = append $lines (printf "%s %s" $name $tag) }}
+                  {{- end }}
                   {{- end }}
                   {{- $lines | uniq | join "\n" }}
                 # A line each: <sha256> <uri> <file>
                 FILES: |-
                   {{- $lines := list }}
-                  {{- range $model := .Values.models }}
+                  {{- range $model := tpl .Values.whole . | fromYamlArray }}
                   {{- range $model.download_files }}
                   {{- $sha := required (printf "model %s: %s has no sha256" $model.name .filename) .sha256 }}
                   {{- $lines = append $lines (printf "%s %s %s" $sha .uri (clean .filename)) }}
                   {{- end }}
                   {{- end }}
                   {{- $lines | join "\n" }}
+                # The env's own clips, in its Secret localai-voices.
+                OWN: '{{ .Values.voices.own | join " " }}'
               command: [/bin/sh, -ec]
               args:
                 - |
@@ -137,12 +341,17 @@ spec:
                     fi
                     mv "$file.partial" "$file"
                   done
+                  for voice in $OWN; do
+                    cp "/own/$voice.wav" /voices || { echo "The Secret localai-voices has no $voice.wav" >&2; exit 1; }
+                  done
                   # What no model names goes, and goes last: until the new is here, a change can be taken back.
                   echo "$BACKENDS" | cut -d ' ' -f 1 > /tmp/backends
                   ls -A /backends | grep -vxFf /tmp/backends | while read -r name; do rm -r "/backends/$name"; done
                   echo "$FILES" | cut -d ' ' -f 3- | sed 's|^|/models/|' > /tmp/files
                   find /models -type f | grep -vxFf /tmp/files | while read -r file; do rm "$file"; done
                   find /models -mindepth 1 -type d -empty -delete
+                  # The app's clips beside them. One of the env's own wins over the app's of the same name.
+                  [ ! -d /models/voices ] || cp -n /models/voices/* /voices
               resources:
                 requests:
                   cpu: 100m
@@ -152,9 +361,10 @@ spec:
             localai:
               env:
                 LOCALAI_MODELS_CONFIG_FILE: /config/models.yaml
-                # Every model is loaded before the port opens, and one that can't load stops the pod.
+                # Every model is loaded before the port opens, and one that can't load stops the pod. A failover loads nothing
+                # of its own.
                 LOCALAI_LOAD_TO_MEMORY: >-
-                  {{ $names := list }}{{ range .Values.models }}{{ $names = append $names .name }}{{ end }}{{ join "," $names }}
+                  {{ $names := list }}{{ range tpl .Values.whole . | fromYamlArray }}{{ if .backend }}{{ $names = append $names .name }}{{ end }}{{ end }}{{ join "," $names }}
                 LOCALAI_DISABLE_BACKEND_INSTALL: "true"
                 # Nothing is read from upstream's libraries, at start or every six hours after.
                 LOCALAI_OFFICIAL_LIBRARIES: "false"
@@ -178,14 +388,26 @@ spec:
                 LOCALAI_DISABLE_COLLECTIONS: "true"
                 LOCALAI_DISABLE_MCP: "true"
               probes:
-                # The port opens once every model is loaded: up to half an hour.
+                # The port opens once every model is loaded: up to half an hour. Then each engine says two words in its voice,
+                # because Qwen's first ones take long, and a voice that's silent should show here and not in a caller.
                 startup:
                   enabled: true
                   custom: true
                   spec:
-                    httpGet: {path: /readyz, port: 8080}
+                    exec:
+                      command:
+                        - /bin/sh
+                        - -ec
+                        - |
+                          curl -fsS -m 5 -o /tmp/ready localhost:8080/readyz
+                          {{- range tpl .Values.whole . | fromYamlArray }}
+                          {{- if and .ready .tts }}
+                          bytes=$(curl -sS localhost:8080/v1/audio/speech -H 'content-type: application/json' -d '{"model": "{{ .name }}", "input": "Good morning.", "stream": true, "params": {"max_new_tokens": "50"}}' | wc -c)
+                          [ "$bytes" -gt 9999 ] || { echo "{{ .name }} is silent as {{ .tts.voice }}"; exit 1; }
+                          {{- end }}
+                          {{- end }}
                     periodSeconds: 10
-                    timeoutSeconds: 5
+                    timeoutSeconds: 120
                     failureThreshold: 180
                 readiness:
                   enabled: true
@@ -219,8 +441,8 @@ spec:
           data:
             # Without download_files: they're here already, checked.
             models.yaml: |-
-              {{- range .Values.models }}
-              - {{ omit . "download_files" | toYaml | nindent 2 | trim }}
+              {{- range tpl .Values.whole . | fromYamlArray }}
+              - {{ omit . "download_files" "ready" | toYaml | nindent 2 | trim }}
               {{- else }}[]{{ end }}
       persistence:
         models:
@@ -250,7 +472,17 @@ spec:
                 - path: /backends
                   subPath: backends
                   readOnly: true
-        # What it writes while it runs, gone with the pod.
+        own:
+          type: custom
+          volumeSpec:
+            secret:
+              secretName: localai-voices
+              optional: true
+          advancedMounts:
+            localai:
+              downloads:
+                - path: /own
+        # What it writes while it runs, and the clips that `downloads` puts together, gone with the pod.
         scratch:
           type: emptyDir
           globalMounts:
@@ -260,3 +492,12 @@ spec:
               subPath: data
             - path: /configuration
               subPath: configuration
+          advancedMounts:
+            localai:
+              downloads:
+                - path: /voices
+                  subPath: voices
+              localai:
+                - path: /voices
+                  subPath: voices
+                  readOnly: true
