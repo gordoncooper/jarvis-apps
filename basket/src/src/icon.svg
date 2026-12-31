@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><title>Basket</title>
-<rect width="48" height="48" rx="11" fill="#2f6b4f"/>
-<path fill="#f6f1e8" d="M10 18h28l-2.2 18H12.2z"/>
-<path fill="none" stroke="#f6f1e8" stroke-width="3" stroke-linecap="round" d="M16 18c0-5 3.2-8 8-8s8 3 8 8"/>
-<path stroke="#2f6b4f" stroke-width="2" stroke-linecap="round" d="M18 22v10M24 22v10M30 22v10"/>
-</svg>

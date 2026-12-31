@@ -211,3 +211,11 @@ def test_unchanged_but_version_lower_than_tag(repo):
     # nothing changed in the working tree
     problems = _run_check(repo, "HEAD")
     assert problems == []
+
+
+def test_app_that_names_another_version_of_itself_fails(repo):
+    _make_app(repo, "myapp", "0.2.0")
+    (repo / "myapp" / "app.yaml").write_text("ref: myapp/v0.1.0\n")
+    assert _run_check(repo, None) == ["myapp/app.yaml names myapp/v0.1.0, but its VERSION is 0.2.0"]
+    (repo / "myapp" / "app.yaml").write_text("ref: myapp/v0.2.0\n")
+    assert _run_check(repo, None) == []

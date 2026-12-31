@@ -53,6 +53,11 @@ def problems(base: str | None) -> list[str]:
         if not SEMVER.fullmatch(version):
             found.append(f"{app.name}/VERSION must hold one <major>.<minor>.<patch> line")
             continue
+        # An app that fetches its own files at a tag, as hermes does with its roles, has to name this version's.
+        app_file = app / "app.yaml"
+        for named in re.findall(rf"\b{re.escape(app.name)}/v(\d+\.\d+\.\d+)\b", app_file.read_text(encoding="utf-8") if app_file.is_file() else ""):
+            if named != version:
+                found.append(f"{app.name}/app.yaml names {app.name}/v{named}, but its VERSION is {version}")
         if base is None:
             continue
         changed = _git("diff", "--quiet", f"{base}...HEAD", "--", app.name).returncode != 0

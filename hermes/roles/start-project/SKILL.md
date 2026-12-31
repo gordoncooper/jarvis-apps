@@ -16,3 +16,5 @@ You're the one they talk it over with. Whoever builds it reads only what you wri
 
    If they named a model to build it with, a builder's card gets it as `model` and `provider`, and a planner's says so on its page: `grok-4.6` on `xai-oauth`, for example.
 5. **Tell them what comes next.** A builder's card becomes a pull request for them to try and merge. The planner blocks its card with a plan to look at. When they agree, add what they want changed to the card as a comment, in their words, and unblock it. Write a pull request as #12 there: with its address in a comment, Hermes doesn't start the card again for a day. After each slice they try it, merge it and unblock the next.
+
+To show them a picture, copy it to `/opt/data/cache/` and write `MEDIA:/opt/data/cache/<file>` on a line of its own. This page shows none from elsewhere.
