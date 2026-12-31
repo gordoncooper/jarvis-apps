@@ -67,7 +67,7 @@ All but Parakeet are Apache 2.0. For `speak`:
 - **Send a limit.** Now and then Qwen misses the end of a sentence and goes on, for up to 164 seconds. Everyone else waits, and hanging up doesn't stop it. A second of sound takes 12.5 of `max_new_tokens`; 20, and 9 for each word, is about twice what's needed. Don't lower the temperature, which makes it miss more often.
 - **Send a sentence at a time,** never an empty text, with decimals and prices in words. To Kokoro every full stop ends a sentence, the one in 21.5 too.
 
-**`/v1/models` lists `speak-qwen` and `speak-kokoro` too,** in no fixed order. Bench, Jarvis out loud, Recall and Town take the first chat model they find there, and until their next versions that can be one of these two. Give them a copy without `speak`.
+**On a card, `/v1/models` lists `speak-qwen` and `speak-kokoro` too,** in no fixed order. Bench, Jarvis out loud, Recall and Town take the first chat model they find there, and until their next versions that can be one of these two. Give them another model server for `chat`.
 
 ## Choose a voice
 
