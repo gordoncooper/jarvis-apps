@@ -396,7 +396,7 @@ export function httpSource(base, { labUrl = './lab.json', catalogUrl = './drop-i
         else if (!store.lab?.synthetic) store.setLab(null);
       } catch (e) {
         if (!store.lab?.synthetic) store.setLab(null);
-        store.emit('error', e);
+        console.error('Atlas infers the shelf, since it can\'t use lab.json:', e.message);
       }
       if (stopped || run !== runs) return;
       await follow(store, run);

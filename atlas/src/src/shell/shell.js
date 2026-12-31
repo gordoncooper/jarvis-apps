@@ -5,10 +5,7 @@
 // puts the HTML it gets back where the theme's frame has a place for it. Clicks are caught at the interface's root by
 // their data- attribute, so a control works wherever a theme puts it, and a theme can be swapped while everything runs.
 //
-// createShell(root, options) builds all of it inside one root element, starts the data source, and returns
-// the pieces the public API (src/index.js) is made of. Nothing here touches the page outside the root except
-// what the options allow: keys on window ('global' or 'focus'), the URL hash (hash: true) and window.__atlas
-// (debug: true). destroy() removes every listener, timer, the renderer and the markup.
+// createShell(root, options) builds all of it inside one element and starts the data source.
 import { createStore } from '../core/store.js';
 import { rampCSS, rampGradient, clamp, rate, rateText, STATUS_TEXT, clip, sinceRead } from '../core/util.js';
 import { morph, drawSparks, copyBeside } from './dom.js';
@@ -32,23 +29,10 @@ const SCENE = `<div class="stage" id="stage">
 </div>
 <div class="ui"></div>`;
 
-/** A source that loads nothing: the host feeds data through the API. */
-export const NO_SOURCE = { kind: 'none', async start() {}, stop() {} };
-
-/**
- * opts (resolved by src/index.js): source, keys ('global' | 'focus' | 'none'), hash, view ({ elevation, lens,
- * mode }), prefs ({ get, set }), pixelRatio, dataDialog, chrome ('full' | 'bare'), debug, onError.
- */
+/** opts: source ({ start(store), stop() }), prefs ({ get, set }), pixelRatio (0: the device's), debug (window.__atlas). */
 export function createShell(root, opts) {
-let dead = false;
-const ac = new AbortController();
-const on = (target, type, fn, o = {}) => target.addEventListener(type, fn, { ...o, signal: ac.signal });
-// timers die with the shell
-const timers = new Set();
-const setTimeout = (fn, ms) => { const id = window.setTimeout(() => { timers.delete(id); if (!dead) fn(); }, ms); timers.add(id); return id; };
-const clearTimeout = (id) => { window.clearTimeout(id); timers.delete(id); };
+const on = (target, type, fn, o) => target.addEventListener(type, fn, o);
 root.classList.add('atlas');
-if (opts.chrome === 'bare') root.classList.add('bare');
 root.innerHTML = SCENE;
 const $ = (sel) => root.querySelector(sel);
 
@@ -67,11 +51,6 @@ function setFrame(id) {
 /** Blocks (themes/contract.js) → HTML, each through the theme's part for its type. */
 const html = (blocks) => blocks.map((b) => theme.parts[b.type](b, html)).join('');
 setFrame(opts.prefs.get('theme'));
-
-// keys act when allowed: everywhere ('global'), or while the pointer is over Atlas or focus is inside it ('focus')
-let pointerIn = false;
-on(root, 'pointerenter', () => (pointerIn = true)); on(root, 'pointerleave', () => (pointerIn = false));
-const keysOn = () => opts.keys === 'global' || (opts.keys === 'focus' && (pointerIn || root.contains(document.activeElement)));
 
 const store = createStore();
 const stageEl = $('#stage'), labelsEl = $('#labels'), tip = $('#tip');
@@ -92,7 +71,7 @@ const panelRects = () => { const c = stage.canvas.getBoundingClientRect(); retur
 W = createAtlas({ stage, store, labelsEl, blockers: panelRects, prefs: opts.prefs });
 W.setBackdrop(theme.backdrop);
 if (opts.debug) window.__atlas = { store, stage, W };      // for tests and the console
-requestAnimationFrame(() => !dead && layoutInsets());
+requestAnimationFrame(() => layoutInsets());
 
 function onPick(e) { store.select(W.pick(e), { from: 'scene' }); }
 /** Double-click: fly to what is under the cursor, or zoom in on that spot. */
@@ -126,8 +105,7 @@ function layoutInsets(instant = false) {
   stage.insets(theme.insets({ box, w, h, small: w <= 760 }), { instant });
   W.labels.resetSizes();
 }
-const ro = new ResizeObserver(() => !dead && layoutInsets());
-ro.observe(root);
+new ResizeObserver(() => layoutInsets()).observe(root);
 function fold(which, on) {
   ui.classList.toggle('no' + which, on);
   $('#unfold').hidden = !ui.classList.contains('noleft'); $('[data-fold=timeline]').ariaExpanded = !ui.classList.contains('notimeline');
@@ -208,7 +186,7 @@ function restore(e) {
 }
 function resetHistory() { H.list = []; H.i = -1; navUI(); commit(); }
 // the mouse's own back and forward buttons
-on(window, 'mouseup', (e) => { if ((e.button === 3 || e.button === 4) && keysOn()) { e.preventDefault(); e.button === 3 ? back() : forward(); } });
+on(window, 'mouseup', (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); e.button === 3 ? back() : forward(); } });
 
 /** The breadcrumb: the elevation (and lens), what the selection sits in, the selection. */
 function crumbs() {
@@ -601,7 +579,6 @@ function updateTop() {
   const A = store.cluster, m = store.metrics, kind = store.source.kind, own = kind !== 'sample';
   $('#srcName').textContent = kind === 'live' ? 'Live cluster' : kind === 'sample' ? 'Sample cluster' : store.source.name;
   $('#srcBtn').classList.toggle('own', own);
-  $('#srcBtn').disabled = opts.dataDialog === false;
   $('#ctxName').textContent = clusterName() || distro();
   const refreshable = kind === 'live' && typeof source.refresh === 'function';
   $('#refreshBtn').hidden = !refreshable;
@@ -642,7 +619,7 @@ async function refreshSource() {
   const b = $('#refreshBtn');
   if (typeof source.refresh !== 'function') return;
   b.disabled = true; b.classList.add('busy');
-  try { await source.refresh(store); updateTop(); } catch (e) { opts.onError?.(e); }
+  try { await source.refresh(store); updateTop(); } catch { /* the top bar says how old its last answer is */ }
   finally { b.disabled = false; b.classList.remove('busy'); }
 }
 
@@ -720,8 +697,7 @@ function setTheme(id) {
 }
 
 /* ---------------- store and world events ---------------- */
-const ageTimer = window.setInterval(() => { if (!dead && store.source.kind === 'live') updateTop(); }, 15000);
-timers.add(ageTimer);
+setInterval(() => { if (store.source.kind === 'live') updateTop(); }, 15000);
 store.on('data', async (d = {}) => {
   if (!store.cluster) return;
   if (!d.preserve) stageEl.dataset.loading = 'loading';
@@ -756,12 +732,11 @@ store.on('playhead', () => { W.tick(); refreshLeft(); renderRight(true); updateT
 
 /* ---------------- the URL hash: #hardware-temp, #floor-cpu, #network-exposure ---------------- */
 function setHash() {
-  if (!opts.hash || !W.built) return;
+  if (!W.built) return;
   const a = ALT_IDS[W.st.alt], h = '#' + a + '-' + (W.st.alt === 2 ? W.st.lens : W.st.mode);
   if (location.hash !== h) try { history.replaceState(null, '', h); } catch { /* sandboxed */ }
 }
 function readHash() {
-  if (!opts.hash) return null;
   const [a, r] = location.hash.slice(1).split('-'), i = ALT_IDS.indexOf(a);
   if (i < 0) return null;
   return { alt: i, lens: i === 2 && r ? r : null, mode: i < 2 && ALL_METRICS.some((m) => m.id === r) ? r : null };
@@ -774,7 +749,7 @@ function applyHash(h, initial) {
   if (h.alt === 2 && h.lens) W.setLens(h.lens); else W.setAlt(h.alt);
   renderLeft();
 }
-if (opts.hash) on(window, 'hashchange', () => applyHash(readHash()));
+on(window, 'hashchange', () => applyHash(readHash()));
 
 /* ---------------- search and commands ---------------- */
 let palItems = [], palIdx = 0, index = null;
@@ -900,8 +875,8 @@ function openSrc() {
   $('#backBtn').hidden = kind === 'sample';
   $('#srcDlg').showModal();
 }
-const liveSource = opts.source?.kind === 'live' ? opts.source : null;
-let source = opts.source || NO_SOURCE;
+const liveSource = opts.source.kind === 'live' ? opts.source : null;
+let source = opts.source;
 async function loadOwn(items, name) {
   try {
     source.stop(); source = { kind: 'own', start: async () => {}, stop() {} };
@@ -947,7 +922,6 @@ for (const t of ['dragenter', 'dragover', 'dragleave', 'drop']) on(ui, t, (e) =>
 
 /* ---------------- keys ---------------- */
 on(window, 'keydown', (e) => {
-  if (!keysOn()) return;
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#palM').hidden ? openPal() : closePal(); return; }
   if (e.key === 'Escape' && !$('#themeMenu').hidden) { showThemes(false); $('#themeBtn').focus(); return; }
   // a field being typed in keeps its keys; a switch that was just clicked keeps only Space, which flips it
@@ -987,61 +961,12 @@ on(window, 'keydown', (e) => {
   }
 });
 
-/* ---------------- boot, and the pieces the API is made of ---------------- */
+/* ---------------- boot ---------------- */
 // Start fetching and decoding the models now, in parallel with the data.
 import('../core/assets.js').then((a) => a.loadCatalog().finally(() => Object.keys(LAB_MODELS).forEach((m) => a.dropIn(m).catch(() => {}))));
-if (opts.hash && readHash()) applyHash(readHash(), true);
-else if (opts.view) applyHash(viewOf(opts.view), true);
-/** { elevation: 'hardware'|'floor'|'network'|0|1|2, lens, mode } → the hash's shape. */
-function viewOf(v) {
-  const i = typeof v.elevation === 'number' ? v.elevation : ALT_IDS.indexOf(v.elevation ?? '');
-  return i < 0 && !v.lens && !v.mode ? null : { alt: i < 0 ? (v.lens ? 2 : W.st.alt) : i, lens: v.lens ?? null, mode: ALL_METRICS.some((m) => m.id === v.mode) ? v.mode : null };
-}
-const built = new Promise((res) => store.on('world', ({ what }) => what === 'built' && res()));
-const started = (async () => {
-  try { await source.start(store); }
-  catch (e) {
-    stageEl.dataset.loading = 'loading';
-    $('#load span').textContent = "Couldn't start: " + e.message;
-    opts.onError?.(e);
-    throw e;
-  }
-})();
-
-/** What the API can do: the same steps the interface takes, so panels, history and hash stay in step. */
-const actions = {
-  setElevation(a) { W.setAlt(typeof a === 'number' ? a : ALT_IDS.indexOf(a)); },
-  setLens(id) { W.setLens(id); },
-  setMode(m) { setModeUI(m); },
-  setLayers(layers) { for (const [k, v] of Object.entries(layers)) if (k in W.st.layers) W.st.layers[k] = v ? 1 : 0; W.applyLens(); },
-  setPreset(name) { const P = W.net?.PRESET[name]; if (P) layersOnly(P.ks); },
-  setColorBy(c) { W.st.colorBy = c; W.applyLens(); },
-  setXray(v) { if (W.st.xray !== !!v) toggleXray(); },
-  setLabels(v) { W.st.labels = !!v; renderLeft(); navUI(); },
-  setEffects(v) { stage.setFx(!!v); navUI(); },
-  select(id, { fly = false } = {}) { store.select(id ?? null, { from: 'api' }); if (fly && id) { W.flyTo(id); commit(true); } },
-  flyTo(id) { W.flyTo(id); commit(true); },
-  reset() { W.reset(); commit(true); },
-  trace(id) { return id ? W.setTrace(id) : (W.clearTrace(), null); },
-  setPaused(p) { if (store.paused !== !!p) togglePause(); },
-  setPanels(show) { if (focusMode === !!show) togglePanels(); },
-  back, forward, openSearch: openPal, openHelp, openData: openSrc, layout: layoutInsets,
-  /** Swap the data source: the old one stops, the new one starts. */
-  async setSource(s) { source.stop(); source = s || NO_SOURCE; store.lab = null; await source.start(store); },
-};
-
-function destroy() {
-  if (dead) return;
-  dead = true;
-  ac.abort(); ro.disconnect();
-  timers.forEach((id) => { window.clearTimeout(id); window.clearInterval(id); }); timers.clear();
-  try { source.stop(); } catch { /* already stopped */ }
-  tl.destroy(); stage.dispose();
-  if (opts.debug && window.__atlas?.store === store) delete window.__atlas;
-  root.innerHTML = '';
-  root.classList.remove('atlas', 'bare', 'w-lg', 'w-md', 'w-sm');
-  [0, 1, 2].forEach((i) => root.style.removeProperty('--sky' + i));
-}
-
-return { store, stage, world: W, built, started, actions, destroy };
+applyHash(readHash(), true);
+source.start(store).catch((e) => {
+  stageEl.dataset.loading = 'loading';
+  $('#load span').textContent = "Couldn't start: " + e.message;
+});
 }

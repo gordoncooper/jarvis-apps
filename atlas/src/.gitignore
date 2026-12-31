@@ -1,0 +1,7 @@
+node_modules/
+/dist/
+/pub/
+# What tools/models/ generates. The compressed models ship in ../deploy/bundle/.
+/src/drop-ins/*/model.glb
+/tools/models/*/model.glb
+/tools/models/*/manifest.json

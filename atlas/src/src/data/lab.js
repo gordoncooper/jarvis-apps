@@ -2,8 +2,8 @@
 //
 // The layout is the one piece Atlas cannot discover from Kubernetes: which box is which, what is cabled to
 // which port, and where the router is. It comes from the operator, per env. Without it Atlas still works on
-// any k3s cluster: nodes stand on the Floor as generic machines and the Hardware elevation is off.
-// The full description is in docs/DATA.md; schema/jarvis.lab.v1.schema.json is the same contract as JSON Schema.
+// any k3s cluster: synthesizeLab() stands its machines on a shelf. sample-lab.js is a whole layout, and validateLab()
+// names each field and what it may hold.
 
 export const LAB_SCHEMA = 'jarvis.lab/1';
 export const DEFAULT_NODE_MODEL = 'minipc-1';
@@ -13,7 +13,7 @@ export const DEFAULT_SWITCH_MODEL = 'switch-8x2g5';
  * Known drop-in models and the ports a cable can plug into on each.
  * Shipped defaults are registered here; contributors and adopters can add more models
  * (e.g. minipc-2, switch-16p) by dropping a model folder into drop-ins/ (auto-loaded from
- * drop-ins/catalog.json) or calling registerModel().
+ * drop-ins/catalog.json).
  */
 export const LAB_MODELS = {
   'minipc-1': { kind: 'node', label: 'Mini PC 1', ports: ['eth0'] },

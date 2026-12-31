@@ -42,7 +42,7 @@ export const TIMELINE = ['metric', 'note', 'names', 'cvw', 'head', 'hov', 'back'
 
 // data-keep="<name>" on a <details> in the controls: it stays as the person left it when the panel is rebuilt.
 // data-panel marks what floats over the world: labels keep off it. data-trim marks what is only drawn over it, like a
-// screen's edge: labels ignore it. Chrome 'bare' hides both.
+// screen's edge: labels ignore it.
 // Texts come in sentence case: capitals are a theme's choice.
 
 /**

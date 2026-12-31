@@ -1,36 +1,15 @@
 {
   "name": "@jarvis/atlas",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "type": "module",
-  "description": "Jarvis Atlas: the lab and its k3s network as one 3D world at three elevations, ready to mount in an app",
+  "description": "Jarvis Atlas: a k3s cluster as one 3D world at three elevations",
   "license": "Apache-2.0",
-  "main": "./dist/lib/atlas.js",
-  "module": "./dist/lib/atlas.js",
-  "types": "./dist/lib/atlas.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/lib/atlas.d.ts",
-      "import": "./dist/lib/atlas.js"
-    },
-    "./atlas.css": "./dist/lib/atlas.css",
-    "./schema/jarvis.lab.v1.schema.json": "./dist/lib/schema/jarvis.lab.v1.schema.json",
-    "./drop-ins/*": "./dist/lib/drop-ins/*",
-    "./package.json": "./package.json"
-  },
-  "files": [
-    "dist/lib",
-    "README.md"
-  ],
-  "sideEffects": [
-    "*.css"
-  ],
   "engines": {
     "node": ">=18"
   },
   "scripts": {
     "build": "node tools/build.mjs",
-    "build:artifact": "node tools/build.mjs --artifact",
     "dev": "bash tools/preview.sh",
     "test": "node --test test/*.test.mjs"
   },

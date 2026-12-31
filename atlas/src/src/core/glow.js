@@ -105,8 +105,5 @@ export function createPost(renderer, { samples = 4 } = {}) {
       bloomComposer.setPixelRatio(Math.min(pr, 1)); bloomComposer.setSize(w, h);
       finalComposer.setPixelRatio(pr); finalComposer.setSize(w, h);
     },
-    dispose() {
-      for (const c of [bloomComposer, finalComposer]) { c.renderTarget1.dispose(); c.renderTarget2.dispose(); c.passes.forEach((p) => p.dispose?.()); }
-    },
   };
 }
