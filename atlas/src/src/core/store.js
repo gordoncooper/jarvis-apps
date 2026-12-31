@@ -10,7 +10,7 @@
 //
 // Events (store.on(name, fn) → off): 'data' ({ what: 'cluster' | 'lab' }), 'metrics' (each telemetry sample),
 // 'playhead', 'select' ({ id, from }), 'hover' (id), 'locate' (id), 'world' (from the world: { what: 'built' |
-// 'alt' | 'lens' }), 'error' (a source's non-fatal problem).
+// 'alt' | 'lens' }).
 import { analyze } from '../data/analyze.js';
 import { assertLab, synthesizeLab } from '../data/lab.js';
 import { incidents } from '../data/incidents.js';

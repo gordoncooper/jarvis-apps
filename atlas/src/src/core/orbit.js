@@ -154,7 +154,6 @@ export function createOrbit(camera, dom, { min = 1, max = 100, maxPolar = Math.P
     flyToPoint(t, d, ms) { const dir = camera.position.clone().sub(controls.target).setLength(d); rig.flyTo(t.clone().add(dir), t, ms); },
     set(p, t) { fly = null; zoom.to = null; camera.position.copy(p); controls.target.copy(t); holdLimits(); controls.update(); },
     cancel() { endFly(); zoom.to = null; },
-    dispose() { fly = null; zoom.to = null; controls.dispose(); },
     update(dt) {
       if (fly) {
         const k = Math.min(1, Math.max(0, (performance.now() - fly.s) / fly.d)), e = ease(k);
