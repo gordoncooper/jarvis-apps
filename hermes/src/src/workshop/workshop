@@ -158,9 +158,11 @@ restore() {
   is_ours "${1:-}"; elsewhere; local at
   restic ls --quiet --host "$1" "${2:-latest}" >/dev/null || die "There's no such copy of $1. 'restic snapshots' has them."
   incus stop "$1" 2>/dev/null || true
+  [ "$(incus list -f csv -c s "^$1\$")" = STOPPED ] || die "$1 doesn't stop, so nothing was changed. 'incus stop --force $1' ends it the hard way."
   at=$(disk "$1"); lvchange --quiet --activate y "$at"
   blkdiscard "/dev/$at"   # it reads as zeros now, so only the rest has to be written
-  restic dump --host "$1" "${2:-latest}" work | dd of="/dev/$at" bs=4M iflag=fullblock conv=sparse,fsync status=none
+  restic dump --host "$1" "${2:-latest}" work | dd of="/dev/$at" bs=4M iflag=fullblock conv=sparse,fsync status=none \
+    || die "It broke off, and $1 has half a disk now. Run this again, or go back to a night: workshop back $1"
   lvchange --quiet --activate n "$at"
   incus start "$1"; echo "$1 has its /work back."
 }

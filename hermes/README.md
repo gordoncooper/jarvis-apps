@@ -140,7 +140,7 @@ KEEP_DAILY=7
 KEEP_WEEKLY=4
 ```
 
-`sudo ./workshop offsite` then copies everything in every machine's `/work`, and from then on it happens by itself. Run it again after a change to that file. That computer is outside the cluster, so an env's files don't reach it by themselves: keep the file with the env, sealed, and put it there when it changes. `sudo ./workshop restore chat` brings the newest copy back.
+`sudo ./workshop offsite` then copies everything in every machine's `/work`, and from then on it happens by itself. Run it again after a change to that file. That computer is outside the cluster, so these settings are there and not in an env. `sudo ./workshop restore chat` brings the newest copy back.
 
 ### A new spare computer
 
