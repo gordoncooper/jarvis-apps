@@ -67,6 +67,9 @@ spec:
             targets:
               - model: speak-qwen
               - model: speak-kokoro
+            # A call that names a voice Qwen doesn't have fails, and shouldn't take Qwen from everybody else.
+            trip: {errors: 3}
+            recovery: {min_dwell: 10s}
         # Speaks like the clip it's given (`clips`, below).
         speak-qwen:
           backend: qwen3-tts-cpp

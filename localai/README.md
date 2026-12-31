@@ -61,13 +61,13 @@ All but Parakeet are Apache 2.0. For `speak`:
 {"model": "speak", "input": "The kettle has just boiled.", "stream": true, "params": {"max_new_tokens": "70"}}
 ```
 
-- **Name no `voice`.** One that Qwen doesn't have gives a 200 without sound, and Kokoro then answers everyone for a minute. Hermes names one until its next version, so on a card give it one of Qwen's: `config.tts.openai: {model: speak-qwen, voice: /voices/june.wav}` in its entry.
+- **Name no `voice`,** or one from the list with the `model` it's listed under ([below](#choose-a-voice)). Any other is silence with `stream: true`.
 - **Take a WAV without sound as a failure.** A streamed one never says how long it is.
 - **Send `stream: true`.** Qwen's sound comes while it speaks, Kokoro's when all of it is spoken. Without it, requests that overlap can share a file.
-- **Send a limit.** Qwen can miss the end of a sentence and go on, for up to 164 seconds. Everyone else waits, and hanging up doesn't stop it. A second of sound takes 12.5 of `max_new_tokens`; 20, and 9 for each word, is about twice what's needed. Leave the temperature as it is, too: the one time this was seen, it had been lowered to 0.3.
+- **Send a limit** if waiting would hurt. Qwen can miss the end of a sentence and go on for up to 164 seconds, while everyone else waits. `params.max_new_tokens` caps it, at 12.5 for a second of sound.
 - **Send a sentence at a time,** never an empty text, with decimals and prices in words. To Kokoro every full stop ends a sentence, the one in 21.5 too.
 
-**On a card, `/v1/models` lists `speak-qwen` and `speak-kokoro` too,** in no fixed order. Bench, Jarvis out loud, Recall and Town take the first chat model they find there, and until their next versions that can be one of these two. Give them another model server for `chat`.
+`/v1/models` lists all of a copy's models in no fixed order, on a card `speak-qwen` and `speak-kokoro` too. An app that takes the first one it finds there needs another server for `chat`.
 
 ## Choose a voice
 
@@ -104,7 +104,7 @@ The Secret holds 20 seconds in all, so two voices get 10 each. Restart the pod a
 
 - **Change a line of one of these** by naming it in a map: `- {name: embeddings, context_size: 8192}`. A list in it, such as `options`, is replaced whole. On a card, name `speak-qwen` or `speak-kokoro` beside `speak`.
 - **Write one out** with its `backend`, as LocalAI's own [model config](https://localai.io/docs/models/model-configuration/). Each file under `download_files` needs an https address, its sha256, and a folder of its own, or LocalAI lists it as a model. An archive isn't unpacked.
-- **Keep the name,** and no app needs a change. Paperless is the exception: after another model goes behind `embeddings`, run `python3 manage.py document_llmindex rebuild` in its `paperless` container.
+- **Keep the name,** and no app needs a change. Only `embeddings` is different: after another model goes behind it, whatever stored embeddings has to make them again.
 - **A bigger one** needs more memory in the entry's `resources` and in the container's `limits`. One that chats also keeps up to 8 GiB of past prompts, unless its option `cache_ram` says less.
 - **What no model names is deleted,** once the new files are in. The volume isn't backed up.
 

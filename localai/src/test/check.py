@@ -40,7 +40,7 @@ TMP = pathlib.Path(FOLDER.name)
 WORD = "marmalade"  # In what's said and asked, to look for afterwards.
 SENTENCE = f"The {WORD} is on the top shelf, beside the honey."
 # As a card has it, and a CPU doesn't unless an env writes it out.
-BOTH = {"name": "speak", "failover": {"targets": [{"model": "speak-qwen"}, {"model": "speak-kokoro"}]}}
+BOTH = CHART["values"]["ready"]["speak"] | {"name": "speak"}
 failed = []
 
 
@@ -155,25 +155,23 @@ def failover():
             time.sleep(5)
         check(f"speak: {what}", good, (answer[2], len(answer[1])))
 
-    def stands_in(what):
-        says(f"{what}, Kokoro stands in", "speak-kokoro")
-        says("Qwen comes back", "speak-qwen", 120)
-
     says("Qwen answers", "speak-qwen")
-    silent = say("Hello.", voice="af_heart")
-    check("speak: a voice Qwen doesn't have is a 200 without sound", silent[0] == 200 and len(silent[1]) < 1000, silent)
-    stands_in("after a voice Qwen doesn't have")
+    silent, unstreamed = say("Hello.", voice="af_heart"), say("Hello.", voice="af_heart", stream=False)
+    check("speak: a voice Qwen doesn't have is a 200 without sound when streamed", silent[0] == 200 and len(silent[1]) < 1000, silent)
+    check("speak: and Kokoro's when it isn't", unstreamed[2] == "speak-kokoro" and len(unstreamed[1]) > 20_000, unstreamed[2])
+    says("after both, Qwen still answers everybody else", "speak-qwen")
     shell("mv /voices/wren.wav /voices/gone")
-    says("with its clip gone, Kokoro stands in", "speak-kokoro")
+    for _ in range(3):
+        says("with its clip gone, Kokoro stands in", "speak-kokoro")
     shell("mv /voices/gone /voices/wren.wav")
-    says("Qwen comes back", "speak-qwen", 120)
+    says("Qwen comes back within half a minute", "speak-qwen", 30)
     with ThreadPoolExecutor(1) as other:
         cut = other.submit(say, " ".join([SENTENCE] * 3), params={"max_new_tokens": "400"})
         time.sleep(8)
         run("docker", "exec", NAME, "pkill", "-9", "-f", "/backends/qwen3-tts-cpp/")
         cut = cut.result()
     check("speak: with Qwen killed in the middle, the sentence stops", cut[2] == "speak-qwen" and len(cut[1]) < 400_000, (cut[2], len(cut[1])))
-    stands_in("after Qwen was killed")
+    says("Qwen comes back from that too", "speak-qwen", 30)
 
 
 def answers(models):
