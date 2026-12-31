@@ -2,11 +2,11 @@
 """Runs LocalAI in Docker as its pod would, and checks what the README promises. By hand, at each move to another LocalAI
 release, since most of it rests on how that release behaves.
 
-    python3 localai/src/test/check.py          # the README's CPU entry: 4 GB to download, 8 GB of memory
-    python3 localai/src/test/check.py speak    # one model of it: 700 MB
+    python3 localai/src/test/check.py                     # the README's CPU entry: 5 GB to download, 8 GB of memory
+    python3 localai/src/test/check.py transcribe speak    # some of its models: 2 GB
 
 Needs Linux, Docker, helm and PyYAML, and leaves only the image behind. A CUDA build needs a card, so only its pin is
-checked. routes.txt is rewritten with the paths that answer: read what git shows as new there, and close in app.yaml what
+checked. `speak` is made of both engines here, as on a card, but Qwen runs on the processor, four times slower than it plays. routes.txt is rewritten with the paths that answer: read what git shows as new there, and close in app.yaml what
 no app needs.
 """
 
@@ -15,6 +15,7 @@ import io
 import json
 import pathlib
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -30,11 +31,16 @@ import yaml
 APP = next(p for p in pathlib.Path(__file__).resolve().parents if (p / "app.yaml").exists())
 CHART = yaml.safe_load((APP / "app.yaml").read_text())["spec"]["chart"]
 README = (APP / "README.md").read_text()
-RELEASE = CHART["values"]["images"]["cpu"]["tag"].split("@")[0]
+IMAGE = "{repository}:{tag}".format(**CHART["values"]["images"]["cpu"])
+RELEASE = IMAGE.split(":")[1].split("@")[0]
 NAME = "localai-check"
+VOLUMES = ("models", "backends", "tmp", "data", "configuration", "voices")
 FOLDER = tempfile.TemporaryDirectory(prefix=NAME)  # Gone when the script ends.
 TMP = pathlib.Path(FOLDER.name)
 WORD = "marmalade"  # In what's said and asked, to look for afterwards.
+SENTENCE = f"The {WORD} is on the top shelf, beside the honey."
+# As a card has it, and a CPU doesn't unless an env writes it out.
+BOTH = CHART["values"]["ready"]["speak"] | {"name": "speak"}
 failed = []
 
 
@@ -53,13 +59,15 @@ def fetch(url):
 
 
 def render(values):
-    """The pod, from the app's values with an entry's over them. LocalAI's config goes to a file."""
-    for name, content in (("app", CHART["values"]), ("env", values)):
+    """The pod, from the app's values with an entry's over them. LocalAI's config goes to a file. The app's clips come from
+    this folder, since their tag is made only once this version is merged."""
+    for name, content in (("app", CHART["values"]), ("env", values | {"clips": {"from": "file:///clips"}})):
         (TMP / name).write_text(yaml.safe_dump(content))
     chart = ("helm", "template", "localai", CHART["url"], "--version", CHART["version"])
     done = run(*chart, "-f", TMP / "app", "-f", TMP / "env")
     objects = {o["kind"]: o for o in yaml.safe_load_all(done.stdout) if o} or sys.exit(done.stderr.decode())
-    (TMP / "models.yaml").write_text(objects["ConfigMap"]["data"]["models.yaml"])
+    (TMP / "models").mkdir(exist_ok=True)
+    (TMP / "models/models.yaml").write_text(objects["ConfigMap"]["data"]["models.yaml"])
     return objects["Deployment"]["spec"]["template"]["spec"]
 
 
@@ -68,8 +76,9 @@ def container(pod, kind, *options):
     spec, user, limits = pod[kind][0], pod["securityContext"], pod[kind][0]["resources"]["limits"]
     options += (f"--user={user['runAsUser']}:{user['runAsGroup']}", *([f"--cpus={limits['cpu']}"] if "cpu" in limits else ()))
     options += (f"--memory={limits['memory'].removesuffix('i')}", *(f"-e={e['name']}={e['value']}" for e in spec["env"]))
+    options += (f"-v={APP}/src/voices:/clips:ro",)
     for mount in spec["volumeMounts"]:
-        source = f"{NAME}-{mount['subPath']}" if "subPath" in mount else TMP
+        source = f"{NAME}-{mount['subPath']}" if "subPath" in mount else TMP / mount["name"]
         options += (f"-v={source}:{mount['mountPath']}" + (":ro" if mount.get("readOnly") else ""),)
     command = [*spec.get("command", []), *spec.get("args", [])]
     options += (f"--entrypoint={command[0]}",) if command else ()
@@ -80,17 +89,17 @@ def downloads(pod, network="bridge"):
     return container(pod, "initContainers", "--rm", f"--network={network}")
 
 
-def shell(pod, script, user=10001):
-    volumes = [f"-v={NAME}-{v}:/{v}" for v in ("models", "backends", "tmp", "data", "configuration")]
-    image = pod["containers"][0]["image"]
-    return run("docker", "run", "--rm", f"--user={user}", "--entrypoint=sh", *volumes, image, "-c", script).stdout.decode()
+def shell(script, user=10001):
+    volumes = [f"-v={NAME}-{v}:/{v}" for v in VOLUMES]
+    return run("docker", "run", "--rm", f"--user={user}", "--entrypoint=sh", *volumes, IMAGE, "-c", script).stdout.decode()
 
 
 def call(path, *options, body=None):
-    """Status and answer, asked from inside the server's container."""
+    """Status and answer, asked from inside the server's container, and which model of a failover gave it."""
     options += ("-H", "content-type: application/json", "-d", json.dumps(body)) if body is not None else ()
-    done = run("docker", "exec", NAME, "curl", "-s", "-w", "%{stderr}%{http_code}", *options, f"localhost:8080{path}")
-    return int(done.stderr) if done.stderr.isdigit() else 0, done.stdout
+    done = run("docker", "exec", NAME, "curl", "-s", "-w", "%{stderr}%{http_code} %header{x-localai-served-model}", *options, f"localhost:8080{path}")
+    status, _, served = done.stderr.decode().partition(" ")
+    return int(status) if status.isdigit() else 0, done.stdout, served
 
 
 def pins():
@@ -105,32 +114,78 @@ def pins():
     check("the README names the release", f"[LocalAI](https://localai.io) {RELEASE[1:]} " in README)
 
 
+def say(text, *options, model="speak", **more):
+    return call("/v1/audio/speech", *options, body={"model": model, "input": text, "stream": True, "params": {"max_new_tokens": "120"}, **more})
+
+
+def hear():
+    heard = call("/v1/audio/transcriptions", "-F", "model=transcribe", "-F", "file=@/tmp/said.wav")
+    return " ".join(re.findall(r"[a-z]+", json.loads(heard[1])["text"].lower())) if heard[0] == 200 else heard
+
+
+def speech(models):
+    texts = SENTENCE, "Good morning."
+    alone = [len(say(text, model="speak-kokoro")[1]) for text in texts]
+    with ThreadPoolExecutor(2) as both:
+        mixed = [sizes for _ in range(8) if (sizes := [len(a) for _, a, _ in both.map(lambda text: say(text, model="speak-kokoro"), texts)]) != alone]
+    check("Kokoro: sound, also when streamed requests overlap", min(alone) > 40_000 and not mixed, (alone, mixed))
+    silent, refused = say("Hello.", model="speak-kokoro", voice="alloy"), say("Hello.", model="speak-kokoro", voice="alloy", stream=False)
+    check("Kokoro: an unknown voice is silence when streamed, else an error", len(silent[1]) == 44 and refused[0] >= 400, (silent, refused))
+    seconds = (len(say(SENTENCE, model="speak-qwen", params={"max_new_tokens": "25"})[1]) - 44) / 48_000
+    check("Qwen: 12.5 steps for a second of sound, and it stops at a caller's limit", 1.8 <= seconds <= 2.1, seconds)
+
+    listed = {each["model"]: each["voices"] for each in json.loads(call("/v1/audio/voices")[1])["data"]}
+    check("the list has both engines, and the env's own voice", listed.keys() == {"speak-qwen", "speak-kokoro"} and "/voices/anna.wav" in str(listed), listed)
+    if "transcribe" in models:
+        for model, voices in listed.items():
+            for voice in voices:
+                # Qwen adds or repeats a word now and then, so it may try twice.
+                for _ in range(2):
+                    say(SENTENCE, "-o", "/tmp/said.wav", model=model, voice=voice["name"], **{k: v for k, v in voice.items() if k == "language"})
+                    if (heard := hear()) == (want := " ".join(re.findall(r"[a-z]+", SENTENCE.lower()))):
+                        break
+                check(f"{model} as {voice['name']}: transcribe hears what it said", heard == want, heard)
+    failover()
+
+
+def failover():
+    def says(what, who, seconds=0):
+        until = time.time() + seconds
+        while not (good := (answer := say("Good morning."))[2] == who and len(answer[1]) > 20_000) and time.time() < until:
+            time.sleep(5)
+        check(f"speak: {what}", good, (answer[2], len(answer[1])))
+
+    says("Qwen answers", "speak-qwen")
+    silent, unstreamed = say("Hello.", voice="af_heart"), say("Hello.", voice="af_heart", stream=False)
+    check("speak: a voice Qwen doesn't have is a 200 without sound when streamed", silent[0] == 200 and len(silent[1]) < 1000, silent)
+    check("speak: and Kokoro's when it isn't", unstreamed[2] == "speak-kokoro" and len(unstreamed[1]) > 20_000, unstreamed[2])
+    says("after both, Qwen still answers everybody else", "speak-qwen")
+    shell("mv /voices/wren.wav /voices/gone")
+    for _ in range(3):
+        says("with its clip gone, Kokoro stands in", "speak-kokoro")
+    shell("mv /voices/gone /voices/wren.wav")
+    says("Qwen comes back within half a minute", "speak-qwen", 30)
+    with ThreadPoolExecutor(1) as other:
+        cut = other.submit(say, " ".join([SENTENCE] * 3), params={"max_new_tokens": "400"})
+        time.sleep(8)
+        run("docker", "exec", NAME, "pkill", "-9", "-f", "/backends/qwen3-tts-cpp/")
+        cut = cut.result()
+    check("speak: with Qwen killed in the middle, the sentence stops", cut[2] == "speak-qwen" and len(cut[1]) < 400_000, (cut[2], len(cut[1])))
+    says("Qwen comes back from that too", "speak-qwen", 30)
+
+
 def answers(models):
     listed = {m["id"] for m in json.loads(call("/v1/models")[1])["data"]}
-    check("it lists the entry's models", listed == models, listed)
+    check("it lists the entry's models, and both engines", listed == models | ({"speak-qwen", "speak-kokoro"} if "speak" in models else set()), listed)
     if "speak" in models:
-        def say(text, *options, **more):
-            return call("/v1/audio/speech", *options, body={"model": "speak", "input": text, "stream": True, **more})
-
-        texts = f"The {WORD} is on the top shelf, beside the honey.", "Good morning."
-        alone = [len(say(text)[1]) for text in texts]
-        with ThreadPoolExecutor(2) as both:
-            mixed = [sizes for _ in range(8) if (sizes := [len(a) for _, a in both.map(say, texts)]) != alone]
-        check("speak: sound, also when streamed requests overlap", min(alone) > 40_000 and not mixed, (alone, mixed))
-        say(texts[0], stream=False)
-        silent, refused = say("Hello.", voice="alloy"), say("Hello.", voice="alloy", stream=False)
-        check("speak: an unknown voice is silence when streamed, else an error", len(silent[1]) == 44 and refused[0] >= 400, (silent, refused))
-    if {"speak", "transcribe"} <= models:
-        say(texts[0], "-o", "/tmp/said.wav")
-        heard = call("/v1/audio/transcriptions", "-F", "model=transcribe", "-F", "file=@/tmp/said.wav")
-        check("transcribe: hears what speak said", WORD in heard[1].decode().lower(), heard)
+        speech(models)
     if "embeddings" in models:
         few, many = (call("/v1/embeddings", body={"model": "embeddings", "input": WORD + " 7" * n}) for n in (9, 5000))
         numbers = len(json.loads(few[1])["data"][0]["embedding"]) if few[0] == 200 else few
         check("embeddings: 1,024 numbers, and an error past 4,095 tokens", numbers == 1024 and many[0] >= 400, (numbers, many[0]))
     if "chat" in models:
         question = {"role": "user", "content": f"What is {WORD} made of?"}
-        code, answer = call("/v1/chat/completions", body={"model": "chat", "max_tokens": 40, "messages": [question]})
+        code, answer, _ = call("/v1/chat/completions", body={"model": "chat", "max_tokens": 40, "messages": [question]})
         check("chat: answers", code == 200 and json.loads(answer)["choices"][0]["message"]["content"], answer)
     logs = [run("docker", "logs", NAME), *(call(f"/api/backend-logs/{model}") for model in models)]
     files = run("docker", "exec", NAME, "grep", "-rl", WORD, "/data", "/configuration", "/tmp").stdout
@@ -172,9 +227,10 @@ def server(pod, models):
     threading.Thread(target=listen, daemon=True).start()
     address, start = f"http://{gateway}:{proxy.getsockname()[1]}", time.time()
     container(pod, "containers", "-d", f"--name={NAME}", f"--network={NAME}", f"-e=HTTP_PROXY={address}", f"-e=HTTPS_PROXY={address}")
-    while call("/readyz")[0] != 200:
+    startup = pod["containers"][0]["startupProbe"]["exec"]["command"]
+    while (probe := run("docker", "exec", NAME, *startup)).returncode:
         if run("docker", "inspect", "-f", "{{.State.Running}}", NAME).stdout != b"true\n" or time.time() - start > 900:
-            return check("Ready without the internet", False, run("docker", "logs", "--tail=30", NAME).stderr.decode())
+            return check("Ready without the internet", False, probe.stdout.decode() + run("docker", "logs", "--tail=30", NAME).stderr.decode())
         time.sleep(1)
     check(f"Ready without the internet, in {time.time() - start:.0f} s", True)
     answers(models)
@@ -189,41 +245,45 @@ def cache(pod, values):
     """What `downloads` does with the volume of a copy that ran before."""
     again = downloads(pod, "none")
     check("downloads: a second start needs no internet", again.returncode == 0, again.stderr)
-    pinned = values["models"][0]["download_files"][-1]
-    shell(pod, f"mkdir /models/old /backends/old; touch /models/old/a /backends/old/a; cd /models; "
-               f"head -c 9000000 {pinned['filename']} > {pinned['filename']}.partial; rm {pinned['filename']}")
+    pin, uri, file = pod["initContainers"][0]["env"][1]["value"].split("\n")[-1].split()
+    shell(f"mkdir /models/old /backends/old; touch /models/old/a /backends/old/a; cd /models; head -c 9000000 {file} > {file}.partial; rm {file}")
     leftover = "find /models/old /backends/old -type f; find /models -name '*.partial'"
     cut = downloads(pod, "none")
-    check("downloads: without a file it stops, and deletes nothing", cut.returncode and len(shell(pod, leftover).split()) == 3, cut.stderr)
-    good, left = downloads(pod), shell(pod, leftover)
+    check("downloads: without a file it stops, and deletes nothing", cut.returncode and len(shell(leftover).split()) == 3, cut.stderr)
+    good, left = downloads(pod), shell(leftover)
     check("downloads: it finishes the file, and what no model names goes", good.returncode == 0 and not left, (good.stderr, left))
-    pinned["sha256"] = "0" * 64
-    bad = downloads(render(values))
+    pod["initContainers"][0]["env"][1]["value"] = f"{'0' * 64} {uri} {file}"
+    bad = downloads(pod)
     check("downloads: a file that isn't the one pinned stops it", bad.returncode and b"is not the file pinned" in bad.stderr, bad.stderr)
+    (TMP / "own/anna.wav").unlink()
+    without = downloads(render(values), "none")
+    check("downloads: a voice that isn't in the env's Secret stops it", without.returncode and b"has no anna.wav" in without.stderr, without.stderr)
 
 
 def main():
     pins()
-    entries = {}
-    for block in re.findall(r"(?s)```yaml\n(.*?)```", README):
-        entries |= yaml.safe_load(block).get("apps", {})
-    for name, entry in entries.items():
-        check(f"the entry {name} renders", render(entry["values"]))
-    values = copy.deepcopy(entries["localai"]["values"])
-    values["models"] = [m for m in values["models"] if m["name"] in (sys.argv[1:] or [m["name"]])]
+    blocks = [yaml.safe_load(block) for block in re.findall(r"(?s)```yaml\n(.*?)```", README)]
+    entries = [entry["values"] for block in blocks for entry in block.get("apps", {}).values()]
+    for number, values in enumerate(entries, 1):
+        check(f"the README's entry {number} renders", render(values))
+    values = next(values for values in entries if "controllers" not in values)
+    models = [m for m in values["models"] if m in (sys.argv[1:] or [m])]
+    values = values | {"models": [BOTH if m == "speak" else m for m in models], "voices": {"own": ["anna"]}}
     pod = render(values)
+    (TMP / "own").mkdir()
+    shutil.copy(APP / "src/voices/june.wav", TMP / "own/anna.wav")
     TMP.chmod(0o755)
     try:
-        shell(pod, "chown 10001:10001 /models /backends /tmp /data /configuration", user=0)
+        shell("chown 10001:10001 " + " ".join(f"/{v}" for v in VOLUMES), user=0)
         first = downloads(pod)
         check("downloads: a first start", first.returncode == 0, first.stderr)
         if first.returncode == 0:
-            server(pod, {m["name"] for m in values["models"]})
+            server(pod, set(models))
             cache(pod, values)
     finally:
         run("docker", "rm", "-f", NAME)
         run("docker", "network", "rm", NAME)
-        run("docker", "volume", "rm", *(f"{NAME}-{v}" for v in ("models", "backends", "tmp", "data", "configuration")))
+        run("docker", "volume", "rm", *(f"{NAME}-{v}" for v in VOLUMES))
     sys.exit(f"{len(failed)} failed" if failed else 0)
 
 
