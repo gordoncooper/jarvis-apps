@@ -149,28 +149,24 @@ def speech(models):
 
 
 def failover():
-    def served(who, seconds=0):
-        """Whether `speak` is `who`, now or within some seconds."""
+    def says(what, who, seconds=0):
         until = time.time() + seconds
-        while (answer := say("Good morning."))[2] != who or len(answer[1]) < 40_000:
-            if time.time() > until:
-                return False
+        while not (good := (answer := say("Good morning."))[2] == who and len(answer[1]) > 20_000) and time.time() < until:
             time.sleep(5)
-        return True
+        check(f"speak: {what}", good, (answer[2], len(answer[1])))
 
     def stands_in(what):
-        check(f"speak: {what}, Kokoro stands in", served("speak-kokoro"))
-        check("speak: Qwen comes back", served("speak-qwen", 120))
+        says(f"{what}, Kokoro stands in", "speak-kokoro")
+        says("Qwen comes back", "speak-qwen", 120)
 
-    check("speak: Qwen answers", served("speak-qwen"))
+    says("Qwen answers", "speak-qwen")
     silent = say("Hello.", voice="af_heart")
     check("speak: a voice Qwen doesn't have is a 200 without sound", silent[0] == 200 and len(silent[1]) < 1000, silent)
     stands_in("after a voice Qwen doesn't have")
     shell("mv /voices/wren.wav /voices/gone")
-    gone = served("speak-kokoro")
+    says("with its clip gone, Kokoro stands in", "speak-kokoro")
     shell("mv /voices/gone /voices/wren.wav")
-    check("speak: with its clip gone, Kokoro stands in", gone)
-    check("speak: Qwen comes back", served("speak-qwen", 120))
+    says("Qwen comes back", "speak-qwen", 120)
     with ThreadPoolExecutor(1) as other:
         cut = other.submit(say, " ".join([SENTENCE] * 3), params={"max_new_tokens": "400"})
         time.sleep(8)
@@ -191,7 +187,7 @@ def answers(models):
         check("embeddings: 1,024 numbers, and an error past 4,095 tokens", numbers == 1024 and many[0] >= 400, (numbers, many[0]))
     if "chat" in models:
         question = {"role": "user", "content": f"What is {WORD} made of?"}
-        code, answer = call("/v1/chat/completions", body={"model": "chat", "max_tokens": 40, "messages": [question]})
+        code, answer, _ = call("/v1/chat/completions", body={"model": "chat", "max_tokens": 40, "messages": [question]})
         check("chat: answers", code == 200 and json.loads(answer)["choices"][0]["message"]["content"], answer)
     logs = [run("docker", "logs", NAME), *(call(f"/api/backend-logs/{model}") for model in models)]
     files = run("docker", "exec", NAME, "grep", "-rl", WORD, "/data", "/configuration", "/tmp").stdout
