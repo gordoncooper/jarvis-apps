@@ -48,7 +48,8 @@ mkdir -p /etc/docker /etc/containerd
 echo '{"data-root": "/work/.docker"}' > /etc/docker/daemon.json
 printf 'version = 3\nroot = "/work/.containerd"\n' > /etc/containerd/config.toml
 
-# The desktop's driver and the browser, where Hermes looks for them. Ubuntu keeps a browser like this one from starting
+# The desktop's driver and the browser, where Hermes looks for them. The driver's version and sums are those of
+# docker/sandbox-desktop.Dockerfile in Hermes's own repository. Ubuntu keeps a browser like this one from starting
 # its own sandbox, and the machine is one already.
 if [ "$(cua-driver --version 2>/dev/null)" != "cua-driver 0.28.2" ]; then
   tmp=$(mktemp -d); arch=$(uname -m); arch=${arch/aarch64/arm64}

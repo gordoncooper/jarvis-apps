@@ -20,7 +20,7 @@ An env can run several copies side by side, each with its own web address, login
 ## What an env gives it
 
 - **A model:** `provide model <app>:<port>`, any OpenAI-compatible server. Name the model it serves in `config.model.default`. If the model reads images, say so with `supports_vision` (below), or Hermes turns each picture into text first.
-- **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then searches and reads what stands on [Recall](../recall/)'s shelves My apps and The house, and can't change it. Whoever can chat with this Hermes can ask it about them, so what only you should see stays on Mine. When the library is away, Hermes works on without it and finds it again by itself.
+- **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then has the tools that server offers: with `recall:apps` it searches and reads, and changes nothing ([what it can see](../recall/)). Whoever can chat with this Hermes can ask it about all of that, so give it only what they may know. When the library is away, Hermes works on without it and finds it again by itself.
 
   Tell Hermes once what the library is for, or its model leaves the library out about four times in ten. That belongs in its soul, on its page under **Agents**, its name, **Instructions**, after what's there:
 
@@ -195,7 +195,8 @@ A backup copies files while Hermes writes, and a database caught that way can re
 ## Upgrading
 
 1. Move the chart (`version` and `digest`) and the image together. The image is named four times in `app.yaml`, and `VERSION` there names this one. Read both changelogs, then bump `VERSION`.
-2. Once an env runs the new version, `hermes doctor` in the `hermes-agent` container confirms it, and lists the pinned settings.
+2. If the new Hermes's own `docker/sandbox-desktop.Dockerfile` names another `cua-driver`, take its version and both sums over into `src/src/workshop/inside.sh`, and Playwright's newest version with them. `sudo ./workshop fresh <name>` then brings a [machine](#a-machine-of-its-own) up to date.
+3. Once an env runs the new version, `hermes doctor` in the `hermes-agent` container confirms it, and lists the pinned settings.
 
 Upgrade through Git, not `hermes update`: the image is read-only.
 
