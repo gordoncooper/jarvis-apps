@@ -8,6 +8,7 @@
 It runs the app with its sample data twice, as it was where your branch left origin/main and as it is now, and puts both
 in one picture. It also says what it can measure: what changed size though its words didn't, what makes the page scroll
 sideways, and errors. It asks for Chromium, or its path in CHROMIUM, and uses the Bun that ci/check fetches.
+Atlas is shown as it's packed, so pack it first.
 """
 
 import os
