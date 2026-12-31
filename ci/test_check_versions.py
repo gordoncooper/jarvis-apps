@@ -139,6 +139,20 @@ def test_changed_app_version_already_tagged_fails(repo):
     assert "svc changed but svc/v0.1.0 is already tagged; bump svc/VERSION" in problems[0]
 
 
+@pytest.mark.parametrize("path", ["svc/code", "svc/new"], ids=["edited", "new"])
+def test_a_change_counts_before_it_is_committed(repo, path):
+    """And one that the base got since this branch left it doesn't."""
+    _make_app(repo, "svc", "0.1.0", {"code": b"1"})
+    _tag(repo, "svc", "0.1.0")
+    _make_app(repo, "other", "0.1.0")
+    _tag(repo, "other", "0.1.0")
+    subprocess.run(["git", "-C", repo, "branch", "work"], check=True, capture_output=True)
+    _change_app(repo, "other")
+    subprocess.run(["git", "-C", repo, "switch", "work"], check=True, capture_output=True)
+    (repo / path).write_text("2", encoding="utf-8")
+    assert _run_check(repo, "main") == ["svc changed but svc/v0.1.0 is already tagged; bump svc/VERSION"]
+
+
 def test_changed_app_version_bumped_no_problems(repo):
     """An app that changed and bumped its VERSION is fine."""
     _make_app(repo, "svc", "0.1.0")

@@ -4,8 +4,8 @@ version is already tagged (<app>/v<version>) bumps it, so a tag never moves unde
 
   ci/check-versions [<base ref>]
 
-With a base ref (a pull request's base), an app whose files differ from base must have a
-VERSION whose tag does not exist yet.
+With a base ref (a pull request's base), an app whose files differ from base, committed or not,
+must have a VERSION whose tag does not exist yet.
 """
 
 from __future__ import annotations
@@ -47,6 +47,7 @@ def _newest_tag(app: Path) -> str | None:
 
 def problems(base: str | None) -> list[str]:
     found = []
+    fork = _git("merge-base", base, "HEAD").stdout.strip() if base else None
     for app in apps():
         version_file = app / "VERSION"
         version = version_file.read_text(encoding="utf-8").strip() if version_file.is_file() else ""
@@ -58,10 +59,10 @@ def problems(base: str | None) -> list[str]:
         for named in re.findall(rf"\b{re.escape(app.name)}/v(\d+\.\d+\.\d+)\b", app_file.read_text(encoding="utf-8") if app_file.is_file() else ""):
             if named != version:
                 found.append(f"{app.name}/app.yaml names {app.name}/v{named}, but its VERSION is {version}")
-        if base is None:
+        if fork is None:
             continue
-        changed = _git("diff", "--quiet", f"{base}...HEAD", "--", app.name).returncode != 0
-        if not changed:
+        changed = _git("diff", "--quiet", fork, "--", app.name).returncode != 0
+        if not changed and not _git("ls-files", "--others", "--exclude-standard", "--", app.name).stdout:
             continue
         # If the current version is already tagged, that's a problem (forgotten bump).
         tagged = _git("rev-parse", "--verify", "--quiet", f"refs/tags/{app.name}/v{version}").returncode == 0

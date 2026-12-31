@@ -41,7 +41,7 @@ kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-recall exec deploy/recall 
 ```yaml
 apps:
   recall:
-    version: v0.3.3
+    version: v0.3.4
     resources:          # more memory than the default, so the env says so too
       cpu: 500m
       memory: 1Gi
@@ -89,13 +89,14 @@ bun test ./recall/src/test/                              # its tests, about two 
 bun recall/src/test/score.ts [host:port of embeddings]   # how well it finds, on the made-up library
 bun recall/src/test/hostile-run.ts                       # every broken and hostile file, while someone searches
 bun recall/src/test/scale.ts <folder>                    # 100,000 pieces: time and memory; fetches 210 MB into the folder once
+bun recall/src/test/backup-growth.ts <folder>            # what each kind of change adds to a backup; fetches one archive into the folder once
 sudo bun recall/src/test/full-disk.ts                    # its disk full to the last byte, on a small RAM disk
 node recall/src/test/browser.mjs [folder]                # the main flow in a headless browser, with screenshots; needs Playwright
 ci/pack recall                                           # then commit deploy/
 ```
 
-After `npm install` in `recall/src/`: `npm run types` there checks the types, `node recall/src/test/clients.mjs` reads it with the real MCP clients, old and new, and `node recall/src/tools/embeddings.mjs` is a small real embedding model for `score.ts`.
+After `npm install` in `recall/src/`: `npm run types` there checks the types, `node recall/src/test/clients.mjs` reads it with the real MCP clients, old and new, and `node recall/src/test/embeddings.mjs` is a small real embedding model for `score.ts`.
 
-`src/tools/` holds what made the parts that aren't written by hand: `vendor.sh` the PDF reader and the fonts, `tune.ts` the weights in `find.ts`, `picture.mjs` the picture above. `backup-growth.ts` says what each kind of change adds to a backup.
+`src/tools/` holds what made the parts that aren't written by hand: `vendor.sh` the PDF reader and the fonts, `tune.ts` the weights in `find.ts`, `picture.mjs` the picture above.
 
 `src/test/library/` and its questions are made up. `questions.json` is what search is tuned on; nobody tunes on `questions-holdout.json`. The PDF reader in `src/src/vendor/pdfjs/` is Mozilla's, unchanged.

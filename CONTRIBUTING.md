@@ -9,7 +9,7 @@ Read [AGENTS.md](AGENTS.md) first: it has the rules for how an app is written. [
 `<app>` is the app's folder. Do all of it in one checkout, from its root.
 
 1. **Change only what the task needs,** in one app's folder. In an app with a `src/src/`, the code is there. Never edit `<app>/deploy/bundle/` or `<app>/deploy/kustomization.yaml` by hand: step 4 writes them.
-2. **Add a test** in `<app>/src/test/` for new behaviour. It has to fail without your change.
+2. **Add a test** in `<app>/src/test/` for new behaviour. It has to fail without your change. Name it `<something>.test.ts` or `<something>.test.mjs`, or `test_<something>.py` directly in that folder. By any other name it may never run, and the checks still pass.
 3. **Raise the version,** once per pull request: the last number for a fix, the middle one for something new. Write it in `<app>/VERSION`, and in the example entry in `<app>/README.md` if there is one.
 4. **Pack the code,** after your last change to it, if the app has a `src/src/`:
 
@@ -17,7 +17,7 @@ Read [AGENTS.md](AGENTS.md) first: it has the rules for how an app is written. [
    ci/pack <app>
    ```
 
-5. **Commit everything,** with what `ci/pack` wrote. Do it before the next step: the check for a forgotten version sees only what's committed.
+5. **Commit everything,** with what `ci/pack` wrote.
 6. **Run the checks.** They can take a few minutes. The last line has to be "All of it passes.":
 
    ```bash

@@ -76,7 +76,7 @@ def container(pod, kind, *options):
     spec, user, limits = pod[kind][0], pod["securityContext"], pod[kind][0]["resources"]["limits"]
     options += (f"--user={user['runAsUser']}:{user['runAsGroup']}", *([f"--cpus={limits['cpu']}"] if "cpu" in limits else ()))
     options += (f"--memory={limits['memory'].removesuffix('i')}", *(f"-e={e['name']}={e['value']}" for e in spec["env"]))
-    options += (f"-v={APP}/src/voices:/clips:ro",)
+    options += (f"-v={APP}/src/src/voices:/clips:ro",)
     for mount in spec["volumeMounts"]:
         source = f"{NAME}-{mount['subPath']}" if "subPath" in mount else TMP / mount["name"]
         options += (f"-v={source}:{mount['mountPath']}" + (":ro" if mount.get("readOnly") else ""),)
@@ -271,7 +271,7 @@ def main():
     values = values | {"models": [BOTH if m == "speak" else m for m in models], "voices": {"own": ["anna"]}}
     pod = render(values)
     (TMP / "own").mkdir()
-    shutil.copy(APP / "src/voices/june.wav", TMP / "own/anna.wav")
+    shutil.copy(APP / "src/src/voices/june.wav", TMP / "own/anna.wav")
     TMP.chmod(0o755)
     try:
         shell("chown 10001:10001 " + " ".join(f"/{v}" for v in VOLUMES), user=0)

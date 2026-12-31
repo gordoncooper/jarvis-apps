@@ -10,12 +10,15 @@
 
 Every file in src/src/ ships as it is, but hidden ones. The tar isn't compressed: gzip's bytes differ
 from one zlib to the next, and these are the same on any machine.
+
+An app whose app.yaml names a chart has nothing to pack: its pod fetches src/src/ from the app's tag.
 """
 
 from __future__ import annotations
 
 import hashlib
 import io
+import re
 import subprocess
 import sys
 import tarfile
@@ -102,6 +105,11 @@ def packed(app: Path) -> dict[str, bytes]:
     return {**{f"bundle/{name}": part for name, part in zip(names, parts)}, "kustomization.yaml": kustomization.encode()}
 
 
+def charted(app: Path) -> bool:
+    """Whether app.yaml names a chart. Such an app has no deploy/."""
+    return bool(re.search(r"^  chart:", (app / "app.yaml").read_text(encoding="utf-8"), re.MULTILINE))
+
+
 def held(app: Path) -> dict[str, bytes]:
     """What deploy/ holds of ci/pack's now."""
     deploy = app / "deploy"
@@ -141,12 +149,16 @@ def check(app: Path) -> str:
         if subprocess.run(["bash", str(app / script), "--check"], check=False).returncode:
             raise PackError(f"{script} --check failed, for the reason above")
         return "the layout holds, and the bundle is what its src/ makes"
+    if charted(app):
+        return "the layout holds"
     if found := problems(app):
         raise PackError("; ".join(found) + f". Run ci/pack {app.name} and commit what it writes")
     return "the layout holds, and the bundle is src/src/"
 
 
 def write(app: Path) -> str:
+    if charted(app):
+        return "nothing to pack: it runs a chart, and its pod fetches src/src/ from the app's tag"
     want, deploy = packed(app), app / "deploy"
     for path in held(app).keys() - want.keys():
         (deploy / path).unlink()

@@ -1,5 +1,2 @@
-# A local Jarvis checkout for tools/app-check, and the venv.
-/.jarvis/
-/.venv/
 __pycache__/
 .pytest_cache/
