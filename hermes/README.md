@@ -38,7 +38,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.7.0
+    version: v0.7.1
     grants:
       - provide model llama-cpp:api
       - internet
@@ -76,11 +76,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.7.0
+    version: v0.7.1
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.7.0
+    version: v0.7.1
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
@@ -125,6 +125,20 @@ In its pod Hermes has no root and no Docker, and what it starts ends with the po
 Hermes learns at its next start how to keep something running there for others to open. Take the line out, and it works in its pod again; the machine stays as it is.
 
 **What you can set:** the machine's size when you make it (`--cpus`, `--memory`, `--disk`), and in the env anything under `config:`, which wins over what the line brings. `browser: {headed: false}` keeps its browser off the Agent Screen, for example, and `terminal: {cwd: /work/<folder>}` starts it somewhere else.
+
+**If the spare computer is replaced:** Hermes keeps its key, so get the public half back from the pod, and do step 2 again with it.
+
+```bash
+kubectl -n app-hermes exec deploy/hermes -c hermes-agent -- ssh-keygen -y -f /etc/hermes-workshop/key > hermes.pub
+```
+
+Hermes then refuses the new machine, since it knows the old one at that address. This makes it forget that one:
+
+```bash
+kubectl -n app-hermes exec deploy/hermes -c hermes-agent -- ssh-keygen -R '[<address>]:2201'
+```
+
+What it had built is gone with the old computer, unless it's in Git or copied somewhere else.
 
 A second copy gets a second machine. Not a code factory yet, whose cards get their folders in the pod.
 
