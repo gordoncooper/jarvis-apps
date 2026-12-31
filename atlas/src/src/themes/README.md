@@ -100,10 +100,9 @@ Then look at it with `preview.sh`, at **1680×930, 1280×760, 1000×760, 844×39
 
 At each, nothing is cut off, overlaps, or scrolls sideways. Text has a contrast of 4.5:1 (3:1 when large), a control is at least 24 px to click, and keyboard focus shows.
 
-Switch to another theme and back with something selected: the view, selection and layers stay. Then check a live cluster if you can ([how](../../README.md#develop--preview-locally)). It has longer names than the sample, a refresh button, and may have no temperature or power. Check there that Chrome stays smooth, on a computer with a graphics card: headless Chrome paints in another way and hides a slow stylesheet.
+Switch to another theme and back with something selected: the view, selection and layers stay. Then check a live cluster if you can ([how](../../tools/README.md#see-a-change)). It has longer names than the sample, a refresh button, and may have no temperature or power. Check there that Chrome stays smooth, on a computer with a graphics card: headless Chrome paints in another way and hides a slow stylesheet.
 
 ## Ship it
 
 1. Name the theme in `atlas/README.md` (Themes) and in the table above.
-2. Bump `atlas/VERSION`, `atlas/src/package.json` and the example in `atlas/README.md`.
-3. Run `./atlas/src/tools/pack-jarvis-app.sh` and commit `atlas/deploy/bundle/`. A theme adds 40 to 80 KB, most of it fonts, so it often adds an `app.part.*`. The script stops and says so if `atlas/deploy/` does not load every part: without it, Atlas does not start.
+2. Then ship it [as any change](../../tools/README.md#ship-a-change). A theme adds 40 to 80 KB, most of it fonts, so it often adds an `app.part.*`.

@@ -32,8 +32,8 @@ const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=sw
 const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.25 })).newPage();
 await page.goto(`http://127.0.0.1:${server.address().port}/?source=sample&debug#network-combined`);
 await page.waitForTimeout(12_000);          // the models load and the world stands up
+await page.addStyleTag({ content: '[data-panel],[data-trim],[data-fold]{display:none!important}' });      // the world alone
 await page.evaluate(() => {
-  document.querySelector('.atlas').classList.add('bare');
   // From a little to the left and above, so the internet, the apps and the machines all stand in the frame.
   const { camera, orbit } = window.__atlas.stage, at = [1.15, 11.5, 3.53], far = 86, turn = -26 * Math.PI / 180, tilt = 64 * Math.PI / 180;
   orbit.set(camera.position.clone().set(at[0] + far * Math.sin(tilt) * Math.sin(turn), at[1] + far * Math.cos(tilt), at[2] + far * Math.sin(tilt) * Math.cos(turn)), camera.position.clone().set(...at));

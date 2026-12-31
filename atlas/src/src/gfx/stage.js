@@ -10,7 +10,6 @@
 //   st.shadowAround(center, radius)   where the key light's shadows should be sharp
 //   st.setSky([center, halfway, corners], haze)   what is behind everything, and what far things fade into
 //   st.setFx(on), st.Q                 effects switch and quality level
-//   st.dispose()                       stops the loop and frees the GPU context, its buffers and the canvas
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { createPost } from '../core/glow.js';
@@ -73,8 +72,7 @@ export function createStage(el, { onFrame, onPick, onHover, onDouble, pixelRatio
     camera.setViewOffset(w, h, Math.round((ins.r - ins.l) / 2), Math.round((ins.b - ins.t) / 2 + LIFT * Math.max(0, h - ins.t - ins.b)), w, h);
     camera.updateProjectionMatrix();
   }
-  const ro = new ResizeObserver(resize);
-  ro.observe(el);
+  new ResizeObserver(resize).observe(el);
   resize();
 
   /* pointer: click to select, hover to point, wheel to zoom */
@@ -160,12 +158,6 @@ export function createStage(el, { onFrame, onPick, onHover, onDouble, pixelRatio
       return out;
     },
     resize,
-    /** Stop drawing and free the GPU: the canvas leaves the page. */
-    dispose() {
-      renderer.setAnimationLoop(null); ro.disconnect(); orbit.dispose?.(); post.dispose?.();
-      scene.traverse((o) => { o.geometry?.dispose?.(); for (const m of [].concat(o.material || [])) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose?.(); } });
-      renderer.dispose(); renderer.forceContextLoss(); canvas.remove();
-    },
   };
   return S;
 }

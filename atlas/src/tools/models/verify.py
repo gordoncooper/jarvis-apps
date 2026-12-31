@@ -3,8 +3,7 @@
     python verify.py              compare: exits 1 when a model or manifest really differs
     python verify.py --install    copy the built model.glb and manifest.json into src/drop-ins
 
-Auto-discovers every model folder matching models/<model-id>/build.py so contributors adding new
-models (e.g. models/minipc-2/build.py) need no edits here.
+Finds every <model-id>/build.py beside it, so a new model needs no edits here.
 
 A rebuild is not byte-identical everywhere: PNG textures compress differently with different zlib builds
 (Pillow wheels use zlib-ng), so this compares what matters. Every geometry, material and node buffer must
@@ -22,7 +21,7 @@ import numpy as np
 from PIL import Image
 
 HERE = Path(__file__).resolve().parent
-SHIPPED = HERE.parent / 'src' / 'drop-ins'
+SHIPPED = HERE.parents[1] / 'src' / 'drop-ins'
 BUILT = {p.parent.name: p.parent for p in sorted(HERE.glob('*/build.py'))}
 
 
