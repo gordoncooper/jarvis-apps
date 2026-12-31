@@ -171,6 +171,10 @@ spec:
           data:
             config.yaml: |
               {{- toYaml $config | nindent 4 }}
+            # For the start-up step. The chart's Secret has these lines too, and keeps one that the env has taken out.
+            setup: |
+              export FACTORY_REPOSITORY={{ $.Values.env.FACTORY_REPOSITORY | default "" | squote }}
+              export WORKSHOP={{ $.Values.env.WORKSHOP | default "" | squote }}
         - apiVersion: v1
           kind: PersistentVolumeClaim
           metadata:
@@ -313,6 +317,7 @@ spec:
             - -c
             - |
               cd /work
+              . /etc/hermes-managed/setup
               [ -n "$FACTORY_REPOSITORY$WORKSHOP" ] || [ -d roles ] || exit 0
               export PATH="/opt/hermes/bin:$PATH"
               [ -d roles/.git ] || { git init -q roles && git -C roles remote add origin https://github.com/gordoncooper/jarvis-apps; }
@@ -326,12 +331,6 @@ spec:
           env:
             - name: VERSION
               value: hermes/v0.7.0
-            - name: FACTORY_REPOSITORY
-              valueFrom:
-                secretKeyRef: {name: hermes-env, key: FACTORY_REPOSITORY, optional: true}
-            - name: WORKSHOP
-              valueFrom:
-                secretKeyRef: {name: hermes-env, key: WORKSHOP, optional: true}
             - name: HERMES_HOME
               value: /opt/data
             - name: HERMES_MANAGED_DIR
