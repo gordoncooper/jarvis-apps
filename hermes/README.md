@@ -38,7 +38,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.7.1
+    version: v0.7.2
     grants:
       - provide model llama-cpp:api
       - internet
@@ -76,11 +76,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.7.1
+    version: v0.7.2
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.7.1
+    version: v0.7.2
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
@@ -100,7 +100,7 @@ An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMoun
 
 In its pod Hermes has no root and no Docker, and what it starts ends with the pod. Give it a machine, and its terminal, files, browser and [Agent Screen](https://hermes-agent.nousresearch.com/docs/user-guide/features/bot-screen) are there instead. It may do anything on it, and what it builds stays up. Hermes itself, with its conversations and logins, stays in the pod.
 
-[`workshop`](src/src/workshop/workshop) makes such machines: virtual ones, on a spare computer with Ubuntu 26.04. They reach the internet, and nothing on your LAN, on that computer or on each other. Every night each keeps a copy of itself for a week, so `workshop back <name> <day>` undoes a bad one. Those copies are on the same disk, so push what you can't lose to Git.
+[`workshop`](src/src/workshop/workshop) makes such machines: virtual ones, on a spare computer with Ubuntu 26.04. They reach the internet, and nothing on your LAN, on that computer or on each other. Every night each keeps a copy of itself for a week, so `workshop back <name> <day>` undoes a bad one. Those copies are on the same disk, so have [one elsewhere](#a-copy-elsewhere) too.
 
 1. **A key:** `ssh-keygen -t ed25519 -N '' -C hermes -f hermes`. Seal the file `hermes` as `key` in a Secret named `hermes-workshop`, in the app's namespace.
 2. **The machine,** on the spare computer: a fresh Ubuntu 26.04 will do, with an address that stays the same.
@@ -126,19 +126,37 @@ Hermes learns at its next start how to keep something running there for others t
 
 **What you can set:** the machine's size when you make it (`--cpus`, `--memory`, `--disk`), and in the env anything under `config:`, which wins over what the line brings. `browser: {headed: false}` keeps its browser off the Agent Screen, for example, and `terminal: {cwd: /work/<folder>}` starts it somewhere else.
 
-**If the spare computer is replaced:** Hermes keeps its key, so get the public half back from the pod, and do step 2 again with it.
+### A copy elsewhere
+
+For the day that disk dies. On the spare computer, write into `/etc/workshop-offsite` where the copies go, as [restic](https://restic.net) calls it, and a password for them. Only root may read that file, and the password has to be somewhere else too, since nobody can read the copies without it:
+
+```bash
+RESTIC_REPOSITORY=rest:http://<login>:<password>@<another computer>:8000/
+RESTIC_PASSWORD=<a long one>
+# These are optional, and this is what you get without them:
+# WHEN is a time as systemd writes it, so "Sun 03:00" (without the quotes) is once a week.
+WHEN=04:45
+KEEP_DAILY=7
+KEEP_WEEKLY=4
+```
+
+`sudo ./workshop offsite` then copies everything in every machine's `/work`, and from then on it happens by itself. Run it again after a change to that file. That computer is outside the cluster, so these settings are there and not in an env. `sudo ./workshop restore chat` brings the newest copy back.
+
+### A new spare computer
+
+Hermes keeps its key, so get the public half back from the pod, and do step 2 again with it.
 
 ```bash
 kubectl -n app-hermes exec deploy/hermes -c hermes-agent -- ssh-keygen -y -f /etc/hermes-workshop/key > hermes.pub
 ```
 
-Hermes then refuses the new machine, since it knows the old one at that address. This makes it forget that one:
+With a copy elsewhere, `/etc/workshop-offsite` as it was and `sudo ./workshop restore chat` make it the machine that Hermes knows, projects and all. Without one Hermes refuses it, since it isn't the one it knows at that address. This makes it forget that one:
 
 ```bash
 kubectl -n app-hermes exec deploy/hermes -c hermes-agent -- ssh-keygen -R '[<address>]:2201'
 ```
 
-What it had built is gone with the old computer, unless it's in Git or copied somewhere else.
+### More than one Hermes
 
 A second copy gets a second machine. Not a code factory yet, whose cards get their folders in the pod.
 

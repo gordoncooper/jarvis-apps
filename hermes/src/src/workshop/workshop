@@ -8,6 +8,8 @@
 #   workshop check <name>                     whether it has what Hermes needs, and reaches only what it should
 #   workshop back <name> [<day>]              as it was that night; without a day, says which nights there are
 #   workshop fresh <name>                     a new system; /work, home, logins and containers stay
+#   workshop offsite                          a copy of every machine's /work somewhere else, now and from now on
+#   workshop restore <name> [<copy>]          /work from there, the newest or the one you name
 #   workshop remove <name>                    the machine and everything in it
 set -euo pipefail
 here=$(dirname "$(readlink -f "$0")"); W=workshop IMAGE=images:ubuntu/26.04/cloud
@@ -95,6 +97,7 @@ check() {
   try "a desktop starts" in_it 'rm -f /tmp/check.sock; export DISPLAY=:77; Xvnc :77 -rfbport -1 -rfbunixpath /tmp/check.sock -SecurityTypes None & timeout 30 bash -c "until xdpyinfo; do sleep 1; done"; r=$?; kill $!; exit $r'
   try "the browser starts" in_it '/opt/playwright/chromium-*/chrome-linux*/chrome --headless --dump-dom about:blank'
   try "the desktop's driver is there" in_it 'cua-driver --version'
+  [ ! -e /etc/workshop-offsite ] || try "a copy of it elsewhere is less than two days old" test -n "$(find "/var/lib/workshop/$name" -mtime -2 2>/dev/null)"
   try "it reaches the internet" in_it 'curl -fsS -m 10 -o /dev/null https://github.com'
   try "it can't reach this computer" in_it "$(declare -f opens); ! opens $(lan) 22 && ! opens 10.77.0.1 22"
   for p in 80 443 53 22; do if opens "$gate" $p 2>/dev/null; then
@@ -122,6 +125,48 @@ fresh() {
   incus rebuild --quiet $IMAGE "$1"; incus start "$1"; settle "$1"
 }
 
+# Where the copies go, for restic, and when, and how many stay. The machines never see it.
+elsewhere() {
+  [ -r /etc/workshop-offsite ] || die "Put RESTIC_REPOSITORY=... and RESTIC_PASSWORD=... into /etc/workshop-offsite, for root's eyes only."
+  WHEN=04:45 KEEP_DAILY=7 KEEP_WEEKLY=4; local line
+  while read -r line || [ -n "$line" ]; do case $line in RESTIC_*=*|WHEN=*|KEEP_*=*) export "$line";; esac; done </etc/workshop-offsite
+  command -v restic >/dev/null || apt-get install -yq restic
+}
+
+# The disk with a machine's /work, or a snapshot of it, by the name Incus gives it in LVM.
+disk() { echo "$W/custom_default_${1//-/--}--work${2:+-$2}.block"; }
+
+# It copies the disk as it is, unread: Hermes is root in there, and what it writes is no business of this computer's.
+offsite() {
+  elsewhere; local name
+  restic cat config >/dev/null 2>&1 || restic init
+  for name in $(incus list -f csv -c n,user.workshop | sed -n 's/,.\+//p'); do
+    incus storage volume snapshot create $W "$name-work" offsite --reuse
+    lvchange --quiet --activate y --ignoreactivationskip "$(disk "$name" offsite)"
+    restic backup --quiet --host "$name" --stdin --stdin-filename work <"/dev/$(disk "$name" offsite)"
+    incus storage volume snapshot delete $W "$name-work" offsite
+    mkdir -p /var/lib/workshop; touch "/var/lib/workshop/$name"
+  done
+  restic forget --quiet --group-by host --keep-daily "$KEEP_DAILY" --keep-weekly "$KEEP_WEEKLY" --prune
+  printf '[Service]\nType=oneshot\nExecStart=%s/workshop offsite\n' "$here" >/etc/systemd/system/workshop-offsite.service
+  printf '[Timer]\nOnCalendar=%s\nPersistent=true\n[Install]\nWantedBy=timers.target\n' "$WHEN" >/etc/systemd/system/workshop-offsite.timer
+  systemctl daemon-reload; systemctl enable --quiet workshop-offsite.timer; systemctl restart workshop-offsite.timer
+  restic snapshots --compact
+}
+
+restore() {
+  is_ours "${1:-}"; elsewhere; local at
+  restic ls --quiet --host "$1" "${2:-latest}" >/dev/null || die "There's no such copy of $1. 'restic snapshots' has them."
+  incus stop "$1" 2>/dev/null || true
+  [ "$(incus list -f csv -c s "^$1\$")" = STOPPED ] || die "$1 doesn't stop, so nothing was changed. 'incus stop --force $1' ends it the hard way."
+  at=$(disk "$1"); lvchange --quiet --activate y --ignoreactivationskip "$at"
+  blkdiscard "/dev/$at"   # it reads as zeros now, so only the rest has to be written
+  restic dump --host "$1" "${2:-latest}" work | dd of="/dev/$at" bs=4M iflag=fullblock conv=sparse,fsync status=none \
+    || die "It broke off, and $1 has half a disk now. Run this again, or go back to a night: workshop back $1"
+  lvchange --quiet --activate n "$at"
+  incus start "$1"; echo "$1 has its /work back."
+}
+
 remove() {
   is_ours "${1:-}"; local n; n=$(number "$1")
   read -rp "This deletes $1 with its projects, logins and nights. Its name again, to be sure: " sure
@@ -132,7 +177,7 @@ remove() {
 }
 
 case ${1:-} in
-  setup|make|list|check|back|fresh|remove) [ "$(id -u)" = 0 ] || die "Run it with sudo."
+  setup|make|list|check|back|fresh|offsite|restore|remove) [ "$(id -u)" = 0 ] || die "Run it with sudo."
     # Without a person at the keyboard, incus waits for settings on its standard input.
     if [ "$1" = remove ]; then "$@"; else "$@" </dev/null; fi;;
   *) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0"; exit 2;;
