@@ -6,7 +6,7 @@ Validates that $upstream is set before rewrite...break in proxy locations.
 from pathlib import Path
 import yaml
 
-ROOT = Path(__file__).resolve().parents[1]
+APP = Path(__file__).resolve().parents[2]
 
 
 def test_upstream_set_before_rewrite():
@@ -15,7 +15,7 @@ def test_upstream_set_before_rewrite():
     nginx's 'rewrite...break' stops processing rewrite module directives,
     so 'set $upstream' must come first or $upstream will be empty, causing 500 errors.
     """
-    yaml_path = ROOT / "hello-web" / "deploy" / "hello-web.yaml"
+    yaml_path = APP / "deploy" / "hello-web.yaml"
     docs = list(yaml.safe_load_all(yaml_path.read_text(encoding="utf-8")))
     
     config_map = next((doc for doc in docs if doc.get("kind") == "ConfigMap" and 

@@ -11,7 +11,7 @@ Add one of these entries to `apps:` in `envs/<env>/values/apps.yaml`, then rende
 ```yaml
 apps:
   localai:
-    version: v0.2.0
+    version: v0.2.1
     resources: {cpu: "1", memory: 16Gi}
     grants:
       - gpu 8G <node>
@@ -33,7 +33,7 @@ That fills the card. `chat`, a larger voice or a second voice on the card doesn'
 ```yaml
 apps:
   localai:
-    version: v0.2.0
+    version: v0.2.1
     resources: {cpu: "1", memory: 8Gi}
     grants: [gpu, internet]
     values:

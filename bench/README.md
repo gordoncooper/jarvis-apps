@@ -23,7 +23,7 @@ One model server is enough. Measure the model you run, put another one in `llama
 ```yaml
 apps:
   bench:
-    version: v0.1.4
+    version: v0.1.5
     grants:
       - provide baseline llama-cpp:api
 ```
@@ -40,7 +40,7 @@ Bench asks for no GPU of its own. `/?source=sample` shows the whole page with ma
 ## How it decides
 
 - **Right answers first.** Each question counts once, as one model's share of right answers less the other's, however often it was asked: asking again isn't news about other questions. The range is Student's t over those numbers with one made-up win for each side (Bonett and Price), so two models that agree nearly everywhere don't come out as exactly equal. It is set at 97.5%, and a lead has to be more than 1 in 100 at its lowest.
-- **What that's worth,** on made-up models whose true gap is known (`bun src/tools/calibrate.ts`, 20,000 trials a line):
+- **What that's worth,** on made-up models whose true gap is known (`bun src/test/calibrate.ts`, 20,000 trials a line):
 
   | True gap | Winner called, asked once | Three times | Range held the truth | A second run said the opposite |
   | --- | --- | --- | --- | --- |
@@ -88,6 +88,6 @@ BENCH_DATA=/tmp/bench BENCH_BASELINE=127.0.0.1:9001 bun src/server.ts
 ../../ci/pack bench                         # then commit deploy/
 ```
 
-What made the rest: `tools/pictures/` the images in the questions, `tools/textures.py` the page's three textures, `tools/fonts.sh` its fonts, `tools/picture.mjs` the picture above, and `tools/calibrate.ts` the numbers under How it decides.
+What made the rest: `tools/pictures/` the images in the questions, `tools/textures.py` the page's three textures, `tools/fonts.sh` its fonts, `tools/picture.mjs` the picture above, and `test/calibrate.ts` the numbers under How it decides.
 
 **To add a question,** read `tools/writing-questions.md`, then write it in `src/tasks/<kind>.ts` with a check from `src/shared/checks.ts`, and in `test/answers/<kind>.ts` the answers that try to fool it: right ones that look odd, and wrong ones that look right. A question whose words change is a new question. A check that changes marks the old answers again.

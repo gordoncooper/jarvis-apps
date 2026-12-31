@@ -1,7 +1,7 @@
 // The arithmetic behind "too close to call", against known values and made-up models whose gap is known.
 import { describe, expect, test } from 'bun:test';
 import { coinToss, cutoff, gapOver, quicker, quickerOver, share, usual } from '../src/shared/stats';
-import { dice, tryOut } from '../tools/calibrate';
+import { dice, tryOut } from './calibrate';
 
 const right = (n: number, of = 3) => Array.from({ length: of }, (_, i) => i < n);
 const tasks = (n: number, a: number, b: number, of = 3) => Array.from({ length: n }, () => ({ a: right(a, of), b: right(b, of) }));

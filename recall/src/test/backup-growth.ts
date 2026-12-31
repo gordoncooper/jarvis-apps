@@ -1,5 +1,5 @@
 // How much each kind of change adds to a backup that keeps every distinct chunk once, as restic does:
-//   bun recall/src/tools/backup-growth.ts <folder for the archive>
+//   bun recall/src/test/backup-growth.ts <folder for the archive>
 // One project of about 10,000 pieces is read, with a stand-in's 1,024 numbers for each. After each change it waits for the
 // hourly copies, which come every three seconds here. The chunks are cut the way restic cuts them, half a megabyte to
 // eight and about one on the mean, but not with its code, and nothing is compressed: count on the size, not the digits.
@@ -7,9 +7,9 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { archives } from "../test/archives.ts";
-import { start, walk } from "../test/stage.ts";
-import { embeddings } from "../test/stand-ins.ts";
+import { archives } from "./archives.ts";
+import { start, walk } from "./stage.ts";
+import { embeddings } from "./stand-ins.ts";
 
 const [folder] = process.argv.slice(2);
 if (!folder) throw new Error("backup-growth.ts <folder for the archive>");

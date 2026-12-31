@@ -89,6 +89,18 @@ def test_check_fails_until_the_app_is_packed_again(app, capsys, path, data, says
     assert (pack.main([app.name]), pack.main(["--check"])) == (0, 0)
 
 
+def test_an_app_with_a_chart_has_nothing_to_pack(tmp_path, monkeypatch, capsys):
+    """And needs no deploy/. One without a chart does."""
+    monkeypatch.setattr(pack, "ROOT", tmp_path)
+    write(tmp_path / "speech", {"app.yaml": b"spec:\n  chart:\n    version: 1.0.0\n", "src/src/voices/a.wav": b"RIFF"})
+    assert (pack.main(["--check"]), pack.main(["speech"])) == (0, 0)
+    assert "speech: nothing to pack" in capsys.readouterr().out
+    assert not (tmp_path / "speech/deploy").exists()
+    write(tmp_path / "speech", {"app.yaml": b"spec:\n  volumes: []\n"})
+    assert pack.main(["--check"]) == 1
+    assert "deploy/ holds no manifest" in capsys.readouterr().err
+
+
 def test_a_link_in_src_is_refused(app, capsys):
     (app / "src/src/link.js").symlink_to("/etc/hostname")
     assert pack.main([app.name]) == 1

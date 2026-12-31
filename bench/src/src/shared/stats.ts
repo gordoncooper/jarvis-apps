@@ -1,5 +1,5 @@
 // How sure a difference is. No library and no random numbers, so the same answers always give the same verdict.
-// tools/calibrate.ts tries these rules on made-up models whose true gap is known; the README has what it found.
+// test/calibrate.ts tries these rules on made-up models whose true gap is known; the README has what it found.
 
 const mean = (x: number[]) => x.reduce((s, v) => s + v, 0) / x.length;
 
