@@ -43,7 +43,7 @@ Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/write
 ci/               # this repository's own checks, not an app
 ```
 
-With a `src/`, nothing else may stand beside it: `ci/pack --check` names what doesn't belong, and its place.
+Nothing else may stand in an app's folder. In `src/`, only `package.json`, `package-lock.json`, `tsconfig.json` and `.gitignore` may stand beside those three. `ci/pack --check` names what doesn't belong, and its place.
 
 ### The app file
 

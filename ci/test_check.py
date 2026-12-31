@@ -83,4 +83,4 @@ def test_everything_runs_and_any_failure_counts(repo, monkeypatch, capfd, broken
     monkeypatch.setattr(check.subprocess, "run", run)
     monkeypatch.setattr(check.sys, "argv", ["check"])
     assert check.main() == exit
-    assert [Path(command[1]).name if "ci/" in str(command[1]) else command[0] for command in ran] == ["check-versions", "pytest", "pack", "pytest"]
+    assert [Path(command[1]).name if "ci/" in str(command[1]) else command[0] for command in ran] == ["check-versions", "pytest", "pack", "pytest", "pack"]
