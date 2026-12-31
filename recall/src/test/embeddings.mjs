@@ -1,5 +1,5 @@
 // A real, small embedding model behind the address Recall expects, for score.ts and tune.ts where the env's own isn't at hand:
-//   npm install && node tools/embeddings.mjs [minilm | e5] [port]
+//   npm install && node test/embeddings.mjs [minilm | e5] [port]
 // It fetches the model from npm once, into the temporary folder: all-MiniLM-L6-v2 (Apache-2.0) knows English,
 // multilingual-e5-small (MIT) many languages, and wants its questions asked its own way.
 import { spawnSync } from "node:child_process";
