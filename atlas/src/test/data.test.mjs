@@ -34,7 +34,7 @@ test('the dump command never reads Secrets', () => {
 });
 
 test('analysis of a stock k3s cluster and of the sample', () => {
-  const k3s = analyze(JSON.parse(fs.readFileSync(new URL('../tools/fixtures/k3s-default.json', import.meta.url))).items);
+  const k3s = analyze(JSON.parse(fs.readFileSync(new URL('./k3s-default.json', import.meta.url))).items);
   assert.ok(k3s.nodes.length >= 1 && k3s.pods.length >= 1);
   assert.ok(k3s.detect.k3s && !k3s.detect.jarvis, 'a stock k3s cluster is k3s, not Jarvis');
   const A = analyze(sampleCluster().items);
