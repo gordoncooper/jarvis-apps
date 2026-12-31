@@ -39,7 +39,7 @@ Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/write
     src/          # the code that ships, every file as it is, libraries and fonts included
                   # An app with a chart keeps files of its own here too: its pod fetches them from the app's tag
     test/         # what says whether the app is right, or how good it is. *.test.ts and *.test.mjs run on Bun, test_*.py on pytest
-    tools/        # what made a file that's kept here, such as a script that fetches its libraries
+    tools/        # scripts for whoever works on the app: they make a file that's kept here, or let you try something by hand
 ci/               # this repository's own checks, not an app
 ```
 
