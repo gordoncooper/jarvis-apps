@@ -181,7 +181,7 @@ function offer(list) {
 function choices() {
   const several = new Set(voices.map(({ model }) => model)).size > 1, add = (tag, props, ...inside) => { const it = Object.assign(document.createElement(tag), props); it.append(...inside); return it; };
   $('speakers').replaceChildren(...[{ id: '', name: 'The usual voice' }, ...voices].map(({ id, name, model }) => {
-    const pick = add('button', { type: 'button', className: 'pick', value: id }, add('span', { textContent: name }), several && model ? add('small', { textContent: model }) : ''), hear = add('button', { type: 'button', className: 'hear', textContent: 'Hear', ariaLabel: `Hear ${name}` });
+    const pick = add('button', { type: 'button', className: 'pick', value: id }, add('span', { textContent: name }), ...(several && model ? [' ', add('small', { textContent: model })] : [])), hear = add('button', { type: 'button', className: 'hear', textContent: 'Hear', ariaLabel: `Hear ${name}` });
     pick.addEventListener('click', () => { voice = id; keep.set('voice', id); talk.speakAs(id); offer(voices); chosen(); });
     hear.addEventListener('click', async () => { void audio.resume(); if (silent) setSound(false); hear.textContent = 'Listen\u2026'; hear.textContent = await talk.hear(id) ? 'Hear' : 'No sound'; });
     return add('li', {}, pick, hear);

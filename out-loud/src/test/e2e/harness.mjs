@@ -83,7 +83,7 @@ const record = async page => {
 const played = async page => { const [rate, text] = await page.evaluate(async () => { const bytes = new Uint8Array(await new Blob(room.played).arrayBuffer()); let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768)); return [room.audio.sampleRate, btoa(text)]; }), bytes = Buffer.from(text, 'base64'); return { rate, sound: new Float32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)) }; };
 
 // Holds what was played against what the voice made. Returns where the two part, in seconds of that speech: how long it
-// waited there, and how loud the speech is within 20 ms of it. Nothing is left out or said twice if `whole`. `from`, `to`:
+// waited there, and how loud the speech is in the 20 ms before. Nothing is left out or said twice if `whole`. `from`, `to`:
 // which stretch of what was played that is.
 export function seams({ rate, sound }, speech, from = 0) {
   const loudest = speech.reduce((most, x) => Math.max(most, Math.abs(x)), 0), start = speech.findIndex(x => Math.abs(x) > loudest * 0.1), CLOSE = 0.004;
@@ -96,12 +96,12 @@ export function seams({ rate, sound }, speech, from = 0) {
   for (; at < end; at++) {
     const off = Math.abs(sound[at + lag] - speech[at]);
     if (off < CLOSE) { worst = Math.max(worst, off); continue; }
-    let loud = 0; for (let i = Math.max(0, at - rate / 50); i < at + rate / 50; i++) loud = Math.max(loud, Math.abs(speech[i] ?? 0));
-    // It goes on with this place, or a little further on in the same quiet.
-    let next = null, skip = 0; for (; next === null && skip < rate * 0.7; skip += rate / 100) next = find(at + skip, at + lag);
-    parts.push({ at: +(at / rate).toFixed(2), waited: next === null ? null : Math.round((next - lag) / rate * 1000), loud: +(loud / loudest).toFixed(3) });
+    // It goes on with the next sound there is. Quiet that it waited through may be missing.
+    let on = at; while (on < end && Math.abs(speech[on]) < loudest * 0.02) on++;
+    let loud = 0; for (let i = Math.max(0, at - rate / 50); i <= at; i++) loud = Math.max(loud, Math.abs(speech[i]));
+    const next = find(on, at + lag); parts.push({ at: +(at / rate).toFixed(2), waited: next === null ? null : Math.round((next + on - lag - at) / rate * 1000), loud: +(loud / loudest).toFixed(3) });
     if (next === null) return { whole: false, parts, worst };
-    lag = next; at += Math.max(0, skip - rate / 100);
+    lag = next; at = on;
   }
   return { whole: true, parts, worst: +worst.toFixed(5), to: at + lag };
 }
@@ -126,6 +126,8 @@ export async function visit(browser, url, { leak = 0, mic = true, clips = [], vi
     say: (name, fall) => page.evaluate(([name, fall]) => room.say(name, fall), [name, fall]),
     tv: (gap, gain) => page.evaluate(([gap, gain]) => { void room.tv(['tv-rain', 'tv-letter', 'tv-football'], gap, gain); }, [gap, gain]), tvOff: () => page.evaluate(() => { room.set?.disconnect(); room.set = null; }),
     talks: async () => { await page.waitForFunction(() => jarvis.talk.now.state === 'speaking', null, { polling: 10 }); },
+    // Its fixed lines have been spoken, in the server's own voice or this one.
+    kept: async (voice = '') => { while (!await page.evaluate(async voice => { const { LINES } = await import('/lines.js'); return (await (await caches.open('lines')).keys()).filter(({ url }) => new URL(url).searchParams.get('voice') === voice).length === Object.keys(LINES).length; }, voice)) await sleep(200); },
     // When the first sound louder than `least` came out after t.
     out: async (t, least = 0.01) => (await page.waitForFunction(([t, least]) => room.out.find(([at, loud]) => at > t && loud > least)?.[0], [t, least], { polling: 20 })).jsonValue(),
     voice: async (t, timeout) => (await page.waitForFunction(t => room.voice.find(at => at > t), t, { polling: 20, timeout })).jsonValue(),

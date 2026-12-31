@@ -66,18 +66,19 @@ dialog input { width: 1.2rem; height: 1.2rem; }
 #lines .from { margin-top: -.4rem; padding-top: .2rem; color: var(--dim); font-size: .95rem; }
 #kept { color: var(--dim); font-size: .95rem; }
 
-/* A sheet over the words, so that whoever tries a voice sees the figure speak with it. */
+/* A sheet in place of the words, so that whoever tries a voice sees the figure speak with it. */
+body:has(#voices[open]) #words { visibility: hidden; }
 #voices { position: fixed; inset: auto 0 0; margin: 0 auto; width: min(30rem, 100%); max-width: none; max-height: min(34rem, 62%); border-radius: 1.4rem 1.4rem 0 0; padding-top: 1rem; gap: .4rem; }
 #voices::backdrop { background: none; }
-#speakers { flex: 1; min-height: 0; overflow-y: auto; list-style: none; padding: 0; }
-#speakers li { display: flex; gap: .5rem; }
+#speakers { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; padding: .3rem 0; border-top: 1px solid #ffffff1f; }
+#speakers li { display: flex; }
 #speakers button { min-height: 2.9rem; padding: 0 .9rem; border-radius: 1.4rem; }
-#speakers .pick { flex: 1; min-width: 0; text-align: left; font-size: 1.15rem; }
+#speakers .pick { flex: 1; min-width: 0; text-align: left; font-size: 1.15rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #speakers .pick::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .6em; border-radius: 50%; border: .1em solid var(--dim); }
 #speakers .pick[aria-pressed="true"]::before { background: var(--persimmon); border-color: var(--persimmon); }
 #speakers small { margin-left: .6em; color: var(--dim); font-size: .8em; }
-#speakers .hear { flex: none; width: 6.4rem; color: var(--dim); }
-#speakers button:hover { background: #ffffff12; color: var(--paper); }
+#speakers .hear { flex: none; width: 5.6rem; padding: 0; color: var(--dim); }
+@media (hover: hover) { #speakers button:hover { background: #ffffff12; color: var(--paper); } }
 
 #timings { position: fixed; top: env(safe-area-inset-top); left: 0; padding: .6rem; font: 12px/1.5 ui-monospace, monospace; color: var(--dim); pointer-events: none; }
 
