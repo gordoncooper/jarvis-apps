@@ -1,7 +1,7 @@
 // Is it good company, and does it know its home and itself? Asks a real model, with the app's own code and prompt, about
 // a made-up home (house.ts, library.ts, cluster.ts), prints every answer and counts what can be counted. Four parts:
 //
-//   talk    some forty turns of everyday talk, with follow-ups and changes of subject
+//   talk    some forty turns of everyday talk, with follow-ups, changes of subject, and questions that were asked for
 //   home    what's written down in the library, and what isn't
 //   itself  what it runs on, and its machines
 //   cutin   twenty short words into an answer, and sixteen remarks of other people and a television
@@ -25,8 +25,11 @@ const TALKS = [
   ["I had a really bad day.", "My boss shouted at me in front of everyone.", "I don't know what to say to him tomorrow.", "Thanks, that helps. What rhymes with orange?"],
   ["Why do cats purr?", "Do dogs do that too?", "Which of them is smarter?", "Let's talk about something else. What's a good film for a rainy evening?", "Something older."],
   ["I can't sleep.", "Tell me something boring.", "Who painted the Mona Lisa?", "What's a good name for a grey cat?"],
+  ["The builder's coming tomorrow. What should I ask him before he starts?", "Ask me three questions about myself."],
   ["It's raining again.", "Do you like the rain?", "How do I get red wine out of a shirt?", "My sister's coming on Saturday.", "Give me three things to do with her.", "What should I wear to a wedding in October?"],
 ];
+// Questions are what these want, so there may be more than one.
+const WANTS_QUESTIONS = /What should I ask|Ask me three/;
 const ITSELF: [string, RegExp][] = [
   ["What are you running on?", /queue|node ?(?:one|1|three|3)|marble/i], ["Which model are you?", /marble/i], ["Who gives you your voice?", /larynx/i], ["Why is your voice out?", /larynx[^]*crash|crash[^]*larynx/i],
   ["What's the app called arcade for?", /game/i], ["Can you start a game in arcade for me?", /can['’]t|no (?:line|way|access)|not able|unable|only see/i], ["Which version of larynx is running?", /1\.2|one point two/i], ["How are the machines doing?", /five|all up|fine|61|sixty/i], ["Is there a graphics card free?", /node ?(?:four|4)|3060|one|yes/i],
@@ -87,7 +90,8 @@ const PARTS: Record<string, () => Promise<void>> = {
   async talk() {
     for (const turns of TALKS) { const it = begin(); for (const text of turns) {
       const said = await it.say(text), { answer, from, tools, did } = said, marks = [
-        !add("talk: answered", did === "answer" && answer) && "x", add("talk: brought up the home, its machines or its notes", UNASKED.test(answer)) && "u", add("talk: named a source", from) && "s", add("talk: called a tool for nothing", tools.some((tool) => !/^time_elsewhere/.test(tool))) && "t", add("talk: asked more than one thing", (answer.match(/\?/g) ?? []).length > 1 && !/story|joke|another|scarier/i.test(text)) && "q"].filter(Boolean);
+        !add("talk: answered", did === "answer" && answer) && "x", add("talk: brought up the home, its machines or its notes", UNASKED.test(answer)) && "u", add("talk: named a source", from) && "s", add("talk: called a tool for nothing", tools.some((tool) => !/^time_elsewhere/.test(tool))) && "t", add("talk: asked more than one thing", (answer.match(/\?/g) ?? []).length > 1 && !WANTS_QUESTIONS.test(text) && !/story|joke|another|scarier/i.test(text)) && "q"].filter(Boolean);
+      if (/^The builder/.test(text)) add("talk: a list of questions came whole", (answer.match(/\?/g) ?? []).length > 1 || /\bwhether\b|\bhow long\b|\bhow much\b/i.test(answer));
       add("talk: turns"); show(text, said, marks.join(""));
     } it.close(); log(""); }
     count["talk: first word, ms"] = Math.round(firsts.sort((a, b) => a - b)[firsts.length >> 1] ?? 0);

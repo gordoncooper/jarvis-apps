@@ -9,6 +9,8 @@ export class Refused extends Error {}
 
 const SOON = 900;                                 // how long someone who asked is kept waiting for it
 const MATCH = 0.5;                                // from here on a passage is a match, and less a guess
+// A document goes by its heading, or by a name like these. Code goes by its file's name.
+const CODE = /^\S+\.(?!(?:md|mdx|txt|rst|adoc|html?)$)\w+$/i;
 
 export function createHouse(address: string) {
   let away = false, trying = false, title = "";
@@ -37,10 +39,10 @@ export function createHouse(address: string) {
     get away() { return away; },
     async about(signal: AbortSignal): Promise<string> { return (await ask<{ text: string }>("about", {}, signal)).text; },
     /** The passages that fit, best first. The page about this home isn't among them: that's in mind already. `aloud`: nobody
-        asks for code aloud, and a repository's is full of everyday words. */
+        asks for code aloud, and it's full of everyday words. */
     async find(query: string, signal: AbortSignal, aloud = true): Promise<Passage[]> {
       if (!/[\p{L}\p{N}]/u.test(query)) return [];
-      return (await ask<{ passages: Passage[] }>("search", { query: query.slice(-400), limit: aloud ? 20 : 8 }, signal)).passages.filter(({ fit, kind }) => fit >= MATCH && kind !== "about" && !(aloud && kind === "repository")).slice(0, 8);
+      return (await ask<{ passages: Passage[] }>("search", { query: query.slice(-400), limit: aloud ? 20 : 8 }, signal)).passages.filter(({ fit, kind, title }) => fit >= MATCH && kind !== "about" && !(aloud && kind === "repository" && CODE.test(title))).slice(0, 8);
     },
     /** What was told last, the latest first. */
     async told(signal: AbortSignal): Promise<Line[]> { return (await ask<{ docs: Line[] }>("list", { source: "Told to Jarvis" }, signal)).docs; },

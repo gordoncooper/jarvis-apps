@@ -372,12 +372,6 @@ test("everyday questions always receive the full tool list, and raw text tool ca
   expect(lastRound.spoken.join(" ")).not.toContain("tool call");
   lastRound.talk.close();
 });
-test("it asks one thing and waits, unless the questions are part of what it tells", async () => {
-  for (const [says, said] of [
-    ["I can help with that. How many are you? Is anyone vegetarian? And what's the occasion, a birthday?", "I can help with that. How many are you?"], ["Do you want the long story, or the short one? Or shall I read something?", "Do you want the long story, or the short one?"],
-    ["What makes it blue? Is it the sea? No, it's the air, and here's how that works.", "What makes it blue? Is it the sea? No, it's the air, and here's how that works."], ["“Who's there? Is it you?” she asked. Nobody answered.", "“Who's there? Is it you?” she asked. Nobody answered."], ["“Who's there? Is it you?”", "“Who's there? Is it you?”"],
-  ]) { const it = made({ says: [says] }); it.say({ t: "say", id: 1, text: "Tell me something." }); await tick(30); expect(it.answer()).toBe(said); expect(it.talk.history[0].assistant).toBe(said); }
-});
 test("cutting a sentence never drops a number after node", async () => {
   const it = made({ says: ["Paperless is running smoothly on node 1. It has been up for two days."] });
   it.say({ t: "say", id: 1, text: "How is Paperless?" }); await tick(20);

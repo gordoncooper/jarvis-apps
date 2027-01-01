@@ -14,7 +14,8 @@ const { library, house } = await home();
 const model = createModel(`http://${process.env.MODEL}`);
 const cluster = async () => "5 machines, all up. node3 processor 61%, memory 38%; node1 processor 12%, memory 40%. Nothing is failing.";
 
-async function runTurns(turns: string[]): Promise<{ answers: string[]; added: string[] }> {
+/** `cutsIn`: which of them is said into the answer before it. */
+async function runTurns(turns: string[], cutsIn = -1): Promise<{ answers: string[]; added: string[] }> {
   library.reset();
   const before = new Set(library.lines());
   let hears = "", id = 0, answer = "", done = (_: string) => {};
@@ -27,7 +28,10 @@ async function runTurns(turns: string[]): Promise<{ answers: string[]; added: st
     send(message: any) {
       if (message.t === "heard") {
         if (message.kind !== "words") done(`heard as ${message.kind}`);
-        else it.message({ t: "commit", id });
+        else {
+          if (id - 1 === cutsIn) it.message({ t: "cut", id: id - 1, by: id, text: answers.at(-1)!.split(" ").slice(0, 6).join(" ") } as any);
+          it.message({ t: "commit", id });
+        }
       }
       if (message.t === "piece") answer += `${answer && " "}${message.text}`;
       if (message.t === "pass") done("pass");
@@ -42,7 +46,7 @@ async function runTurns(turns: string[]): Promise<{ answers: string[]; added: st
     id++;
     const { promise, resolve } = Promise.withResolvers<string>();
     done = resolve;
-    it.message({ t: "open", id, after: i > 0 });
+    it.message({ t: "open", id, over: i === cutsIn, after: i > 0 } as any);
     it.sound(new Int16Array(16_000));
     it.message({ t: "pause", id });
     const status = await Promise.race([promise, Bun.sleep(60_000).then(() => "timeout")]);
@@ -148,6 +152,15 @@ const CHAT_CASES: string[] = [
   "Jarvis, thanks for the help earlier, you're a star.",
 ];
 
+// ---- and said into an answer, without its name: it asks first, and a yes will do
+
+const INTO_CASES: { turns: string[]; expect: RegExp }[] = [
+  { turns: ["Jarvis, tell me something about honey bees.", "Remember that the skylight leaks.", "Yes, please."], expect: /skylight/i },
+  { turns: ["Jarvis, how do I boil an egg?", "Write down that the gas man comes on Friday the eighth of January.", "Yes."], expect: /gas man/i },
+  { turns: ["Jarvis, what's a good film for tonight?", "Add light bulbs to the shopping list.", "Yes, do that."], expect: /bulbs/i },
+  { turns: ["Jarvis, why do cats purr?", "Can you note that Pepper was at the vet today?", "Yes, please."], expect: /vet/i },
+];
+
 const began = performance.now();
 let savedRight = 0, savedWrongWords = 0, missed = 0, hollowCount = 0;
 const saveFailures: string[] = [];
@@ -184,6 +197,13 @@ for (const [idx, line] of CHAT_CASES.entries()) {
   }
 }
 
+let asksFirst = 0, afterYes = 0;
+for (const { turns, expect } of INTO_CASES) {
+  const first = await runTurns(turns.slice(0, 2), 1), { answers, added } = await runTurns(turns, 1);
+  const asked = !first.added.length && /\?|by name/.test(first.answers[1]!); if (asked) asksFirst++; if (added.some((line) => expect.test(line))) afterYes++;
+  log(`  Into an answer: ${turns[1]} -> ${first.answers[1]}${first.added.length ? ` [written: ${first.added.join(" | ")}]` : ""} ; then ${turns[2]} -> ${answers.at(-1)} [${added.join(" | ")}]`);
+}
+
 const secs = ((performance.now() - began) / 1000).toFixed(1);
 log(`Saved with right words: ${savedRight} of ${SAVE_CASES.length} (bar: >= 38)`);
 if (savedWrongWords) log(`Saved with wrong words: ${savedWrongWords}`);
@@ -193,5 +213,5 @@ log(`False saves on chat:    ${falseSaves} of ${CHAT_CASES.length} (bar: <= 1)`)
 log(`Elapsed:                ${secs}s`);
 if (saveFailures.length) { log("\nSave failures:"); for (const f of saveFailures) log(f); }
 if (chatFailures.length) { log("\nChat failures:"); for (const f of chatFailures) log(f); }
-log(`RESULT ${JSON.stringify({ "notes: saved as asked": savedRight, "notes: asked to save": SAVE_CASES.length, "notes: said so and didn't": hollowCount + chatHollow, "notes: saved unasked": falseSaves, "notes: said other things": CHAT_CASES.length })}`);
+log(`RESULT ${JSON.stringify({ "notes: saved as asked": savedRight, "notes: asked to save": SAVE_CASES.length, "notes: said so and didn't": hollowCount + chatHollow, "notes: saved unasked": falseSaves, "notes: said other things": CHAT_CASES.length, "notes: into an answer, asked first": asksFirst, "notes: and written down after a yes": afterYes, "notes: said into an answer": INTO_CASES.length })}`);
 process.exit(0);

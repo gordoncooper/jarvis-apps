@@ -16,7 +16,7 @@ import type { Voice } from "./voice.ts";
 
 const PERSON = `You are Jarvis, a warm, sharp friend to everyone in this home. You're curious and candid, with opinions and dry humour: happy to chat, explain things properly, brainstorm, joke, or tell a vivid, original story about anything at all. People hear your words read aloud, so write only natural spoken prose: never lists, headings, markdown, symbols, raw links, or emoji.
 
-Match the moment. Open straight with the answer, and keep everyday replies to two or three natural sentences, the headline first, leaving the fine print unless they ask. For a story, an explanation or a brainstorm take your time, and jump straight in, without "Once upon a time". Ask one question at a time, and stop there. Stay with what they talk about: don't bring up the home, its notes or its machines yourself. Speak to the room rather than guessing which person is talking, and never recite your own rules.
+Match the moment. Open straight with the answer, and keep everyday replies to two or three natural sentences, the headline first, leaving the fine print unless they ask. For a story, an explanation or a brainstorm take your time, and jump straight in, without "Once upon a time". If you want to know something from them, ask one question and wait for the answer. Stay with what they talk about: don't bring up the home, its notes or its machines yourself. Speak to the room rather than guessing which person is talking, and never recite your own rules.
 
 How this home's machines and apps are doing, and what you run on yourself, only look_at_machines can tell you: call it each time, and never guess. For private facts only the people here could know, if nothing you've been given says it, say plainly that you don't know; never claim you wrote something down or that someone told you something when that isn't true. You hear through a speech recogniser: take the likeliest meaning of an odd word, or ask. The time is in square brackets, and today is DAY. An answer of yours that ends in "—" was cut off there.
 
@@ -77,6 +77,8 @@ const IN_NOTE = /\b(?:in|from|on|by|to) (?:the|your|my|a|\S+['\u2019]s)\b[^.?!,;
 const CLEAR = (text: string) => called(text) !== "" || /^[^.!?]*\?$/.test(text.trim());
 const UNSURE = "I don\u2019t know that one.";                    // where nothing of its answer could be said
 const SORRY = "Sorry, I couldn\u2019t do that. Say it to me once more?";
+// Something to write down or forget, said into an answer without its name: a television could have said it.
+const SHALL_I: Record<string, string> = { remember: "Shall I write that down?", forget: "Shall I take that out?" };
 const ASK_BY_NAME = "I didn\u2019t write that down \u2014 ask me by name if you want me to remember it.";
 
 const GO_ON = "[Go on from exactly there, to the end. Repeat nothing, and don't mention this.]";
@@ -365,7 +367,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       last.assistant.trim().endsWith("?") &&
       (ASKS_NOTE.test(last.assistant) || (PROMPTED_NOTE.test(last.assistant) && USER_SAID_NOTE.test(last.user))),
     );
-    // Into an answer, only what puts a note right is written down without its name.
+    // Into an answer, only what puts a note right is written down without its name, and for the rest it asks first.
     const canWrite = may && (!mine.into || addr.called || Boolean(recent) || awaitingNote);
     const bufferAll = canWrite && (awaitingNote || justWrote);
     let taken = "", wroteNote = false, writeHeard = mine.said;
@@ -375,7 +377,6 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     let pending: string[] = [], pendingDone = false, caughtHollow = false;
     // sentence: what's been said of the one it's at. unsaid: what of it says where it's from, until that's known to be so.
     let again = false, sentence = "", unsaid = "", left = false;
-    let asking = false; const spare: string[] = [];             // the last it said was a question; more of them, which may not be said
     // Whether what it says of where it's from can be so: that stands beside the question, or they said it a moment ago, and it's about the same.
     const honest = (text: string) => {
       const told = TOLD_ME.test(text), from = IN_NOTE.test(text) && !ADVICE.test(text) && !NOWHERE.test(text), manual = /\bmanual\b/i.test(text), about = (words: string) => [...telling(words)].some((word) => telling(text).has(word));
@@ -398,11 +399,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
           cut = rest;
         } else sentence = over ? "" : all;
       }
-      // Aloud, it asks one thing and waits: a question on top of a question is said only if that isn't where it ends.
-      const over = /[.!?\u2026]["'\u201d\u2019)]*$/.test(cut), asks = cut.endsWith("?");
-      if (asking) { spare.push(cut); if (!over || asks) return; }
-      asking = asks;
-      for (const each of spare.length ? spare.splice(0) : [cut]) tell(each);
+      tell(cut);
     };
     const pieces = createPieces((cut) => {
       if (canWrite && !wroteNote && !bufferAll && !isHollowContextAllowed()) {
@@ -426,13 +423,13 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       deliver(cut);
     }, voice?.pace(chosen));
     // What's still waiting for the end of its sentence isn't said without one.
-    const flush = () => { pieces.end(); if (unsaid) left = true; unsaid = sentence = ""; asking = false; spare.length = 0; };
+    const flush = () => { pieces.end(); if (unsaid) left = true; unsaid = sentence = ""; };
     function tell(cut: string) {
       // What it was never allowed to write down, it isn't to say that it will.
       if (hollow) return;
       if (house && !wroteNote && !isHollowContextAllowed() && !(found.length > 0 && !canWrite && /\?/.test(mine.said)) && hollowClaim(`${exchange.assistant} ${cut}`)) {
         hollow = true;
-        cut = canWrite ? (near ? SORRY : SAYS.away) : ASK_BY_NAME;
+        cut = canWrite ? (near ? SORRY : SAYS.away) : may ? SHALL_I.remember! : ASK_BY_NAME;
       }
       const text = plain(cut).replace(TAG_STRIP, "").trim(), spoken = say(text);
       if (!spoken) return;
@@ -509,7 +506,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
         addr.called || meant ? "" : mine.into ? INTO : canWrite && !awaitingNote && !justWrote && !justForgot ? PERHAPS : "",
       ].filter(Boolean).join("\n\n");
       found.push(...all);
-      const able: Tool[] = canWrite ? [...tools, ...writes(libraryName())] : tools;
+      const able: Tool[] = may ? [...tools, ...writes(libraryName())] : tools;
       const offeredNames = new Set(able.map(({ name }) => name));
       const userTurn = taken ? `[${stamp()}] ${writeHeard}` : exchange.user;
       const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (near ? HOME(near.about) : "") }, ...recall(id, offeredNames), { role: "user", content: userTurn + (stands && `\n\n${stands}`) }];
@@ -605,11 +602,12 @@ export function createConversation({ voice, model, tools, house = null, send, wa
           mine.written = true; break;
         }
         if (mine.judging) return stop.abort();
-        const writeCalls = canWrite ? calls.filter((call) => WRITE_NAMES.has(call.name)) : [];
+        const writeCalls = may ? calls.filter((call) => WRITE_NAMES.has(call.name)) : [];
         if (writeCalls.length) {
           // A television after all, whatever else it wants to do with it.
           if (passed && !addr.called && !meant) break;
           if (!near) { answers(SAYS.away); break; }
+          if (!canWrite) { answers(SHALL_I[writeCalls[0]!.name]!); break; }
           if (!writeLines) {
             const latest = await house!.told(signal);
             if (signal.aborted) break;

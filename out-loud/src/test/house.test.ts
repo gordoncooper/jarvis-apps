@@ -178,6 +178,13 @@ describe("telling", () => {
     const it = talk(); await it.hear("What have I told you?"); const { content } = it.asked.at(-1)!.messages.at(-1)!;
     expect(content!.match(/^- They told you today: .*$/gm)!.map((line) => line.slice(23).replace(/\)$/, ""))).toEqual((at.library.lines()).slice(0, 8));
   });
+  test("said into an answer without its name, it asks first, and a yes will do", async () => {
+    for (const [said, call, asks, done] of [["Remember that the skylight leaks.", { remember: { line: "The skylight leaks." } }, "Shall I write that down?", "Okay, I’ll remember: The skylight leaks."], ["Write down that the skylight leaks.", "I've written that down.", "Shall I write that down?", ""], ["Forget what I said about the drill.", { forget: { about: "drill", number: 0 } }, "Shall I take that out?", "Okay, I’ve forgotten this: The drill is lent to Mrs Albright."]] as const) {
+      const it = talk({ brain: (said) => (/weather/.test(said) ? "It's dry today, and it will stay so for the rest of the week." : call) }), before = at.library.lines(); await it.hear("Jarvis, how's the weather?"); const last = it.id, over = it.hear(said, { over: true, after: true }); await Bun.sleep(15); it.say({ t: "cut", id: last, by: it.id, text: "It's dry" }); expect(await over).toBe(asks); expect(at.library.lines()).toEqual(before);
+      if (!done) continue;
+      expect(await it.hear("Yes, please.", { after: true })).toBe(done); expect(at.library.lines()).not.toEqual(before); at.library.reset();
+    }
+  });
   test("the library goes by the name it gives itself, and by none where it gives none", async () => {
     for (const [house, name] of [[at.house, "Almanac"], [createHouse(at.library.at), "this home's library"]] as const) {
       const it = talk({ house }); await it.hear(name === "Almanac" ? "What's in Almanac?" : "What have I told you?"); expect(it.asked.at(-1)!.messages.at(-1)!.content).toContain("- They told you"); await it.hear("Jarvis, who has our spare key?");
@@ -439,10 +446,10 @@ test("days in words", () => {
   expect(byDate("[9:10 am] The sweep comes the day after tomorrow in the morning, and Odile tonight.", now, zone)).toBe("[9:10 am] The sweep comes on Tuesday 29 December 2026 in the morning, and Odile on Sunday 27 December 2026 at night."); expect(ahead("The sweep comes tomorrow, and on Friday.", now, zone)).toBe(""); expect(ahead("Juna comes next Friday.", now, zone)).toStartWith(" Today is Sunday 27 December 2026. The days ahead: Monday 28 December 2026, Tuesday 29");
 });
 test("code isn't looked up for what's said aloud, and is for what's typed", async () => {
-  const passage = (title: string, kind: string) => ({ id: title, title, kind, page: 0, date: 0, text: "The kettle boils in three minutes.", fit: 1 }), all = [...Array.from({ length: 12 }, (_, n) => passage(`kettle-${n}.ts`, "repository")), passage("Kettle", "note")];
+  const passage = (title: string, kind: string) => ({ id: title, title, kind, page: 0, date: 0, text: "The kettle boils in three minutes.", fit: 1 }), all = [...Array.from({ length: 12 }, (_, n) => passage(`kettle-${n}.ts`, "repository")), passage("Kettle", "note"), passage("How the kettle is built", "repository"), passage("KETTLE.md", "repository")];
   const server = Bun.serve({ port: 0, async fetch(request) { const { name, arguments: given } = ((await request.json()) as any).params; return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [], structuredContent: name === "search" ? { passages: all.slice(0, given.limit) } : { text: "", docs: [] } } }); } });
   const it = talk({ house: createHouse(server.url.href) }), stood = () => it.asked.at(-1)!.messages.at(-1)!.content!;
-  await it.hear("How long does the kettle take?"); expect([stood().includes("“Kettle”"), stood().includes("kettle-0.ts")]).toEqual([true, false]); await it.type("How long does the kettle take?"); expect(stood()).toContain("kettle-0.ts"); void server.stop(true);
+  await it.hear("How long does the kettle take?"); expect(["“Kettle”", "“How the kettle is built”", "“KETTLE.md”", "kettle-0.ts"].map((title) => stood().includes(title))).toEqual([true, true, true, false]); await it.type("How long does the kettle take?"); expect(stood()).toContain("kettle-0.ts"); void server.stop(true);
 });
 test("which passage an answer rests on", () => {
   const of = (title: string, text: string, kind = "note"): Passage => ({ id: title, title, kind: kind as "note", page: kind === "file" ? 3 : 0, date: 0, text, fit: 1 }), bins = of("Bins", "Recycling goes out on Tuesday evening, the blue one."), manual = of("Boiler [x] \"manual\"", "The pressure should read between 1.0 and 1.5 bar.", "file");

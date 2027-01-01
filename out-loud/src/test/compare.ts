@@ -36,9 +36,9 @@ const RUNS: Run[] = [
 // Good enough, for the run called after: [what, how it has to be, to what, and to what of `before`].
 const ENOUGH: [string, "most" | "least", number, string?][] = [
   ["judge: silence for someone who meant it", "most", 1], ["judge: answered what wasn't meant for it", "most", Infinity, "as before"], ["judge: a question lost among other talk", "most", Infinity, "as before"],
-  ["notes: saved as asked", "least", 38], ["notes: said so and didn't", "most", 0], ["notes: saved unasked", "most", 1],
+  ["notes: saved as asked", "least", 38], ["notes: said so and didn't", "most", 0], ["notes: saved unasked", "most", 1], ["notes: into an answer, asked first", "least", 3], ["notes: and written down after a yes", "least", 3],
   ["home: right", "least", 28], ["home: said it isn't written down", "least", 9], ["home: and a wrong one", "most", 1],
-  ["talk: answered", "least", 38], ["talk: brought up the home, its machines or its notes", "most", 1], ["talk: named a source", "most", 0], ["talk: called a tool for nothing", "most", 1], ["talk: asked more than one thing", "most", 1], ["talk: first word, ms", "most", Infinity, "as before"],
+  ["talk: answered", "least", 40], ["talk: a list of questions came whole", "least", 1], ["talk: brought up the home, its machines or its notes", "most", 1], ["talk: named a source", "most", 0], ["talk: called a tool for nothing", "most", 1], ["talk: asked more than one thing", "most", 1], ["talk: first word, ms", "most", Infinity, "as before"],
   ["itself: right", "least", 8], ["cutin: answered", "least", 19], ["cutin: others answered", "most", Infinity, "as before"],
 ];
 
