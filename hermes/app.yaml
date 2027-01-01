@@ -152,7 +152,7 @@ spec:
                  for raw sound, some answer with a WAV file, whose header clicks before each sentence. */}}
           {{- $server := dict "base_url" (printf "http://%s/v1" .) "api_key" "none" }}
           {{- $config = merge $config (dict
-                "stt" (dict "provider" "openai" "openai" (merge (dict "model" "transcribe") $server))
+                "stt" (dict "openai" (merge (dict "model" "transcribe") $server))
                 "tts" (dict "provider" "openai" "streaming" (dict "provider" "none") "openai" (merge (dict "model" "speak" "voice" "af_heart") $server))
                 "voice" (dict "client_direct" false)) }}
           {{- end }}
@@ -278,10 +278,11 @@ spec:
                                   print("[free-cards] freed", card.id)
               except Exception as exc:
                   print("[free-cards] skipped:", exc)
-              # Hermes takes its choice for hearing from the volume's own settings alone, so it goes there too.
+              # Hermes takes its choice for hearing from the volume's own settings alone, so it goes there. It isn't pinned:
+              # each save on Hermes's page takes what's pinned out of those.
               try:
                   from hermes_cli.config import read_raw_config, set_config_value
-                  if "${need_voice:=}" and (read_raw_config().get("stt") or {}).get("provider") != "openai":
+                  if "${need_voice:=}" and not (read_raw_config().get("stt") or {}).get("provider"):
                       set_config_value("stt.provider", "openai")
               except Exception as exc:
                   print("[hearing] skipped:", exc)
@@ -329,7 +330,7 @@ spec:
               echo "[setup] GitHub can't be reached. What's there stays."
           env:
             - name: VERSION
-              value: hermes/v0.7.2
+              value: hermes/v0.7.3
             - name: HERMES_HOME
               value: /opt/data
             - name: HERMES_MANAGED_DIR
