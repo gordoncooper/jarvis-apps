@@ -251,7 +251,7 @@ function documents(source: number, text: string, page: number, size: number, lev
  * is one thing, and so is a page that isn't read yet: both go by their source. A note is as new as its last change, and
  * anything else as the day it came, however often it's read again. What the house has two pages for isn't among them.
  */
-function things(level: number, shelf: number, kind: string, label: string, from: number, most: number): unknown[] {
+function things(level: number, shelf: number, kind: string, label: string, from: number, most: number): { things: unknown[]; /** With a label, how many of each kind have it. */ kinds?: Record<string, number> } {
   const some = db.query(`
     SELECT *, (SELECT substr(text, 1, 700) FROM pieces WHERE doc = t.id AND seq = 0) AS text FROM (
       SELECT d.id, s.id AS source, s.kind, s.shared AS shelf, d.title, d.type, d.state, d.problem, d.note, CASE s.kind WHEN 'page' THEN s.key ELSE '' END AS url, CASE s.kind WHEN 'page' THEN s.added WHEN 'files' THEN d.added ELSE d.changed END AS time
@@ -261,7 +261,8 @@ function things(level: number, shelf: number, kind: string, label: string, from:
     ) t WHERE (?2 < 0 OR shelf = ?2) AND (?3 = '' OR kind = ?3) AND (?6 = '' OR id > 0 AND id IN (SELECT doc FROM labelled WHERE name = ?6) OR source IN (SELECT source FROM labelled WHERE name = ?6))
     ORDER BY time DESC, id DESC, source DESC LIMIT ?4 OFFSET ?5`).all(level, shelf, kind, most, from, label) as { id: number; source: number }[];
   const labels = labelsOf(some.map((t) => t.id), some.map((t) => t.source));
-  return some.map((t) => ({ ...t, labels: labels(t.id, t.source) }));
+  const kinds = label ? Object.fromEntries((db.query(`SELECT kind, count(*) AS n FROM ${CARRIED} WHERE name = ?1 AND shelf >= ?2 AND (?3 < 0 OR shelf = ?3) GROUP BY kind`).all(label, level, shelf) as { kind: string; n: number }[]).map((r) => [r.kind, r.n])) : undefined;
+  return { things: some.map((t) => ({ ...t, labels: labels(t.id, t.source) })), kinds };
 }
 
 // --- Labels, and what was ---------------------------------------------------------------------------------------------
@@ -385,7 +386,7 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
     // Those that were just dropped in, wherever they'd stand in the list.
     case "GET docs": if (p.has("ids")) return json({ docs: db.query(`SELECT ${LISTED} ${LISTS} AND d.id IN (SELECT value FROM json_each(?))`).all(level, JSON.stringify(p.get("ids")!.split(",", 100).map(Number))) });
       return json(documents(number(p.get("source")), (p.get("name") ?? "").slice(0, 200), number(p.get("page"), 1) || 1, 100, level));
-    case "GET things": return json({ things: things(level, number(p.get("shelf"), -1), p.get("kind") ?? "", p.get("label") ?? "", number(p.get("from")), Math.min(600, number(p.get("n"), 60))) });
+    case "GET things": return json(things(level, number(p.get("shelf"), -1), p.get("kind") ?? "", p.get("label") ?? "", number(p.get("from")), Math.min(600, number(p.get("n"), 60))));
     case "GET doc": {
       const doc = docOf(n, level);
       if (!doc) return missing();

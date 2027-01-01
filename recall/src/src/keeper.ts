@@ -100,13 +100,14 @@ export class Keeper {
   }
 
   /** A box in a note, ticked or cleared. Only its own line changes, so nothing anyone else wrote is lost, and it's no version of its own. */
-  tick({ id, line, at, on, by }: { id: number; line: string; at: number; on: boolean; by: number }): { changed: number } | { conflict: true } {
+  tick({ id, line, at, on, by }: { id: number; line: string; at: number; on: boolean; by: number }): { was: number; changed: number; title: string } | { conflict: true } {
     const old = this.own(id, by);
     if (old?.kind !== "notes" || old.home === TOLD) throw new Unreadable("That note isn't here any more.");
     const said = this.textOf(id), text = ticked(said, String(line), at, on === true);
     if (text === null) return { conflict: true };
     if (text !== said) this.keep(old, old.source, "", old.key === ABOUT ? old.title : titled(text), text);
-    return { changed: this.own(id, by)!.changed };
+    const { changed, title } = this.own(id, by)!;
+    return { was: old.changed, changed, title };
   }
 
   /** A note as it was. What it says now is an earlier version from here on, and the one that's brought back isn't any more. */
@@ -804,7 +805,7 @@ export class Keeper {
       await this.tidy();
       if (this.stopped) return;
       this.clear({ need: statSync(LIVE).size });
-      const child = this.copier = Bun.spawn([process.execPath, "--smol", "--no-install", join(import.meta.dir, "copy.ts")], { stdin: "ignore", stdout: "ignore", stderr: "inherit", env: { ...process.env, HOME: "/tmp" } });
+      const child = this.copier = Bun.spawn([process.execPath, "--smol", "--no-install", join(import.meta.dir, "copy.ts"), String(process.pid)], { stdin: "ignore", stdout: "ignore", stderr: "inherit", env: { ...process.env, HOME: "/tmp" } });
       const code = await child.exited;
       this.tell({ event: "trouble", said: code === 3 ? "There's no room on Recall's disk for the hourly copy of the library. Until there is, the last ones that were made stay." : "" });
       if (code) { this.complain("the hourly copy failed", code === 3 ? "for want of room" : ""); await later(Math.min(COPY_MS, 300_000)); }

@@ -1,6 +1,7 @@
 // A thing in the library, wherever it's shown: what it is, what can be done with it, and the way back from it.
 
 import { MARKS, SHELVES, api, count, doing, go, h, host, icon, menu, read, state, sure, tell, to, touch, web, when, who, wrong } from "./core.js";
+import { versions } from "./labels.js";
 
 export const KINDS = { notes: "Notes", files: "Files", page: "Web pages", repo: "Repositories" };
 /** Each kind by its name, or by a shorter one where all of them have to fit a phone. */
@@ -8,7 +9,7 @@ export const nameOf = (k) => ({ page: [h("span.desk", KINDS.page), h("span.phone
 /** A thing's own sign, so a note is told from a file at a glance. */
 export const tile = (kind) => h(`span.tile.${kind}`, icon(kind));
 /** What it is, in a word or two. `d` is a thing, a document or a result. */
-export const what = (d) => (d.told ? "Told to Jarvis" : d.kind === "page" ? host(d.url || d.link || "") || "Web page" : d.kind === "repo" ? d.key || "Repository" : { pdf: "PDF", word: "Word file" }[d.type] ?? (d.kind === "notes" ? "Note" : "File"));
+export const what = (d) => (d.told ? "Remembered" : d.kind === "page" ? host(d.url || d.link || "") || "Web page" : d.kind === "repo" ? d.key || "Repository" : { pdf: "PDF", word: "Word file" }[d.type] ?? (d.kind === "notes" ? "Note" : "File"));
 
 /** How a repository or a page is doing, as [words, what's wrong]. */
 export function doingWell(s) {
@@ -25,11 +26,14 @@ export function acts(t, gone = () => {}) {
   return [
     t.kind === "notes" && { words: t.about && !t.pieces ? "Write it" : "Edit", icon: "edit", href: to({ doc: t.id, edit: true }) },
     t.original || t.kind === "page" && web(t.url) && { words: "Open the page", icon: "out", href: t.url, out: true },
+    t.kind === "notes" && !t.told && { words: "Earlier versions", icon: "past", run: () => versions(t) },
     state.all && !t.told && !t.about && !inside && { words: "Move", icon: "move", run: () => move(t) },
     whole && !inside && { words: "Check for changes", icon: "again", run: () => api.refresh(t.source).then(touch, wrong) },
     !t.about && !inside && { words: "Remove", icon: "remove", danger: true, run: async () => {
-      if (!(await sure(`Remove “${short(t.title)}”?`, "Remove", whole ? "It goes from Recall. The original isn't touched." : "It goes for good. There's no way to get it back.", true))) return;
-      try { await (whole ? api.removeSource(t.source) : api.removeDoc(t.id)); await touch(); tell("Removed."); gone(); } catch (error) { wrong(error); }
+      // A note or a file can come back, so nobody is asked first.
+      if (whole && !(await sure(`Remove “${short(t.title)}”?`, "Remove", "It goes from Recall. The original isn't touched.", true))) return;
+      const undo = () => api.restore(t.id).then(touch).then(() => tell("It's back."), wrong);
+      try { await (whole ? api.removeSource(t.source) : api.removeDoc(t.id)); await touch(); tell(whole || !state.all ? "Removed." : "Removed. It's in Settings for 30 days.", 8000, !whole && ["Undo", undo]); gone(); } catch (error) { wrong(error); }
     } },
   ].filter(Boolean);
 }
