@@ -38,7 +38,7 @@ jarvis secrets encrypt --env <env> --folder app-ntfy --name ntfy-credentials <fi
 
 ```yaml
   ntfy:
-    version: v0.1.1
+    version: v0.1.2
     grants:
       - internet      # only if someone has an iPhone
 ```
