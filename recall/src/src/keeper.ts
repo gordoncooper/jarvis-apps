@@ -19,6 +19,8 @@ const PROBE = "The spare key hangs on the second hook behind the pantry door.";
 const PLAIN = Array.from({ length: 40 }, (_, i) => `Shelf ${i + 1} holds jars of nails, a tin of paint and a ball of string.`).join(" ");
 /** 0.1.0 said it in other words that begin the same, and they may still stand in the library. */
 const FULL = "Recall is full. Remove something to make room.", WAS_FULL = "Recall is full%";
+/** How long a removed thing stays whatever the disk says: the page offers Undo for eight seconds. */
+const UNDO_MS = 10_000;
 const GONE = "That isn't in here any more. It may have been removed.";
 
 class Full extends Error {}
@@ -262,6 +264,8 @@ export class Keeper {
     this.reading.get(id)?.abort();
     this.moved(doc.shelf);
     this.changed();
+    // Where someone removes things to make room, it's there as soon as Undo is over.
+    if (free() < spare() * 1.5) void later(UNDO_MS + 100).then(() => this.clear()).catch((error) => this.complain(error));
     return null;
   }
   /** Goes with nothing to bring back: it's here in another place. */
@@ -311,13 +315,13 @@ export class Keeper {
    */
   clear({ need = 0 }: { need?: number } = {}): null {
     const { db } = this, old = now() - KEPT_MS, short = (more = 0) => free() < spare() * 1.5 + more, all = (where: string, ...args: number[]) => db.query(`SELECT id, bytes FROM removed WHERE ${where} ORDER BY at`).all(...args) as { id: number; bytes: number }[];
-    const files = all("file <> '' AND at < ?", now() - 10_000), most = files.reduce((sum, f) => sum + f.bytes, 0);
+    const files = all("file <> '' AND at < ?", now() - UNDO_MS), most = files.reduce((sum, f) => sum + f.bytes, 0);
     if (short(need - most)) need = 0;
     for (const { id } of files) { if (!short(need)) break; this.purge(id); }
     for (const { id } of all("at < ?", old)) this.purge(id);
     db.query("DELETE FROM versions WHERE until < ?").run(old);
     if (!short()) return null;
-    const rest = all("at < ?", now() - 10_000);
+    const rest = all("at < ?", now() - UNDO_MS);
     for (const { id } of rest) this.purge(id);
     if (db.run("DELETE FROM versions").changes || rest.length) this.edited(MINE);
     return null;

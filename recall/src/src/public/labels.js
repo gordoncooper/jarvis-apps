@@ -71,7 +71,7 @@ export function editor(had, set) {
         const typed = box.value.trim().toLowerCase().replace(/\s+/g, " "), fit = all.filter((l) => l.name.includes(typed)).sort((a, b) => Number(b.name === typed) - Number(a.name === typed));
         some.replaceChildren(...fit.map((l) => h("div.lrow", h("button.item", { type: "button", onclick: add(l.name) }, h("span", l.name), h("small", l.n ? l.n.toLocaleString("en-GB") : "no association")),
           !l.n && h("button.icon", { type: "button", "aria-label": `Remove the label ${l.name}`, title: "Remove this label", onclick: forget(l) }, icon("x")))),
-          ...(typed && !all.some((l) => l.name === typed) && !on.includes(typed) ? [h("button.item", { type: "button", onclick: add(typed) }, icon("add"), h("span", `Make “${typed}”`))] : []));
+          ...(typed && !all.some((l) => l.name === typed) && !on.includes(typed) ? [h("button.item", { type: "button", onclick: add(typed) }, icon("add"), h("span", `Make “${typed}”`))] : []), on.includes(typed) ? h("p.empty", "It has that one already.") : "");
       };
       box.addEventListener("input", show);
       box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (box.value.trim()) some.querySelector("button")?.click(); } });

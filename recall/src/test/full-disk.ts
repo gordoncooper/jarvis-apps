@@ -43,7 +43,7 @@ try {
   }
   rmSync(join(disk, "filler"));
   for (const { id } of docs.slice(0, 3)) await recall.ask(`/api/doc/${id}`, undefined, "DELETE");
-  await Bun.sleep(3000);
+  await Bun.sleep(13_000);
   const kept = await recall.ask("/api/note", { text: "The wallaby came later." });
   check("with room again it takes a note", Boolean(kept.id), kept);
 
