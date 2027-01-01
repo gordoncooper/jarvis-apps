@@ -7,14 +7,15 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { answer, model, type Source as Quoted } from "./ask.ts";
-import { APPS_PORT, EMBEDDINGS, HOUSE_PORT, MAX_FILE, MAX_NOTE, MODEL, PORT, Unreadable, VERSION } from "./config.ts";
+import { APPS_PORT, EMBEDDINGS, HOUSE_PORT, KEPT_MS, MAX_FILE, MAX_NOTE, MODEL, PORT, Unreadable, VERSION, VERSIONS, free, spare } from "./config.ts";
 import { door, type Got, type Known, type Library, type Shelved } from "./doors.ts";
 import { NoAnswer, STYLES, embed } from "./embed.ts";
 import type { Answer, Ask } from "./find.ts";
 import { cookie, locked, rightPassword, setPassword, signedIn, stays } from "./lock.ts";
 import { mcp } from "./mcp.ts";
 import { save } from "./net.ts";
-import { ABOUT, APPS, FILES, HOUSE, MINE, NOBODY, PARTS, TOLD, get, open, prepare, type Doc, type Source } from "./store.ts";
+import { HEAD, unreadable } from "./public/kinds.js";
+import { ABOUT, APPS, CARRIED, FILES, HOUSE, MINE, NOBODY, PARTS, TOLD, get, open, prepare, type Doc, type Source } from "./store.ts";
 
 prepare();
 const db = open(8, true);
@@ -42,11 +43,12 @@ function thread(file: string, heard: (event: Reply) => void) {
 }
 
 let learning = false, trouble = "";
-/** By who reads there: how often something of theirs was moved, removed or shut away, and how often it was put out of their sight. */
-const moves = [0, 0, 0], hidden = [0, 0, 0];
+/** By who reads there: how often something of theirs was moved, removed or shut away, how often it was put out of their sight, and how often what it says or its labels changed. */
+const moves = [0, 0, 0], hidden = [0, 0, 0], edits = [0, 0, 0];
 const finder = thread("./find.ts", () => {});
 const keeper = thread("./keeper.ts", (event) => {
   if (event.event === "changed") changed();
+  else if (event.event === "edited") { const { shelf = MINE } = event as { shelf?: number }; for (let level = MINE; level <= shelf; level++) edits[level]++; changed(100); }
   else if (event.event === "moved") { finder.tell("moved", event); const { shelf = HOUSE, to } = event as { shelf?: number; to?: number }; moved(shelf, to); }
   else if (event.event === "learned") finder.tell("learned", (event as { rows?: unknown }).rows);
   else if (event.event === "dropped") finder.tell("dropped", (event as { pieces?: unknown }).pieces);
@@ -193,23 +195,29 @@ function view(level: number): View {
     FROM sources s LEFT JOIN docs d ON d.source = s.id AND d.state <> 'gone' AND NOT (d.key = ? AND d.pieces = 0) WHERE s.state <> 'gone' AND s.shared >= ? GROUP BY s.id ORDER BY s.kind, s.key = ?, s.shared, s.title`).all(ABOUT, level, TOLD) as (Source & Shelved)[];
   const { n: unlearned } = (level > MINE ? db.query("SELECT count(*) AS n FROM unlearned u JOIN pieces p ON p.id = u.piece JOIN docs d ON d.id = p.doc JOIN sources s ON s.id = d.source WHERE s.shared >= ?").get(level) : db.query("SELECT count(*) AS n FROM unlearned").get()) as { n: number };
   const refused = new Map((db.query("SELECT d.source, count(*) AS n FROM refused r JOIN pieces p ON p.id = r.piece JOIN docs d ON d.id = p.doc WHERE d.state <> 'gone' GROUP BY d.source").all() as { source: number; n: number }[]).map((r) => [r.source, r.n]));
+  const labels = Map.groupBy(db.query("SELECT source, name FROM labelled WHERE doc = 0 ORDER BY name").all() as { source: number; name: string }[], (l) => l.source);
   const about = db.query("SELECT d.id, d.source, d.bytes, d.changed FROM docs d JOIN sources s ON s.id = d.source WHERE d.key = ? AND d.state <> 'gone' AND s.shared >= ?").get(ABOUT, level) as Doc | null;
   const state = {
-    pieces: sources.reduce((sum, s) => sum + s.pieces, 0), docs: sources.reduce((sum, s) => sum + s.docs, 0), unlearned, moves: moves[level],
+    pieces: sources.reduce((sum, s) => sum + s.pieces, 0), docs: sources.reduce((sum, s) => sum + s.docs, 0), unlearned, moves: moves[level], edits: edits[level],
     embeddings: Boolean(EMBEDDINGS), learning: learning && unlearned > 0, model: Boolean(MODEL), said: level === MINE ? get<string>(db, "said") || trouble : "",
     /** Whether there's a password, whether this device may read every shelf, and whether the others wait to be let in again. */
     locked: locked(), all: level === MINE, shut: shut(), about: about && { id: about.id, letters: about.bytes, changed: about.changed },
-    sources: sources.map(({ id, kind, key, title, shared, state, problem, note, added, checked, changed, total, done, skipped, docs, pieces, failed, waiting, noted }): Shelved & { refused: number } => ({ id, kind, key: kind === "repo" || kind === "page" ? key : "", title, shelf: shared, told: key === TOLD, about: about?.source === id ? about.id : 0, state, problem, note, added, checked, changed, total, done, skipped: skipped ? JSON.parse(skipped) : null, docs, pieces, failed, waiting, noted, refused: refused.get(id) ?? 0 } as never)),
+    sources: sources.map(({ id, kind, key, title, shared, state, problem, note, added, checked, changed, total, done, skipped, docs, pieces, failed, waiting, noted }): Shelved & { refused: number } => ({ id, kind, key: kind === "repo" || kind === "page" ? key : "", title, shelf: shared, told: key === TOLD, about: about?.source === id ? about.id : 0, state, problem, note, added, checked, changed, total, done, skipped: skipped ? JSON.parse(skipped) : null, docs, pieces, failed, waiting, noted, refused: refused.get(id) ?? 0, labels: labels.get(id)?.map((l) => l.name) ?? [] } as never)),
   };
   const now = { state, version: Bun.hash(JSON.stringify(state)).toString(36), fresh: true, made: performance.now(), cost: performance.now() - start };
   views.set(level, now);
   return now;
 }
 
-let waiting: (() => void)[] = [], soon: Timer | null = null;
-const news = () => { if (soon) clearTimeout(soon); soon = null; for (const go of waiting.splice(0)) go(); };
+let waiting: (() => void)[] = [], soon: Timer | null = null, due = Infinity;
+const news = () => { if (soon) clearTimeout(soon); soon = null; due = Infinity; for (const go of waiting.splice(0)) go(); };
 /** Something is new. Those who wait for it hear of it in a moment, since more of it often follows. */
-function changed(): void { for (const v of views.values()) v.fresh = false; soon ??= setTimeout(news, 1000); }
+function changed(ms = 1000): void {
+  for (const v of views.values()) v.fresh = false;
+  if (Date.now() + ms >= due) return;
+  if (soon) clearTimeout(soon);
+  due = Date.now() + ms; soon = setTimeout(news, ms);
+}
 /** Something isn't where it was, for who could read it there. That's told at once, and nothing that was counted before counts. `to` is where it stands now, if anywhere. */
 function moved(shelf: number, to = shelf): void { for (let level = MINE; level <= shelf; level++) { moves[level]++; if (level > to) hidden[level]++; } views.clear(); news(); }
 
@@ -243,15 +251,35 @@ function documents(source: number, text: string, page: number, size: number, lev
  * is one thing, and so is a page that isn't read yet: both go by their source. A note is as new as its last change, and
  * anything else as the day it came, however often it's read again. What the house has two pages for isn't among them.
  */
-function things(level: number, shelf: number, kind: string, from: number, most: number): unknown[] {
-  return db.query(`
+function things(level: number, shelf: number, kind: string, label: string, from: number, most: number): unknown[] {
+  const some = db.query(`
     SELECT *, (SELECT substr(text, 1, 700) FROM pieces WHERE doc = t.id AND seq = 0) AS text FROM (
       SELECT d.id, s.id AS source, s.kind, s.shared AS shelf, d.title, d.type, d.state, d.problem, d.note, CASE s.kind WHEN 'page' THEN s.key ELSE '' END AS url, CASE s.kind WHEN 'page' THEN s.added WHEN 'files' THEN d.added ELSE d.changed END AS time
       FROM docs d JOIN sources s ON s.id = d.source WHERE s.kind <> 'repo' AND s.key <> '${TOLD}' AND d.key <> '${ABOUT}' AND d.state <> 'gone' AND s.state <> 'gone' AND s.shared >= ?1
       UNION ALL SELECT 0, id, kind, shared, title, '', state, problem, note, key, added
       FROM sources s WHERE state <> 'gone' AND shared >= ?1 AND (kind = 'repo' OR kind = 'page' AND NOT EXISTS (SELECT 1 FROM docs WHERE source = s.id AND state <> 'gone'))
-    ) t WHERE (?2 < 0 OR shelf = ?2) AND (?3 = '' OR kind = ?3) ORDER BY time DESC, id DESC, source DESC LIMIT ?4 OFFSET ?5`).all(level, shelf, kind, most, from);
+    ) t WHERE (?2 < 0 OR shelf = ?2) AND (?3 = '' OR kind = ?3) AND (?6 = '' OR id > 0 AND id IN (SELECT doc FROM labelled WHERE name = ?6) OR source IN (SELECT source FROM labelled WHERE name = ?6))
+    ORDER BY time DESC, id DESC, source DESC LIMIT ?4 OFFSET ?5`).all(level, shelf, kind, most, from, label) as { id: number; source: number }[];
+  const labels = labelsOf(some.map((t) => t.id), some.map((t) => t.source));
+  return some.map((t) => ({ ...t, labels: labels(t.id, t.source) }));
 }
+
+// --- Labels, and what was ---------------------------------------------------------------------------------------------
+
+/** The labels of these notes and files, and of these repositories and pages. Whoever asks can read all of them. */
+function labelsOf(docs: number[], sources: number[]): (doc: number, source: number) => string[] {
+  const all = Map.groupBy(db.query("SELECT doc, source, name FROM labelled WHERE doc IN (SELECT value FROM json_each(?)) AND doc > 0 OR doc = 0 AND source IN (SELECT value FROM json_each(?)) ORDER BY name").all(JSON.stringify(docs), JSON.stringify(sources)) as { doc: number; source: number; name: string }[], (l) => `${l.doc} ${l.source}`);
+  return (doc, source) => [...(all.get(`${doc} 0`) ?? []), ...(all.get(`0 ${source}`) ?? [])].map((l) => l.name);
+}
+/** Each label with how many things have it, as it's seen from a shelf. One that nothing has is named only to someone who sees every shelf: its name may tell what stood on Mine. */
+function labels(level: number, shelf: number, kind: string): unknown[] {
+  return db.query(`SELECT name, sum(n) AS n FROM (
+    SELECT name, 1 AS n FROM ${CARRIED} WHERE shelf >= ?1 AND (?2 < 0 OR shelf = ?2) AND (?3 = '' OR kind = ?3)
+    UNION ALL SELECT name, 0 FROM labels WHERE ?1 = ${MINE} AND ?2 < 0 AND ?3 = '') GROUP BY name ORDER BY name`).all(level, shelf, kind);
+}
+/** What a note said before, where the shelf those words were written on can be read. */
+const versions = (doc: number, level: number) => db.query("SELECT id, at, text FROM versions WHERE doc = ? AND shelf >= ? AND until > ? ORDER BY until DESC, id DESC LIMIT ?").all(doc, level, Date.now() - KEPT_MS, VERSIONS);
+const removed = () => db.query("SELECT r.id, r.title, r.at, s.kind, s.shared AS shelf FROM removed r JOIN sources s ON s.id = r.source WHERE r.at > ? ORDER BY r.at DESC, r.id").all(Date.now() - KEPT_MS);
 
 /** Someone at The house waits for what's said aloud, so there the words don't wait long for the meaning. It's known the next time. */
 const inTime = (q: string, level: number) => (level === HOUSE ? Promise.race([meaning(q, level, 3000), Bun.sleep(400).then(() => null)]) : meaning(q, level, 3000));
@@ -290,6 +318,8 @@ function page(req: Request, path: string): Response {
 // --- The API ----------------------------------------------------------------------------------------------------------
 
 const json = (body: unknown, status = 200, more: Record<string, string> = {}) => Response.json(body, { status, headers: { "cache-control": "no-store", "cross-origin-resource-policy": "same-origin", ...more } });
+/** What became of a note, or that someone else changed it first. */
+const changedNote = (kept: { conflict?: boolean }) => (kept.conflict ? json({ error: "This note was changed somewhere else since you opened it.", conflict: true }, 409) : json(kept));
 const number = (value: string | null, or = 0) => { const n = Number(value); return value !== null && Number.isInteger(n) && n >= 0 ? n : or; };
 
 /** The shelf that's asked for, if whoever asks may put something there. A page from before there were shelves names none, and its notes were for nobody else. */
@@ -300,11 +330,27 @@ function shelfFor(value: unknown, level: number): number {
   return shelf;
 }
 
-async function upload(req: Request, name: string, to: string | null): Promise<Response> {
-  const part = join(PARTS, crypto.randomUUID()), hash = new Bun.CryptoHasher("sha256");
+/** What's sent, but what can't be read by its kind is turned away before any of it is kept. All of it is heard out, or the browser would take the answer for a broken line. */
+async function* readable(name: string, body: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+  let head: Uint8Array | null = new Uint8Array(0), no = "";
+  for await (const part of body) {
+    if (no) continue;
+    if (!head) { yield part; continue; }
+    head = Buffer.concat([head, part]);
+    if (head.length < HEAD) continue;
+    if (!(no = unreadable(name, head.subarray(0, HEAD)))) yield head;
+    head = null;
+  }
+  if (head && !(no = unreadable(name, head))) yield head;
+  if (no) throw new Unreadable(`Not saved. ${no}`);
+}
+
+async function upload(req: Request, p: URLSearchParams, long: number): Promise<Response> {
+  const part = join(PARTS, crypto.randomUUID()), hash = new Bun.CryptoHasher("sha256"), name = p.get("name") ?? "file";
   try {
-    const bytes = await save(part, (req.body ?? new Blob([]).stream()) as unknown as AsyncIterable<Uint8Array>, MAX_FILE, (chunk) => { hash.update(chunk); });
-    return json(await keeper.call("file", { part, hash: hash.digest("hex"), name, bytes, shelf: shelfFor(to, levelOf(req)) }));
+    if (free() < spare() + long) await keeper.call("clear", { need: long });
+    const bytes = await save(part, readable(name, (req.body ?? new Blob([]).stream()) as unknown as AsyncIterable<Uint8Array>), MAX_FILE, (chunk) => { hash.update(chunk); });
+    return json(await keeper.call("file", { part, hash: hash.digest("hex"), name, bytes, labels: p.getAll("label"), shelf: shelfFor(p.get("shelf"), levelOf(req)) }));
   } catch (error) { rmSync(part, { force: true }); throw error; }
 }
 
@@ -328,7 +374,7 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
     case "GET find": {
       const q = (p.get("q") ?? "").slice(0, 600);
       if (!q.trim()) return json({ q, results: [], kinds: {}, instead: [], meaning: false, ms: 0, last: true });
-      return findStream({ q, level, typing: p.get("typing") === "1", kind: p.get("kind") || undefined, source: number(p.get("source")) || undefined }, req);
+      return findStream({ q, level, typing: p.get("typing") === "1", kind: p.get("kind") || undefined, source: number(p.get("source")) || undefined, label: p.get("label") || undefined }, req);
     }
     case "GET ask": {
       const q = (p.get("q") ?? "").trim().slice(0, 600);
@@ -339,7 +385,7 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
     // Those that were just dropped in, wherever they'd stand in the list.
     case "GET docs": if (p.has("ids")) return json({ docs: db.query(`SELECT ${LISTED} ${LISTS} AND d.id IN (SELECT value FROM json_each(?))`).all(level, JSON.stringify(p.get("ids")!.split(",", 100).map(Number))) });
       return json(documents(number(p.get("source")), (p.get("name") ?? "").slice(0, 200), number(p.get("page"), 1) || 1, 100, level));
-    case "GET things": return json({ things: things(level, number(p.get("shelf"), -1), p.get("kind") ?? "", number(p.get("from")), Math.min(600, number(p.get("n"), 60))) });
+    case "GET things": return json({ things: things(level, number(p.get("shelf"), -1), p.get("kind") ?? "", p.get("label") ?? "", number(p.get("from")), Math.min(600, number(p.get("n"), 60))) });
     case "GET doc": {
       const doc = docOf(n, level);
       if (!doc) return missing();
@@ -350,21 +396,28 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
         return new Response(file, { headers: { ...GUARD, "content-security-policy": shown ? "frame-ancestors 'none'" : "sandbox; default-src 'none'", "content-type": shown ? "application/pdf" : "application/octet-stream", "content-disposition": `${shown ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(doc.key.toWellFormed())}`, "cache-control": "no-store", "cross-origin-resource-policy": "same-origin" } });
       }
       if (more === "places") { const places = await finder.call("places", { doc: n, level, q: (p.get("q") ?? "").slice(0, 600) }); return docOf(n, levelOf(req)) ? json(places) : missing(); }
+      if (more === "versions") return json({ changed: doc.changed, versions: versions(n, level) });
       const from = number(p.get("from")), most = Math.min(200, number(p.get("n"), 60));
       const { tag, ...rest } = doc;
-      return json({ ...rest, commit: (JSON.parse(tag || "{}") as { sha?: string }).sha ?? "", text: textOf(n, from, most) });
+      return json({ ...rest, labels: labelsOf([n], [doc.source])(n, doc.source), commit: (JSON.parse(tag || "{}") as { sha?: string }).sha ?? "", text: textOf(n, from, most) });
     }
     case "POST note": {
       if (long > MAX_NOTE * 4) throw new Unreadable("That's too long for a note. Save it as a file and drop it in.");
-      const { text, key, was, shelf } = await body<{ text: string; key?: string; was?: number; shelf?: number }>(), by = levelOf(req);
-      const kept = await keeper.call<{ conflict?: boolean }>("note", { text, key, was, id: n || undefined, shelf: n ? HOUSE : shelfFor(shelf, by), by });
-      return kept.conflict ? json({ error: "This note was changed somewhere else since you opened it.", conflict: true }, 409) : json(kept);
+      const { text, key, was, labels, shelf } = await body<{ text: string; key?: string; was?: number; labels?: string[]; shelf?: number }>(), by = levelOf(req);
+      return changedNote(await keeper.call("note", { text, key, was, labels, id: n || undefined, shelf: n ? HOUSE : shelfFor(shelf, by), by }));
     }
-    case "POST add": { const { address, shelf } = await body<{ address: string; shelf?: number }>(); return json(await keeper.call("add", { address, shelf: shelfFor(shelf, levelOf(req)) })); }
+    case "POST tick": { const { line, at, on } = await body<{ line: string; at: number; on: boolean }>(); return changedNote(await keeper.call("tick", { id: n, line, at, on, by: levelOf(req) })); }
+    case "POST version": { const { version, was } = await body<{ version: number; was?: number }>(); return changedNote(await keeper.call("back", { id: n, version: Number(version), was, by: levelOf(req) })); }
+    case "GET labels": return json({ labels: labels(level, number(p.get("shelf"), -1), p.get("kind") ?? "") });
+    case "POST label": { const { doc, source, name, on } = await body<{ doc?: number; source?: number; name: string; on: boolean }>(); return json(await keeper.call("label", { id: Number(doc) || undefined, source: Number(source) || undefined, name, on: on === true, by: levelOf(req) })); }
+    case "GET removed": return json({ removed: level === MINE ? removed() : [] });
+    case "POST removed": return json(await keeper.call("restore", { id: n, by: level }));
+    case "DELETE label": case "DELETE removed": if (level > MINE) return json({ error: "Sign in first." }, 403); return json(await (what === "label" ? keeper.call("forgetLabel", { name: p.get("name") ?? "" }) : keeper.call("forgetDoc", { id: n })));
+    case "POST add": { const { address, labels, shelf } = await body<{ address: string; labels?: string[]; shelf?: number }>(); return json(await keeper.call("add", { address, labels, shelf: shelfFor(shelf, levelOf(req)) })); }
     case "POST file": {
       shelfFor(p.get("shelf"), level);
       if (long > MAX_FILE) throw new Unreadable(`It's bigger than ${MAX_FILE / 1048576} MB, which is more than Recall takes.`);
-      return upload(req, p.get("name") ?? "file", p.get("shelf"));
+      return upload(req, p, long);
     }
     // Moving one to another shelf.
     case "POST doc": { const { shelf } = await body<{ shelf: number }>(), by = levelOf(req); return json(await keeper.call("move", { id: n, shelf: shelfFor(shelf, by), by })); }

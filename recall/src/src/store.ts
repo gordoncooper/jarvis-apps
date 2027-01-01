@@ -25,7 +25,10 @@ export type Source = {
 export type Doc = {
   id: number; source: number; key: string; title: string; type: string; file: string; bytes: number; hash: string; state: State; problem: string; note: string;
   pieces: number; lines: number; outline: string; added: number; changed: number; tries: number; /** Told to Jarvis, the words it's from. */ heard: string;
+  /** The shelf its words were written on, or null where that's the one it's on. */ wrote: number | null;
 };
+/** What has a label now, and where: a note or a file by `doc`, and a whole repository or page with 0 for it. */
+export const CARRIED = `(SELECT l.name, l.doc, s.id AS source, s.shared AS shelf, s.kind FROM labelled l LEFT JOIN docs d ON d.id = l.doc JOIN sources s ON s.id = coalesce(d.source, l.source) WHERE s.state <> 'gone' AND coalesce(d.state, '') <> 'gone')`;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value) WITHOUT ROWID;
@@ -38,7 +41,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS sources_own ON sources (kind, key) WHERE kind 
 CREATE TABLE IF NOT EXISTS docs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, source INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL DEFAULT '', file TEXT NOT NULL DEFAULT '',
   bytes INTEGER NOT NULL DEFAULT 0, hash TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, problem TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
-  pieces INTEGER NOT NULL DEFAULT 0, lines INTEGER NOT NULL DEFAULT 0, outline TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, changed INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, heard TEXT NOT NULL DEFAULT '');
+  pieces INTEGER NOT NULL DEFAULT 0, lines INTEGER NOT NULL DEFAULT 0, outline TEXT NOT NULL DEFAULT '', added INTEGER NOT NULL, changed INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, heard TEXT NOT NULL DEFAULT '', wrote INTEGER);
 CREATE UNIQUE INDEX IF NOT EXISTS docs_key ON docs (source, key) WHERE state <> 'gone';
 CREATE INDEX IF NOT EXISTS docs_todo ON docs (state) WHERE state IN ('waiting', 'reading', 'gone');
 CREATE INDEX IF NOT EXISTS docs_file ON docs (file) WHERE file <> '';
@@ -54,6 +57,18 @@ CREATE TABLE IF NOT EXISTS vectors (piece INTEGER PRIMARY KEY, v BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS unlearned (piece INTEGER PRIMARY KEY);
 -- Those the embeddings server couldn't take, which are found by their words only.
 CREATE TABLE IF NOT EXISTS refused (piece INTEGER PRIMARY KEY);
+-- Every label there is, also one that nothing has now. Of what has it, doc or source is 0.
+CREATE TABLE IF NOT EXISTS labels (name TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS labelled (name TEXT NOT NULL, doc INTEGER NOT NULL, source INTEGER NOT NULL, PRIMARY KEY (name, doc, source)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS labelled_by ON labelled (doc, source);
+-- What a note said from \`at\` to \`until\`. \`shelf\` is the one those words were written on.
+CREATE TABLE IF NOT EXISTS versions (id INTEGER PRIMARY KEY AUTOINCREMENT, doc INTEGER NOT NULL, shelf INTEGER NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, text TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS versions_doc ON versions (doc, shelf);
+CREATE INDEX IF NOT EXISTS versions_until ON versions (until);
+-- Notes and files that were removed, as they were. They stand in no other table, so nothing else can show them.
+CREATE TABLE IF NOT EXISTS removed (
+  id INTEGER PRIMARY KEY, source INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL, file TEXT NOT NULL, bytes INTEGER NOT NULL,
+  added INTEGER NOT NULL, changed INTEGER NOT NULL, heard TEXT NOT NULL, wrote INTEGER, text TEXT NOT NULL, at INTEGER NOT NULL);
 `;
 
 export const FILES = join(DATA, "files");
@@ -107,7 +122,7 @@ export function prepare(): void {
       const back = join(PARTS, "back");
       copyFileSync(join(COPIED, copy), back);
       const db = new Database(back, { readwrite: true });
-      set(db, "said", `The library was ${there ? "damaged" : "gone"}, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. What you added since then has to be added again, and what you removed, changed or moved is as it was. Look over what's on My apps and The house. Until you open them again, no app reads anything here, and nor does Jarvis.${kept}`);
+      set(db, "said", `The library was ${there ? "damaged" : "gone"}, so this is the copy made ${copy.slice(7, 17)} at ${copy.slice(18, 23).replace("-", ":")} UTC. What you added since then has to be added again, and what you removed, changed or moved is as it was. Look over what's on My apps and The house. Until you open them again, no app reads anything here.${kept}`);
       // Something may have been moved to Mine since, and that must not come undone.
       set(db, "shut", 1);
       db.close();
@@ -120,17 +135,21 @@ export function prepare(): void {
     }
   }
   const db = open(16);
-  // Written once and not at every start, so a full disk doesn't keep Recall from starting. 0.1.0 makes it 2 again.
-  if (said || (db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== 3) db.transaction(() => {
+  // Written once and not at every start, so a full disk doesn't keep Recall from starting. An earlier Recall makes it its own number again.
+  if (said || (db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== 4) db.transaction(() => {
     // 0.1.0 held an address once. Now each shelf may have it, so that nobody learns from "it's here already" what's on another.
     const once = /UNIQUE \(kind, key\)/.test((db.query("SELECT sql FROM sqlite_master WHERE name = 'sources'").get() as { sql: string } | null)?.sql ?? "");
     if (once) db.run("ALTER TABLE sources RENAME TO before");
     db.run(SCHEMA);
     if (once) { db.run("INSERT INTO sources SELECT * FROM before"); db.run("DROP TABLE before"); }
-    if (!(db.query("PRAGMA table_info(docs)").all() as { name: string }[]).some((c) => c.name === "heard")) db.run("ALTER TABLE docs ADD COLUMN heard TEXT NOT NULL DEFAULT ''");
+    const has = (db.query("PRAGMA table_info(docs)").all() as { name: string }[]).map((c) => c.name);
+    for (const [name, type] of [["heard", "TEXT NOT NULL DEFAULT ''"], ["wrote", "INTEGER"]]) if (!has.includes(name)) db.run(`ALTER TABLE docs ADD COLUMN ${name} ${type}`);
+    // An earlier one that was gone back to for a while removes things without knowing of these.
+    db.run("DELETE FROM labelled WHERE doc NOT IN (SELECT 0 UNION SELECT id FROM docs UNION SELECT id FROM removed) OR source NOT IN (SELECT 0 UNION SELECT id FROM sources)");
+    db.run("DELETE FROM versions WHERE doc NOT IN (SELECT id FROM docs UNION SELECT id FROM removed)");
     furnish(db);
     if (said) set(db, "said", said);
-    db.run("PRAGMA user_version = 3");
+    db.run("PRAGMA user_version = 4");
   })();
   db.close();
 }
@@ -147,7 +166,7 @@ function furnish(db: Database): void {
 
 /** A number that isn't taken, and says nothing about how many others there are. */
 export function newId(db: Database, table: "sources" | "docs"): number {
-  const taken = db.query(`SELECT 1 FROM ${table} WHERE id = ?`);
+  const taken = db.query(`SELECT 1 FROM ${table} WHERE id = ?1${table === "docs" ? " UNION SELECT 1 FROM removed WHERE id = ?1" : ""}`);
   for (;;) { const id = 100_000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9_900_000); if (!taken.get(id)) return id; }
 }
 

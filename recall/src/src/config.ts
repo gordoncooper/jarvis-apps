@@ -5,7 +5,7 @@ import { statfsSync } from "node:fs";
 const MB = 1024 * 1024;
 const need = (value: string | undefined) => (!value || /\.invalid(:|$)/.test(value) ? "" : `http://${value.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`);
 
-export const VERSION = "0.3.4";
+export const VERSION = "0.4.0";
 export const DATA = process.env.RECALL_DATA || "/data";
 /** Not RECALL_PORT: Kubernetes puts the address of the Service called recall in that one. */
 export const PORT = Number(process.env.RECALL_LISTEN || 8080);
@@ -35,7 +35,7 @@ export const MAX_REPO_FILES = 30_000;
 /** Everything an archive may unpack to, read or not. */
 export const MAX_UNPACKED = 2048 * MB;
 export const MAX_NOTE = 1 * MB;
-/** "About this home" is in Jarvis's mind in every conversation, so it stays short. A line told to Jarvis is one sentence. */
+/** Apps that talk with people have "About this home" in mind in every conversation, so it stays short. A line that's remembered is one sentence. */
 export const MAX_ABOUT = 1500;
 export const MAX_LINE = 300;
 /** The child that reads a file: its memory (as `ulimit -d` counts it, in KiB) and its time. */
@@ -46,6 +46,11 @@ export const MAX_DIMS = 1024;
 export const REFRESH_MS = 24 * 3600_000;
 export const COPY_MS = Number(process.env.RECALL_COPY_MS || 3600_000);
 export const COPIES = 3;
+/** How long what was removed can come back, and what a note said before, which is at most so many versions. */
+export const KEPT_MS = 30 * 24 * 3600_000;
+export const VERSIONS = 10;
+/** A label's name. */
+export const MAX_LABEL = 40;
 
 /** What's free on Recall's disk, and what taking in leaves free there, so the library itself goes on working when it's full. */
 export const free = () => { try { const f = statfsSync(DATA); return f.bavail * f.bsize; } catch { return Infinity; } };
