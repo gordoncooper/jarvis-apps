@@ -2,6 +2,7 @@
 // clips/ by their sound, so a word clipped off the front of a turn goes missing here too.
 import { readdirSync, readFileSync } from "node:fs";
 import { unwav, wav } from "../src/server/sound.ts";
+import { CLUSTER } from "./cluster.ts";
 
 const CLIPS = `${import.meta.dir}/clips`;
 const texts: Record<string, string> = Object.fromEntries(Object.entries<[string, string]>(JSON.parse(readFileSync(`${CLIPS}/said.json`, "utf8"))).map(([name, [, text]]) => [name, text]));
@@ -88,6 +89,8 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
   let answers: (string | { tool: string; args: object })[] = [];
   const reply = (said: string): string | { tool: string; args: object } => {
     if (answers.length) return answers.shift()!;
+    // What stands beside their words isn't theirs.
+    [said] = said.split("\n\n(") as [string];
     // However it was cut, it's nothing but words of theirs.
     const parts = said.replace(/^\[.*?\] /, "").split(/(?<=[.?!])\s+/), theirs = parts.filter((part) => bare(part).every((word) => THEIRS.has(word)));
     if (theirs.length === parts.length) return "[pass]";
@@ -181,23 +184,5 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
   });
   return { server, paces, log, says: (...list: typeof answers) => { answers = list; } };
 }
-
-// ---- a made-up home of five machines
-
-const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
-const pod = (namespace: string, name: string, node: string, more: { labels?: Record<string, string>; ready?: boolean; waiting?: string; restarts?: number } = {}) => ({
-  kind: "Pod", metadata: { namespace, name, labels: more.labels, creationTimestamp: ago(600) }, spec: { nodeName: node },
-  status: { phase: "Running", startTime: ago(600), conditions: [{ type: "Ready", status: more.ready === false ? "False" : "True" }], containerStatuses: [{ restartCount: more.restarts ?? 0, state: more.waiting ? { waiting: { reason: more.waiting } } : { running: {} } }] },
-});
-const card = (node: string, product: string, memory: string) => ({ kind: "ResourceSlice", spec: { nodeName: node, devices: [{ name: "gpu-0", attributes: { type: { string: "gpu" }, productName: { string: product } }, capacity: { memory: { value: memory } } }] } });
-const node = (ip: string, cpu: number, memory: number, disk: number, ready = true) => ({ ip, ready, cores: 8, memBytes: 32e9, cpuUsageNanoCores: cpu * 8e7, memWorkingSetBytes: memory * 32e7, fsUsedBytes: disk * 1e10, fsCapacityBytes: 1e12 });
-export const CLUSTER = {
-  cluster: { items: [
-    pod("app-notes", "notes-7c9f8d6b5-x2k4p", "node1"), pod("app-model", "model-0", "node2"), pod("kube-system", "coredns-5d78c9869d-abcde", "node1", { labels: { "k8s-app": "coredns" } }), pod("platform-backups", "restic-29712345-q8z7w", "node3", { labels: { app: "backups" } }),
-    card("node2", "RTX 4070", "12Gi"), card("node4", "RTX 3060", "12288Mi"), { kind: "ResourceClaim", metadata: { namespace: "app-model", name: "model-0-gpu" }, status: { allocation: { devices: { results: [{ pool: "node2", device: "gpu-0" }] } } } },
-    { kind: "App", metadata: { name: "notes" } }, { kind: "App", metadata: { name: "model" } }, { kind: "Kustomization", metadata: { name: "features" }, spec: {}, status: { conditions: [{ type: "Ready", status: "True" }] } },
-  ] as object[] },
-  stats: { nodes: { node1: node("10.0.0.1", 12, 41, 22), node2: node("10.0.0.2", 18, 63, 35), node3: node("10.0.0.3", 61, 38, 48), node4: node("10.0.0.4", 4, 17, 12), node5: node("10.0.0.5", 7, 29, 19) }, pods: { "app-notes/notes-7c9f8d6b5-x2k4p": { cpuUsageNanoCores: 2e7, memWorkingSetBytes: 9e7 }, "app-model/model-0": { cpuUsageNanoCores: 11e8, memWorkingSetBytes: 9.4e9 }, "platform-backups/restic-29712345-q8z7w": { cpuUsageNanoCores: 39e8, memWorkingSetBytes: 8e8 } } },
-};
 
 if (import.meta.main) { const { server } = standin(undefined, Number(process.env.PORT ?? 9000)); console.log(`stand-in on ${server.port}`); }

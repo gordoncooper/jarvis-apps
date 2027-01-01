@@ -12,10 +12,10 @@ const TIME = 1800, at = () => performance.now();
 
 /** Cuts in, so many ms into an answer. What came next of its voice, and after how long; and what the page showed until then. */
 async function cutIn(said: (string | number)[], after: number, { model = (_said: string): string => "Right you are.", mode = "open", ...more } = {}) {
-  const it = await room({ reply: (said) => (/eggs\?$/.test(said.split("\n\n(")[0]!) ? LONG : model(said)), least: 320, ...more }), hints = new Set<string>(); it.talk.mode(mode);
+  const it = await room({ reply: (said) => (/eggs\?$/.test(said.split("\n\n(")[0]!) ? LONG : model(said)), least: 320, ...more }), hints = new Set<string>(); let state = ""; it.talk.mode(mode);
   await it.say("Jarvis, how do I make eggs?"); await it.speaks(); await it.say(after, ...said); const end = at(), next = () => it.audio.sounds.find(({ at: from, until }) => until > from + 0.001 && from * 1000 > end - 1);
-  await it.until(() => { hints.add(it.talk.now.hint); return next(); }); const { at: from, text } = next()!; expect(await it.quiet(60_000)).toBe(true);
-  return { it, hints, quiet: from * 1000 - end, answered: !LONG.toLowerCase().includes(it.shared.texts[text].toLowerCase()) };
+  await it.until(() => { hints.add(it.talk.now.hint); if (!next()) ({ state } = it.talk.now); return next(); }); const { at: from, text } = next()!; expect(await it.quiet(60_000)).toBe(true);
+  return { it, hints, state, quiet: from * 1000 - end, answered: !LONG.toLowerCase().includes(it.shared.texts[text].toLowerCase()) };
 }
 
 describe("a short word into an answer never goes by without a sign", () => {
@@ -38,7 +38,8 @@ test("said again in that quiet, it's heard, and if nobody says anything the answ
     const lost = await cutIn(["Shorter.", gap, "Make it shorter, please."], after, { takes: true, model: fox }); expect([after, gap, lost.it.log.at(-1)![1]]).toEqual([after, gap, "The short of it, then."]);
     const passed = await cutIn(["Shorter.", gap, "Make it shorter, please."], after, { model: fox }); expect([after, gap, passed.it.log.at(-1)![1]]).toEqual([after, gap, "The short of it, then."]);
   }
-  for (const takes of [true, false]) { const { it, hints } = await cutIn(["Shorter."], 900, { takes, model: () => "[pass]" }); expect([takes, it.log, hints.has("again")]).toEqual([takes, [["Jarvis, how do I make eggs?", LONG]], takes]); }
+  // All the while it looks as if it listens.
+  for (const takes of [true, false]) { const { it, hints, state } = await cutIn(["Shorter."], 900, { takes, model: () => "[pass]" }); expect([takes, it.log, hints.has("again"), state]).toEqual([takes, [["Jarvis, how do I make eggs?", LONG]], takes, "hearing"]); }
 });
 test("how one begins is waited on, and is one thing with what follows", async () => {
   for (const start of ["But…", "Hmm?"]) for (const gap of [500, 1000, 1600]) { const { it } = await cutIn([start, gap, "isn't that too hot?"], 900); expect([start, gap, it.log.at(-1)]).toEqual([start, gap, [`${start} isn't that too hot?`, "Right you are."]]); }

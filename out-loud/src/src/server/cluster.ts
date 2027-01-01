@@ -1,6 +1,9 @@
 // The `cluster` need, core's cluster-read: what lives on this cluster and how it's doing — machines, graphics cards,
 // apps, versions, storage, backups, traffic, updates, and problems — in plain lines the model can reason and answer from.
-// It reads names, states, versions, events, storage, backups and use, never what a pod is configured with.
+// It reads names, states, versions, events, storage, backups and use, never what a pod is configured with. Who answers
+// Jarvis's own needs stands there too. Seeing one opens nothing: it talks only to the addresses it was given.
+
+import { itself, line, links, type Me, why } from "./itself.ts";
 
 type Any = any; // Kubernetes objects, as they come
 
@@ -8,40 +11,6 @@ const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const COUNT = "zero one two three four five six seven eight nine".split(" ");
 const percent = (part?: number, whole?: number) => (part === undefined || !whole ? null : Math.round((part / whole) * 100));
 const several = (names: string[], most = 6) => (names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.join(", "));
-
-// One-line purpose for known Jarvis apps (from each app's catalog.yaml), so Jarvis knows what lives on its own cluster.
-const APP_ROLES: Record<string, string> = {
-  arcade: "describe a game, play it a few minutes later, and beat each other's scores",
-  atlas: "see the whole cluster in 3D, with every machine, app and network flow",
-  bench: "compare language models on your own graphics cards and tasks",
-  "game-night": "a game master for the room, with the story on the TV and players on their phones",
-  goggles: "point a phone at the machines on your shelf to see each one's pods as a lava lamp",
-  "gpu-demo": "demonstrates handing a graphics card to an app",
-  "hello-web": "a plain page that checks what an app is allowed to reach",
-  hermes: "an assistant that remembers, uses tools, and gets on with jobs",
-  "lan-demo": "answers on the LAN to show an app can reach it",
-  library: "find, open, and add apps on this cluster",
-  "llama-cpp": "runs a language model on a graphics card for other apps to use",
-  localai: "runs speech, pictures, and embeddings on local hardware for other apps",
-  "model-check": "asks the language model a quick check question",
-  notes: "plain text notes in the browser, kept on the cluster and backed up",
-  ntfy: "sends notifications from cluster apps to your phone",
-  "out-loud": "you, the voice assistant of this home",
-  paperless: "scans bills, manuals, and warranties so you can search or ask about them",
-  recall: "finds anything you've written or saved, across private, app, and household shelves",
-  switchboard: "keeps chats quick by making background jobs wait their turn for the language model",
-  town: "a small 3D town whose people live on without you, with a morning paper",
-};
-
-function roleOf(name: string, folder: string): string {
-  const base = folder || Object.keys(APP_ROLES).find((key) => name.startsWith(`${key}-`)) || name;
-  const tag = APP_ROLES[name] ?? APP_ROLES[base] ?? "";
-  if (base && name.startsWith(`${base}-`)) {
-    const copy = name.slice(base.length + 1);
-    return tag ? `${copy}, a copy of ${base}: ${tag}` : `${copy}, a copy of ${base}`;
-  }
-  return tag;
-}
 
 function ago(ts: number, now: number): string {
   if (!ts || !Number.isFinite(ts)) return "";
@@ -77,7 +46,7 @@ function versionOf(rev: string): string {
 
 interface NodeMeta { id: string; roles: string[]; kubelet: string; os: string; startedAt: number; issues: string[] }
 interface Pod {
-  key: string; name: string; namespace: string; app: string; node: string;
+  key: string; name: string; namespace: string; app: string; node: string; labels: Record<string, string>;
   well: boolean; wrong: string; restarts: number; startedAt: number;
   lastReason: string; readyText: string;
 }
@@ -89,12 +58,17 @@ interface AppMeta {
 interface Storage { app: string; namespace: string; name: string; bytes: number; bound: boolean }
 interface Backup { app: string; name: string; kind: "volume" | "cron"; lastSync: number; duration: string; issue: string; paused: boolean }
 interface FluxIssue { name: string; kind: string; app: string; message: string }
+// purpose: what the app says it's for, in Kubernetes' own annotation for that.
+interface Service { name: string; namespace: string; picks: Record<string, string>; purpose: string }
+// What the env gave an app for one of its needs: a Service, as namespace/name, or nothing where that's an address outside.
+interface Grant { namespace: string; need: string; to: string }
 interface Warning { app: string; namespace: string; object: string; reason: string; message: string; at: number; count: number }
 
 export interface Shape {
   pods: Pod[]; gpus: Gpu[]; apps: string[]; stuck: string[]; idle: Map<string, string>; at: number;
   nodesMeta: Map<string, NodeMeta>; appsMeta: Map<string, AppMeta>;
   storage: Storage[]; backups: Backup[]; fluxIssues: FluxIssue[]; warnings: Warning[]; certIssues: string[];
+  services: Service[]; grants: Grant[];
 }
 
 // "app-notes" is the app notes; a pod's own name loses the part Kubernetes made up.
@@ -108,11 +82,12 @@ export function shape(items: Any[]): Shape {
   const nodesMeta = new Map<string, NodeMeta>();
   const appsMeta = new Map<string, AppMeta>();
   const storage: Storage[] = [], backups: Backup[] = [], fluxIssues: FluxIssue[] = [], warnings: Warning[] = [], certIssues: string[] = [];
+  const services: Service[] = [], grants: Grant[] = [];
 
   const ensureApp = (name: string): AppMeta => {
     let m = appsMeta.get(name);
     if (!m) {
-      m = { name, folder: name, role: roleOf(name, name), version: "", prevVersion: "", updatedAt: 0, needs: [], fluxIssue: "", routeIssue: "", suspended: false };
+      m = { name, folder: name, role: "", version: "", prevVersion: "", updatedAt: 0, needs: [], fluxIssue: "", routeIssue: "", suspended: false };
       appsMeta.set(name, m);
     }
     return m;
@@ -152,7 +127,7 @@ export function shape(items: Any[]): Shape {
       const fresh = now - startedAt < 3 * MINUTE;
       const readyCount = containers.filter((c) => c.ready).length;
       pods.push({
-        key: `${ns}/${name}`, name, namespace: ns, app: appOf(ns, meta.labels, name), node: spec.nodeName ?? "",
+        key: `${ns}/${name}`, name, namespace: ns, app: appOf(ns, meta.labels, name), node: spec.nodeName ?? "", labels: meta.labels ?? {},
         well: ready, restarts: Math.max(0, ...containers.map((c) => c.restartCount ?? 0)),
         startedAt, lastReason, readyText: containers.length ? `${readyCount} of ${containers.length}` : "",
         wrong: ready ? "" : fresh && !/BackOff|Err/.test(waiting ?? "") ? "starting" : status.phase === "Pending" && !spec.nodeName ? "waiting for a place to run" : waiting === "CrashLoopBackOff" ? "keeps crashing" : /ImagePull/.test(waiting ?? "") ? "can't fetch its image" : waiting ? String(waiting).replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase() : "not ready",
@@ -171,6 +146,11 @@ export function shape(items: Any[]): Shape {
       apps.push(name);
       const m = ensureApp(name);
       if (Array.isArray(spec.network?.needs)) m.needs = spec.network.needs.map(String);
+    } else if (it.kind === "Service") {
+      services.push({ name, namespace: ns, picks: spec.selector ?? {}, purpose: String(meta.annotations?.["kubernetes.io/description"] ?? "").trim().replace(/\.$/, "") });
+    } else if (it.kind === "NetworkPolicy" && name.startsWith("env-need-")) {
+      // Core writes one for each need the env answers, with where it's from: "app-shelf/shelf:80/TCP".
+      grants.push({ namespace: ns, need: name.slice(9), to: /^([^/]+\/[^:]+)/.exec(meta.annotations?.["hosting.jarvis.io/copied-from"] ?? "")?.[1] ?? "" });
     } else if (it.kind === "CronJob") {
       const app = appOf(ns);
       byTheClock.add(app);
@@ -225,7 +205,7 @@ export function shape(items: Any[]): Shape {
       if (isAppWiring && appName) {
         const sub = spec.postBuild?.substitute ?? {};
         const m = ensureApp(appName);
-        if (sub.app_folder) { m.folder = String(sub.app_folder); m.role = roleOf(appName, m.folder); }
+        if (sub.app_folder) m.folder = String(sub.app_folder);
         if (sub.app_ref && !m.version) m.version = versionOf(String(sub.app_ref));
         if (spec.suspend) m.suspended = true;
       }
@@ -233,7 +213,7 @@ export function shape(items: Any[]): Shape {
         const m = ensureApp(appName);
         if (spec.path) {
           const folder = /^\.?\/?([^/]+)\//.exec(String(spec.path))?.[1];
-          if (folder) { m.folder = folder; m.role = roleOf(appName, folder); }
+          if (folder) m.folder = folder;
         }
         if (spec.suspend) m.suspended = true;
         if (it.kind === "Kustomization") {
@@ -260,11 +240,15 @@ export function shape(items: Any[]): Shape {
     }
   }
 
+  for (const m of appsMeta.values()) {
+    const said = services.filter(({ namespace, purpose }) => purpose && namespace === `app-${m.name}`), { purpose = "" } = said.find(({ name }) => name === m.name || name === m.folder) ?? said[0] ?? {};
+    m.role = [m.folder !== m.name && `${m.name.startsWith(`${m.folder}-`) ? m.name.slice(m.folder.length + 1) : m.name}, a copy of ${m.folder}`, purpose].filter(Boolean).join(": ");
+  }
   for (const gpu of gpus) gpu.by = users[gpu.node]?.shift() ?? "";
   const idle = new Map(apps.filter((app) => !pods.some((pod) => pod.app === app)).map((app) => [app, wanted.get(app) === 0 ? "turned off" : !wanted.get(app) && byTheClock.has(app) ? "resting until its next run" : "not running"]));
   // Keep latest deduplicated warnings (newest first)
   warnings.sort((a, b) => b.at - a.at);
-  return { pods, gpus, apps: [...new Set(apps)].sort(), stuck, idle, at: now, nodesMeta, appsMeta, storage, backups, fluxIssues, warnings, certIssues };
+  return { pods, gpus, apps: [...new Set(apps)].sort(), stuck, idle, at: now, nodesMeta, appsMeta, storage, backups, fluxIssues, warnings, certIssues, services, grants };
 }
 
 function shortener(allNodeIds: string[]) {
@@ -272,13 +256,10 @@ function shortener(allNodeIds: string[]) {
   return (name: string) => (allNodeIds.filter((each) => first(each) === first(name)).length > 1 ? name : first(name));
 }
 
-/** Compact, stable topology summary for the system prompt — no volatile percentages so KV prefix cache stays hot. */
-export function brief(s: Shape): string {
-  if (!s.apps.length) return "";
-  return `Apps on this cluster: ${s.apps.map((a) => (a === "out-loud" ? "out-loud (you)" : a)).join(", ")}.`;
-}
+const ITSELF = /^(?:your ?self|you|me|jarvis|it ?self|(?:your |my |its |the )?(?:voice|ears?|hearing|speech|model|brain|library|notes|memory))$/i;
 
-export function describe(s: Shape, stats: Any, about = ""): string {
+export function describe(s: Shape, stats: Any, about = "", me?: Me): string {
+  const own = me?.namespace.replace(/^app-/, "") ?? "", called = (app: string) => (app === own ? `${app} (that's you)` : app);
   const { pods, gpus, apps, stuck, idle, at: now, nodesMeta, appsMeta, storage, backups, fluxIssues, warnings, certIssues } = s;
   const all = Object.keys(stats.nodes ?? {});
   const short = shortener(all);
@@ -361,7 +342,7 @@ export function describe(s: Shape, stats: Any, about = ""): string {
       const m = appsMeta.get(name);
       const its = pods.filter((p) => p.app === name);
       const status = idle.has(name) ? idle.get(name)! : its.some((p) => !p.well) ? its.filter((p) => !p.well).map((p) => p.wrong).join(", ") : `running on ${several([...new Set(its.map((p) => short(p.node)))])}`;
-      return `${name}${m?.version ? ` ${m.version}` : ""} (${status})${m?.role ? `: ${m.role}` : ""}.`;
+      return `${called(name)}${m?.version ? ` ${m.version}` : ""} (${status})${m?.role ? `: ${m.role}` : ""}.`;
     }).join("\n");
   }
   if (/^(?:the )?(?:memory|ram|cpu|processor|load|traffic|network)$/i.test(raw)) {
@@ -412,9 +393,10 @@ export function describe(s: Shape, stats: Any, about = ""): string {
     ].filter(Boolean).join("\n");
   }
 
-  // ---- single app (or alias like "yourself", or a folder name with multiple copies)
-  const alias = want === "yourself" || want === "you" || want === "jarvis" || want === "outloud" ? "outloud" : want;
+  // ---- single app (or itself, or a folder name with multiple copies)
   const allApps = [...new Set([...pods.map((pod) => pod.app), ...idle.keys(), ...apps])];
+  const alias = own && ITSELF.test(raw) && !allApps.includes(raw.toLowerCase()) ? flat(own) : want;
+  if (me && alias === flat(own) && !allApps.includes(own)) return itself(s, me, short).join("\n");
   const exact = alias ? allApps.find((app) => flat(app) === alias) : undefined;
   const folderMatches = alias ? allApps.filter((app) => {
     const folder = appsMeta.get(app)?.folder;
@@ -441,13 +423,15 @@ export function describe(s: Shape, stats: Any, about = ""): string {
       const restarts = its.reduce((sum, p) => sum + p.restarts, 0);
       const lastReason = its.map((p) => p.lastReason).find(Boolean);
       const parts = [
-        `${named}: ${bad.length ? several(bad.map(wrong), 3) : `running, on ${several([...new Set(its.map((pod) => short(pod.node)))])}`}.`,
+        `${called(named)}: ${bad.length ? several(bad.map(wrong), 3) : `running, on ${several([...new Set(its.map((pod) => short(pod.node)))])}`}.`,
         m?.role ? `Purpose: ${m.role}.` : "",
         m?.version ? `Version ${m.version}${m.updatedAt ? `, updated ${ago(m.updatedAt, now)}` : ""}${m.prevVersion ? ` from ${m.prevVersion}` : ""}.` : "",
         its.length ? `Up since ${ago(oldest, now)}${restarts ? `, ${restarts} restarts${lastReason ? ` (last exit: ${lastReason})` : ""}` : ", no restarts"}.` : "",
         appGpu.length ? `Graphics card: ${appGpu.map(card).join(", ")}.` : "",
+        ...(me && named === own ? itself(s, me, short) : []),
         using(its),
-        m?.needs.length ? `Uses: ${m.needs.join(", ")}.` : "",
+        me && named !== own ? line(s, me, named) : "",
+        named === own || !m?.needs.length ? "" : `Uses: ${m.needs.map((need) => { const from = links(s, `app-${named}`).filter((each) => each.need === need && each.app).map(({ app }) => app); return from.length ? `${from.join(" and ")} for its ${need}` : need; }).join(", ")}.`,
         appStorage.length ? `Storage: ${appStorage.map((v) => `${v.name} ${fmtBytes(v.bytes)}${v.bound ? "" : " unbound"}`).join(", ")}.` : "",
         appBackups.length ? `Backups: ${appBackups.map((b) => (b.issue ? `${b.name} issue: ${b.issue}` : `${b.name} last backed up ${ago(b.lastSync, now)}`)).join(", ")}.` : "",
         m?.fluxIssue ? `Sync issue: ${m.fluxIssue}.` : "",
@@ -466,7 +450,7 @@ export function describe(s: Shape, stats: Any, about = ""): string {
     `${nodes.length} machines, ${down.length ? `${down.length} down: ${several(down.map((n) => n.name))}` : "all up"}.`,
     (nodes.length > 8 ? "Busiest: " : "") + busy.slice(0, nodes.length > 8 ? 3 : 8).map((n) => `${n.name} ${load(n)}`).join("; ") + ".",
     gpus.length && `Graphics cards: ${several(gpus.map(card))}${gpus.every((g) => g.by) ? " (all in use, none free)" : ""}.`,
-    apps.length && `Apps: ${several(apps.map((app) => (idle.get(app) === "turned off" ? `${app} (turned off)` : app)), 14)}.`,
+    apps.length && `Apps: ${several(apps.map((app) => (idle.get(app) === "turned off" ? `${app} (turned off)` : called(app))), 14)}.`,
     ill.length || gone.length || stuck.length || backupIssues.length || certIssues.length
       ? `Not right: ${several([...ill.map(wrong), ...gone.map((app) => `${app} isn't running`), ...stuck.map((name) => `${name} isn't updating`), ...backupIssues.map((b) => `${b.app} backup ${b.issue}`), ...certIssues], 4)}.`
       : "Nothing is failing.",
@@ -475,29 +459,24 @@ export function describe(s: Shape, stats: Any, about = ""): string {
   return lines.filter(Boolean).join("\n");
 }
 
-export type Cluster = ((about: string, signal: AbortSignal) => Promise<string>) & {
-  brief?(signal: AbortSignal): Promise<string>;
-};
+// why: what's wrong with Jarvis itself, as it says it, where that was the question and the cluster knows.
+export type Cluster = ((about: string, signal: AbortSignal) => Promise<string>) & { why?(question: string, signal: AbortSignal): Promise<string> };
 
-export function createCluster(address: string): Cluster {
+export function createCluster(address: string, me: Me): Cluster {
   let kept: Shape | null = null;
   const read = async (path: string, signal: AbortSignal) => {
     const answer = await fetch(address + path, { signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]) });
     if (!answer.ok) throw new Error(`cluster-read said ${answer.status}`);
     return (await answer.json()) as Any;
   };
-  const ensure = async (signal: AbortSignal) => {
+  const now = async (signal: AbortSignal) => {
     if (!kept || Date.now() - kept.at > MINUTE / 2) kept = shape((await read("/cluster", signal)).items ?? []);
     return kept;
   };
-  const look = async (about: string, signal: AbortSignal): Promise<string> => {
+  const look = async (about: string, signal: AbortSignal) => {
     const stats = read("/stats", signal);
     stats.catch(() => {});
-    return describe(await ensure(signal), await stats, about);
+    return describe(await now(signal), await stats, about, me);
   };
-  return Object.assign(look, {
-    async brief(signal: AbortSignal): Promise<string> {
-      return brief(await ensure(signal));
-    },
-  });
+  return Object.assign(look, { async why(question: string, signal: AbortSignal) { const s = await now(signal); return why(s, me, question, shortener([...s.nodesMeta.keys()])); } });
 }

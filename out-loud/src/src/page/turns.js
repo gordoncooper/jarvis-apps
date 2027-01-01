@@ -110,7 +110,7 @@ export function createTurns(tuning = {}) {
   const drop = () => {
     const { id, over, cut, faint } = turn;
     act('drop', { id }); turn = null;
-    if (cut) { if (aside) takeUp(!maybe()); } else if (over && !faint) act('carryOn');
+    if (cut) { if (aside) takeUp(); } else if (over && !faint) act('carryOn');
   };
   // Their words are more than a nod. If any of the answer was heard, it's set aside; if none was, both are one question,
   // for a while: someone who talks into every answer isn't adding to it. What's set aside already stays there.
@@ -269,7 +269,7 @@ export function createTurns(tuning = {}) {
         if (kind === 'words') { last.words = words; if (complete) last.ripe ??= now; return done(); }
         const again = missed(last, words);
         act('drop', { id });
-        if (last.cut && aside) takeUp(!turn && !maybe()); else { floor = 'free'; last = null; }
+        if (last.cut && aside) takeUp(); else { floor = 'free'; last = null; }
         if (floor === 'free' && turn?.over) { if (!turn.faint && !turn.cut) act('carryOn'); turn.over = turn.faint = false; }
         if (again && !turn) pardon();
       }

@@ -4,6 +4,7 @@ import { createAloud } from "./server/aloud.ts";
 import { createCluster } from "./server/cluster.ts";
 import { createConversation } from "./server/conversation.ts";
 import { createHouse } from "./server/house.ts";
+import type { Me } from "./server/itself.ts";
 import { createModel } from "./server/model.ts";
 import { say } from "./server/say.ts";
 import { gather, type Sound, wav } from "./server/sound.ts";
@@ -16,7 +17,9 @@ const at = { model: need("MODEL"), voice: need("VOICE"), cluster: need("CLUSTER"
 const voice = at.voice ? createVoice(at.voice) : null, model = at.model ? createModel(at.model) : null;
 const house = at.knowledge ? createHouse(at.knowledge) : null;
 const aloud = createAloud();
-const tools = createTools({ cluster: at.cluster ? createCluster(at.cluster) : null });
+// What it can tell of itself beyond what the cluster shows: which of its needs don't answer, and the model it was given.
+const me: Me = { namespace: process.env.NAMESPACE ?? "", out: () => [...(["model", "voice"] as const).filter((need) => /waking|down/.test(needs[need])), ...(house?.away ? ["knowledge" as const] : [])], model: () => model?.name ?? "" };
+const tools = createTools({ cluster: at.cluster ? createCluster(at.cluster, me) : null });
 
 // ---- the page
 
@@ -65,13 +68,13 @@ type State = "ok" | "waking" | "down" | "none";
 const needs: Record<"model" | "voice", State> & { cluster: boolean; knowledge: boolean } = { model: model ? "ok" : "none", voice: voice ? "ok" : "none", cluster: Boolean(at.cluster), knowledge: Boolean(at.knowledge) };
 const misses = { model: 0, voice: 0 };
 const check = async () => {
-  const [m, v] = await Promise.all([model?.up(), voice?.up(), voice?.list()]);
+  const [m, v] = await Promise.all([model?.up(), voice?.up(), voice?.list(), house?.meet()]);
   const now = { model: m ?? "none", voice: !voice ? "none" : v ? "ok" : "down" } as Record<"model" | "voice", State>;
   // A busy server can miss one question; two in a row is trouble.
   for (const key of ["model", "voice"] as const) if (now[key] !== "down" || needs[key] === "down" || ++misses[key] > 1) { needs[key] = now[key]; misses[key] = 0; }
 };
 
-const state = () => ({ t: "needs", needs, edition, voices: voice?.speakers ?? [] });
+const state = () => ({ t: "needs", needs, edition, voices: voice?.speakers ?? [], library: house?.title ?? "" });
 
 // ---- conversations
 

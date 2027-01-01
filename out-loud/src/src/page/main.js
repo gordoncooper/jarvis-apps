@@ -19,6 +19,7 @@ $('caption').checked = captions;
 
 let audio = null, talk = null, ear = null, sample = null, needs = null, lost = 0;
 let voices = [], speakAs = null, speaks = null;   // whom the speech server lists; who says the fixed lines; and who does now
+let library = '';                                 // what the home's library calls itself
 let canHear = false, granted = false;              // whether there's a microphone now, and whether there has been one
 let newer = false;                                // whether the server has a newer page than this
 // Before the tap there is only the figure, resting.
@@ -80,7 +81,7 @@ async function listen() {
 function receive(message) {
   talk.receive(message);
   if (message.t !== 'needs') return;
-  const before = needs; needs = message.needs;
+  const before = needs; needs = message.needs; library = message.library;
   newer = Boolean(message.edition) && message.edition !== document.documentElement.dataset.edition;
   if (needs.voice === 'ok' && !sample) offer(message.voices ?? []);
   settle();
@@ -99,7 +100,7 @@ function online(up) {
 function settle() {
   talk.deafen(!canHear || document.hidden || Boolean(needs && needs.voice !== 'ok'));
   $('mic').hidden = !canHear;
-  $('kept').textContent = `Kept only on this page, until you close it.${needs?.knowledge ? ' What I was asked to remember is in Recall.' : ''}`;
+  $('kept').textContent = `Kept only on this page, until you close it.${needs?.knowledge ? ` What I was asked to remember is in ${library || 'your library'}.` : ''}`;
 }
 
 async function stayAwake() { try { await navigator.wakeLock?.request('screen'); } catch { /* it dims, then */ } }

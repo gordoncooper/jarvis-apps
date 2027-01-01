@@ -137,6 +137,8 @@ export function createModel(address: string) {
   }
 
   return {
+    // What the server calls the one that answers, once that's known.
+    get name() { return name; },
     // `must`: it has to call one of the tools, and can't say anything instead.
     async *think(messages: Message[], tools: unknown[], signal: AbortSignal, must = false, options: ThinkOptions = {}): AsyncGenerator<Delta> {
       const thinking = Boolean(options.think);

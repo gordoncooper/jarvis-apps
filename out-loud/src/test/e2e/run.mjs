@@ -227,6 +227,9 @@ await scene('it can\'t make out words', { paces: { off: ['hear'] } }, async (v, 
 await scene('no model', { paces: { off: ['waking'] } }, async (v, h, m) => {
   await v.say('time'); await v.talks(); await v.quiet(); m.said = (await v.log()).at(-1)[1]; assert.match(m.said, /waking up/);
 });
+await scene('what it runs on, with no model to ask', { paces: { off: ['model'] }, expect: /./ }, async (v, h, m) => {
+  await v.page.keyboard.press('t'); await v.page.fill('#line', 'Why can\u2019t you think?'); await v.page.keyboard.press('Enter'); await v.talks(); await v.quiet(); m.said = answers(await v.log())[0][1]; assert.match(m.said, /^I think with queue, on node3\. It looks well from here/);
+});
 await scene('no microphone', { mic: false, expect: /no microphone/ }, async (v, h, m) => {
   m.said = (await v.log())[0][1]; assert.match(m.said, /type to me/);
   await v.page.click('#typing'); await v.page.keyboard.type('What time is it?'); await v.page.keyboard.press('Enter'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /It's/);
@@ -310,7 +313,7 @@ for (const [size, viewport] of [['a phone', { width: 390, height: 844 }], ['a de
   await h.says('Got it, I\u2019ll remember that.', '[pass]', '[pass]', '[pass]', '[pass]', '[pass]'); await sleep(7000); await h.log(); await v.tv(500); await sleep(9000); await v.tvOff(); await v.quiet(); assert.equal((await h.told()).length, 5);
   assert.ok((await h.log()).filter(({ what }) => what === 'think').every(({ tools }) => !tools.includes('remember'))); await h.says();
   await h.says('The bins go out on Thursday, you told me today.'); await type('When do the bins go out?'); await from('You told me today'); await v.quiet(); await type('Forget that.'); await v.talks(); await v.quiet(); assert.match((await last())[1], /^Nothing was written down just now/);
-  await v.page.click('#read'); assert.equal(await v.page.locator('#lines .from').count(), 2); await sleep(300); await shot('read-back'); await v.page.click('#close');
+  await v.page.click('#read'); assert.equal(await v.page.locator('#lines .from').count(), 2); await sleep(300); await shot('read-back'); assert.match(await v.page.textContent('#kept'), /is in Almanac\.$/); await v.page.click('#close');
   h.shut(); await sleep(300); await h.says('I don\u2019t know who has it.'); await type('Who has our spare key?'); await v.talks(); await v.quiet(); assert.match((await h.log()).filter(({ what }) => what === 'think').at(-1).messages[0].content, /answer only what's meant for you\.$/); assert.equal(await v.page.textContent('#from'), '');
 });
 await scene('the sample, with nothing behind it', { needs: [], query: '?source=sample&timings', wait: true }, async (v, h, m) => {

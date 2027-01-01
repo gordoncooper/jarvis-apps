@@ -116,6 +116,7 @@ describe("talking over Jarvis", () => {
   test("so does one that the model lets pass, and it's heard if it's said again", () => {
     const it = started([{}]); it.run(480); it.run(-700); it.take(it.turns.pass(it.turns.state.turn?.id ?? 2)); expect(it.did()).toBe("duck hold open pause cut commit takeUp"); expect((it.acts.at(-1) as any).hold).toBe(true); const at = it.now;
     it.run(-1600); expect(it.did()).toEndWith("takeUp carryOn"); expect(it.acts.at(-1)!.at - at).toBeWithin(1250, 1350);
+    const other = started([{}]); other.run(480); other.run(-700); other.take(other.turns.pass(2)); other.acts.length = 0; other.take(other.turns.listen("open")); expect(other.did()).toBe("carryOn");
     const again = started([{}]); again.run(480); again.run(-700); again.take(again.turns.pass(2)); again.acts.length = 0; again.run(-600); again.run(480); again.run(-700); expect(again.did()).toBe("duck hold open pause cut commit");
   });
   test("a nod lets it go on", () => {

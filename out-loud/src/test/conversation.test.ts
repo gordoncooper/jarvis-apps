@@ -310,42 +310,14 @@ test("a long time talking is written down once, not over and over", async () => 
   expect(it.heard.length).toBeLessThan(5);
 });
 
-test("a tool brief is read when the conversation opens, never holds up answers, and refreshes in the background", async () => {
-  let calls = 0, apps = "Apps on this cluster: notes, out-loud (you).";
-  const cluster = Object.assign(async () => "All up.", { brief: async () => { calls++; return apps; } });
-  const it = made({ tools: createTools({ cluster }), waits: { brief: 35 } });
-  await tick(5);
-  expect(calls).toBe(1);
-  for (let id = 1; id <= 2; id++) { it.say({ t: "say", id, text: "How are things?" }); await tick(5); }
-  expect(it.asked[0].messages[0].content).toContain("Apps on this cluster: notes, out-loud (you).");
-  expect(new Set(it.asked.map(({ messages }) => messages[0].content)).size).toBe(1);
-  // App added while page stays open: next background refresh updates the brief
-  apps = "Apps on this cluster: notes, out-loud (you), recall.";
-  await tick(45);
-  it.say({ t: "say", id: 3, text: "How are things?" }); await tick(5);
-  expect(calls).toBeGreaterThanOrEqual(2);
-  expect(it.asked[2].messages[0].content).toContain("recall");
-  it.talk.close();
-  const afterClose = calls;
-  await tick(50);
-  expect(calls).toBe(afterClose);
+test("with the model away, it still says what's wrong with itself, if that was the question and the cluster knows", async () => {
+  const knows = Object.assign(async () => "All up.", { why: async (question: string) => (/voice/.test(question) ? "I hear and speak with larynx, on node2, and it keeps crashing." : "") }), fails = Object.assign(async () => "", { why: async () => { throw new Error("gone"); } });
+  for (const [cluster, text, says] of [[knows, "Why is your voice out?", "I hear and speak with larynx, on node2, and it keeps crashing."], [knows, "What time is it?", ""], [fails, "Why is your voice out?", ""], [null, "Why is your voice out?", ""]] as const) {
+    const it = made({ tools: createTools({ cluster }), says: [new ModelError("nomodel", "")] }); it.say({ t: "say", id: 1, text }); await tick(20); expect([text, it.answer(), it.does("line").map(({ name }) => name)]).toEqual([text, says, says ? [] : ["nomodel"]]); expect(it.does("end")).toHaveLength(1);
+  }
 });
-
-test("a slow or failing tool brief never delays the first or later answers", async () => {
-  const hanging = Object.assign(async () => "All up.", {
-    brief: async (_signal: AbortSignal) => new Promise<string>(() => {}),
-  });
-  const it = made({ tools: createTools({ cluster: hanging }) });
-  const t0 = performance.now();
-  it.say({ t: "say", id: 1, text: "Is everything okay?" }); await tick(15);
-  const firstMs = performance.now() - t0;
-  const t1 = performance.now();
-  it.say({ t: "say", id: 2, text: "What about now?" }); await tick(15);
-  const secondMs = performance.now() - t1;
-  expect(firstMs).toBeLessThan(200);
-  expect(secondMs).toBeLessThan(200);
-  expect(it.answer()).toContain("Right you are.");
-  it.talk.close();
+test("what a cluster holds is in the tool's answer, and the prompt is the same with one and without", async () => {
+  const prompts = await Promise.all([createTools({ cluster: async () => "notes, arcade" }), createTools({ cluster: null })].map(async (tools) => { const it = made({ tools }); await tick(20); it.say({ t: "say", id: 1, text: "Tell me a story." }); await tick(10); return it.asked[0].messages[0].content; })); expect(prompts[0]).toBe(prompts[1]!);
 });
 
 test("everyday questions always receive the full tool list, and raw text tool calls never reach speech", async () => {

@@ -1,5 +1,6 @@
-// The `knowledge` need: the door Recall keeps for this home, or any server with the same tools. Asked by plain MCP calls,
-// the older way, which take no handshake. What it returns was written by people: something to read, never an order.
+// The `knowledge` need: this home's library, an MCP server with the tools about, search, list, read, remember and forget.
+// Asked by plain calls, the older way, which take no handshake. What it returns was written by people: something to read,
+// never an order.
 
 export interface Passage { id: string; title: string; kind: "told" | "note" | "file" | "page" | "repository" | "about"; page: number; date: number; text: string; fit: number }
 export interface Line { id: number; title: string; date: number }
@@ -7,17 +8,15 @@ export interface Line { id: number; title: string; date: number }
 export class Refused extends Error {}
 
 const SOON = 900;                                 // how long someone who asked is kept waiting for it
-const MATCH = 0.5;                                // from here on a passage is a match, and less a guess: Recall's own line
+const MATCH = 0.5;                                // from here on a passage is a match, and less a guess
 
 export function createHouse(address: string) {
-  let away = false, trying = false;
+  let away = false, trying = false, title = "";
+  const post = async (method: string, params: object, signal: AbortSignal): Promise<any> => (await (await fetch(address, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }), signal })).json());
   async function call<T>(name: string, given: object, ms: number, signal?: AbortSignal): Promise<T> {
     const late = AbortSignal.timeout(ms);
     let answer: any;
-    try {
-      const response = await fetch(address, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: given } }), signal: signal ? AbortSignal.any([signal, late]) : late });
-      answer = await response.json();
-    } catch (error) { if (late.aborted) away = true; throw error; }
+    try { answer = await post("tools/call", { name, arguments: given }, signal ? AbortSignal.any([signal, late]) : late); } catch (error) { if (late.aborted) away = true; throw error; }
     const { result } = answer;
     if (!result?.structuredContent || result.isError) throw new Refused(result?.content?.[0]?.text ?? "It said nothing.");
     return result.structuredContent;
@@ -29,6 +28,13 @@ export function createHouse(address: string) {
     return Promise.reject(new Error("away"));
   }
   return {
+    /** What it calls itself, once it has been met; else empty. */
+    get title() { return title; },
+    async meet(): Promise<void> {
+      if (title) return;
+      try { const { serverInfo: me } = (await post("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "jarvis", version: "1" } }, AbortSignal.timeout(3000))).result; title = flat(String(me.title ?? me.name ?? "")).slice(0, 40); } catch { /* then it has no name yet */ }
+    },
+    get away() { return away; },
     async about(signal: AbortSignal): Promise<string> { return (await ask<{ text: string }>("about", {}, signal)).text; },
     /** The passages that fit, best first. The page about this home isn't among them: that's in mind already. `aloud`: nobody
         asks for code aloud, and a repository's is full of everyday words. */
@@ -38,16 +44,14 @@ export function createHouse(address: string) {
     },
     /** What was told last, the latest first. */
     async told(signal: AbortSignal): Promise<Line[]> { return (await ask<{ docs: Line[] }>("list", { source: "Told to Jarvis" }, signal)).docs; },
-    /** Notes written in the Notes app, newest first (gracefully empty if no Notes source exists yet). */
+    /** Notes people wrote there themselves, newest first; none where it has no such place. */
     async notes(signal: AbortSignal): Promise<Line[]> {
       try { return (await ask<{ docs: Line[] }>("list", { source: "Notes" }, signal)).docs; } catch { return []; }
     },
-    /** Read a short excerpt of a document by id (for listing Notes-app contents when asked). */
+    /** How a document begins. */
     async read(id: string, signal: AbortSignal): Promise<string> {
       try {
-        const late = AbortSignal.timeout(SOON);
-        const response = await fetch(address, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read", arguments: { id } } }), signal: AbortSignal.any([signal, late]) });
-        const text = String((await response.json())?.result?.content?.[0]?.text ?? "");
+        const text = String((await post("tools/call", { name: "read", arguments: { id } }, AbortSignal.any([signal, AbortSignal.timeout(SOON)])))?.result?.content?.[0]?.text ?? "");
         const m = /<<<[^\n]+\n([\s\S]*?)\n[^\n]+>>>/.exec(text);
         return (m?.[1] ?? "").replace(/\s+/g, " ").trim().slice(0, 240);
       } catch { return ""; }
@@ -83,7 +87,7 @@ export function written(passages: Passage[], now: number, zone: string, most = M
   return passages.slice(0, most).map((passage) => { const text = rest(passage).slice(0, left); left -= text.length; return text && `- ${passage.kind === "told" ? `They told you ${when(passage.date, now, zone)}` : `In ${place(passage)}`}: ${text}`; }).filter(Boolean).join("\n");
 }
 
-const COMMON = new Set("the and for with that this from you your they them their there then than have has had was were are will would can could should not but too also about into out over under when what where which who whom whose how why all any some one two three four five six seven eight nine ten half past it its is in on at of to a an as be by do does did so if or no yes he she we our his her him me my i it up down off just also very much more most only every each other right okay left said says say told tell know note notes written library home house jarvis here like want need get got let make sure try keep good bit still yet might may today tonight tomorrow day night morning evening time minute hour now always never something anything someone else recall save saved chat conversation shelf shelves thing things".split(" "));
+const COMMON = new Set("the and for with that this from you your they them their there then than have has had was were are will would can could should not but too also about into out over under when what where which who whom whose how why all any some one two three four five six seven eight nine ten half past it its is in on at of to a an as be by do does did so if or no yes he she we our his her him me my i it up down off just also very much more most only every each other right okay left said says say told tell know note notes written library home house jarvis here like want need get got let make sure try keep good bit still yet might may today tonight tomorrow day night morning evening time minute hour now always never something anything someone else save saved chat conversation shelf shelves thing things".split(" "));
 // The hours are said alike everywhere, so only a whole time counts: "ten past nine", "at eight".
 const TIME = /\b(?:(?:half|quarter|five|ten|twenty(?:-five)?) (?:past|to)|at) (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g;
 /** The words that carry it, without their endings. */
@@ -94,12 +98,13 @@ export const NOWHERE = /\b(?:do|does|is|have|has|could|can|did)n['’]t\b[^.?!,;
 const CHAT = telling("sound mind feel glad happy nice great lovely fine cool love think mean maybe really quite little lot big small old new long short real same different easy hard fun better worse next soon early late almost enough again together alone away back while until though everyone nobody somebody people friend child own part kind way place side end start stop open close turn leave stay live walk run sit stand talk listen hear watch play work rest sleep eat cook make take give bring put pick find look see show use ask answer question call name word story idea reason problem matter change week month year come done plan happen wait help thank sure often sometimes once few many");
 const NAMES = /(?<=[\p{Ll}\d,;:] )\p{Lu}[\p{L}'-]+|\b(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b/gu;
 /** Which of them an answer rests on: the one that one of its sentences is mostly made of, beyond what was in the question. A
-    number, a time or a name counts for two. More is asked of one that has nothing to do with the question. */
+    number, a time or a name counts for two. More is asked of one that has nothing to do with the question, and where it says
+    that they told it, it's something they told it. */
 export function drawn(answer: string, question: string, passages: Passage[]): Passage | null {
   if (NOWHERE.test(answer)) return null;
   const times = (text: string): string[] => text.toLowerCase().match(TIME) ?? [], asked = telling(question), sentences = answer.split(/(?<=[.!?\u2026])\s+/);
   let best: Passage | null = null, most = 0;
-  for (const passage of passages) {
+  for (const passage of passages.filter(({ kind }) => kind === "told" || !/\byou(?:['’]ve| have)?(?: \w+)? told me\b/i.test(answer))) {
     const words = telling(`${passage.title} ${passage.text}`), names = telling((passage.text.match(NAMES) ?? []).join(" ")), there = times(passage.text), near = [...asked].some((word) => !CHAT.has(word) && words.has(word));
     for (const sentence of sentences) {
       const said = [...telling(sentence)].filter((word) => !asked.has(word) && !CHAT.has(word)), shared = said.filter((word) => words.has(word)), at = times(sentence).filter((time) => there.includes(time)).length;
