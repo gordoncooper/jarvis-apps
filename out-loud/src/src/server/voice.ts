@@ -8,6 +8,7 @@ const OWN: Speaker = { id: "", name: "", model: "speak" };
 const LISTED = 60_000, UNWELL = 30_000;           // how long its list holds, and how long a voice that failed is left alone
 const LETTER = 1 / 16;                            // seconds, until it's known how fast a voice speaks
 const JITTER = 0.05, TOGETHER = 20;               // seconds to spare on the way to the page; ms between what was sent at once
+const STEPS = 12.5;                               // what an engine that counts its sound in steps calls a second of it
 
 const reply = async (answer: Response) => {
   if (!answer.ok) throw new Error(`voice said ${answer.status}`);
@@ -46,6 +47,9 @@ export function createVoice(address: string) {
   // One request. Its sound comes as soon as it can be played without running dry, and else whole words at a time.
   async function* ask(one: Speaker, text: string, { signal, lead = () => 0 }: Saying): AsyncGenerator<Sound, Went> {
     const its = way(one), stop = new AbortController(), began = performance.now(), read = createUnwav(), seconds = text.length * its.letter;
+    // One that misses the end of its sentence may go on for minutes, and everyone else waits for it, whoever hangs up. Its
+    // limit is a little more than what's listened to, so that it's known for one of those.
+    const most = 3 + 2.5 * seconds, limit = Math.ceil(1.05 * most * STEPS);
     // Several times what it lately took, and what may still be in front of it: past that they'd rather read.
     let timer = setTimeout(() => stop.abort(), Math.min(12_000, 4000 + seconds * its.pace * 4000));
     let words = createWords(0), first = 0, last = 0, longest = 0, wait = 0, endless = false, wrong: string | undefined;
@@ -53,8 +57,8 @@ export function createVoice(address: string) {
       const { voice, language, model } = one;
       const { body } = await reply(await fetch(`${address}/v1/audio/speech`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, stop.signal]),
-        // LocalAI keeps no file of an answer it streams, and requests that overlap can't get into each other's.
-        body: JSON.stringify({ model, voice, language, input: text, response_format: "wav", stream: true }),
+        // A server may keep a file of an answer it doesn't stream. One that doesn't know the limit takes no notice of it.
+        body: JSON.stringify({ model, voice, language, input: text, response_format: "wav", stream: true, params: { max_new_tokens: String(limit) } }),
       }));
       for await (const bytes of body!) {
         const pcm = read.push(bytes), now = performance.now();
@@ -71,8 +75,7 @@ export function createVoice(address: string) {
         const soon = longest > 0 && ahead < next && Math.max(0, ahead) + words.there >= Math.max(next, behind);
         const sound = words.take(soon, -ahead);
         if (sound.pcm.length) yield sound;
-        // One that has missed the end of its sentence may go on for minutes.
-        if ((endless = words.come > 3 + 2.5 * seconds)) break;
+        if ((endless = words.come > most)) break;
       }
       words.push(read.push(new Uint8Array(0), true));
       // An engine may stop without a word about it. Speech fades at its end, and isn't over in half the time.

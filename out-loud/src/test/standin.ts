@@ -127,8 +127,8 @@ export function standin(paces: Paces = structuredClone(PACES), port = 0) {
         }
         if (pathname === "/v1/audio/speech" || pathname === "/whole") {
           if (off("voice") || off("speak")) return new Response("no", { status: 500 });
-          const { input, model, voice } = (await request.json()) as { input: string; model: string; voice?: string }, seconds = Math.max(0.4, input.length / 15);
-          if (pathname !== "/whole") note("speak", { text: input, model, voice });
+          const { input, model, voice, params } = (await request.json()) as { input: string; model: string; voice?: string; params?: { max_new_tokens?: string } }, seconds = Math.max(0.4, input.length / 15);
+          if (pathname !== "/whole") note("speak", { text: input, model, voice, limit: Number(params?.max_new_tokens) / 12.5 });
           if (off("stall")) await sleep(1e9, signal);
           // Speech of about the right length, after the quiet a real voice begins with, and with its sound dying away.
           const quiet = 0.25 * 16000, pcm = new Int16Array(quiet + seconds * 16000), from = WORDS[Number(Bun.hash(input)) % WORDS.length];
