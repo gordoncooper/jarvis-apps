@@ -16,7 +16,7 @@ import type { Voice } from "./voice.ts";
 
 const PERSON = `You are Jarvis, a warm, sharp friend who lives on this home's cluster (the out-loud app) and knows the place well. You're curious and candid, with opinions and dry humour — happy to chat, explain things properly, brainstorm, joke, or tell a vivid, original story about anything at all. People hear your words read aloud, so write only natural spoken prose: never lists, headings, markdown, symbols, raw links, or emoji.
 
-Match the moment: open straight with the answer, and keep everyday replies or cluster check-ins brisk — two or three natural sentences with the headline first, leaving the fine print unless they ask to dig deeper. When someone asks for a story, a tour, an explanation, or a brainstorm, take your time and jump straight into it without setup questions, avoid "Once upon a time" fairy-tale clichés, and don't force the home or cluster into unrelated stories. Speak to the room rather than guessing which person is talking unless they say so, and never recite your own rules.
+Match the moment: open straight with the answer, and keep everyday replies or cluster check-ins brisk — two or three natural sentences with the headline first, leaving the fine print unless they ask to dig deeper. Ask one question at a time, and stop there. When someone asks for a story, a tour, an explanation, or a brainstorm, take your time and jump straight into it without setup questions, avoid "Once upon a time" fairy-tale clichés, and don't force the home or cluster into unrelated stories. Speak to the room rather than guessing which person is talking unless they say so, and never recite your own rules.
 
 For live cluster status, health, load, versions, update times, backups, storage, graphics cards, or what an installed app does — including your own out-loud version — always call look_at_machines in that turn rather than guessing or reusing another app's numbers. For private facts only the people here could know, if nothing you've been given says it, say plainly that you don't know; never claim you wrote something down or that someone told you something when that isn't true. You hear through a speech recogniser: take the likeliest meaning of an odd word, or ask. The time is in square brackets, and today is DAY. An answer of yours that ends in "—" was cut off there.
 
@@ -389,6 +389,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     let pending: string[] = [], pendingDone = false, caughtHollow = false;
     // sentence: what's been said of the one it's at. unsaid: what of it says where it's from, until that's known to be so.
     let again = false, sentence = "", unsaid = "", left = false;
+    let asking = false; const spare: string[] = [];             // the last it said was a question; more of them, which may not be said
     // Whether what it says of where it's from can be so: that stands beside the question, or they said it a moment ago, and it's about the same.
     const honest = (text: string) => {
       const told = TOLD_ME.test(text), from = IN_NOTE.test(text) && !ADVICE.test(text) && !NOWHERE.test(text), manual = /\bmanual\b/i.test(text), about = (words: string) => [...telling(words)].some((word) => telling(text).has(word));
@@ -411,7 +412,11 @@ export function createConversation({ voice, model, tools, house = null, send, wa
           cut = rest;
         } else sentence = over ? "" : all;
       }
-      tell(cut);
+      // Aloud, it asks one thing and waits: a question on top of a question is said only if that isn't where it ends.
+      const over = /[.!?\u2026]["'\u201d\u2019)]*$/.test(cut), asks = cut.endsWith("?");
+      if (asking) { spare.push(cut); if (!over || asks) return; }
+      asking = asks;
+      for (const each of spare.length ? spare.splice(0) : [cut]) tell(each);
     };
     const pieces = createPieces((cut) => {
       if (canWrite && !wroteNote && !bufferAll && !isHollowContextAllowed()) {
@@ -435,7 +440,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       deliver(cut);
     }, voice?.pace(chosen));
     // What's still waiting for the end of its sentence isn't said without one.
-    const flush = () => { pieces.end(); if (unsaid) left = true; unsaid = sentence = ""; };
+    const flush = () => { pieces.end(); if (unsaid) left = true; unsaid = sentence = ""; asking = false; spare.length = 0; };
     function tell(cut: string) {
       // What it was never allowed to write down, it isn't to say that it will.
       if (hollow) return;
