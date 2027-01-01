@@ -180,6 +180,6 @@ dialog.broad { width: min(760px, calc(100vw - 32px)); } .both { display: grid; g
   #removed li { flex-wrap: wrap; gap: 8px 16px; }
   .none { padding: 40px 8px; } .none .row { flex-direction: column; width: 220px; } .end { gap: 8px; } .field input:not([hidden]) { font-size: 16px; }
 }
-@media (max-width: 340px) { .end { gap: 5px; } .end :is(.solid, .shelf) { padding-inline: 9px; gap: 5px; } .tabs a { gap: 5px; font-size: 15px; } }
+@media (max-width: 340px) { .back > span { font-size: 0; } .end { gap: 5px; } .end :is(.solid, .shelf) { padding-inline: 9px; gap: 5px; } .tabs a { gap: 5px; font-size: 15px; } }
 @media (forced-colors: active) { mark { background: Mark; color: MarkText; } .chip[aria-pressed=true], nav a[aria-current] { outline: 2px solid Highlight; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
