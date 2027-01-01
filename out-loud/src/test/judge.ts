@@ -61,4 +61,5 @@ An answer nobody asked for                      ${count.awake} of ${count.others
 A question lost among other talk                ${count.lost} of ${count.both}
 Answered, but not said that others were talking ${count.unmarked} of ${count.both}
 First word: ${(middle(firsts) / 1000).toFixed(2)} s usually, ${(Math.max(0, ...firsts) / 1000).toFixed(2)} s at most. Answers: ${middle(lengths)} words usually, ${Math.max(0, ...lengths)} at most.`);
+console.log(`RESULT ${JSON.stringify({ "judge: silence for someone who meant it": count.silent, "judge: meant for it": count.theirs, "judge: answered what wasn't meant for it": count.awake, "judge: not meant for it": count.others, "judge: a question lost among other talk": count.lost, "judge: both at once": count.both, "judge: first word, ms": Math.round(middle(firsts)) })}`);
 process.exit(0);
