@@ -25,9 +25,13 @@ function run(...command: string[]): string {
 
 /** Serves an app's page from its folder, and gives the address. */
 async function serve(folder: string): Promise<string> {
-  const src = join(folder, 'src/src'), data = mkdtempSync(join(tmp, 'data-'));
+  const src = join(folder, 'src/src'), data = mkdtempSync(join(tmp, 'data-')), bundle = join(folder, 'deploy/bundle');
   let files = src;
-  if (existsSync(join(src, 'build.ts'))) run(process.execPath, join(src, 'build.ts'), (files = join(data, 'www')));
+  if (existsSync(join(bundle, 'app.part.0'))) {
+    // Built before it's packed, so its page is in what's packed, unpacked as its pod does.
+    files = join(data, 'www');
+    run('sh', '-c', `mkdir -p '${files}/drop-ins' && cat '${bundle}'/app.part.* | tar -xz -C '${files}' && cat '${bundle}'/models.part.* | tar -xz -C '${files}/drop-ins'`);
+  } else if (existsSync(join(src, 'build.ts'))) run(process.execPath, join(src, 'build.ts'), (files = join(data, 'www')));
   else if (existsSync(join(src, 'public/index.html'))) files = join(src, 'public');
   else if (existsSync(join(src, 'server.ts'))) return start(join(src, 'server.ts'), data);
   const server = Bun.serve({ port: 0, hostname: '127.0.0.1', async fetch(asked) {
