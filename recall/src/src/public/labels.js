@@ -24,7 +24,7 @@ function drop(name, face, fill, as) {
   /** Under the button, or over it where there's more room. On a phone it's as wide as the page, and its list scrolls. */
   const place = () => {
     const { top, bottom, left } = button.getBoundingClientRect(), phone = innerWidth <= 760, foot = phone ? 72 : 12, over = bottom + list.offsetHeight + foot > innerHeight && top > innerHeight / 2;
-    list.classList.toggle("above", over && !phone); list.classList.toggle("end", left + list.offsetWidth > innerWidth - 12);
+    list.classList.toggle("above", over && !phone); list.classList.toggle("far", left + list.offsetWidth > innerWidth - 12);
     Object.assign(list.style, { maxHeight: `${Math.min(360, over ? top - 20 : innerHeight - bottom - foot)}px`, top: phone && !over ? `${bottom + 6}px` : "", bottom: phone && over ? `${innerHeight - top + 6}px` : "" });
   };
   el.addEventListener("focusout", (e) => { if (e.relatedTarget && !el.contains(e.relatedTarget)) close(); });
@@ -48,7 +48,7 @@ export const filter = (now, counted, choose) => drop(now ? `Label: ${now}` : "La
 /** On a card: two of them at most, the one that's looked for first, and how many more there are. */
 export function tags(labels, now) {
   const all = [...labels].sort((a, b) => Number(b === now) - Number(a === now)), most = all.length > 2 && all[0].length + all[1].length > 16 ? 1 : 2, more = all.slice(most);
-  return all.length > 0 && h("span.tags", all.slice(0, most).map((l) => h("span.tag", l)), more.length > 0 && h("span.tag", { title: more.join(", ") }, `+${more.length}`));
+  return all.length > 0 && h("span.tags", { title: all.join(", ") }, all.slice(0, most).map((l) => h("span.tag", l)), more.length > 0 && h("span.tag", `+${more.length}`));
 }
 
 const LONGEST = 40; // letters, as the server has them
