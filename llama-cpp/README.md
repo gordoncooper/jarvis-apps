@@ -11,7 +11,7 @@ Add one of these entries to `apps:` in `envs/<env>/values/apps.yaml`, then rende
 ```yaml
 apps:
   llama-cpp:
-    version: v0.2.0
+    version: v0.2.1
     resources: {cpu: "1", memory: 12Gi}
     grants:
       - gpu 8G
@@ -35,7 +35,7 @@ apps:
 ```yaml
 apps:
   llama-cpp:
-    version: v0.2.0
+    version: v0.2.1
     resources: {cpu: "1", memory: 12Gi}
     grants:
       - gpu 8G
