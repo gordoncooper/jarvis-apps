@@ -45,7 +45,8 @@ describe("earlier versions", () => {
     for (const shelf of [HOUSE, MINE]) await recall.ask(`/api/doc/${id}`, { shelf });
     await recall.ask(`/api/note/${id}`, { text: "Joe's birthday is on Friday." });
     await recall.ask(`/api/doc/${id}`, { shelf: HOUSE });
-    expect([await past(guest, id), await past(recall, id)]).toEqual([[], ["Joe's present is a bike.", "Joe's present is a kite."]]);
+    await guest.ask(`/api/note/${id}`, { text: "Joe's birthday is on Sunday." });
+    expect([await past(guest, id), await past(recall, id)]).toEqual([[], ["Joe's birthday is on Friday.", "Joe's present is a bike.", "Joe's present is a kite."]]);
     for (let i = 0; i < 12; i++) await guest.ask(`/api/note/${id}`, { text: `Joe's birthday is at ${i}.` });
     // Neither the words from Mine nor that there were any, and nobody at The house can push those out.
     const seen = await past(guest, id), all = (await recall.ask(`/api/doc/${id}/versions`)).versions, mine = new Database(join(recall.data, "recall.db"), { readonly: true });
