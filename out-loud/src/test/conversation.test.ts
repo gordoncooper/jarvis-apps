@@ -31,7 +31,7 @@ function made({ says = ["Right you are."] as (string | Delta[] | Error)[], hears
     send: (message, sound) => sent.push(sound ? { ...message, sound: true } : message),
   });
   const say = (message: Record<string, unknown>) => talk.message(message as { t: string });
-  const turn = async (id: number, { over = false, asleep = false } = {}) => { say({ t: "open", id, over, asleep }); talk.sound(pcm); say({ t: "pause", id }); await tick(); };
+  const turn = async (id: number, more = {}) => { say({ t: "open", id, ...more }); talk.sound(pcm); say({ t: "pause", id }); await tick(); };
   const does = (t: string) => sent.filter((message) => message.t === t);
   return { talk, model, say, turn, sent, asked, heard, spoken, does, answer: () => does("piece").map(({ text }) => text).join(" ") };
 }
@@ -67,6 +67,12 @@ test("cut off, it remembers what was heard, and says so to the model", async () 
   expect(it.asked).toHaveLength(2); expect(it.asked[1].messages.at(-2)).toEqual({ role: "assistant", content: "First this, then —" });
   it.say({ t: "commit", id: 2 }); await tick(30);
   expect(it.talk.history.map(({ assistant }) => assistant)[0]).toBe("First this, then —");
+});
+test("cut in with while nothing shows that others are there, it's told that this is for it; else, or by its name, it isn't", async () => {
+  for (const [after, said, told] of [[true, "In Celsius.", true], [false, "In Celsius.", false], [true, "Jarvis, in Celsius.", false]] as const) {
+    const it = made({ says: ["Seventy-two degrees, and it will get warmer."], hears: ["How warm is it?", said] }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(20);
+    await it.turn(2, { over: true, after }); it.say({ t: "cut", id: 1, by: 2, text: "Seventy-two" }); await tick(); expect([after, said, /They said this into your answer/.test(it.asked[1].messages.at(-1)!.content!)]).toEqual([after, said, told]);
+  }
 });
 test("a nod leaves the answer alone; a turn that comes to nothing leaves no trace", async () => {
   const it = made({ hears: ["What do I do?", "Mm-hmm."], slow: 3, says: ["One. Two. Three. Four. Five. Six."] });

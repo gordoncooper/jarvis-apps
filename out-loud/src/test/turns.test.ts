@@ -2,15 +2,16 @@
 import { describe, expect, test } from "bun:test";
 import { createTurns, FRAME_MS } from "../src/page/turns.js";
 
-type Act = { do: string; id?: number; at: number };
+type Act = { do: string; id?: number; at: number; what?: string };
 type Words = { kind?: string; wait?: number; after?: number; asks?: boolean; called?: boolean };
 
 // Plays speech ("300" is 300 ms of it) and quiet ("-300"), and answers each pause with the next of `heard`.
 function play(turns = createTurns(), heard: (Words | null)[] = []) {
   let now = 0;
-  const acts: Act[] = [], due: { at: number; id: number; words: Words }[] = [];
+  const acts: Act[] = [], hints: string[] = [], due: { at: number; id: number; words: Words }[] = [];
   const take = (list: { do: string; id?: number }[]) => {
     for (const act of list) {
+      if (act.do === "hint") { hints.push((act as Act).what!); continue; }
       acts.push({ ...act, at: now });
       if (act.do === "pause") { const words = heard.length > 1 ? heard.shift() : heard[0]; if (words) due.push({ at: now + (words.after ?? 128), id: act.id!, words }); }
     }
@@ -22,7 +23,7 @@ function play(turns = createTurns(), heard: (Words | null)[] = []) {
       take(turns.frame({ p: ms > 0 ? 0.95 : 0.02, ...frame }));
     }
   };
-  return { turns, acts, take, run, did: () => acts.map((act) => act.do).join(" "), get now() { return now; } };
+  return { turns, acts, hints, take, run, did: () => acts.map((act) => act.do).join(" "), get now() { return now; } };
 }
 const started = (heard: (Words | null)[] = [{}]) => {
   const it = play(createTurns(), [{}, ...heard]);
@@ -106,10 +107,16 @@ describe("talking over Jarvis", () => {
     const it = started(); it.run(160); it.run(-400);
     expect(it.did()).toBe("duck unduck");
   });
-  test("a longer cough makes it wait, then go on", () => {
-    const it = started([{ kind: "nothing" }]); it.run(400); it.run(-700);
-    expect(it.did()).toBe("duck hold open pause drop carryOn");
+  test("a longer cough, or a word nobody could make out, makes it wait long enough for that to be said again", () => {
+    const it = started([{ kind: "nothing" }]), began = it.now; it.run(400); it.run(-2200);
+    expect(it.did()).toBe("duck hold open pause drop carryOn"); expect(it.acts.at(-1)!.at - began).toBeWithin(2400, 2500); expect(it.hints).toEqual(["again"]);
+    const again = started([{ kind: "nothing" }, {}]); again.run(400); again.run(-1500); again.run(400); again.run(-700); expect(again.did()).toBe("duck hold open pause resume pause cut commit");
     expect(it.turns.state.floor).toBe("sounding");
+  });
+  test("so does one that the model lets pass, and it's heard if it's said again", () => {
+    const it = started([{}]); it.run(480); it.run(-700); it.take(it.turns.pass(it.turns.state.turn?.id ?? 2)); expect(it.did()).toBe("duck hold open pause cut commit takeUp"); expect((it.acts.at(-1) as any).hold).toBe(true); const at = it.now;
+    it.run(-1600); expect(it.did()).toEndWith("takeUp carryOn"); expect(it.acts.at(-1)!.at - at).toBeWithin(1250, 1350);
+    const again = started([{}]); again.run(480); again.run(-700); again.take(again.turns.pass(2)); again.acts.length = 0; again.run(-600); again.run(480); again.run(-700); expect(again.did()).toBe("duck hold open pause cut commit");
   });
   test("a nod lets it go on", () => {
     const it = started([{ kind: "nod" }]); it.run(480); it.run(-700);

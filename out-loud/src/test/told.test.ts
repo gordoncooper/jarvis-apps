@@ -33,6 +33,9 @@ test("into what it says back, too", async () => {
   const house = shelf(), it = await room({ reply, house }); await pass(3000);
   await it.say("Jarvis, remember that the bins go out on Wednesday.", 800); await it.speaks(); await pass(1200); await it.say("No, on Thursday.", 800); await it.until(() => house.all[0] === "The bins go out on Thursday."); expect(house.all).toEqual(["The bins go out on Thursday."]);
 });
+test("into an answer, nothing new is written down without its name", async () => {
+  for (const [said, written] of [["Remember that the skylight leaks.", false], ["Jarvis, remember that the skylight leaks.", true]] as const) { const house = shelf(), it = await room({ reply, house }); await pass(3000); await it.say("Jarvis, tell me about the weather.", 800); await it.speaks(); await pass(300); await it.say(said, 1500); await it.quiet(); expect([said, house.all]).toEqual([said, written ? ["The skylight leaks."] : []]); }
+});
 test("listening, right after an answer to its name it needs no name, unless something shows that others are there", async () => {
   for (const [first, others, written] of [["Jarvis, what time is it?", false, true], ["What time is it?", false, false], ["Jarvis, what time is it?", true, false]] as const) {
     const house = shelf(), it = await room({ reply, house }); await pass(3000);

@@ -171,11 +171,13 @@ export function createMouth(audio, { onStart, onDone }) {
       held = null; this.duck(false);
       return cut;
     },
-    takeUp() {
+    // `hold`: it waits where it was, until it's told to carry on.
+    takeUp(hold) {
       if (!aside) return;
       if (now) forget(now.id);
       ({ answer: now, held } = aside); aside = null;
-      this.carryOn(); this.tick();
+      if (!hold) this.carryOn();
+      this.tick();
     },
     // Ends all of it for good. Returns whose answers they were, and the words that were heard of each.
     stop() {

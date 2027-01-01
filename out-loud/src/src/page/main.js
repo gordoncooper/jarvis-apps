@@ -10,6 +10,7 @@ import { createTalk } from './talk.js';
 const $ = id => document.getElementById(id), body = document.body, query = new URLSearchParams(location.search);
 const sampling = query.get('source') === 'sample';
 const LINGER = 9000;                              // how long the last words stay
+const HINTS = { again: 'I didn\u2019t catch that' };
 
 // Small choices, for this device only.
 const keep = { get(key) { try { return localStorage.getItem(key); } catch { return null; } }, set(key, value) { try { localStorage.setItem(key, value); } catch { /* not kept, then */ } } };
@@ -250,6 +251,7 @@ function hint(room = true) {
   if (!talk) text = audio ? 'One moment' : 'Tap to start';
   else if (audio.state !== 'running') text = 'Tap to go on';
   else if (!now.online) text = talk.waiting ? 'Looking for home, then I\u2019ll ask' : 'Looking for home\u2026';
+  else if (now.hint) text = HINTS[now.hint];
   else if (room && offers()) text = 'There\u2019s a newer me. Tap to load it';
   else if (room && now.state === 'trouble') text = needs?.model === 'waking' ? LINES.waking : LINES.nomodel;
   else if (room && now.state === 'ready') text = !canHear || now.deaf ? 'Type to me' : now.mode === 'hold' ? 'Hold me while you talk' : talk.log.some(({ asked }) => asked) ? '' : `Go ahead, I\u2019m listening${needs?.knowledge ? '. Or say \u201cJarvis, remember that\u2026\u201d' : ''}`;

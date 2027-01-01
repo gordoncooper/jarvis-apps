@@ -30,6 +30,8 @@ const JUST_WROTE = (lines: string) => `(You just saved this directly into Recall
 const JUST_FORGOT = (lines: string) => `(You just deleted from Recall (Told to Jarvis): ${lines}. If they say you forgot the wrong one and mean another note instead, call forget with the words for the one they actually meant — the first one will be restored automatically. If they are just chatting, answer normally.)`;
 const AWAITING = `(You just asked them what to write down. They are answering you now — call remember immediately with their note as one whole self-contained sentence. Do not ask them again what to save, and never just say "Got it" without calling remember. If they changed their mind or asked an unrelated question, answer normally.)`;
 const STILL_SAYS = (line: string) => `(It still says: \u201c${line}\u201d If they're putting that right, call remember with the whole sentence as it should be now. If not, just answer them.)`;
+// Cut in with, where nothing shows that others are there. Of "In Celsius." nobody could tell whom it's for.
+const INTO = "(They said this into your answer, and nothing shows that anyone else is there. Take it as meant for you, however short it is, and do what it asks. If that isn't clear, ask what they mean. Answer [pass] only to what's plainly said to somebody else, or by a television.)";
 // Said right after an answer, and it may have been the television's turn.
 const PERHAPS = "(Nobody said your name with this. If it may be a television, or people talking to each other, answer only [pass].)";
 const NOT_YET = "(Nothing has been done yet: that takes a call of the tool. Call remember or forget now, or ask them what you need to know first.)";
@@ -99,6 +101,7 @@ interface Utterance {
   chunks: Int16Array[]; samples: number; settled: string;     // sound not written down for good, and the words of what was
   heard: Words | null; sofar: Words | null; round: number;    // the words at its last pause, and the last there were; pauses and goings-on so far
   before: string; cut: boolean;                               // a question it joined, which nothing was heard of yet; whether it cut into an answer
+  into: boolean;                                              // and there was nothing that shows others there
   named: boolean;                                             // asleep, its name was in it
   paused: boolean; late: boolean; passed: boolean;            // whether they're quiet; were answered while they spoke; or weren't speaking to Jarvis
   skipped: number; told: number;                              // sound that's gone from `chunks`; how much of it all the page knows the words of
@@ -113,7 +116,7 @@ interface Answer {
   id: number; exchange: Exchange; said: string; upTo: number; meant: boolean; stop: AbortController; hush: AbortController;
   pieces: Piece[]; speaking: Promise<unknown>; written: boolean; ended: boolean;       // written: the model got to its end. hush: stops the voice too
   addr: Addressed; sure: Promise<void>; commit(): void;        // sure: once the turn is over. Until then nothing is written down for it
-  judging: boolean; decided: boolean;                         // they've gone on: all that's wanted is whether it was for Jarvis, until that's known
+  into: boolean; judging: boolean; decided: boolean;                         // they've gone on: all that's wanted is whether it was for Jarvis, until that's known
 }
 type Line = keyof typeof LINES;
 const NUMBERED = new Set(["open", "peek", "goOn", "pause", "resume", "commit", "drop", "stop", "cut", "say", "hear"]);
@@ -239,19 +242,19 @@ export function createConversation({ voice, model, tools, house = null, send, wa
 
   // ---- answering
 
-  const answerTo = (u: Utterance, { text, reply: fixed, bye, upTo }: Words) => reply(u.id, { text: `${u.before} ${text}`.trim(), reply: u.before && !bye ? null : fixed, bye, upTo }, u.committed, u.held, u.after);
-  const judge = (u: Utterance, { text, upTo }: Words) => reply(u.id, { text: `${u.before} ${text}`.trim(), reply: null, bye: false, upTo }, false, u.held, u.after, true);
-  const made = (id: number, exchange: Exchange, more: Partial<Answer>): Answer => ({ id, exchange, said: "", upTo: 0, meant: true, stop: new AbortController(), hush: new AbortController(), pieces: [], speaking: Promise.resolve(), written: false, ended: false, addr: { may: false, called: false }, sure: Promise.resolve(), commit() {}, judging: false, decided: false, ...more });
+  const answerTo = (u: Utterance, { text, reply: fixed, bye, upTo }: Words) => reply(u.id, { text: `${u.before} ${text}`.trim(), reply: u.before && !bye ? null : fixed, bye, upTo, into: u.into }, u.committed, u.held, u.after);
+  const judge = (u: Utterance, { text, upTo }: Words) => reply(u.id, { text: `${u.before} ${text}`.trim(), reply: null, bye: false, upTo, into: u.into }, false, u.held, u.after, true);
+  const made = (id: number, exchange: Exchange, more: Partial<Answer>): Answer => ({ id, exchange, said: "", upTo: 0, meant: true, stop: new AbortController(), hush: new AbortController(), pieces: [], speaking: Promise.resolve(), written: false, ended: false, addr: { may: false, called: false }, sure: Promise.resolve(), commit() {}, into: false, judging: false, decided: false, ...more });
   // `meant`: typed, or said with the button held, so it can't have been for someone else.
-  function reply(id: number, { text, reply: fixed, bye, upTo }: Pick<Words, "text" | "reply" | "bye" | "upTo">, committed: boolean, meant: boolean, after = false, judging = false, again = false) {
+  function reply(id: number, { text, reply: fixed, bye, upTo, into = false }: Pick<Words, "text" | "reply" | "bye" | "upTo"> & { into?: boolean }, committed: boolean, meant: boolean, after = false, judging = false, again = false) {
     cancel();
     // Going on from an answer to someone who meant Jarvis, what they say needs no name.
     const last = history.findLast((each) => each.id !== id), going = after && Boolean(last?.ours);
-    const addr: Addressed = house ? addressed(text, { meant: meant && !again, after: going }) : { may: false, called: false };
+    const addr = addressed(text, { meant: meant && !again, after: going });
     const { promise: sure, resolve: commit } = Promise.withResolvers<void>();
     if (committed) commit();
     const exchange: Exchange = { id, user: `[${stamp()}] ${text}`, assistant: "", ours: meant || going || called(text) !== "" };
-    const mine: Answer = (answer = made(id, exchange, { said: text, upTo, meant, addr, sure, commit, judging }));
+    const mine: Answer = (answer = made(id, exchange, { said: text, upTo, meant, addr, sure, commit, into, judging }));
     if (committed) remember(exchange);
     if (!fixed || judging) return void begin(mine);
     exchange.assistant = LINES[fixed]; mine.written = mine.ended = true;
@@ -363,19 +366,21 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     const before = exchange.assistant;
     if (!before) exchange.steps = undefined;
     let count = 0, lead = "", copied = "", passed: boolean | null = before ? false : null, late = false, warned = false, looked = false, writing = true;
-    const canWrite = Boolean(house && addr.may && !before);
+    const may = Boolean(house && addr.may && !before);
     const last = history.findLast((each) => each.id !== id);
-    const recent = canWrite ? lately(id) : null;
+    const recent = may ? lately(id) : null;
     const recentKept = recent?.kept ?? [];
     const recentWritten = recentKept.filter(({ id: lineId }) => lineId !== null);
     const justWrote = recentWritten.length > 0;
     const justForgot = Boolean(recent && recentKept.length > 0 && recentKept.every(({ id: lineId }) => lineId === null));
     const awaitingNote = Boolean(
-      canWrite &&
+      may &&
       last?.ours &&
       last.assistant.trim().endsWith("?") &&
       (ASKS_NOTE.test(last.assistant) || (PROMPTED_NOTE.test(last.assistant) && USER_SAID_NOTE.test(last.user))),
     );
+    // Into an answer, only what puts a note right is written down without its name.
+    const canWrite = may && (!mine.into || addr.called || Boolean(recent) || awaitingNote);
     const bufferAll = canWrite && (awaitingNote || justWrote);
     let taken = "", wroteNote = false, writeHeard = mine.said;
     const found: Passage[] = [];
@@ -509,7 +514,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       const stands = [
         all.length ? FOUND(written(all, now, zone, recites(mine.said) ? LINES_READ + 4 : undefined), all[0]!.kind === "told") : !near ? "" : recites(mine.said) ? "(Nobody has told you anything to remember yet.)" : "",
         !canWrite || !near || taken ? "" : justWrote ? JUST_WROTE(recentNumbered) : justForgot ? JUST_FORGOT(recentKept.map(({ old }) => old).join("; ")) : awaitingNote ? AWAITING : "",
-        canWrite && !addr.called && !meant && !awaitingNote && !justWrote && !justForgot ? PERHAPS : "",
+        addr.called || meant ? "" : mine.into ? INTO : canWrite && !awaitingNote && !justWrote && !justForgot ? PERHAPS : "",
       ].filter(Boolean).join("\n\n");
       found.push(...all);
       const able: Tool[] = canWrite ? [...tools, ...WRITES] : tools;
@@ -746,7 +751,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       rest = null;
       if (!over) setAside(null);
       for (const u of utterances.values()) if (!u.committed || u.heard) endOf(u);
-      current = { id, over: over && !cut, asleep, asked: asked || (!over && invites(history.at(-1)?.assistant ?? "")), held, after: Boolean(after), committed: false, chunks, samples: chunks.reduce((sum, chunk) => sum + chunk.length, 0), settled: "", heard: null, sofar: null, round: 0, before: "", cut, named: !asleep, paused: false, late: false, passed: false, skipped: 0, told: 0, hearing: 0, listening: null, pass: null, failed: -Infinity, starts: 0 };
+      current = { id, over: over && !cut, asleep, asked: asked || (!over && invites(history.at(-1)?.assistant ?? "")), held, after: Boolean(after), committed: false, chunks, samples: chunks.reduce((sum, chunk) => sum + chunk.length, 0), settled: "", heard: null, sofar: null, round: 0, before: "", cut, into: false, named: !asleep, paused: false, late: false, passed: false, skipped: 0, told: 0, hearing: 0, listening: null, pass: null, failed: -Infinity, starts: 0 };
       utterances.set(id, current);
     },
     peek({ id }) { if (current && current.id === id) hearOut(current, true); },
@@ -803,7 +808,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     // Turn `by` isn't a nod, so the answer it's over makes way. Whoever cut in may have finished already.
     cut({ id, by, text, join = false }) {
       const said = String(text ?? "").trim(), old = answer?.id === id ? answer : null, u = utterances.get(by);
-      if (!join) { setAside(old); ended(id, said); } else {
+      if (!join) { setAside(old); ended(id, said); if (u) u.into = u.after; } else {
         if (u) { u.before = old?.said ?? ""; u.after ||= Boolean(old?.exchange.ours); }
         ended(id, ""); forget(id); desk?.undo(id);
       }

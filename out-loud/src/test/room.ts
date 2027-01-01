@@ -50,8 +50,9 @@ export function speaker(sampleRate = 16000) {
 // ---- the room
 
 // stream: the seconds of speech its voice sends at a time. 0: a whole piece at once.
+// takes: what's said while its speaker sounds is heard by nobody, as with an echo canceller that takes both. least: how long the shortest word is, in ms.
 export interface Pace { delay: number; hear: number; first: number; words: number; speak: number; stream: number }
-export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, doze = 60_000, waits = undefined as undefined | { still: number; late: number }, beside = null as any, house = null as any } = {}) {
+export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, doze = 60_000, waits = undefined as undefined | { still: number; late: number }, beside = null as any, house = null as any, takes = false, least = 160 } = {}) {
   if (!beside) { now += 1000; timers = []; }
   const { createConversation } = await import("../src/server/conversation.ts"), { createTalk } = await import("../src/page/talk.js"), { createLink } = await import("../src/page/link.js"), { LINES } = await import("../src/page/lines.js"), { createAloud } = await import("../src/server/aloud.ts");
   // `beside`: another device in the same room, on the same server. Each hears the person, and the other.
@@ -117,7 +118,7 @@ export async function room({ reply = (_said: string): string => "Right you are. 
       let so = 0; const at = text.split(" ").findIndex((word) => (so += word.length + 1) / (letters + 1) > part); return { word: sound.words[at], p: 0.95 };
     }
   };
-  setInterval(() => { const script: Script = shared.script; while (script.length && script[0].until <= now) script.shift(); const news = other() ?? telly(), bit = script[0]?.word || (script[0]?.p ?? 0) > 0.5 ? script[0] : news ?? script[0]; talk.frame({ p: bit?.p ?? 0.02, echo: false, level: bit?.word ? (bit === news ? tv?.loud ?? 0.1 : 0.1) : 0.001, pcm: new Int16Array(512).fill(bit?.word ?? 0) }); }, 32);
+  setInterval(() => { const script: Script = shared.script; while (script.length && script[0].until <= now) script.shift(); const news = other() ?? telly(), bit = script[0]?.word || (script[0]?.p ?? 0) > 0.5 ? script[0] : news ?? script[0]; talk.frame({ p: bit?.p ?? 0.02, echo: false, level: bit?.word ? (bit === news ? tv?.loud ?? 0.1 : 0.1) : 0.001, pcm: new Int16Array(512).fill(takes && audio.sounds.some(({ at, until }) => at <= now / 1000 && now / 1000 < until) ? 0 : bit?.word ?? 0) }); }, 32);
   const until = async (what: () => unknown, most = 30_000) => { for (const end = now + most; now < end; ) { if (what()) return true; await pass(16); } return false; };
   await pass(200);
   return {
@@ -126,7 +127,7 @@ export async function room({ reply = (_said: string): string => "Right you are. 
     async say(...bits: (string | number)[]) {
       let at = now; const script: Script = (shared.script = []);
       const add = (ms: number, p: number, word = 0) => { at += ms; script.push({ until: at, word, p }); };
-      for (const bit of bits) if (typeof bit === "number") add(Math.abs(bit), bit < 0 ? 0.95 : 0.02); else for (const word of bit.split(" ")) { words.push(word); lengths.push(Math.max(160, 60 * word.length)); add(lengths.at(-1)!, 0.95, words.length - 1); }
+      for (const bit of bits) if (typeof bit === "number") add(Math.abs(bit), bit < 0 ? 0.95 : 0.02); else for (const word of bit.split(" ")) { words.push(word); lengths.push(Math.max(least, 60 * word.length)); add(lengths.at(-1)!, 0.95, words.length - 1); }
       await pass(at - now);
     },
     // Turns the television on, with this much quiet between sentences and this loud (a person is 0.1), or off.
