@@ -1,7 +1,7 @@
 // data/cluster.js: from cluster-read's raw answers to what a lamp shows. Pure: no fetch, no clock, no page.
 //
 //   readCluster(items)       GET /cluster: which pods, apps and GPU claims there are (as old as the list's own `every`)
-//   createRates()            GET /stats: counters in, rates out (every 15 seconds)
+//   createRates()            GET /stats: counters in, rates out (as often as it says)
 //   join(rates, cluster)     the machines, as the page draws them
 //
 // Nothing is made up: a number that wasn't read is null, and a machine whose kubelet gives no counters is 'silent'.
@@ -51,6 +51,7 @@ export function readCluster(items, at = null, every = 300) {
 const rate = (now, was, dt) => (now != null && was != null && now >= was && dt > 0 ? (now - was) / dt : null);
 const secondsOf = (r, at) => Date.parse(r.cpuTime || '') / 1000 || at;
 const MINUTE = 60;                        // seconds a pod's traffic is evened out over
+const QUIET = 22;                         // seconds without an answer after which a kubelet isn't merely busy
 const STUCK = 60;                         // seconds a kubelet may repeat a measurement: a well one makes a new one every 10 to 20
 
 export function createRates() {
@@ -107,7 +108,7 @@ export function createRates() {
 /**
  * The machines: [{ name, short, state, cordoned, heard, silentFor, cores, memBytes, cpu, mem, rx, tx, gpus, pods, own }].
  *   short      the first part of its name, where that alone tells the machines apart
- *   state      'ready' | 'notready' | 'silent' (its kubelet gave no counters twice, or the same ones for STUCK seconds:
+ *   state      'ready' | 'notready' | 'silent' (its kubelet gave no counters for QUIET seconds, or the same ones for STUCK:
  *              everything below is what was last read)
  *   cpu, mem   of the whole machine, 0 to 1; rx, tx in bytes a second; null when not read
  *   late       set by the page's reader: seconds since cluster-read last had news of any of them, or 0
@@ -123,8 +124,8 @@ export function join(rates, cluster) {
   for (const [key, p] of Object.entries(known)) if (rates.nodes.has(p.node) && !rates.pods.has(key) && (p.trouble || rates.nodes.get(p.node).answered === false)) (by[p.node] ??= {})[key] = null;
   const first = (name) => name.split('.')[0], firsts = [...rates.nodes.keys()].map(first), apart = new Set(firsts).size === firsts.length && firsts.every((f) => /[a-z]/.test(f));
   return [...rates.nodes].map(([name, n]) => {
-    // a busy kubelet may miss one of cluster-read's questions: that is no news, and two are
-    const r = n.read, stuck = n.heard != null && n.heard - n.moved > STUCK, silent = stuck || (!n.answered && (n.heard == null || rates.t - n.heard > 1.5 * rates.every));
+    // a busy kubelet may miss some of cluster-read's questions: that is no news until it has been QUIET, and has missed two
+    const r = n.read, stuck = n.heard != null && n.heard - n.moved > STUCK, silent = stuck || (!n.answered && (n.heard == null || rates.t - n.heard > Math.max(QUIET, 1.5 * rates.every)));
     const pods = Object.entries(by[name] || {}).map(([key, p]) => {
       const k = known[key], [ns, ...rest] = key.split('/'), own = k && !k.shared, started = k?.trouble === 'Pending' && p?.mem;
       return {

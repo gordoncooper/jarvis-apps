@@ -92,6 +92,14 @@ test('a machine that stops answering is silent, not idle', () => {
   assert.equal(join(r)[0].pods.length, 0);
 });
 
+test('a machine is silent after as many seconds, however often the answers come', () => {
+  for (const [every, last, silent] of [[5, 20, 25], [15, 15, 30]]) {
+    const r = createRates(), state = {};
+    for (let s = 0; s <= 30; s += every) { r.push({ t: T + s, intervalSeconds: every, nodes: { a: s ? node() : node(read(0, 0)) }, pods: {} }); state[s] = one(r).state; }
+    assert.deepEqual([state[last], state[silent]], ['ready', 'silent'], `every ${every} s`);
+  }
+});
+
 test('one question missed is no news, and two are', () => {
   const r = createRates(), pods = { 'x/p': { node: 'a', cpuTime: at(0), cpuNanoSeconds: 0, memWorkingSetBytes: 1e9 } };
   r.push({ t: T, nodes: { a: node(read(0, 0)) }, pods });
