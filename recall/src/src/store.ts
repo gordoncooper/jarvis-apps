@@ -145,9 +145,6 @@ export function prepare(): void {
     if (once) { db.run("INSERT INTO sources SELECT * FROM before"); db.run("DROP TABLE before"); }
     const has = (db.query("PRAGMA table_info(docs)").all() as { name: string }[]).map((c) => c.name);
     for (const [name, type] of [["heard", "TEXT NOT NULL DEFAULT ''"], ["wrote", "INTEGER"]]) if (!has.includes(name)) db.run(`ALTER TABLE docs ADD COLUMN ${name} ${type}`);
-    // An earlier one that was gone back to for a while removes things without knowing of these.
-    db.run("DELETE FROM labelled WHERE doc NOT IN (SELECT 0 UNION SELECT id FROM docs UNION SELECT id FROM removed) OR source NOT IN (SELECT 0 UNION SELECT id FROM sources)");
-    db.run("DELETE FROM versions WHERE doc NOT IN (SELECT id FROM docs UNION SELECT id FROM removed)");
     furnish(db);
     if (said) set(db, "said", said);
     db.run("PRAGMA user_version = 4");

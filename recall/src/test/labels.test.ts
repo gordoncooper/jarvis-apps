@@ -30,6 +30,10 @@ test("anything can have one, and it works along with the kinds, the shelves and 
   const found = async (q: string, more: string) => (await recall.find(q, more)).results.map((r: any) => r.title).sort();
   expect([await found("boiler", "&label=heating&kind=notes"), await found("warm", "&label=heating&kind=notes"), await found("boiler", "&label=manuals"), await found("boiler", "&label=nobody"), (await found("backup restore", "&label=computers")).length > 1]).toEqual([["Marek", "Pressure"], ["Marek", "Pressure"], ["Manual"], [], true]);
   expect((await recall.find("boiler", "&label=heating")).kinds.notes).toBe(2);
+  // Added once more with another label, it has both.
+  await recall.ask("/api/add", { address: "example/tidepool", shelf: APPS, labels: ["code"] });
+  expect((await recall.ask("/api/state")).sources.find((s: any) => s.id === repo).labels).toEqual(["code", "computers"]);
+  await label({ source: repo }, "code", false);
   // Taken off, it goes from that one alone, and what was there stays in its order.
   await label({ doc: marek }, "Heating", false);
   expect([(await recall.ask(`/api/doc/${marek}`)).labels, (await recall.ask(`/api/doc/${pressure}`)).labels]).toEqual([["people"], ["heating"]]);

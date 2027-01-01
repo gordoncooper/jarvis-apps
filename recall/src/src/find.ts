@@ -152,7 +152,7 @@ export class Finder {
     const { instead, absent } = this.weigh(q, some ? allowed : null);
     // A label stands on single notes as well, so it's the passages themselves that are picked.
     const only = ask.label ? (db.query("SELECT p.id FROM pieces p JOIN docs d ON d.id = p.doc WHERE d.id IN (SELECT doc FROM labelled WHERE name = ?1) OR d.source IN (SELECT source FROM labelled WHERE name = ?1)").values(ask.label) as [number][]).map(([id]) => id) : null;
-    const none = some && !allowed.length || only?.length === 0;
+    const none = some && !allowed.length;
     const ids = new Set(none ? [] : this.words(q, some ? allowed : null, gone, ask.level > MINE, only ? JSON.stringify(only) : ""));
     const W = WEIGHTS;
 

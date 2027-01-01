@@ -41,8 +41,10 @@ describe("earlier versions", () => {
     await recall.ask(`/api/note/${id}`, { text: "Joe's present is a bike." });
     await recall.ask("/api/password", { password: "eucalyptus" });
     const guest = recall.device();
-    await recall.ask(`/api/doc/${id}`, { shelf: HOUSE });
+    // Once there and back: it's the shelf they were written on that counts, not the last one they stood on.
+    for (const shelf of [HOUSE, APPS, HOUSE]) await recall.ask(`/api/doc/${id}`, { shelf });
     await recall.ask(`/api/note/${id}`, { text: "Joe's birthday is on Friday." });
+    expect([await past(guest, id), await past(recall, id)]).toEqual([[], ["Joe's present is a bike.", "Joe's present is a kite."]]);
     for (let i = 0; i < 12; i++) await guest.ask(`/api/note/${id}`, { text: `Joe's birthday is at ${i}.` });
     // Neither the words from Mine nor that there were any, and nobody at The house can push those out.
     const seen = await past(guest, id), all = (await recall.ask(`/api/doc/${id}/versions`)).versions, mine = new Database(join(recall.data, "recall.db"), { readonly: true });
