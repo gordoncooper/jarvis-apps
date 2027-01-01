@@ -42,6 +42,11 @@ describe("right after its answer", () => {
     for (const gap of [200, 1500, 4000]) { const it = await waiting(); await it.say("Jarvis, how do I make eggs?"); await it.speaks(); await it.quiet(); await it.say(gap, "And for hard?"); await it.speaks(); await it.quiet(); await it.say(gap, "What time is it?"); await it.speaks(); await it.quiet(); expect([gap, answers(it)]).toEqual([gap, [LONG, "Ten minutes.", "It's ten past nine."]]); }
     const late = await waiting(); await late.say("Jarvis, what time is it?"); await late.speaks(); await late.quiet(); await late.say(7000, "And over there in Tokyo?"); await pass(5000); expect(answers(late)).toEqual(["It's ten past nine."]); expect(late.asked).toHaveLength(1);
   });
+  test("it listens for longer when it has just asked something, and then no longer either", async () => {
+    const asks = (said: string) => (/eggs/.test(said) ? "For how many?" : reply(said));
+    for (const gap of [7000, 18_000]) { const it = await waiting({ reply: asks }); await it.say("Jarvis, how do I make eggs?"); await it.speaks(); await it.quiet(); await it.say(gap, "Tell me the time in Tokyo."); await it.speaks(); await it.quiet(); expect([gap, answers(it)]).toEqual([gap, ["For how many?", "Ten to six."]]); await pass(7000); expect(it.talk.now.asleep).toBe(true); }
+    const late = await waiting({ reply: asks }); await late.say("Jarvis, how do I make eggs?"); await late.speaks(); await late.quiet(); await pass(21_000); expect(late.talk.now.asleep).toBe(true);
+  });
   test("other people talking are asked about once, not answered, and don't keep it up", async () => {
     for (const model of [wise, eager]) for (const gap of [100, 600, 2000, 5000]) for (const between of [250, 700, 1500]) {
       const it = await waiting({ reply: model }); await it.say("Jarvis, what time is it?"); await it.speaks(); await it.quiet(); const spoken = it.audio.sounds.length;
@@ -63,6 +68,10 @@ describe("right after its answer", () => {
 describe("while it speaks", () => {
   test("others don't stop it, and cost the model nothing", async () => {
     const it = await waiting(); await it.say("Jarvis, how do I make eggs?"); await it.speaks(); const { length } = it.asked; await it.say(400, "Shoes on, please, we're leaving.", 300, "Did you feed the cat?"); expect(it.talk.now.state).toBe("speaking"); await it.quiet(); expect(answers(it)).toEqual([LONG]); expect(it.asked.length).toBe(length);
+  });
+  test("the page says what it takes, for a moment, and now and then while it goes on", async () => {
+    const it = await waiting({ reply: (said: string) => (/eggs/.test(said) ? Array.from({ length: 6 }, () => LONG).join(" ") : reply(said)) }), shown: string[] = []; await it.say("Jarvis, how do I make eggs?"); await it.speaks(); setInterval(() => shown.push(it.talk.now.hint), 100);
+    await it.say(400, "And for hard?", 600, "And for hard?"); await pass(25_000); expect(new Set(shown)).toEqual(new Set(["", "name"])); expect(shown.filter(Boolean).length).toBeWithin(38, 42); await pass(8000); await it.say("And for hard?"); await pass(5000); expect(shown.filter(Boolean).length).toBeWithin(76, 84); expect(it.asked).toHaveLength(1);
   });
   test("\"stop\" does, and so does its name", async () => {
     const stop = await waiting(); await stop.say("Jarvis, how do I make eggs?"); await stop.speaks(); await stop.say(900, "Stop.", 700); expect(stop.talk.now.floor).toBe("free"); expect(answers(stop)[0]).toEndWith("—");

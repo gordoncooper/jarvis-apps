@@ -10,7 +10,7 @@ import { createTalk } from './talk.js';
 const $ = id => document.getElementById(id), body = document.body, query = new URLSearchParams(location.search);
 const sampling = query.get('source') === 'sample';
 const LINGER = 9000;                              // how long the last words stay
-const HINTS = { again: 'I didn\u2019t catch that' };
+const HINTS = { again: 'I didn\u2019t catch that', name: 'Say \u201cJarvis\u201d to interrupt me' };
 
 // Small choices, for this device only.
 const keep = { get(key) { try { return localStorage.getItem(key); } catch { return null; } }, set(key, value) { try { localStorage.setItem(key, value); } catch { /* not kept, then */ } } };

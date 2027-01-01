@@ -8,7 +8,7 @@ const SOON = 1500;                                // quiet after which a small s
 const ECHO = 650;                                 // an echo is no longer than Jarvis took to go quiet, and a little
 // This long with nothing said to it, or since something wasn't, or since several things weren't, and only its name wakes it.
 const DOZE = 60_000, LINGER = 8000, MOMENT = 1500;
-const FOLLOW = 6000;                              // by name, how long after an answer or a touch one can begin without it
+const FOLLOW = 6000, ASKED = 20_000;              // by name, how long after an answer or a touch one can begin without it; and after a question of its own
 const HINT = 4000;
 
 export function createTalk({ audio, link, clips, doze = DOZE }) {
@@ -16,7 +16,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
   let count = 0, sent = 0, seen = 0, sending = false;     // frames of sound: made, sent, sent when they last fell silent, and whether they're wanted
   let typed = '', pending = '', missed = false;   // typed words; a question with no line to send it on; one whose words were lost with it
   let again = false;                              // whether what's asked again was spoken, and so is no surer than it was
-  let answeredAt = -Infinity;                     // when they had last heard an answer to its end
+  let answeredAt = -Infinity, follow = FOLLOW;    // when they had last heard an answer to its end, and how long they have to follow it up
   let hint = { what: '', until: 0 };              // what the page shows for a moment
   let leaving = 0, blipped = true;                // the answer after which it sleeps; whether the wait has been filled
   let trying = 0, leaks = 0, echoes = 0;          // while it says hello: is this a device that hears itself?
@@ -35,7 +35,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       perform(turns.sounding(real));
     },
     onDone(id, text) {
-      active(); answeredAt = performance.now();
+      active(); answeredAt = performance.now(); follow = invites(text) ? ASKED : FOLLOW;
       if (!chose(id, text)) entry(id).answer ||= text;
       const { speech } = turns.state;
       perform(turns.silent());
@@ -44,8 +44,8 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       if (leaving === id) { leaving = 0; if (!speech) talk.sleep(); }
     },
   });
-  const patience = () => (turns.state.mode === 'name' ? Math.min(doze, FOLLOW) : doze);
-  const active = () => { activeAt = performance.now(); }, whole = (id, text) => (joined.id === id ? `${joined.text} ${text}` : text);
+  const patience = () => (turns.state.mode === 'name' ? Math.min(doze, follow) : doze);
+  const active = () => { activeAt = performance.now(); follow = FOLLOW; }, whole = (id, text) => (joined.id === id ? `${joined.text} ${text}` : text);
   // What was asked and what was heard of the answer, by turn. It lives as long as the page does.
   const entry = id => { let it = log.find(each => each.id === id); if (!it) log.push(it = { id, asked: '', answer: '' }); return it; };
   // A voice that said its line for somebody who's choosing: that's no part of the talk.
@@ -61,7 +61,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     open({ id, over, cut, asleep, on }) {
       const { turn, alone } = turns.state, held = Boolean(turn?.held);
       // Right after an answer, or into it, and nothing shows that others are there: that's said to Jarvis, name or no name.
-      const after = alone && !asleep && (over ? Boolean(mouth.begun) : performance.now() - answeredAt < FOLLOW);
+      const after = alone && !asleep && (over ? Boolean(mouth.begun) : performance.now() - answeredAt < follow);
       // Over Jarvis: had it asked something by then? Held, whatever they say is meant for it.
       link.message({ t: 'open', id, over, cut, asleep, held, on, after, asked: held || (over && invites(heardOf())) });
       if (held) sent = Math.max(sent, count - 3);  // what was said before the button isn't

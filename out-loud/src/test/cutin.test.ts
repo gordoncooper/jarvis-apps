@@ -19,9 +19,9 @@ async function cutIn(said: (string | number)[], after: number, { model = (_said:
 }
 
 describe("a short word into an answer never goes by without a sign", () => {
-  for (const mode of ["open"]) for (const [what, more] of [["heard whole", {}], ["with its voice over the start of it", { takes: true }]] as const) test(`${mode}, ${what}`, async () => {
+  for (const mode of ["open", "name"]) for (const [what, more] of [["heard whole", {}], ["with its voice over the start of it", { takes: true }]] as const) test(`${mode}, ${what}`, async () => {
     for (const model of [undefined, () => "[pass]"]) for (const word of SHORT) for (let after = 300; after < 4500; after += 173) {
-      const { quiet, answered } = await cutIn([word], after, { mode, model, ...more }); expect([word, after, Boolean(model), answered || quiet >= TIME]).toEqual([word, after, Boolean(model), true]);
+      const { hints, quiet, answered } = await cutIn([word], after, { mode, model, ...more }); expect([word, after, Boolean(model), answered || quiet >= TIME || hints.has("name")]).toEqual([word, after, Boolean(model), true]);
     }
   }, 60_000);
 });

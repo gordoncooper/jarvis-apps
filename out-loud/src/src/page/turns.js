@@ -22,7 +22,7 @@
 //                             was heard of it yet, and they belong to its question
 //   takeUp {hold}             they weren't for Jarvis: the answer that was set aside goes on. hold: not before `carryOn`
 //   stop                      whatever Jarvis was saying, or had set aside, is over, with how far it got
-//   hint {what}               for the page to show: `again`, no words came of what they said
+//   hint {what}               for the page to show: `again`, no words came of what they said; `name`, this answer takes its name
 //   leak                      this device hears its own speaker, so an open microphone can't work
 //   again                     someone spoke at length and no words came of it
 //   wake                      its name was said, or it was touched
@@ -56,6 +56,7 @@ export const TUNING = {
   restarts: 3,                // times a question may grow before the model has begun to answer it
   quiz: 4,                    // questions over one such answer that it's interrupted for, to see whom they're for
   just: 96,                   // speech this close to when they typed was somebody else's
+  remind: 30_000,             // over one answer that takes its name, how long after the page said so it says it again
   breath: 12_000,             // asleep, or over an answer that goes on, a turn is no longer than this: only a word or two matter
   own: 96, leak: 1024,        // its own voice, more often than not, before that's believed; and before it says so
   tail: 160,                  // sound still taken in after the button is let go
@@ -94,6 +95,8 @@ export function createTurns(tuning = {}) {
     const over = floor !== 'free';
     turn = { id: ++ids, over, faint: over && (crowded || closed() || (mode === 'name' && floor === 'sounding' && !last?.only)), named: expected, only: false, cut: false, joined: false, on: false, asleep, began: now, voiced: run, unread: run, quiet: 0, low: 0, again: 0, stage: 'talking', words: null, ripe: null, since: null, ready: false, rest: false, held: false, tail: 0, ...more };
     if (over && !turn.faint) act('hold');
+    // Now and then, or a television would keep it there.
+    if (turn.faint && floor === 'sounding' && last && !(now - last.hintedAt < T.remind)) { last.hintedAt = now; act('hint', { what: 'name' }); }
     waits = false;
     act('open', { id: turn.id, over: turn.over, cut: turn.cut, asleep, on: turn.on });
     run = gap = 0; ducked = false;
