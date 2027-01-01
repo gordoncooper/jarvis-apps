@@ -198,6 +198,7 @@
 .atlas-faceplate .sheeth h2{padding:12px 0 6px;color:var(--ink)}
 .atlas-faceplate .sheeth .ic{color:var(--ink)}
 .atlas-faceplate .sheeth .link{min-height:30px}
+.atlas-faceplate .says{margin:0 0 8px;overflow-wrap:anywhere}
 .atlas-faceplate h2{margin:0 0 6px;font:600 25px/1.12 var(--letter);letter-spacing:-.003em;overflow-wrap:anywhere}
 .atlas-faceplate .state{display:flex;align-items:baseline;gap:8px;margin:0 0 8px;font:500 15px/1.35 var(--letter)}
 .atlas-faceplate .state .lamp{align-self:center}

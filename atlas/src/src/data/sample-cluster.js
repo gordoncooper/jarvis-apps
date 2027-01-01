@@ -155,7 +155,9 @@ export function sampleCluster(){
  const HRl=(o,r)=>{lab(o,{'helm.toolkit.fluxcd.io/name':r,'helm.toolkit.fluxcd.io/namespace':'flux-system','app.kubernetes.io/managed-by':'Helm'});ann(o,{'meta.helm.sh/release-name':r,'meta.helm.sh/release-namespace':o.metadata.namespace})};
  const KY=(o,pn)=>lab(o,{'app.kubernetes.io/managed-by':'kyverno','generate.kyverno.io/policy-name':pn});
  const LAYER={'kyverno':'platform','platform-cert-manager':'platform','platform-gateway':'platform','platform-backups':'platform','platform-app-dns':'feature'};
+ const SAYS={chat:'Talk with a language model that runs at home.',photos:'Your photos and videos, kept at home and shared with the family.','code-factory':'Turns a card on the board into a pull request.',transcribe:'Writes down what was said in a recording.','image-gen':'Draws a picture from a sentence.'};
  I.forEach(o=>{const m=o.metadata,ns=m.namespace,n=m.name,k=o.kind;
+  if(k==='Service'&&ns==='app-'+n&&SAYS[n])ann(o,{'kubernetes.io/description':SAYS[n]});
   if(k==='Node'){m.managedFields=[{manager:'k3s',operation:'Update',time:T0}];return}
   if(k==='EndpointSlice'){lab(o,{'endpointslice.kubernetes.io/managed-by':'endpointslice-controller.k8s.io'});return}
   if(k==='Pod'||k==='Event')return;

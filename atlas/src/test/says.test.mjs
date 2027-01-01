@@ -137,3 +137,29 @@ test('given a part of a cluster, it says so, and does not work out what else wou
   assert.equal(analyze(whole).part, '');
   assert.ok(offline(analyze(whole), 'pod:a/x'));
 });
+
+const told = (o, line) => ({ ...o, metadata: { ...o.metadata, annotations: { 'kubernetes.io/description': line } } });
+const space = (name, labels = {}) => ({ kind: 'Namespace', metadata: { name, labels } });
+const app = (name) => space(name, { 'hosting.jarvis.io/app': name });
+const line = (items, id) => net([node(), ...items]).describe(id).says;
+
+test('what an object says it is for is on its own card', () => {
+  assert.equal(line([told(svc('a', 's'), ' Keeps notes. ')], 'svc:a/s'), 'Keeps notes.');
+  assert.equal(line([told(space('a'), 'The kitchen.')], 'ns:a'), 'The kitchen.');
+  assert.equal(line([svc('a', 's'), pod('a', 's')], 'svc:a/s'), '');
+});
+
+test("an app's namespace, its App and the pods behind its Service say what its Service says", () => {
+  const jarvis = { apiVersion: 'hosting.jarvis.io/v1', kind: 'App', metadata: meta('a', 'a'), spec: {} };
+  const items = [app('a'), jarvis, told(svc('a', 's'), 'Keeps notes.'), svc('a', 'db'), pod('a', 's'), pod('a', 'db')];
+  for (const id of ['ns:a', 'app:a/a', 'pod:a/s']) assert.equal(line(items, id), 'Keeps notes.', id);
+  assert.equal(line(items, 'pod:a/db'), '', 'another Service selects this one');
+  assert.equal(line([...items, told(space('a', { 'hosting.jarvis.io/app': 'a' }), 'Its own.')], 'ns:a'), 'Its own.');
+});
+
+test("a namespace doesn't wear one Service's words where it isn't one app, or where its Services say different things", () => {
+  const one = told(svc('a', 's'), 'Keeps notes.');
+  assert.equal(line([space('a'), one], 'ns:a'), '');
+  assert.equal(line([app('a'), one, told(svc('a', 't'), 'Draws maps.')], 'ns:a'), '');
+  assert.equal(line([app('a'), one, told(svc('a', 't'), 'Keeps notes.')], 'ns:a'), 'Keeps notes.');
+});
