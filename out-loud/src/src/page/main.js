@@ -5,7 +5,7 @@ import { LINES } from './lines.js';
 import { createLink } from './link.js';
 import { createSample } from './sample.js';
 import { createStage } from './stage.js';
-import { createTalk } from './talk.js';
+import { createTalk, readBack } from './talk.js';
 
 const $ = id => document.getElementById(id), body = document.body, query = new URLSearchParams(location.search);
 const sampling = query.get('source') === 'sample';
@@ -206,7 +206,7 @@ $('close').addEventListener('click', () => $('log').close());
 $('caption').addEventListener('change', event => { captions = event.target.checked; keep.set('captions', captions ? 'on' : 'off'); });
 function list() {
   const row = (kind, text) => { const li = document.createElement('li'); li.className = kind; li.textContent = text; return li; };
-  $('lines').replaceChildren(...talk.log.flatMap(({ asked, answer, from }) => [asked && row('asked', asked), answer && row('answer', answer), from && row('from', from)].filter(Boolean)));
+  $('lines').replaceChildren(...readBack(talk.log).map(([kind, text]) => row(kind, text)));
 }
 
 // ---- the words

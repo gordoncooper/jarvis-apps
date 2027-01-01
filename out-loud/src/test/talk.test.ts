@@ -81,6 +81,12 @@ describe("slow or missing", () => {
   });
 });
 
+test("what was said leaves out an answer of which nothing was heard", async () => {
+  const { readBack } = await import("../src/page/talk.js"), it = await room({ reply: (said) => (/toast/.test(said) ? "Off it goes." : LONG) });
+  await it.say("How do I make eggs?"); await it.until(() => it.talk.said?.parts.length); it.talk.type("Tell me about toast."); await it.speaks(); await it.quiet(); await it.say(500, "How do I make eggs?"); await it.speaks(); await pass(1500); it.talk.hush();
+  expect(readBack(it.talk.log)).toEqual([["asked", "How do I make eggs?"], ["asked", "Tell me about toast."], ["answer", "Off it goes."], ["asked", "How do I make eggs?"], ["answer", expect.stringMatching(/^First you .*—$/)]]);
+});
+
 describe("the line", () => {
   test("drops while it's thinking: the question is asked again when it's back", async () => {
     const it = await room({ pace: { first: 2000 } }); await it.say("What time is it?"); await pass(900); it.line.drop(); await pass(3000); it.line.back(); await it.speaks(); await it.quiet(); expect(it.log).toEqual([["What time is it?", expect.stringContaining("Right you are.")]]);

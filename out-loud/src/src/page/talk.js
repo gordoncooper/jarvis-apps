@@ -267,6 +267,9 @@ export function isEcho(text, said) {
   return heard.length >= 2 && heard.join('').length < 10 && own.some((_, at) => heard.every((word, n) => own[at + n] === word));
 }
 
+// What was said, for whoever reads it back: whose it is, and the words. Of an answer that nobody heard a word of there's nothing.
+export const readBack = log => log.flatMap(({ asked, answer, from }) => [['asked', asked], ...(answer === '—' ? [] : [['answer', answer], ['from', from]])]).filter(([, text]) => text);
+
 export function exchanges(log) {
   return log.filter(({ asked }) => asked).slice(-8).map(({ asked, answer }) => ({ user: asked, assistant: answer }));
 }

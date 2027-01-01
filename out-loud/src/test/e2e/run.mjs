@@ -131,6 +131,16 @@ await scene('"stop"', {}, async (v, h, m) => {
   assert.equal((await v.now()).state, 'ready'); assert.equal((await v.outs()).some(([t, loud]) => t > end + 100 && loud > 0.01), false);
   assert.match(answers(await v.log())[0][1], / —$/); assert.equal((await h.log()).some(({ what }) => what === 'think'), false);
 });
+await scene('a word or two into it', { clips: ['long', 'stop', 'shoes', 'time'] }, async (v, h, m) => {
+  const hint = text => v.page.waitForFunction(text => document.getElementById('hint').textContent === text, text, { polling: 20, timeout: 8000 }), cut = async name => { await v.talks(); await sleep(1200); const end = await v.say(name); return Math.round(await v.voice(end + 60) - end); };
+  await h.hears({ stop: 'Shorter.' }); await v.say('long'); await v.talks(); await h.says('Vegetables and a chicken, in one oven.'); await cut('stop'); await v.quiet(); assert.deepEqual(answers(await v.log()).at(-1), ['Shorter.', 'Vegetables and a chicken, in one oven.']);
+  // Nobody could make it out: it waits for that to be said again, says so, and goes on.
+  await h.knows(['long']); await h.says(); await v.say('long'); const waited = cut('stop'); waited.catch(() => {}); await hint('I didn\u2019t catch that'); assert.equal((await v.now()).state, 'hearing'); m.waited = await waited; assert.ok(m.waited > 1700); await v.quiet(); assert.match(answers(await v.log()).at(-1)[1], /until it's done\.$/);
+  // By name it goes on over them, and the page says what it takes.
+  await h.knows(['long', 'shoes', 'time']); await v.page.click('#mic'); await v.page.click('#touch'); await v.say('long'); await v.talks(); await sleep(1200); const said = v.say('shoes'); await hint('Say \u201cJarvis\u201d to interrupt me'); await said; assert.equal((await v.now()).state, 'speaking'); await v.quiet(); assert.match(answers(await v.log()).at(-1)[1], /until it's done\.$/);
+  // An answer that nobody heard anything of isn't in what was said.
+  await v.page.click('#touch'); await v.say('time'); await v.page.keyboard.press('t'); await v.page.fill('#line', 'How long do I boil an egg?'); await v.page.keyboard.press('Enter'); await v.page.keyboard.press('Escape'); await v.talks(); await v.quiet(); await v.page.click('#read'); assert.equal((await v.page.locator('#lines li').allInnerTexts()).includes('\u2014'), false); await v.page.click('#close');
+});
 await scene('stopping while the model still writes', { paces: { words: 4, off: [] } }, async (v, h, m) => {
   await v.say('long'); await v.talks(); await v.say('paris'); await v.quiet();
   const log = await h.log(), first = log.find(({ what }) => what === 'think'), dropped = log.find(({ what, id }) => what === 'dropped' && id === first.id), heard = log.filter(({ what }) => what === 'hear');
