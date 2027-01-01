@@ -116,7 +116,7 @@ interface Answer {
   id: number; exchange: Exchange; said: string; upTo: number; meant: boolean; stop: AbortController; hush: AbortController;
   pieces: Piece[]; speaking: Promise<unknown>; written: boolean; ended: boolean;       // written: the model got to its end. hush: stops the voice too
   addr: Addressed; sure: Promise<void>; commit(): void;        // sure: once the turn is over. Until then nothing is written down for it
-  into: boolean; judging: boolean; decided: boolean;                         // they've gone on: all that's wanted is whether it was for Jarvis, until that's known
+  into: boolean; typed: boolean; judging: boolean; decided: boolean;                         // they've gone on: all that's wanted is whether it was for Jarvis, until that's known
 }
 type Line = keyof typeof LINES;
 const NUMBERED = new Set(["open", "peek", "goOn", "pause", "resume", "commit", "drop", "stop", "cut", "say", "hear"]);
@@ -244,9 +244,9 @@ export function createConversation({ voice, model, tools, house = null, send, wa
 
   const answerTo = (u: Utterance, { text, reply: fixed, bye, upTo }: Words) => reply(u.id, { text: `${u.before} ${text}`.trim(), reply: u.before && !bye ? null : fixed, bye, upTo, into: u.into }, u.committed, u.held, u.after);
   const judge = (u: Utterance, { text, upTo }: Words) => reply(u.id, { text: `${u.before} ${text}`.trim(), reply: null, bye: false, upTo, into: u.into }, false, u.held, u.after, true);
-  const made = (id: number, exchange: Exchange, more: Partial<Answer>): Answer => ({ id, exchange, said: "", upTo: 0, meant: true, stop: new AbortController(), hush: new AbortController(), pieces: [], speaking: Promise.resolve(), written: false, ended: false, addr: { may: false, called: false }, sure: Promise.resolve(), commit() {}, into: false, judging: false, decided: false, ...more });
+  const made = (id: number, exchange: Exchange, more: Partial<Answer>): Answer => ({ id, exchange, said: "", upTo: 0, meant: true, stop: new AbortController(), hush: new AbortController(), pieces: [], speaking: Promise.resolve(), written: false, ended: false, addr: { may: false, called: false }, sure: Promise.resolve(), commit() {}, into: false, typed: false, judging: false, decided: false, ...more });
   // `meant`: typed, or said with the button held, so it can't have been for someone else.
-  function reply(id: number, { text, reply: fixed, bye, upTo, into = false }: Pick<Words, "text" | "reply" | "bye" | "upTo"> & { into?: boolean }, committed: boolean, meant: boolean, after = false, judging = false, again = false) {
+  function reply(id: number, { text, reply: fixed, bye, upTo, into = false, typed = false }: Pick<Words, "text" | "reply" | "bye" | "upTo"> & { into?: boolean; typed?: boolean }, committed: boolean, meant: boolean, after = false, judging = false, again = false) {
     cancel();
     // Going on from an answer to someone who meant Jarvis, what they say needs no name.
     const last = history.findLast((each) => each.id !== id), going = after && Boolean(last?.ours);
@@ -254,7 +254,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     const { promise: sure, resolve: commit } = Promise.withResolvers<void>();
     if (committed) commit();
     const exchange: Exchange = { id, user: `[${stamp()}] ${text}`, assistant: "", ours: meant || going || called(text) !== "" };
-    const mine: Answer = (answer = made(id, exchange, { said: text, upTo, meant, addr, sure, commit, into, judging }));
+    const mine: Answer = (answer = made(id, exchange, { said: text, upTo, meant, addr, sure, commit, into, typed, judging }));
     if (committed) remember(exchange);
     if (!fixed || judging) return void begin(mine);
     exchange.assistant = LINES[fixed]; mine.written = mine.ended = true;
@@ -338,8 +338,8 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       const query = lookup(mine.said);
       const [about, passages, more, latest, noteDocs] = await Promise.all([
         house!.about(signal),
-        beside ? house!.find(query, signal) : [],
-        beside && last?.asked && goesOn(mine.said) ? house!.find(last.asked, signal) : [],
+        beside ? house!.find(query, signal, !mine.typed) : [],
+        beside && last?.asked && goesOn(mine.said) ? house!.find(last.asked, signal, !mine.typed) : [],
         all ? house!.told(signal) : [],
         all && house!.notes ? house!.notes(signal) : [],
       ]);
@@ -822,7 +822,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     say({ id, text, again = false }) {
       setAside(null);
       const words = String(text).slice(0, 2000).trim();
-      if (words) reply(id, { ...understand(words, { asked: true, wrote: Boolean(lately(id)) }), text: words, upTo: 0 }, true, true, false, false, Boolean(again));
+      if (words) reply(id, { ...understand(words, { asked: true, wrote: Boolean(lately(id)) }), text: words, upTo: 0, typed: !again }, true, true, false, false, Boolean(again));
     },
   };
 

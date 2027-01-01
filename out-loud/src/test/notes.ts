@@ -53,11 +53,11 @@ function makeHouse(): House & { lines(): string[]; reset(): void } {
     lines: () => told().map(({ title }) => title),
     about: async () => text(1),
     told: async () => told(),
-    async find(query, _signal, least = 0.5) {
+    async find(query) {
       const { found } = finder.passages({ q: query, level: HOUSE, most: 8, near: null });
       return found
         .map((f): Passage => ({ id: `${f.doc}:${f.seq}`, title: f.title, kind: f.told ? "told" : f.key === ABOUT_KEY ? "about" : f.kind === "files" ? "file" : "note", page: 0, date: f.changed, text: f.text.trim(), fit: f.fit }))
-        .filter(({ fit, kind }) => fit >= least && kind !== "about");
+        .filter(({ fit, kind }) => fit >= 0.5 && kind !== "about");
     },
     async remember(line, heard, instead) { return keeper.remember({ text: line, heard, instead }); },
     async forget(id) { return keeper.forget({ id }); },

@@ -30,10 +30,11 @@ export function createHouse(address: string) {
   }
   return {
     async about(signal: AbortSignal): Promise<string> { return (await ask<{ text: string }>("about", {}, signal)).text; },
-    /** The passages that fit, best first. The page about this home isn't among them: that's in mind already. */
-    async find(query: string, signal: AbortSignal, least = MATCH): Promise<Passage[]> {
+    /** The passages that fit, best first. The page about this home isn't among them: that's in mind already. `aloud`: nobody
+        asks for code aloud, and a repository's is full of everyday words. */
+    async find(query: string, signal: AbortSignal, aloud = true): Promise<Passage[]> {
       if (!/[\p{L}\p{N}]/u.test(query)) return [];
-      return (await ask<{ passages: Passage[] }>("search", { query: query.slice(-400), limit: 8 }, signal)).passages.filter(({ fit, kind }) => fit >= least && kind !== "about");
+      return (await ask<{ passages: Passage[] }>("search", { query: query.slice(-400), limit: aloud ? 20 : 8 }, signal)).passages.filter(({ fit, kind }) => fit >= MATCH && kind !== "about" && !(aloud && kind === "repository")).slice(0, 8);
     },
     /** What was told last, the latest first. */
     async told(signal: AbortSignal): Promise<Line[]> { return (await ask<{ docs: Line[] }>("list", { source: "Told to Jarvis" }, signal)).docs; },
@@ -89,14 +90,22 @@ const TIME = /\b(?:(?:half|quarter|five|ten|twenty(?:-five)?) (?:past|to)|at) (?
 export const telling = (text: string): Set<string> => new Set((text.toLowerCase().replace(/[’‘]/g, "'").replace(/\b(?:\w+n't|(?:i|you|we|they|he|she|it|that|there|what|who)'\w+)/g, " ").match(/\d+(?:[.:]\d+)*|[\p{L}'-]{3,}/gu) ?? []).filter((word) => !COMMON.has(word)).map((word) => word.replace(/'s$|(?<=[a-z]{3})(?:es|s|ed|ing|e)$/, "")));
 /** "That isn't in my notes": there may be a passage beside it all the same. But not "No, the note says so". */
 export const NOWHERE = /\b(?:do|does|is|have|has|could|can|did)n['’]t\b[^.?!,;:]{0,40}\b(?:written|notes?|noted|record|library)\b|\b(?:not|no|nothing)\b[^.?!,;:]{0,40}\b(?:written|notes?|noted|record|library)\b/i;
-/** Which of them an answer draws on: the one it shares the most words with that weren't in the question already. */
+// Words that are in any talk, so that two of them in a note say nothing of where an answer is from.
+const CHAT = telling("sound mind feel glad happy nice great lovely fine cool love think mean maybe really quite little lot big small old new long short real same different easy hard fun better worse next soon early late almost enough again together alone away back while until though everyone nobody somebody people friend child own part kind way place side end start stop open close turn leave stay live walk run sit stand talk listen hear watch play work rest sleep eat cook make take give bring put pick find look see show use ask answer question call name word story idea reason problem matter change week month year come done plan happen wait help thank sure often sometimes once few many");
+const NAMES = /(?<=[\p{Ll}\d,;:] )\p{Lu}[\p{L}'-]+|\b(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day\b/gu;
+/** Which of them an answer rests on: the one that one of its sentences is mostly made of, beyond what was in the question. A
+    number, a time or a name counts for two. More is asked of one that has nothing to do with the question. */
 export function drawn(answer: string, question: string, passages: Passage[]): Passage | null {
   if (NOWHERE.test(answer)) return null;
-  const times = (text: string): string[] => text.toLowerCase().match(TIME) ?? [], asked = telling(question), said = [...telling(answer)].filter((word) => !asked.has(word)), at = times(answer);
+  const times = (text: string): string[] => text.toLowerCase().match(TIME) ?? [], asked = telling(question), sentences = answer.split(/(?<=[.!?\u2026])\s+/);
   let best: Passage | null = null, most = 0;
   for (const passage of passages) {
-    const words = telling(`${passage.title} ${passage.text}`), there = times(passage.text), shared = said.filter((word) => words.has(word)).length + 2 * at.filter((time) => there.includes(time)).length;
-    if (shared > most && shared >= (said.length < 5 ? 1 : 2)) { best = passage; most = shared; }
+    const words = telling(`${passage.title} ${passage.text}`), names = telling((passage.text.match(NAMES) ?? []).join(" ")), there = times(passage.text), near = [...asked].some((word) => !CHAT.has(word) && words.has(word));
+    for (const sentence of sentences) {
+      const said = [...telling(sentence)].filter((word) => !asked.has(word) && !CHAT.has(word)), shared = said.filter((word) => words.has(word)), at = times(sentence).filter((time) => there.includes(time)).length;
+      const worth = 2 * at + shared.reduce((sum, word) => sum + (/\d/.test(word) || names.has(word) ? 2 : 1), 0);
+      if (worth > most && 2 * (shared.length + at) >= said.length && worth >= (near ? Math.min(2, said.length) : 4)) { best = passage; most = worth; }
+    }
   }
   return best;
 }
