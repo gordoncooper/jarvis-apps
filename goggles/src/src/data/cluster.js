@@ -50,7 +50,7 @@ export function readCluster(items, at = null, every = 300) {
 /** What a counter did between two readings, per second. A counter that went back (a restart) says nothing. */
 const rate = (now, was, dt) => (now != null && was != null && now >= was && dt > 0 ? (now - was) / dt : null);
 const secondsOf = (r, at) => Date.parse(r.cpuTime || '') / 1000 || at;
-const MINUTE = 4;                         // polls a pod's traffic is evened out over
+const MINUTE = 60;                        // seconds a pod's traffic is evened out over
 const STUCK = 60;                         // seconds a kubelet may repeat a measurement: a well one makes a new one every 10 to 20
 
 export function createRates() {
@@ -72,7 +72,7 @@ export function createRates() {
 
   /** A pod's traffic comes with no time of its own, so it is evened out over a minute of answers. */
   function pod(prev, r, at) {
-    const me = { at, rx: num(r.rxBytes), tx: num(r.txBytes) }, back = prev && (me.rx < prev.past.at(-1).rx || me.tx < prev.past.at(-1).tx), past = [...(prev && !back ? prev.past : []), me].slice(-1 - MINUTE), first = past[0];
+    const me = { at, rx: num(r.rxBytes), tx: num(r.txBytes) }, back = prev && (me.rx < prev.past.at(-1).rx || me.tx < prev.past.at(-1).tx), all = [...(prev && !back ? prev.past : []), me], past = all.slice(Math.max(0, all.findLastIndex((p) => at - p.at >= MINUTE))), first = past[0];
     return { ...usage(prev, r, at), past, rxRate: rate(me.rx, first.rx, at - first.at), txRate: rate(me.tx, first.tx, at - first.at) };
   }
 
