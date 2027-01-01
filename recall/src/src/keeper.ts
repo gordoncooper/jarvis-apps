@@ -133,9 +133,9 @@ export class Keeper {
     const doc = db.transaction(() => {
       const at = old?.id ?? as?.id ?? newId(db, "docs");
       if (said) {
-        db.query("INSERT INTO versions (doc, shelf, at, until, text) SELECT id, coalesce(wrote, ?), changed, ?, ? FROM docs WHERE id = ?").run(past!, now(), said, at);
+        db.query("INSERT INTO versions SELECT ?, id, coalesce(wrote, ?), changed, ?, ? FROM docs WHERE id = ?").run(newId(db, "versions"), past!, now(), said, at);
         // So many of each shelf's: whoever can't read one of them can't tell from the others that it's there.
-        db.query("DELETE FROM versions WHERE doc = ?1 AND id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY shelf ORDER BY id DESC) AS n FROM versions WHERE doc = ?1) WHERE n > ?2)").run(at, VERSIONS);
+        db.query("DELETE FROM versions WHERE doc = ?1 AND id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY shelf ORDER BY at DESC) AS n FROM versions WHERE doc = ?1) WHERE n > ?2)").run(at, VERSIONS);
       }
       if (old) this.dropPieces(at); else db.query("INSERT INTO docs (id, source, key, title, type, state, added, changed, wrote) VALUES (?, ?, ?, ?, 'markdown', 'ready', ?, ?, ?)").run(at, source, key, title, as?.added ?? time, time, as?.wrote ?? null);
       this.write({ id: at, title, key: "" }, rows, 0, kept);
@@ -147,7 +147,7 @@ export class Keeper {
     return doc;
   }
 
-  /** A line told to Jarvis, with the words it's from. `instead` is the one whose place it takes, where that's about the same thing. */
+  /** A line that an app is asked to remember, with the words it's from. `instead` is the one whose place it takes, where that's about the same thing. */
   remember({ text, heard = "", instead }: { text: string; heard?: string; instead?: number }): { id: number; text: string; instead: string } {
     const line = clean(String(text ?? "")).replace(/\s+/g, " ").trim(), told = this.db.query("SELECT * FROM sources WHERE key = ?").get(TOLD) as Source;
     if (!/[\p{L}\p{N}]/u.test(line)) throw new Unreadable("There's nothing in it to write down.");
@@ -160,7 +160,7 @@ export class Keeper {
     return { id, text: line, instead: old && old.id !== same?.id ? old.title : "" };
   }
 
-  /** Takes back a line that was told to Jarvis, and says which. */
+  /** Takes back such a line, and says which. */
   forget({ id }: { id: number }): { text: string } {
     const old = this.own(id, HOUSE);
     if (old?.home !== TOLD) throw new Unreadable("That line isn't here any more.");
@@ -256,7 +256,7 @@ export class Keeper {
     const { db } = this, doc = this.own(id, by);
     if (!doc || doc.key === ABOUT) return null;
     db.transaction(() => {
-      db.query("INSERT OR REPLACE INTO removed SELECT id, source, key, title, type, file, bytes, added, changed, heard, wrote, ?, ? FROM docs WHERE id = ?").run(doc.kind === "notes" ? this.textOf(id) : "", now(), id);
+      db.query("INSERT OR REPLACE INTO removed SELECT id, source, key, title, type, file, bytes, added, changed, heard, wrote, ?, ?, ? FROM docs WHERE id = ?").run(doc.kind === "notes" ? this.textOf(id) : "", now(), by, id);
       db.query("UPDATE docs SET state = 'gone' WHERE id = ?").run(id);
     })();
     this.reading.get(id)?.abort();
@@ -267,9 +267,9 @@ export class Keeper {
   /** Goes with nothing to bring back: it's here in another place. */
   private out(id: number, shelf: number): void { this.db.query("UPDATE docs SET state = 'gone' WHERE id = ?").run(id); this.reading.get(id)?.abort(); this.moved(shelf); this.changed(); }
 
-  /** What was removed comes back, with its labels and its versions, where it was. A file is read anew. */
+  /** What was removed comes back, with its labels and its versions, where it was, for whoever reads every shelf or could undo it. A file is read anew. */
   restore({ id, by }: { id: number; by: number }): { id: number } {
-    const { db } = this, was = db.query("SELECT r.*, s.kind, s.shared AS shelf FROM removed r JOIN sources s ON s.id = r.source WHERE r.id = ? AND s.shared >= ?").get(id, by) as (Own & { text: string }) | null;
+    const { db } = this, was = db.query("SELECT r.*, s.kind, s.shared AS shelf FROM removed r JOIN sources s ON s.id = r.source WHERE r.id = ?1 AND s.shared >= ?2 AND r.by >= ?2").get(id, by) as (Own & { text: string }) | null;
     if (!was) { if (this.own(id, by)) return { id }; throw new Unreadable(GONE); }
     const same = was.file && this.sameFile(was.source, was.file, was.key);
     if (same) { this.purge(id); this.changed(); return { id: same.id }; }
@@ -292,28 +292,33 @@ export class Keeper {
   forgetDoc({ id }: { id: number }): null { this.purge(id); this.edited(MINE); return null; }
 
   private purge(id: number): void {
-    const { db } = this, was = db.query("DELETE FROM removed WHERE id = ? RETURNING file").get(id) as { file: string } | null;
+    const { db } = this, was = db.query("SELECT file FROM removed WHERE id = ?").get(id) as { file: string } | null;
     if (!was) return;
+    // The file first: on a full disk the library can only write again once that's gone.
+    this.unlink(was.file, id);
+    db.query("DELETE FROM removed WHERE id = ?").run(id);
     this.strip(id);
-    this.unlink(was.file);
   }
   /** Nothing is left that a document's labels and versions could belong to. */
   private strip(doc: number): void { for (const from of ["labelled", "versions"]) this.db.query(`DELETE FROM ${from} WHERE doc = ?`).run(doc); }
-  /** A file goes from the disk with the last one that needs it. */
-  private unlink(file: string): void { if (file && !this.db.query("SELECT 1 FROM docs WHERE file = ?1 UNION SELECT 1 FROM removed WHERE file = ?1").get(file)) rmSync(join(FILES, file), { force: true }); }
+  /** A file goes from the disk with the last one that needs it. `but` is one of the removed that doesn't any more. */
+  private unlink(file: string, but = 0): void { if (file && !this.db.query("SELECT 1 FROM docs WHERE file = ?1 AND state <> 'gone' UNION SELECT 1 FROM removed WHERE file = ?1 AND id <> ?2").get(file, but)) rmSync(join(FILES, file), { force: true }); }
 
   /**
    * What was removed and what notes said before go after a while, and sooner where the disk is nearly full: the files first,
-   * since only they make room there at once. What was removed this moment stays, so Undo does what it says.
+   * since only they make room there at once, and for `need` bytes more where they're enough for it. What was removed this
+   * moment stays, so Undo does what it says.
    */
   clear({ need = 0 }: { need?: number } = {}): null {
-    const { db } = this, old = now() - KEPT_MS, short = () => free() < spare() * 1.5 + need, all = (where: string, ...args: number[]) => (db.query(`SELECT id FROM removed WHERE ${where} ORDER BY at`).all(...args) as { id: number }[]).map((r) => r.id);
-    for (const id of all("at < ?", old)) this.purge(id);
+    const { db } = this, old = now() - KEPT_MS, short = (more = 0) => free() < spare() * 1.5 + more, all = (where: string, ...args: number[]) => db.query(`SELECT id, bytes FROM removed WHERE ${where} ORDER BY at`).all(...args) as { id: number; bytes: number }[];
+    const files = all("file <> '' AND at < ?", now() - 10_000), most = files.reduce((sum, f) => sum + f.bytes, 0);
+    if (short(need - most)) need = 0;
+    for (const { id } of files) { if (!short(need)) break; this.purge(id); }
+    for (const { id } of all("at < ?", old)) this.purge(id);
     db.query("DELETE FROM versions WHERE until < ?").run(old);
     if (!short()) return null;
-    for (const id of all("file <> '' AND at < ?", now() - 10_000)) { if (!short()) return null; this.purge(id); }
     const rest = all("at < ?", now() - 10_000);
-    for (const id of rest) this.purge(id);
+    for (const { id } of rest) this.purge(id);
     if (db.run("DELETE FROM versions").changes || rest.length) this.edited(MINE);
     return null;
   }
@@ -489,6 +494,7 @@ export class Keeper {
     return (async () => {
       try {
         const { problem } = await this.take(db.query("SELECT * FROM sources WHERE id = ?").get(doc.source) as Source, ["file", join(FILES, doc.file), doc.key], stop.signal, doc);
+        if (stop.signal.aborted) return;
         if (problem) fail(problem); else this.changed();
       } catch (error) {
         if (stop.signal.aborted) return;

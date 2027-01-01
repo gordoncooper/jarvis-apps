@@ -279,7 +279,7 @@ function labels(level: number, shelf: number, kind: string): unknown[] {
     UNION ALL SELECT name, 0 FROM labels WHERE ?1 = ${MINE} AND ?2 < 0 AND ?3 = '') GROUP BY name ORDER BY name`).all(level, shelf, kind);
 }
 /** What a note said before, where the shelf those words were written on can be read. */
-const versions = (doc: number, level: number) => db.query("SELECT id, at, text FROM versions WHERE doc = ? AND shelf >= ? AND until > ? ORDER BY until DESC, id DESC LIMIT ?").all(doc, level, Date.now() - KEPT_MS, VERSIONS);
+const versions = (doc: number, level: number) => db.query("SELECT id, at, text FROM versions WHERE doc = ? AND shelf >= ? AND until > ? ORDER BY at DESC LIMIT ?").all(doc, level, Date.now() - KEPT_MS, VERSIONS);
 const removed = () => db.query("SELECT r.id, r.title, r.at, s.kind, s.shared AS shelf FROM removed r JOIN sources s ON s.id = r.source WHERE r.at > ? ORDER BY r.at DESC, r.id").all(Date.now() - KEPT_MS);
 
 /** Someone at The house waits for what's said aloud, so there the words don't wait long for the meaning. It's known the next time. */
@@ -333,8 +333,9 @@ function shelfFor(value: unknown, level: number): number {
 
 /** What's sent, but what can't be read by its kind is turned away before any of it is kept. All of it is heard out, or the browser would take the answer for a broken line. */
 async function* readable(name: string, body: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
-  let head: Uint8Array | null = new Uint8Array(0), no = "";
+  let head: Uint8Array | null = new Uint8Array(0), no = "", more = 0;
   for await (const part of body) {
+    if (no && (more += part.length) > MAX_FILE) break;
     if (no) continue;
     if (!head) { yield part; continue; }
     head = Buffer.concat([head, part]);

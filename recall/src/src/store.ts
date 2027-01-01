@@ -13,7 +13,7 @@ import { DATA } from "./config.ts";
  */
 export const MINE = 0, APPS = 1, HOUSE = 2, NOBODY = 3;
 export type SourceKind = "notes" | "files" | "repo" | "page";
-/** The source that holds what Jarvis was asked to remember, a note to a line, and the note that says who lives here. No file can be called the second. */
+/** The source that holds what an app was asked to remember, a note to a line, and the note that says who lives here. No file can be called the second. */
 export const TOLD = "told", ABOUT = "/about";
 /** `tries` counts the times Recall stopped while reading it, `fails` the times it couldn't be read since it last could. */
 /** `waiting` is to be read, `ready` was, `failed` couldn't be, `gone` is being removed. */
@@ -24,7 +24,7 @@ export type Source = {
 };
 export type Doc = {
   id: number; source: number; key: string; title: string; type: string; file: string; bytes: number; hash: string; state: State; problem: string; note: string;
-  pieces: number; lines: number; outline: string; added: number; changed: number; tries: number; /** Told to Jarvis, the words it's from. */ heard: string;
+  pieces: number; lines: number; outline: string; added: number; changed: number; tries: number; /** Of a line that's remembered, the words it's from. */ heard: string;
   /** The shelf its words were written on, or null where that's the one it's on. */ wrote: number | null;
 };
 /** What has a label now, and where: a note or a file by `doc`, and a whole repository or page with 0 for it. */
@@ -62,13 +62,14 @@ CREATE TABLE IF NOT EXISTS labels (name TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS labelled (name TEXT NOT NULL, doc INTEGER NOT NULL, source INTEGER NOT NULL, PRIMARY KEY (name, doc, source)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS labelled_by ON labelled (doc, source);
 -- What a note said from \`at\` to \`until\`. \`shelf\` is the one those words were written on.
-CREATE TABLE IF NOT EXISTS versions (id INTEGER PRIMARY KEY AUTOINCREMENT, doc INTEGER NOT NULL, shelf INTEGER NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, text TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS versions (id INTEGER PRIMARY KEY, doc INTEGER NOT NULL, shelf INTEGER NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, text TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS versions_doc ON versions (doc, shelf);
 CREATE INDEX IF NOT EXISTS versions_until ON versions (until);
--- Notes and files that were removed, as they were. They stand in no other table, so nothing else can show them.
+-- Notes and files that were removed, as they were, and the shelf at which whoever did it reads. They stand in no other
+-- table, so nothing else can show them.
 CREATE TABLE IF NOT EXISTS removed (
   id INTEGER PRIMARY KEY, source INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL, file TEXT NOT NULL, bytes INTEGER NOT NULL,
-  added INTEGER NOT NULL, changed INTEGER NOT NULL, heard TEXT NOT NULL, wrote INTEGER, text TEXT NOT NULL, at INTEGER NOT NULL);
+  added INTEGER NOT NULL, changed INTEGER NOT NULL, heard TEXT NOT NULL, wrote INTEGER, text TEXT NOT NULL, at INTEGER NOT NULL, by INTEGER NOT NULL);
 `;
 
 export const FILES = join(DATA, "files");
@@ -165,7 +166,7 @@ function furnish(db: Database): void {
 }
 
 /** A number that isn't taken, and says nothing about how many others there are. */
-export function newId(db: Database, table: "sources" | "docs"): number {
+export function newId(db: Database, table: "sources" | "docs" | "versions"): number {
   const taken = db.query(`SELECT 1 FROM ${table} WHERE id = ?1${table === "docs" ? " UNION SELECT 1 FROM removed WHERE id = ?1" : ""}`);
   for (;;) { const id = 100_000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9_900_000); if (!taken.get(id)) return id; }
 }

@@ -33,7 +33,7 @@ export function acts(t, gone = () => {}) {
       // A note or a file can come back, so nobody is asked first.
       if (whole && !(await sure(`Remove “${short(t.title)}”?`, "Remove", "It goes from Recall. The original isn't touched.", true))) return;
       const undo = () => api.restore(t.id).then(touch).then(() => tell("It's back."), wrong);
-      try { await (whole ? api.removeSource(t.source) : api.removeDoc(t.id)); await touch(); tell(whole || !state.all ? "Removed." : "Removed. It's in Settings for 30 days.", 8000, !whole && ["Undo", undo]); gone(); } catch (error) { wrong(error); }
+      try { await (whole ? api.removeSource(t.source) : api.removeDoc(t.id)); gone(); await touch(); tell(whole || !state.all ? "Removed." : "Removed. It's in Settings for 30 days.", 8000, !whole && ["Undo", undo]); } catch (error) { wrong(error); }
     } },
   ].filter(Boolean);
 }

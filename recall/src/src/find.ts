@@ -55,7 +55,8 @@ export class Finder {
     const rare = terms.filter((t) => t.known && t.idf > 1);
     const looked = rare.length >= 2 || (rare.length && rare[0].w.length > 2) ? rare : terms;
     const ways = (t: Term) => [...new Set([quoted(t.w), quoted("~" + t.s), quoted(t.s), ...t.alts.map(quoted), ...(t.prefix && !/^[a-z0-9]$/.test(t.w) ? [quoted(t.w) + "*"] : [])])].join(" OR ");
-    const among = only && " AND rowid IN (SELECT value FROM json_each(?2))", also = only ? [only] : [];
+    // With the plus SQLite looks each match up among them. Without it, it asks FTS5 anew for every one of them.
+    const among = only && " AND +rowid IN (SELECT value FROM json_each(?2))", also = only ? [only] : [];
     const within = allowed ? ` AND src : (${allowed.map((id) => `"s${id}"`).join(" OR ") || '"none"'})` : "";
     if (apart) {
       // FTS5 ranks by how rare a word is in all there is, so its order would tell what the rest holds. Here only the passages

@@ -1,6 +1,6 @@
 // The two doors for other apps. The env gives an app one of them by the port it grants, so no app says who it is and none
 // can ask for more. `apps` reads My apps and The house. `house` reads The house alone, and can write what someone asks
-// Jarvis to remember; what it says is said aloud in a room, so nothing in it hints that there is more elsewhere.
+// an app to remember; what it says is said aloud in a room, so nothing in it hints that there is more elsewhere.
 
 import { EMBEDDINGS, MAX_LINE, Unreadable } from "./config.ts";
 import type { Found } from "./find.ts";

@@ -57,7 +57,7 @@ await step("the first minute: a note, on a shelf that says who reads it, and it'
   await phone.locator("#note").fill("Spare key\nThe spare key for the boathouse is under the second cleat on the slipway.");
   // One is chosen already, the one only they read, and each says whose it is.
   const shelves = await phone.locator("#shelf option").allInnerTexts();
-  if ((await phone.locator("#shelf").inputValue()) !== "0" || !/^Mine \(only you, but there's no password yet\)$/.test(shelves[0]) || !/^The house \(everyone at home, and Jarvis\)$/.test(shelves[2])) wrong(shelves);
+  if ((await phone.locator("#shelf").inputValue()) !== "0" || !/^Mine \(only you, but there's no password yet\)$/.test(shelves[0]) || !/^The house \(everyone at home, and the apps that talk to them\)$/.test(shelves[2])) wrong(shelves);
   await onto(phone, 2);
   await shot(phone, "a-new-note");
   await press(phone, "Save");
@@ -108,8 +108,8 @@ await step("one more file, and it opens", async () => {
 });
 await step("a folder: every file in it, whatever folder it's in, but not what's hidden", async () => {
   const folder = mkdtempSync(join(tmpdir(), "recall-folder-")), page = await open(`${empty.url}/#shelf=1`, WIDE);
-  // More than a hundred in one place, since that's how many the browser gives at a time, and more than a hundred that can't be read.
-  for (const [path, text] of [["Papers/bandicoot.md", "# Bandicoot\n\nIt digs."], ["Papers/2024/potoroo.md", "# Potoroo\n\nIt hops."], ["Papers/.obsidian/hidden.md", "# Hidden\n\nNobody asked for the thylacine."], ["Papers/.DS_Store", "thylacine"], ...Array.from({ length: 110 }, (_, i) => [`Papers/a few pictures/${i}.png`, `\x89PNG\r\n\x1a\n\0\0\0${i}`]), ...Array.from({ length: 130 }, (_, i) => [`Papers/days/day ${i + 1}.md`, `# Day ${i + 1}\n\nSeen: bettong number ${i + 1}.`])]) { mkdirSync(dirname(join(folder, path)), { recursive: true }); writeFileSync(join(folder, path), text); }
+  // More than a hundred in one place, since that's how many the browser gives at a time, and more than a hundred that aren't taken.
+  for (const [path, text] of [["Papers/bandicoot.md", "# Bandicoot\n\nIt digs."], ["Papers/2024/potoroo.md", "# Potoroo\n\nIt hops."], ["Papers/.obsidian/hidden.md", "# Hidden\n\nNobody asked for the thylacine."], ["Papers/.DS_Store", "thylacine"], ...Array.from({ length: 110 }, (_, i) => [`Papers/a few pictures/${i}.png`, `\x89PNG\r\n\x1a\n\0\0\0${i}`]), ...Array.from({ length: 130 }, (_, i) => [`Papers/days/day ${i + 1}.md`, `# Day ${i + 1}\n\nSeen: bettong number ${i + 1}.`])]) { mkdirSync(dirname(join(folder, path)), { recursive: true }); writeFileSync(join(folder, path), text, /png$/.test(path) ? "latin1" : "utf8"); }
   mkdirSync(join(folder, "Nothing/.hidden"), { recursive: true });
   const devtools = await page.context().newCDPSession(page), docs = async () => (await ask(empty, "state")).docs, before = await docs();
   const drop = async (name) => { for (const type of ["dragEnter", "dragOver", "drop"]) { if (type === "drop") await shot(page, "let-go"); await devtools.send("Input.dispatchDragEvent", { type, x: 700, y: 400, data: { items: [], files: [join(folder, name)], dragOperationsMask: 1 } }); } };
@@ -121,8 +121,9 @@ await step("a folder: every file in it, whatever folder it's in, but not what's 
   await page.keyboard.press("Control+Enter");
   await page.locator("#added li", { hasText: "Saved to My apps" }).nth(59).waitFor({ timeout: 30_000 });
   await shot(page, "folder");
-  for (let i = 0; i < 50 && (await docs()) !== before + 242; i++) await page.waitForTimeout(100);
-  if ((await docs()) !== before + 242) wrong(`${(await docs()) - before} files came in`);
+  for (let i = 0; i < 50 && (await docs()) !== before + 132; i++) await page.waitForTimeout(100);
+  if ((await docs()) !== before + 132) wrong(`${(await docs()) - before} files came in`);
+  await page.locator("#added li", { hasText: "Not saved. Recall can't read pictures." }).nth(109).waitFor();
   for (const [word, n] of [["potoroo", 1], ["bandicoot", 1], ["thylacine", 0]]) {
     const last = (await (await fetch(`${empty.url}/api/find?q=${word}`)).text()).trim().split("\n").at(-1);
     if (JSON.parse(last).results.length !== n) wrong(`${word}: ${last}`);
@@ -202,6 +203,72 @@ await step("two people change one note, and nobody's words go in silence", async
   await press(page, "Keep mine as a new note");
   await page.locator("#text", { hasText: "1111" }).waitFor();
   if (!(await ask(empty, `doc/${id}`)).text.map((p) => p.text).join("").includes("9920")) wrong("the other one's words are gone");
+});
+
+// --- Labels, ticks, and what comes back ------------------------------------------------------------------------------------
+
+const act = async (page, name) => { await press(page, /^More for/); await page.locator(".menu .list:not([hidden])").getByRole("button", { name, exact: true }).click(); };
+const label = async (page, name) => { await press(page, "Add a label"); await page.locator(".labels:not([hidden]) input").fill(name); await page.keyboard.press("Enter"); await page.locator("section:not([hidden]) .onit .tag", { hasText: name }).waitFor(); };
+const only = async (page, name) => { await page.getByRole("button", { name: /^Label/ }).filter({ visible: true }).click(); await page.locator(".labels:not([hidden]) .item", { hasText: name }).first().click(); };
+for (const [where, size] of [["a desk", WIDE], ["a phone", PHONE], ["a small phone", { ...PHONE, viewport: { width: 320, height: 640 }, colorScheme: "dark" }]]) await step(`on ${where}, a label: made by typing it, chosen beside the kinds and in the search, taken off, and removed once nothing has it`, async () => {
+  const page = await open(`${empty.url}/#add`, size), name = `garden ${where.length}`, said = where.replaceAll(" ", "-");
+  await page.locator("#note").fill(`Compost ${where}\n\nThe compost wants turning.`); await label(page, name); await onto(page, 2); await shot(page, `labels-add-${said}`); await press(page, "Save");
+  await page.locator("#v-doc .onit .tag", { hasText: name }).waitFor(); await label(page, "worms and soil");  await shot(page, `labels-on-a-note-${said}`);
+  await page.goto(`${empty.url}/#all`); await page.locator(".card").first().waitFor(); await only(page, name);
+  await page.locator(".card").nth(1).waitFor({ state: "detached" }); if (JSON.stringify(await cards(page)) !== JSON.stringify([`Compost ${where}`])) wrong(await cards(page));
+  await shot(page, `labels-chosen-${said}`);
+  await page.locator("#q").fill("compost"); await first(page).waitFor(); await page.waitForTimeout(600); await only(page, name); await page.waitForTimeout(400);
+  if ((await page.locator("#found > li").count()) !== 1) wrong("the search doesn't keep to it"); await shot(page, `labels-search-${said}`);
+  await first(page).locator("a").first().click(); await page.locator("#v-doc .onit").waitFor();
+  await page.getByRole("button", { name: `Take off ${name}` }).click(); await page.locator("#v-doc .onit .tag", { hasText: name }).waitFor({ state: "detached" });
+  await press(page, "Add a label"); const row = page.locator(".labels:not([hidden]) .lrow", { hasText: name }); await row.getByText("no association").waitFor(); await shot(page, `labels-unused-${said}`);
+  await row.getByRole("button", { name: `Remove the label ${name}` }).click(); await row.waitFor({ state: "detached" });
+  if ((await ask(empty, "labels")).labels.some((l) => l.name === name)) wrong("it's still there");
+});
+await step("one label for all that's dropped in at once, and for an address", async () => {
+  const page = await open(`${empty.url}/#add&as=files`);
+  await page.locator("#pick").setInputFiles(Array.from({ length: 12 }, (_, i) => ({ name: `manual ${i}.md`, mimeType: "text/markdown", buffer: Buffer.from(`# Manual ${i}\n\nOf a kettle.`) })));
+  await label(page, "manuals"); await press(page, "Save 12 files"); await page.locator("#added li", { hasText: "Saved to Mine" }).nth(11).waitFor();
+  if ((await ask(empty, "things?label=manuals")).things.length !== 12) wrong("some have none");
+  await follow(page, "Web page"); if (await page.locator("#v-write .onit .tag").count()) wrong("the label of the last ones is still there");
+  await page.locator("#link").fill("https://github.com/example/tidepool"); await label(page, "code"); await onto(page, 0); await press(page, "Save"); await page.locator("#docs-head .onit .tag", { hasText: "code" }).waitFor();
+});
+await step("a box is ticked where it's read, and whoever else has the note open sees it at once, where they are", async () => {
+  const items = Array.from({ length: 60 }, (_, i) => `- [ ] Thing ${i}`), { id } = await ask(empty, "note", { text: `Packing\n\n${items.join("\n")}\n\n1. Shoes\n2. Hat`, shelf: 2 }), one = await open(`${empty.url}/#doc=${id}`), two = await open(`${empty.url}/#doc=${id}`, PHONE), box = (page, i) => page.locator(".todo", { hasText: new RegExp(`^Thing ${i}$`) }).locator("input");
+  await box(two, 40).waitFor(); await box(two, 40).scrollIntoViewIfNeeded(); await box(two, 41).focus(); const at = await two.evaluate(() => scrollY);
+  await box(one, 2).check(); const from = Date.now(); await two.waitForFunction(() => document.querySelectorAll(".todo.done").length === 1); if (Date.now() - from > 1000) wrong(`it took ${Date.now() - from} ms`);
+  if ((await two.evaluate(() => scrollY)) !== at || (await two.evaluate(() => document.activeElement.dataset.line)) !== "- [ ] Thing 41") wrong("they're somewhere else in it");
+  await two.keyboard.press("Space"); await one.waitForFunction(() => document.querySelectorAll(".todo.done").length === 2); await box(one, 2).uncheck(); await shot(one, "ticked");
+  // Someone else writes in it too: what they wrote shows, and no tick is lost.
+  const text = (await ask(empty, `doc/${id}`)).text.map((p) => p.text).join(""); if (!text.includes("- [x] Thing 41") || !text.includes("- [ ] Thing 2\n")) wrong(text);
+  await ask(empty, `note/${id}`, { text: text.replace("- [ ] Thing 0\n", "- [ ] Sunscreen\n- [ ] Thing 0\n") }); await one.locator(".todo", { hasText: "Sunscreen" }).waitFor(); await box(one, 59).check(); await two.waitForFunction(() => document.querySelectorAll(".todo.done").length === 2);
+  if ((await ask(empty, `doc/${id}/versions`)).versions.length !== 1) wrong("a tick makes a version");
+  // And a line that's gone by the time it's ticked says so.
+  await one.route("**/api/state**", (route) => route.abort()); expected.push(/409|ERR_FAILED/); await ask(empty, `note/${id}`, { text: text.replace("- [ ] Thing 7\n", "") }); await box(one, 7).click(); await sees(one, "This note was changed somewhere else since you opened it."); await box(one, 7).waitFor({ state: "detached" });
+});
+await step("a list without a title is named for what's on it, and all of it shows", async () => {
+  const page = await open(`${empty.url}/#add`); await page.locator("#note").fill("- Milk\n- Eggs\n- Bread\n- Tea"); await press(page, "Save");
+  await page.locator("#v-doc h1", { hasText: "Milk, Eggs, Bread" }).waitFor(); const items = await page.locator("#text li").allInnerTexts(); if (items.join() !== "Milk,Eggs,Bread,Tea") wrong(items);
+});
+await step("an earlier version is looked at and brought back, and what stood there is one now", async () => {
+  const { id } = await ask(empty, "note", { text: "Gate\n\nThe code is 4471.", shelf: 2 }), page = await open(`${empty.url}/#doc=${id}`);
+  await act(page, "Earlier versions"); await sees(page, "Nothing yet. Once this note changes, what it said before stands here."); await press(page, "Close");
+  await ask(empty, `note/${id}`, { text: "Gate\n\nThe code is 9920." }); await ask(empty, `note/${id}`, { text: "Gate\n\nThe code is 1111." }); await page.locator("#text", { hasText: "1111" }).waitFor();
+  await act(page, "Earlier versions"); await page.locator(".vers .item").nth(1).click(); await page.locator(".old", { hasText: "4471" }).waitFor(); await shot(page, "earlier-versions");
+  // Changed while they look: they hear of it, and it isn't undone.
+  await ask(empty, `note/${id}`, { text: "Gate\n\nThe code is 2222." }); await press(page, "Bring it back"); await sees(page, "This note was changed somewhere else since you opened it."); await page.locator(".old", { hasText: "1111" }).waitFor();
+  await page.locator(".vers .item").nth(2).click(); await press(page, "Bring it back"); await page.locator("#text", { hasText: "4471" }).waitFor(); await sees(page, /^That's how it reads again/);
+  if (!(await ask(empty, `doc/${id}/versions`)).versions.some((v) => v.text.includes("2222"))) wrong("what it said is lost");
+});
+expected.push(/404/); // an open note asks for itself as it's removed
+for (const [where, size] of [["a desk", WIDE], ["a phone", PHONE]]) await step(`on ${where}, what's removed comes back with Undo or from Settings, and goes for good with the cross`, async () => {
+  const { id } = await ask(empty, "note", { text: `Shed ${where}\n\nThe padlock is 0000.`, shelf: 2 }), page = await open(`${empty.url}/#shelf=2`, size), card = page.locator(".card", { hasText: `Shed ${where}` });
+  const opened = async () => { await card.locator("> a").click(); await page.locator("#v-doc:not([hidden]) h1", { hasText: `Shed ${where}` }).waitFor(); };
+  await opened(); await act(page, "Remove"); await sees(page, "Removed. It's in Settings for 30 days."); await card.waitFor({ state: "detached" }); await shot(page, `removed-${where.replaceAll(" ", "-")}`);
+  await press(page, "Undo"); await sees(page, "It's back."); await card.waitFor();
+  await opened(); await act(page, "Remove"); await sees(page, "Removed. It's in Settings for 30 days."); await page.goto(`${empty.url}/#settings`);
+  const row = page.locator("#removed li", { hasText: `Shed ${where}` }); await row.waitFor(); await shot(page, `recently-removed-${where.replaceAll(" ", "-")}`); await row.getByRole("button", { name: "Bring it back" }).click(); await sees(page, "It's back."); await row.waitFor({ state: "detached" });
+  await ask(empty, `doc/${id}`, undefined, "DELETE"); await row.waitFor(); await row.getByRole("button", { name: /for good$/ }).click(); await sees(page, "Gone for good."); await row.waitFor({ state: "detached" });
 });
 
 // --- A large library ---------------------------------------------------------------------------------------------------------
@@ -317,7 +384,7 @@ await step("a page moved from its card: nothing happens till the shelf is chosen
   await doing("Move");
   const dialog = wide.getByRole("dialog"); await shot(wide, "move");
   if (!(await dialog.getByRole("button", { name: "Move" }).isDisabled())) wrong("it moves to where it is");
-  await dialog.getByText("Everyone at home, and Jarvis").click(); await dialog.getByRole("button", { name: "Move to The house" }).click();
+  await dialog.getByText("Everyone at home, and the apps that talk to them").click(); await dialog.getByRole("button", { name: "Move to The house" }).click();
   await sees(wide, "Moved to The house."); await card.waitFor({ state: "detached" });
   await press(wide, "Undo"); await sees(wide, "Moved back to My apps."); await card.waitFor();
   await doing("Remove"); await dialog.getByRole("button", { name: "Remove" }).click(); await sees(wide, "Removed."); await card.waitFor({ state: "detached" });
@@ -331,11 +398,11 @@ await step("links from 0.2.0 lead somewhere sensible", async () => {
 });
 await step("on a phone and a desk, in every view, the shelves and Add are there and nothing runs off the side", async () => {
   const { things } = await ask(full, "things"), repo = (await ask(full, "things?kind=repo")).things[0].source;
-  for (const size of [PHONE, WIDE, { viewport: { width: 800, height: 700 } }]) {
+  for (const size of [PHONE, { ...PHONE, viewport: { width: 320, height: 640 } }, WIDE, { viewport: { width: 800, height: 700 } }]) {
     const page = await open(full.url, size);
-    for (const hash of ["", "#shelf=2", "#q=boiler", `#doc=${things[0].id}`, `#doc=${things.at(-1).id}`, `#docs=${repo}`, "#add", "#add&as=link", "#add&as=files", "#settings"]) {
+    for (const hash of ["", "#shelf=2", "#q=boiler", "#label=nobody", `#doc=${things[0].id}`, `#doc=${things.at(-1).id}`, `#docs=${repo}`, "#add", "#add&as=link", "#add&as=files", "#settings"]) {
       await page.goto("about:blank"); await page.goto(`${full.url}/${hash}`); await page.locator("#places a").first().waitFor(); await page.waitForTimeout(250);
-      const [there, over] = await page.evaluate(() => [[...document.querySelectorAll("#places a, #to-add")].filter((a) => { const { top, bottom, width } = a.getBoundingClientRect(); return width && top >= 0 && bottom <= innerHeight; }).length, document.documentElement.scrollWidth - innerWidth]);
+      const [there, over] = await page.evaluate(() => [[...document.querySelectorAll("#places a, #to-add")].filter((a) => { const { top, bottom, width } = a.getBoundingClientRect(); return width && top >= 0 && bottom <= innerHeight; }).length, document.documentElement.scrollWidth - screen.width]);
       if (there !== 5 || over > 0) wrong([size.viewport.width, hash, there, over]);
     }
   }
@@ -384,6 +451,18 @@ await step("moved while someone else reads it, and back with Undo", async () => 
   if ((await door(home, "search", { query: "bins" })).passages.length) wrong("the house's door still has it");
   await press(desk, "Undo"); await sees(desk, "Moved back to The house.");
   await hand.goto(`${home.url}/#q=bins`); await first(hand).getByText("Tuesday").waitFor();
+});
+await step("signed out, nobody reads the name of a label on Mine, what a note said there, or what was removed there", async () => {
+  const mine = (path, body, method = "POST") => desk.evaluate(([path, body, method]) => fetch(`api/${path}`, { method, body: body && JSON.stringify(body) }).then((r) => r.json()), [path, body, method]);
+  await mine("label", { doc: notes.pay, name: "lawyer", on: true }); await mine("label", { doc: notes.bins, name: "chores", on: true });
+  const { id } = await mine("note", { text: "Present\n\nA kite for Joe.", shelf: 0 }); await mine(`note/${id}`, { text: "Joe\n\nHis birthday is on Friday." }); await mine(`doc/${id}`, { shelf: 2 });
+  await hand.goto(`${home.url}/#shelf=2`); await hand.locator(".card", { hasText: "birthday" }).waitFor(); await hand.getByRole("button", { name: "Label", exact: true }).click(); await hand.locator(".labels:not([hidden]) .item").first().waitFor();
+  if ((await hand.locator(".labels:not([hidden]) .item").allInnerTexts()).join().replace(/\s+/g, " ") !== "chores 1") wrong(await hand.locator(".labels:not([hidden]) .item").allInnerTexts()); await shot(hand, "labels-signed-out"); await hand.keyboard.press("Escape");
+  await hand.locator(".card > a", { hasText: "birthday" }).click(); await hand.locator("#v-doc:not([hidden]) h1", { hasText: "Joe" }).waitFor(); await act(hand, "Earlier versions"); await sees(hand, /^Nothing yet/); await press(hand, "Close");
+  await desk.goto(`${home.url}/#doc=${id}`); await act(desk, "Earlier versions"); await desk.locator(".old", { hasText: "A kite for Joe" }).waitFor(); await press(desk, "Close");
+  // What they remove themselves they can undo, without being sent to settings they don't have.
+  await act(hand, "Remove"); await sees(hand, /^Removed\.$/); await press(hand, "Undo"); await sees(hand, "It's back."); await hand.locator(".card", { hasText: "birthday" }).waitFor(); await mine(`doc/${id}`, undefined, "DELETE");
+  await desk.evaluate((id) => fetch(`api/label`, { method: "POST", body: JSON.stringify({ doc: id, name: "chores", on: false }) }), notes.bins);
 });
 await step("the shelf changed beside Save moves it", async () => {
   await desk.goto(`${home.url}/#doc=${notes.work}`); await follow(desk, "Edit"); await onto(desk, 0); await press(desk, "Save");
@@ -434,17 +513,17 @@ await step("About this home: written by anyone at home, never too long, at the h
   if ((await door(home, "about")).text !== "Ada likes to be called Captain. The cat is Ottoline.") wrong("the door doesn't have it");
   if ((await cards(hand)).length !== 2) wrong(await cards(hand));
 });
-await step("Told to Jarvis: a line comes in while it's looked at, is put right, and taken away", async () => {
-  await sees(hand, /What you ask Jarvis to remember comes here/);
-  await door(home, "remember", { text: "The bins go out on Thursday.", heard: "Jarvis remember the bins go out on Thursday" });
+await step("Remembered: a line comes in while it's looked at, is put right, and taken away", async () => {
+  await sees(hand, /What you ask an app to remember comes here/);
+  await door(home, "remember", { text: "The bins go out on Thursday.", heard: "remember the bins go out on Thursday" });
   await hand.locator("#house li", { hasText: "Thursday" }).click();
-  await sees(hand, "What Jarvis heard: “Jarvis remember the bins go out on Thursday”"); await shot(hand, "told-phone");
+  await sees(hand, "What was heard: “remember the bins go out on Thursday”"); await shot(hand, "told-phone");
   await follow(hand, "Edit"); await hand.locator("#note").fill("The bins go out on Tuesday."); await hand.keyboard.press("Enter");
   await hand.locator("#v-doc h1", { hasText: "Tuesday." }).waitFor();
   if ((await door(home, "search", { query: "bins thursday" })).passages.some((p) => p.kind === "told" && /Thursday/.test(p.text))) wrong("the old one is still there");
   for (const day of ["Monday", "Friday", "Sunday"]) await door(home, "remember", { text: `Nobody comes on ${day}.` });
   await hand.locator("#places a").click(); await follow(hand, "See all 4"); await hand.locator("#docs li", { hasText: "Tuesday." }).click();
-  await press(hand, /^More for/); await press(hand, "Remove"); await hand.getByRole("dialog").getByRole("button", { name: "Remove" }).click();
+  await press(hand, /^More for/); await press(hand, "Remove"); await sees(hand, "Removed.");
   await hand.locator("#docs li").nth(2).waitFor(); if (await hand.locator("#docs li", { hasText: "Tuesday." }).count()) wrong("it's still there");
 });
 

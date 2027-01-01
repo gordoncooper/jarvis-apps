@@ -139,6 +139,9 @@ describe("what's removed", () => {
     const no = async (id: number) => (await guest.ask(`/api/removed/${id}`, {})).error;
     expect([await no(pay), (await guest.ask(`/api/removed/${pay}`, undefined, "DELETE")).error, (await guest.ask(`/api/removed/${bins}`, {})).id]).toEqual([await no(1), "Sign in first.", bins]);
     expect([await bin(recall), await says(guest, bins)]).toEqual([["Payslip"], "Bins"]);
+    // What someone who's signed in took away from The house isn't theirs to bring back, though they know its number.
+    await recall.ask(`/api/doc/${bins}`, undefined, "DELETE");
+    expect([await no(bins), (await recall.ask(`/api/removed/${bins}`, {})).id]).toEqual([await no(1), bins]);
   });
 
   test("goes for good after thirty days or when it's told to, with its file, its versions and out of every copy", async () => {

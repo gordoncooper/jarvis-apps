@@ -92,7 +92,7 @@ const stepper = () => h("div.step", { role: "group", "aria-label": "Matches" }, 
 const which = () => { const now = places.findIndex((x) => x.seq === at); return now < 0 ? count(places.length, "match", "matches") : `Match ${now + 1} of ${places.length}`; };
 function head() {
   const t = { ...d, source: d.source, original: original() }, title = h("h1", marked(d.title, find.marks(d.title))), date = d.told ? (d.changed - d.added > 1000 ? `changed ${when(d.changed)}` : `told ${when(d.added)}`) : d.kind === "page" ? `read ${when(d.changed)}` : d.kind === "files" ? `added ${when(d.added)}` : d.about && !d.pieces ? "" : `changed ${when(d.changed)}`;
-  $("doc-bar").replaceWith(bar(homeOf(d), acts(t, () => leave({ shelf: d.shelf })), d.title, "doc-bar", places.length > 1 && stepper()));
+  $("doc-bar").replaceWith(bar(homeOf(d), acts(t, () => { const { shelf } = d; d = null; leave({ shelf }); }), d.title, "doc-bar", places.length > 1 && stepper()));
   follow(title);
   put($("doc-head"), title,
     h("p.meta", h("span", what(d)), onShelf(d.shelf), date && h("span", date), d.kind === "repo" && h("span", d.from)),
