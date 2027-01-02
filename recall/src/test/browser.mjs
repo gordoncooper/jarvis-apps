@@ -291,9 +291,11 @@ for (const [where, size] of [["a desk", WIDE], ["a phone", PHONE], ["a small pho
   await press(page, "Bring it back"); await page.locator("#text", { hasText: /^Milk$/ }).waitFor();
   await tag(true).getByRole("button").click(); await sees(page, "planner can't change this any more."); await tag(true).waitFor({ state: "detached" }); await tag(false).waitFor();
   if (!(await planner(empty, "change", { id: String(own), new: "- [ ] Eggs" })).startsWith("Nothing was changed")) wrong("it still changes it");
+  // On Mine its label changes nothing, and that's said.
+  const diary = (await ask(empty, "note", { text: `Diary ${where}`, shelf: 0 })).id; await page.goto(`${empty.url}/#doc=${diary}`); await page.locator("#v-doc h1", { hasText: "Diary" }).waitFor(); await press(page, "Add a label"); await page.locator(".labels:not([hidden]) input").fill("planner"); await page.locator(".labels:not([hidden]) .lrow", { has: page.locator(".plug") }).getByRole("button").first().click(); await sees(page, "planner can't read what's on Mine, so it can't change this while it's here."); await page.goto(`${empty.url}/#doc=${own}`); await page.locator("#v-doc h1", { hasText: "Shopping" }).waitFor();
   // The button that undoes is one word, however narrow the page.
   await act(page, "Remove"); const undo = page.locator("#word button"); await undo.waitFor(); const { height } = await undo.boundingBox(); if (height > 40) wrong(`Undo is ${height} high`); await shot(page, `app-undo-${said}`);
-  await ask(empty, `doc/${id}`, undefined, "DELETE");
+  for (const each of [id, diary]) await ask(empty, `doc/${each}`, undefined, "DELETE");
 });
 await step("a label goes with all that has it: asked first, back with Undo or from Settings, each as one", async () => {
   const text = async (i) => planner(empty, "save", { text: `Idea ${i}\n\nA long walk.`, labels: ["ideas"] }); for (let i = 0; i < 3; i++) await text(i);
@@ -306,7 +308,7 @@ await step("a label goes with all that has it: asked first, back with Undo or fr
   await press(page, "Undo"); await sees(page, "It's back."); await ideas.nth(2).waitFor();
   await ask(empty, "label?all=1&name=App:planner", undefined, "DELETE"); await ideas.first().waitFor({ state: "detached" });
   await page.goto(`${empty.url}/#settings`); const row = page.locator("#removed li", { hasText: "planner" }); await row.getByText("with 3 things that had it").waitFor(); await shot(page, "app-recently-removed");
-  await row.getByRole("button", { name: "Bring it back" }).click(); await sees(page, "It's back."); if ((await ask(empty, "things?label=App:planner")).things.length !== 3) wrong("some are missing");
+  await row.getByRole("button", { name: "Bring it back" }).click(); await row.waitFor({ state: "detached" }); if ((await ask(empty, "things?label=App:planner")).things.length !== 3) wrong("some are missing");
 });
 
 // --- A large library ---------------------------------------------------------------------------------------------------------

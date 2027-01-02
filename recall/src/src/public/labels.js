@@ -74,7 +74,8 @@ export function editor(had, set, shelf = -1) {
     const was = on;
     on = yes ? [...on, name] : on.filter((l) => l !== name);
     draw(); row.querySelector(".addl").focus({ preventScroll: true });
-    try { await set(name, yes, on); if (shelf >= 0 && isApp(name)) tell(word(name) + (!shelf ? " can't read what's on Mine, so it can't change this while it's here." : yes ? " may change this from now on." : " can't change this any more.")); } catch (error) { on = was; draw(); wrong(error); }
+    const now = shelf > 0 ? (yes ? " may change this from now on." : " can't change this any more.") : !shelf && yes && " can't read what's on Mine, so it can't change this while it's here.";
+    try { await set(name, yes, on); if (now && isApp(name)) tell(word(name) + now); } catch (error) { on = was; draw(); wrong(error); }
   };
   const draw = () => row.replaceChildren(...on.map((l) => h("span.tag.big", icon("label"), reads(l), h("button", { type: "button", "aria-label": `Take off ${word(l)}`, onclick: () => change(l, false) }, icon("x")))),
     drop("Add a label", [icon("add"), h("span", on.length ? "Label" : "Add a label")], async (close) => {
