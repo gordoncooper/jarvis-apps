@@ -28,6 +28,7 @@ Jarvis's [What fits](https://github.com/gordoncooper/jarvis/blob/main/docs/write
 <name>/
   app.yaml        # the app file: what the app is and what it asks for (kind App)
   deploy/         # its Kubernetes manifests. An app that names a Helm chart in app.yaml has none
+                  # Its Service says in one sentence what the app is for: the annotation kubernetes.io/description, as in notes/
                   # A script or settings file that one mounts as it is may stand here too, as paperless/deploy/db.py does:
                   # kustomize can't reach outside this folder
   VERSION         # <major>.<minor>.<patch>

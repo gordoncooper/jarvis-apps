@@ -28,7 +28,7 @@ You're a broke travelling theatre company, famous for one play. The goat has eat
 ```yaml
 apps:
   game-night:
-    version: v0.2.0
+    version: v0.2.1
     grants:
       - provide model llama-cpp:api
       - provide voice localai:api

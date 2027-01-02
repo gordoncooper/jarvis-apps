@@ -167,6 +167,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: library
+  annotations:
+    kubernetes.io/description: Find, open and add the apps on your cluster.
 spec:
   selector:
     app: library

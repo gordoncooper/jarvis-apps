@@ -164,7 +164,7 @@ export class Model {
         for (let i = 0; i < call.tokens && !gone && !signal.aborted; i++) {
           await Bun.sleep(call.every);
           if (this.dark) await new Promise(() => {});
-          if (call.cut && i === 1) throw new Error("cut");
+          if (call.cut && i === 1) throw null; // Bun prints an Error, and not this
           if (!signal.aborted) yield `data: {"choices":[{"delta":{"content":"${call.say}${i} "}}],"at":${performance.timeOrigin + performance.now()},"pad":"${".".repeat(call.pad)}"}\n\n`;
         }
         if (!gone && !signal.aborted) how = "end";

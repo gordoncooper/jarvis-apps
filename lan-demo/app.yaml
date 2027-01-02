@@ -70,6 +70,8 @@ spec:
         # The named port http: a ClusterIP Service, as every app Service is. Core copies its
         # selector and targetPort into the LoadBalancer it makes.
         lan-demo:
+          annotations:
+            kubernetes.io/description: Answers on your network at a number you pick, to show that it can.
           controller: lan-demo
           type: ClusterIP
           ports:

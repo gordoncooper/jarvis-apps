@@ -120,12 +120,16 @@ export class Voice {
     const r = await fetch(`${this.base}/v1/audio/speech`, {
       method: 'POST', signal: AbortSignal.timeout(20_000), headers: { 'content-type': 'application/json' },
       // Streamed, because on a shared server answers that aren't can end up in each other's file.
-      body: JSON.stringify({ model: model ?? MODEL, input, voice, language, response_format: 'wav', stream: true }),
+      body: JSON.stringify({ model: model ?? MODEL, input, voice, language, response_format: 'wav', stream: true, params: { max_new_tokens: limit(input) } }),
     })
     const body = new Uint8Array(await r.arrayBuffer())
     return { status: r.status, sound: r.ok && body.length > 1000 ? whole(body) : undefined }
   }
 }
+
+/** An engine can miss the end of a sentence and go on for minutes, and hanging up doesn't stop it. So it may make twice
+ *  the sound its words need, at 14 letters and 12.5 tokens a second. A server that doesn't know this ignores it. */
+const limit = (input: string): string => `${Math.ceil(2 * 12.5 * (1 + input.length / 14))}`
 
 /** A voice's name as a person would read it: '/clips/old_tom.wav' and 'old_tom+gravel.6' are both Old Tom. */
 export const called = (voice: string): string =>
