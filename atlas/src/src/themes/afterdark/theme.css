@@ -396,6 +396,7 @@
 .atlas-afterdark .x{display:grid;place-items:center;width:28px;height:28px;border-radius:3px;font-size:21px;line-height:1;color:var(--soft)}
 .atlas-afterdark .x:hover{background:#ffffff14;color:#fff}
 .atlas-afterdark .ih{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:2px 0 6px}
+.atlas-afterdark .says{margin:0 0 6px;overflow-wrap:anywhere}
 .atlas-afterdark h2{margin:0;font-size:23px;line-height:1.15;overflow-wrap:anywhere}
 .atlas-afterdark .st{flex:none;color:var(--ok)}
 .atlas-afterdark .st.warn{color:var(--warn)}

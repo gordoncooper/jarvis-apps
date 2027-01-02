@@ -252,6 +252,7 @@
 .atlas-default .card-k.stick{position:sticky;top:-4px;z-index:2;margin:-4px -14px 0;padding:14px 14px 8px;background:#080d15}
 .atlas-default .ih{display:flex;align-items:center;gap:8px;margin:6px 0}
 .atlas-default .ih h2{margin:0!important;font:600 19px/1.15 var(--display);letter-spacing:.02em;flex:1;overflow-wrap:anywhere}
+.atlas-default .says{margin:0 0 6px;overflow-wrap:anywhere}
 .atlas-default .st{text-transform:uppercase;white-space:nowrap;font:600 10.5px var(--mono);letter-spacing:.08em;padding:2px 7px;border-radius:5px;background:#0c2418;color:#9fe7bf;border:1px solid #1f6b45}
 .atlas-default .st.warn{background:#241b08;color:#ffd98a;border-color:#7a5a14}
 .atlas-default .st.bad{background:#2a0c12;color:#ffb3bb;border-color:#7a2230}

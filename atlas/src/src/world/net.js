@@ -9,7 +9,7 @@
 // pinInfo(id): a published-port pin.
 //
 // Text here says what was read and where, in Kubernetes' own terms. It does not explain products (see data/analyze.js).
-import { selMatch, selText, pstr, stamp } from '../data/analyze.js';
+import { selMatch, selText, pstr, stamp, purpose } from '../data/analyze.js';
 import { up } from '../data/incidents.js';
 import { groupBy } from '../core/util.js';
 
@@ -173,6 +173,7 @@ function describe0(id){const r=A.R[id],R=A.R;if(id.startsWith('edge:'))return de
    ['Granted',r.grants.map(g=>g.line+'\n  by '+g.objs.map(nm).join(', ')+(g.ask?'':'\n  matches no ask')).join('\n')||'nothing'],['Findings',r.find.map(f=>f.t).join('\n')||(r.read?'none: every grant is asked for':'its grants were not read')]],cmd:'kubectl -n '+r.ns+' get apps.hosting.jarvis.io '+r.name+' -o yaml'}}
  return{k,t:id,rows:[]}}
 function describe(id){const d=describe0(id),r=A.R[id];if(!r||!d.rows)return d;
+ d.says=purpose(A,r);
  {const es=edgesFor(id);if(es.length){const c={};es.forEach(f=>c[EK[f.k].t]=(c[EK[f.k].t]||0)+1);d.rows.push(['Paths',es.length+(/^(Namespace|App)$/.test(r.kind)?', counting everything on the deck':'')+'\n'+Object.entries(c).map(([k,n])=>n+' '+k).join('\n')])}}
  if(r.kind==='Namespace'&&r.applies)d.rows.unshift(['Jarvis layer','no label; the platform\'s namespaces say they are applied from here']);
  if(r.kind==='Namespace'&&r.layer)d.rows.unshift(['Jarvis layer',r.layer==='app'?'a hosted app'+(r.labels['hosting.jarvis.io/app']?' ('+r.labels['hosting.jarvis.io/app']+')':''):'core, '+r.layer]);

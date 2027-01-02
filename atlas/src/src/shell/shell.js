@@ -392,7 +392,7 @@ function card(id) {
           : 'A physical device from the lab layout. Kubernetes cannot see it. The traffic is what the machines on it send and receive.',
         rows: [] }
     : W.net.describe(id);
-  const c = { kind: d.k, title: d.t, made: d.made, rows: (d.rows || []).slice(), cmd: d.cmd, actions: [], sections: [] };
+  const c = { kind: d.k, title: d.t, says: d.says, made: d.made, rows: (d.rows || []).slice(), cmd: d.cmd, actions: [], sections: [] };
   if (dv || r?.kind === 'Node') {
     const s = store.status(id); c.status = { s: s.s, t: r?.kind === 'Node' && s.s === 'ok' ? 'Ready' : STATUS_TEXT[s.s] };
     const why = s.why.filter((w) => !/Ready|NetworkUnavailable/.test(w.t));
