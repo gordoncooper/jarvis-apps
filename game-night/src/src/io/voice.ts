@@ -71,6 +71,8 @@ export class Voice {
       this.clips.set(id, c = { text, due: 0, wanted: now, state: 'waiting', sound, done })
       for (const [old, x] of this.clips) { if (this.clips.size <= KEEP) break; if (x.state === 'done' || x.state === 'missed') this.clips.delete(old) }
     }
+    // The ones asked for last are the last to be thrown away.
+    else { this.clips.delete(id); this.clips.set(id, c) }
     if (c.state === 'waiting') { c.due = now + due; c.wanted = now; void this.speakOn() }
     return `/audio/${id}.wav`
   }

@@ -148,3 +148,11 @@ test('a slow voice speaks the lines to come, not the ones already read', async (
   }
   expect(spoken).toBeGreaterThan(9)
 })
+test('a line that was told long ago is still there when it’s told again', async () => {
+  answer = () => ({ bytes: 4000 })
+  const v = new Voice(base), tie = 'It’s a tie.'
+  await heard(v, [tie, ...Array.from({ length: 39 }, (_, i) => `Line ${i}.`)])
+  const again = v.say(tie)
+  v.say('Something new.')
+  expect(await v.clip(id(again))).toBeDefined()
+})
