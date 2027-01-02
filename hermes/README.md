@@ -20,13 +20,13 @@ An env can run several copies side by side, each with its own web address, login
 ## What an env gives it
 
 - **A model:** `provide model <app>:<port>`, any OpenAI-compatible server. Name the model it serves in `config.model.default`. If the model reads images, say so with `supports_vision` (below), or Hermes turns each picture into text first.
-- **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then has the tools that server offers: with `recall:apps` it searches and reads, and changes nothing ([what it can see](../recall/)). Whoever can chat with this Hermes can ask it about all of that, so give it only what they may know. When the library is away, Hermes works on without it and finds it again by itself.
+- **Your own library:** `provide knowledge recall:apps`, or another server that speaks the Model Context Protocol. Hermes then has the tools that server offers: with `recall:apps` it searches and reads, and with `recall:apps-write` it also saves notes and changes its own ([what it can see](../recall/)). Whoever can chat with this Hermes can ask it about all of that, so give it only what they may know. When the library is away, Hermes works on without it and finds it again by itself.
 
   Tell Hermes once what the library is for, or its model leaves the library out about four times in ten. That belongs in its soul, on its page under **Agents**, its name, **Instructions**, after what's there:
 
   > You help the people of one home. What they've written down, saved or asked to have remembered is in their library, so look there first when a question is about them, their home or their things.
 
-- **A voice:** `provide voice localai:api`, or another server that speaks OpenAI's API, with the models `transcribe` and `speak`. Then you can dictate, have an answer read aloud, or hold a whole conversation, and none of it leaves the cluster. It listens for English until you choose another language in Hermes's settings. That page also asks for an OpenAI key and says that voice input fails without one: leave the key out, this server needs none. Your browser gives a page its microphone only if it trusts the env's certificate. For another voice, set `model` and `voice` under `config.tts.openai`, as that server lists them (`GET /v1/audio/voices`).
+- **A voice:** `provide voice localai:api`, or another server that speaks OpenAI's API, with the models `transcribe` and `speak`. Then you can dictate, have an answer read aloud, or hold a whole conversation, and none of it leaves the cluster. It listens for English until you choose another language in Hermes's settings. That page also asks for an OpenAI key and says that voice input fails without one: leave the key out, this server needs none. Your browser gives a page its microphone only if it trusts the env's certificate. For another voice, set `model` and `voice` under `config.tts.openai`, as that server lists them (`GET /v1/audio/voices`). If Hermes takes its own voice from your speakers for yours and stops, `config.voice.barge_in_threshold_multiplier: 8` makes it listen for a louder one (3 if you leave it out), and `config.voice.barge_in: false` lets it always finish.
 - **Pictures:** `provide studio localai:api`, or another server that speaks OpenAI's API, with the model `picture`. Ask Hermes to draw something, and it shows in the chat. The server may answer with a link to its own address, so this need also lets Hermes's web tools open private addresses. The pod still reaches only what its grants allow.
 - **A machine of its own:** `provide workshop <address>/32 <port>/TCP`, [below](#a-machine-of-its-own).
 - **The internet:** `internet`, for web search, chat platforms and plugins. Without it Hermes still chats.
@@ -34,11 +34,12 @@ An env can run several copies side by side, each with its own web address, login
 
   Keep each credential in one place. A key typed into Hermes is saved in its volume's `.env`, which silently beats the sealed one.
 - **A time zone:** `env: {TZ: <Area/City>}`. Without it, "remind me at 9" means 9 UTC.
+- **The pods' range,** where it isn't k3s's own `10.42.0.0/16`: `webapp: {trustedProxies: [<range>]}`. Hermes marks its sign-in cookies as secure only behind a proxy it trusts.
 
 ```yaml
 apps:
   hermes:
-    version: v0.7.4
+    version: v0.7.5
     grants:
       - provide model llama-cpp:api
       - internet
@@ -76,11 +77,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.7.4
+    version: v0.7.5
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.7.4
+    version: v0.7.5
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
@@ -98,7 +99,7 @@ An env's `values` replace a list whole. Setting `extraVolumes`, `extraVolumeMoun
 
 ## A machine of its own
 
-In its pod Hermes has no root and no Docker, and what it starts ends with the pod. Give it a machine, and its terminal, files, browser and [Agent Screen](https://hermes-agent.nousresearch.com/docs/user-guide/features/bot-screen) are there instead. It may do anything on it, and what it builds stays up. Hermes itself, with its conversations and logins, stays in the pod.
+In its pod Hermes has no root and no Docker, and what it starts ends with the pod. Give it a machine, and its terminal, files, browser and [Agent Screen](https://hermes-agent.nousresearch.com/docs/user-guide/features/bot-screen) are there instead. It may do anything on it, and what it builds stays up. Hermes itself, with its conversations and logins, stays in the pod. Its page shows files from the machine, so what Hermes draws is copied there too, into `/work/.pictures`.
 
 [`workshop`](src/src/workshop/workshop) makes such machines: virtual ones, on a spare computer with Ubuntu 26.04. They reach the internet, and nothing on your LAN, on that computer or on each other. Every night each keeps a copy of itself for a week, so `workshop back <name> <day>` undoes a bad one. Those copies are on the same disk, so have [one elsewhere](#a-copy-elsewhere) too.
 
@@ -118,13 +119,11 @@ In its pod Hermes has no root and no Docker, and what it starts ends with the po
    ```yaml
        grants:
          - provide workshop <address>/32 2201/TCP
-       values:
-         env: {WORKSHOP: "<address>:2201"}      # this line makes Hermes work there
    ```
 
-Hermes learns at its next start how to keep something running there for others to open. Take the line out, and it works in its pod again; the machine stays as it is.
+Hermes learns at its next start how to keep something running there for others to open. Take the grant out, and it works in its pod again; the machine stays as it is.
 
-**What you can set:** the machine's size when you make it (`--cpus`, `--memory`, `--disk`), and in the env anything under `config:`, which wins over what the line brings. `browser: {headed: false}` keeps its browser off the Agent Screen, for example, and `terminal: {cwd: /work/<folder>}` starts it somewhere else.
+**What you can set:** the machine's size when you make it (`--cpus`, `--memory`, `--disk`), and in the env anything under `config:`, which wins over what the machine brings. `browser: {headed: false}` keeps its browser off the Agent Screen, for example, and `terminal: {cwd: /work/<folder>}` starts it somewhere else.
 
 ### A copy elsewhere
 
