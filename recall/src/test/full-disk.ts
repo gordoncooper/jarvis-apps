@@ -1,6 +1,7 @@
 // What happens when Recall's disk fills up: sudo bun full-disk.ts
 // On a RAM disk of 64 MB of its own, which takes root to mount, so CI doesn't run it: someone adds more than fits, then
-// something else fills the disk to its last byte while Recall is stopped and started, then there's room again.
+// something else fills the disk to its last byte while Recall is stopped and started, then there's room again. And what was
+// removed, with what notes said before, makes way for what's new.
 
 import { appendFileSync, mkdtempSync, readdirSync, rmSync, rmdirSync, statfsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -42,9 +43,27 @@ try {
   }
   rmSync(join(disk, "filler"));
   for (const { id } of docs.slice(0, 3)) await recall.ask(`/api/doc/${id}`, undefined, "DELETE");
-  await Bun.sleep(3000);
+  await Bun.sleep(13_000);
   const kept = await recall.ask("/api/note", { text: "The wallaby came later." });
   check("with room again it takes a note", Boolean(kept.id), kept);
+
+  await recall.stop();
+  rmSync(data, { recursive: true });
+  recall = await start({ RECALL_COPY_MS: "3600000" }, data);
+  // Files that can't be read take their own room on the disk and next to none in the library.
+  const big = (n: number) => new Blob(["%PDF-1.4\n", crypto.getRandomValues(new Uint8Array(32)), new Uint8Array(21 << 20).fill(n)]), put = async (n: number) => (await recall.ask(`/api/file?name=big${n}.pdf`, big(n))) as { id?: number; error?: string }, bin = async (): Promise<string[]> => (await recall.ask("/api/removed")).removed.map((r: any) => r.title);
+  const { id: note } = await recall.ask("/api/note", { text: "The numbat." }), { id: shed } = await recall.ask("/api/note", { text: "The shed." }), first = await put(1);
+  await recall.ask(`/api/note/${note}`, { text: "The numbat sleeps." });
+  for (const id of [first.id, shed]) await recall.ask(`/api/doc/${id}`, undefined, "DELETE");
+  const second = await put(2);
+  await Bun.sleep(11_000);
+  const never = await recall.ask("/api/file?name=far-too-big.pdf", new Blob([big(4), big(4), big(4)])), still = await bin();
+  check("for one that wouldn't fit even so nothing has to go", /room/.test(never.error) && still.length === 2, [never, still]);
+  const third = await put(3), left = await bin();
+  check("a file that was removed makes way for one that's new, and nothing else has to", Boolean(second.id && third.id) && left.join() === "The shed.", [second, third, left]);
+  appendFileSync(join(disk, "filler"), Buffer.alloc(free() - (1 << 20)));
+  for (let i = 0; i < 90 && (await bin()).length; i++) await Bun.sleep(1000);
+  check("and nearly full, all that's removed goes, and what notes said before", !(await bin()).length && !(await recall.ask(`/api/doc/${note}/versions`)).versions.length && (await recall.find("numbat")).results.length === 1, [await bin(), await recall.ask(`/api/doc/${note}/versions`)]);
 } finally {
   await recall.stop();
   run("umount", disk);

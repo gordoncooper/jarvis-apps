@@ -63,6 +63,13 @@ test("from a search into the document, and on to its end", async () => {
   for (let i = 0; i < 40; i++) expect(seen.some((t) => t.includes(`part ${i} turns left`))).toBe(true);
 });
 
+test("the first sentence of `list` says whose library it is, and is short enough for an app that shows no more", async () => {
+  const first = async (at: string) => ((await (await fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) })).json()) as any).result.tools.find((t: any) => t.name === "list").description.split(". ")[0];
+  const said = [await first(recall.apps.at), await first(recall.house.at)];
+  expect(said).toEqual(["Show what's in Recall, this person's library of notes, files and web pages", "Show what's in Recall, this home's library of notes, files and web pages"]);
+  expect(Math.max(...said.map((s) => s.length))).toBeLessThan(79);
+});
+
 test("a mistake is answered with what to do instead", async () => {
   for (const [name, args, says] of [
     ["search", {}, "some text to look for"], ["search", { query: ["x"] }, "some text to look for"], ["search", { query: "x", limit: "five" }, "from 1 to 20"], ["read", { id: "banana" }, "214:7 for its passage 7"], ["read", { id: "[1]" }, "only a place in the results"],

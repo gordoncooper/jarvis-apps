@@ -1,10 +1,10 @@
 // The password, who's signed in on this device, and how Recall is getting on.
 
-import { $, SHELVES, api, count, focus, go, h, put, state, sure, tell, to, touch, wrong } from "./core.js";
+import { $, SHELVES, api, count, focus, go, h, icon, onShelf, put, state, sure, tell, to, touch, when, wrong } from "./core.js";
 import { discard, unsaved } from "./write.js";
 
 const view = $("v-settings");
-let drawn = "";
+let drawn = "", gone = "";
 export function show(p, swap) {
   const key = JSON.stringify([state.locked, state.all, state.shut]), first = key !== drawn || p.settings === "password" && !state.locked && !$("password");
   if (first) { drawn = key; draw(!state.all ? "in" : p.settings === "password" && !state.locked ? "new" : ""); }
@@ -24,7 +24,8 @@ function draw(asking) {
           did(async () => { await api.signOut(); discard(); }, "Signed out. This device shows The house now.", {});
         }))]
         : [h("p", "There's no password yet, so anyone on your network can read and change everything here. With one, they see only The house, and can add to it and change it."), h("div.row", button("solid", "Set a password", () => open("new")))]),
-    state.all && h("section.block", { id: "going" }));
+    state.all && [h("section.block", { id: "removed", hidden: true }), h("section.block", { id: "going" })]);
+  gone = "";
 }
 function ask(asking, did, button) {
   const input = h("input", { id: "password", type: "password", autocomplete: asking === "in" ? "current-password" : "new-password", required: true, maxlength: 200 });
@@ -38,8 +39,22 @@ function ask(asking, did, button) {
     h("div.row", h("button.solid", asking === "in" ? "Sign in" : "Set password"), asking !== "in" && button("plain", "Cancel", () => { draw(""); going(); go({ settings: true }, true); })));
 }
 
+/** Notes and files that were removed: back where they were, or gone for good. */
+async function removed() {
+  const at = $("removed"), act = (work, words) => () => work().then(touch).then(() => tell(words), wrong);
+  if (!at) return;
+  try {
+    const { removed: all } = await api.removed(), now = JSON.stringify([all, all.map((d) => when(d.at))]);
+    if (now === gone || at !== $("removed")) return;
+    gone = now;
+    at.hidden = !all.length;
+    put(at, h("h2", "Recently removed"), h("p.sub", "Notes and files stay here for 30 days, or less when Recall's disk is nearly full."), h("ul.queue", all.map((d) => h("li", h("div", h("b", d.title), h("p.meta", onShelf(d.shelf), h("span", `removed ${when(d.at)}`))),
+      h("div.row", h("button.plain", { type: "button", onclick: act(() => api.restore(d.id), "It's back.") }, "Bring it back"), h("button.icon", { type: "button", "aria-label": `Remove ${d.title} for good`, title: "Remove for good", onclick: act(() => api.forgetDoc(d.id), "Gone for good.") }, icon("x")))))));
+  } catch (error) { wrong(error); }
+}
 /** What's still to be done, and what this Recall can't do. */
 function going() {
+  removed();
   if (!$("going")) return;
   const { sources, docs, unlearned, embeddings, model } = state, left = sources.reduce((sum, s) => sum + (s.waiting || Number(s.state === "waiting" || s.state === "reading")), 0), refused = sources.reduce((sum, s) => sum + s.refused, 0), failed = sources.filter((s) => s.failed);
   const facts = [left > 0 && `${count(left, "thing")} still to be read.`, ...failed.map((s) => [`${count(s.failed, "file")} couldn't be read: `, h("a.link", { href: to({ docs: s.id }) }, `${s.title} on ${SHELVES[s.shelf]}`)]),
