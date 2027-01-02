@@ -80,7 +80,7 @@ export function createStore() {
     device(id) { return S.lab?.byId[id] ?? null; },
     /** The lab device a cluster node runs on, if the layout has it. */
     deviceOfNode(name) { return S.lab?.byNode[name] ?? null; },
-    /** Telemetry for a device key ('node-3', 'sw25'), or null. */
+    /** Telemetry for a device key ('cedar', 'fast'), or null. */
     m(key) { return S.metrics?.dev[key] ?? null; },
 
     /** The timeline's playhead: null is live, otherwise the telemetry time (metrics.t) being shown. */

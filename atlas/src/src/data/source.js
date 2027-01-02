@@ -37,14 +37,6 @@ class Ring {
   }
 }
 
-function linkTag(speed) {
-  if (!speed) return 'up';      // an inferred cable: no speed to name
-  const s = String(speed).toLowerCase();
-  if (s.includes('2.5g')) return '2.5g';
-  if (s.includes('100m')) return '100m';
-  return '1g';
-}
-
 function sumInterfaces(ifaces, predicate) {
   let rx = 0, tx = 0, matched = 0;
   for (const iface of ifaces || []) {
@@ -246,7 +238,7 @@ export function createStatsAdapter() {
           const down = !!alerts[peerKey]?.some((a) => /NotReady/.test(a.t));
           if (gbps != null) sum = (sum ?? 0) + gbps;
           ports[String(end[1]).replace(/^port_/, '')] = {
-            link: down ? 'off' : linkTag(l.speed),
+            link: down ? 'off' : l.speed || 'up',      // an inferred cable has no speed to name
             gbps: gbps == null ? null : Number(gbps.toFixed(5)),
             active: !down && gbps > ACTIVE_NET_GBPS,
             peer: peerKey || l.peer || 'uplink',
@@ -290,8 +282,8 @@ export function createStatsAdapter() {
 }
 
 /** How heavy the example's pods are: [name, share of its node's CPU, memory in MiB]; anything else is light. */
-const SAMPLE_LOAD = [[/^ollama/, 26, 11200], [/^photos/, 7, 1400], [/^qdrant/, 5, 2300], [/^home-assistant/, 4, 640], [/^code-factory/, 9, 1900], [/^gitea/, 3, 420], [/^unifi/, 5, 1150], [/^postgres/, 4, 900], [/^chat/, 3, 520], [/^transcribe/, 6, 2100],
-  [/^node-red/, 7, 310], [/^adguard/, 3, 140], [/^traefik/, 2, 160], [/^source-controller|^kustomize-controller/, 2, 210], [/^kyverno/, 2.5, 380]];
+const SAMPLE_LOAD = [[/^models/, 26, 11200], [/^photos/, 7, 1400], [/^vectors/, 5, 2300], [/^home/, 4, 640], [/^builder/, 9, 1900], [/^code/, 3, 420], [/^wifi/, 5, 1150], [/^database/, 4, 900], [/^chat/, 3, 520], [/^transcribe/, 6, 2100],
+  [/^automations/, 7, 310], [/^ad-filter/, 3, 140], [/^traefik/, 2, 160], [/^source-controller|^kustomize-controller/, 2, 210], [/^kyverno/, 2.5, 380]];
 
 export function sampleSource({ tickMs = 1000 } = {}) {
   let timer = null;

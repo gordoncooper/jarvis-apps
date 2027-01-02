@@ -97,12 +97,12 @@ test('the default namespace is where people put things: with pods in it, it is n
 
 test('the namespace the platform is applied from stands with the platform', () => {
   const ns = (name, labels = {}) => ({ kind: 'Namespace', metadata: meta(name, '', { labels }) }), pod = (n) => ({ kind: 'Pod', metadata: meta('p', n), spec: { containers: [{ image: 'x' }] }, status: {} });
-  const from = (n) => ({ 'kustomize.toolkit.fluxcd.io/namespace': n }), names = ['gitops', 'warden', 'app-notes', 'team'];
-  const A = analyze([ns('gitops'), ns('warden', { 'jarvis.io/layer': 'platform', ...from('gitops') }), ns('app-notes', { 'hosting.jarvis.io/app': 'notes', ...from('gitops') }), ns('team'), ...names.map(pod)]);
+  const from = (n) => ({ 'kustomize.toolkit.fluxcd.io/namespace': n }), names = ['gitops', 'warden', 'app-diary', 'team'];
+  const A = analyze([ns('gitops'), ns('warden', { 'jarvis.io/layer': 'platform', ...from('gitops') }), ns('app-diary', { 'hosting.jarvis.io/app': 'diary', ...from('gitops') }), ns('team'), ...names.map(pod)]);
   assert.deepEqual(names.map((n) => layerOf(A.nsMap[n])), [1, 1, 2, 3]);
   assert.deepEqual(layout(A, {}).bands.map((b) => b.t), ['Jarvis platform', 'Hosted apps', 'Other']);
   // only an app is applied from it, or nothing says so: it is where people put things
-  const B = analyze([ns('gitops'), ns('app-notes', { 'hosting.jarvis.io/app': 'notes', ...from('gitops') }), ns('warden', { 'jarvis.io/layer': 'platform' }), ...names.slice(0, 3).map(pod)]);
+  const B = analyze([ns('gitops'), ns('app-diary', { 'hosting.jarvis.io/app': 'diary', ...from('gitops') }), ns('warden', { 'jarvis.io/layer': 'platform' }), ...names.slice(0, 3).map(pod)]);
   assert.equal(layerOf(B.nsMap.gitops), 3);
   // without Jarvis there is one band, whatever applies what
   assert.deepEqual(layout(analyze([ns('gitops'), ns('team', from('gitops')), pod('gitops'), pod('team')]), {}).bands.map((b) => b.t), ['Workloads']);

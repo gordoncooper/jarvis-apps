@@ -22,17 +22,17 @@ test('the sample: twelve findings are four problems, what is broken first, and e
   assert.deepEqual(xs.map((x) => x.sev), ['bad', 'bad', 'warn', 'warn']);
   assert.equal(A.issues.length, 12);
   const [photos] = xs;
-  assert.deepEqual(A.nodes.filter((n) => n.gpus.length).map((n) => [n.short, n.gpus.length, n.gpus.filter((g) => g.claimedBy).length]), [['node-1', 1, 1], ['node-5', 2, 1], ['node-6', 1, 0]]);
-  assert.deepEqual(A.japps.flatMap((a) => a.find.map((f) => [a.name, f.sev, f.t])), [['home-assistant', 'info', 'Needs broker, which nothing provides']]);
+  assert.deepEqual(A.nodes.filter((n) => n.gpus.length).map((n) => [n.short, n.gpus.length, n.gpus.filter((g) => g.claimedBy).length]), [['cedar', 1, 1], ['maple', 2, 1]]);
+  assert.deepEqual(A.japps.flatMap((a) => a.find.map((f) => [a.name, f.sev, f.t])), [['home', 'info', 'Needs broker, which nothing provides']]);
   assert.equal(photos.title, 'photos is down');
   assert.equal(photos.id, 'pod:app-photos/photos-0');
   assert.match(photos.why, /503/);
   assert.deepEqual(photos.impact.map((q) => q.t).slice(0, 2), ['photos.apps.lab.home.arpa', 'photos-share.apps.lab.home.arpa']);
   assert.match(photos.cmd, /^kubectl -n app-photos describe pod photos-0$/);
-  assert.equal(xs[1].title, 'image-gen fits on no machine');
+  assert.equal(xs[1].title, 'pictures fits on no machine');
   assert.equal(xs[1].node, null);
-  assert.equal(xs.find((x) => /unifi/.test(x.title)).title, 'unifi keeps restarting');
-  assert.match(xs.find((x) => /unifi/.test(x.title)).cmd, /logs unifi-0 --previous/);
+  assert.equal(xs.find((x) => /wifi/.test(x.title)).title, 'wifi keeps restarting');
+  assert.match(xs.find((x) => /wifi/.test(x.title)).cmd, /logs wifi-0 --previous/);
 });
 
 test('a healthy cluster has none', () => {
@@ -73,9 +73,9 @@ test('the store adds the machines\' alerts, keeps the list stable, and finds the
   s.setCluster(sampleCluster().items, { kind: 'sample', name: 'test' }); s.setLab(SAMPLE_LAB);
   const before = s.incidents;
   assert.equal(before, s.incidents, 'the same array until something changes');
-  s.setMetrics({ t: 1, dev: {}, alerts: { 'node-2': [{ sev: 'warn', t: 'CPU saturated: 97% for 24s' }] } });
-  const hot = s.incidents.find((x) => x.id === 'node:node-2');
-  assert.equal(hot.title, 'node-2: CPU saturated');
+  s.setMetrics({ t: 1, dev: {}, alerts: { 'birch': [{ sev: 'warn', t: 'CPU saturated: 97% for 24s' }] } });
+  const hot = s.incidents.find((x) => x.id === 'node:birch');
+  assert.equal(hot.title, 'birch: CPU saturated');
   assert.equal(s.incidentOf('svc:app-photos/photos').title, 'photos is down');
   assert.equal(s.incidentOf('pod:app-chat/chat-0'), null);
 });
