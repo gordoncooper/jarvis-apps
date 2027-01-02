@@ -53,7 +53,7 @@ The figure needs WebGL 2, which browsers have had for years. Without it the page
 
 A browser gives a page its microphone only on a certificate it trusts, so each device needs the env's CA. There is no login: whoever reaches the page can talk to it, ask about the machines and the home, and have it remember or forget a line. So nothing belongs in its library that everyone at home, and their visitors, may not hear said aloud.
 
-It speaks English, the American way or the British one, by the region a browser is set to: times, dates, numbers and units are said like that, and dates written down. Its fixed lines ("Let me look", "My voice is out") sound like its answers: the page has them spoken while nobody waits, once a week, and keeps them. Until it has them it plays the recordings that came with it, so it can say that its voice server is missing.
+It speaks English, and says times, dates, numbers and units the American way or the British one, by the region a browser is set to. It writes dates down that way too. Its fixed lines ("Let me look", "My voice is out") sound like its answers: the page has them spoken while nobody waits, once a week, and keeps them. Until it has them it plays the recordings that came with it, so it can say that its voice server is missing.
 
 A chosen voice that fails is answered by the server's own for half a minute. When an engine breaks off in the middle of a sentence, the rest of it is asked for again, and whichever engine the server has left says it. Each request says how much sound it's worth at most, in `params.max_new_tokens`, 12.5 to a second, for an engine that would miss the end of a sentence.
 
