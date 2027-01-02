@@ -37,6 +37,11 @@ describe("who calls", () => {
     expect(await count(recall)).toBe(2);
   });
 
+  test("an address is the same one where the machine has IPv6 too", async () => {
+    const around = also(cluster(PODS, { cook: "cook" })), child = Bun.spawn([process.execPath, "-e", `import { caller } from ${JSON.stringify(join(import.meta.dir, "../src/caller.ts"))}; console.log(JSON.stringify(await Promise.all(["::ffff:${COOK}", "${COOK}"].map((at) => caller(at, "")))));`], { env: { ...process.env, RECALL_CLUSTER: around.host } });
+    expect(JSON.parse(await new Response(child.stdout).text())).toEqual([{ app: "cook", folder: "cook" }, { app: "cook", folder: "cook" }]);
+  });
+
   test("whoever calls from outside an app's own namespace is turned away, and so is a node", async () => {
     const { recall, around } = await home([...PODS, { ns: "app-cook", ip: "127.0.0.14", hostNetwork: true }, { ns: "apparatus", ip: "127.0.0.15" }, { ns: "app-", ip: "127.0.0.16" }]);
     for (const at of [OTHER, "127.0.0.15", "127.0.0.16"]) expect([at, await recall.from(at).tool("save", { text: "Hm" })]).toEqual([at, "Recall takes this only from an app of this home, and you aren't one. Nothing was saved."]);

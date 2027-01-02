@@ -31,6 +31,8 @@ const now = (fresh: boolean): Promise<Seen> => { const one = looks.get(fresh) ??
 export async function caller(address: string, not: string): Promise<{ app: string; folder: string }> {
   if (!CLUSTER) throw new Asked(`Recall can't tell which app you are, because this home hasn't let it see that. ${not} Whoever set up Recall finds how in its README.`);
   let all = seen, pods: string[] | undefined;
+  // On a machine that has IPv6 too, an address of the older kind comes dressed as one of the newer.
+  address = address.replace(/^::ffff:(?=\d+\.)/i, "");
   try {
     pods = (all = await now(false)).at.get(address);
     // A pod that has only just started isn't in the last look yet.
