@@ -43,6 +43,20 @@ await scene('the figure beside the talking, whoever draws it', { figure: true, c
   await v.say('time'); await v.talks(); await v.quiet(); assert.match(answers(await v.log()).at(-1)[1], /It's/); await sleep(2500);
   Object.assign(m, await v.page.evaluate(() => ({ frames: jarvis.stage.frames, still: jarvis.stage.still }))); assert.ok(m.frames > 1);
 });
+await scene('the lean light and the full one look alike, and nobody sees one become the other', { figure: true, needs: [], wait: true }, async (v, h, m) => {
+  for (const state of ['thinking', 'speaking']) m[state] = await v.page.evaluate(async state => {
+    const { createFigure } = await import('/figure.js'), W = 1280, H = 400, B = 16, canvas = document.body.appendChild(document.createElement('canvas')); canvas.width = W; canvas.height = H;
+    const figure = createFigure(canvas), gl = canvas.getContext('webgl2'), points = new Uint8Array(W * H * 4); figure.resize(W, H); let t = 0;
+    // How bright each point is, from the bottom up, after so many frames that stand still.
+    const draw = (lean, frames) => { for (; frames > 0; frames--) figure.frame(t, 1e-6, { state, voice: 0.4, lean }); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, points); return Float32Array.from({ length: W * H }, (_, i) => (points[i * 4] + points[i * 4 + 1] + points[i * 4 + 2]) / 3); };
+    const blocks = (a, b) => { const out = new Float32Array(W / B * (H / B)); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) out[(y / B | 0) * (W / B) + (x / B | 0)] += (b[y * W + x] - a[y * W + x]) / B / B; return [...out].map(Math.abs); };
+    const pose = () => { for (let i = 0; i < 120; i++) figure.frame(t += 1 / 30, 1 / 30, { state, voice: 0.4, draw: false }); }, floor = 5 * W / B;
+    pose(); const full = draw(false, 2); figure.frame(t, 1e-6, { state, voice: 0.4, draw: false }); const lean = draw(true, 2), next = draw(false, 1); figure.destroy(); canvas.remove();
+    const paper = lean.reduce((sum, x, i) => full[i] > 45 && i > floor * B * B ? [sum[0] + full[i], sum[1] + x] : sum, [0, 0]), change = blocks(lean, next), short = x => +x.toFixed(3);
+    return { paper: short(paper[1] / paper[0]), floor: short(Math.max(...blocks(full, lean).slice(0, floor))), change: short(change.reduce((a, b) => a + b) / change.length) };
+  }, state);
+  for (const { paper, floor, change } of [m.thinking, m.speaking]) { assert.ok(Math.abs(paper - 1) < 0.01); assert.ok(floor < 1); assert.ok(change < 0.12); }
+});
 await scene('a turn that needs the cluster', {}, async (v, h, m) => {
   m.gap = await gapAfter(v, 'machines');
   await v.quiet();

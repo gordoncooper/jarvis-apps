@@ -44,7 +44,7 @@ async function ask(said: string, before: typeof EGGS = [], after = false): Promi
       if (message.t === "line" && ["nomodel", "waking"].includes(message.name)) resolve("no model");
     },
   });
-  talk.message({ t: "hello", tz: "Europe/London", quiet: true, history: after ? [] : before });
+  talk.message({ t: "hello", tz: "Europe/London", locale: process.env.LOCALE, quiet: true, history: after ? [] : before });
   if (after) { talk.message({ t: "say", id: 1, text: first!.user }); await ready; }
   talk.message({ t: "open", id, after }); talk.sound(new Int16Array(16_000)); talk.message({ t: "pause", id });
   const did = await Promise.race([promise, Bun.sleep(60_000).then(() => "nothing in a minute")]); talk.close();

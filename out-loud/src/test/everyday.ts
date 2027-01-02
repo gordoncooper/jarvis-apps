@@ -68,7 +68,7 @@ function begin() {
       if (message.t === "from") said.from = message.text; if (message.t === "pass") { said.did = "pass"; done(); } if (message.t === "end") done();
     },
   });
-  it.message({ t: "hello", tz: "Europe/London", quiet: true, voice: "" } as any);
+  it.message({ t: "hello", tz: "Europe/London", locale: process.env.LOCALE, quiet: true, voice: "" } as any);
   const wait = async () => { const { promise, resolve } = Promise.withResolvers<void>(); done = resolve; await Promise.race([promise, Bun.sleep(90_000).then(() => { said.did = "nothing in a minute and a half"; })]); };
   return {
     async say(text: string, { over = "" } = {}): Promise<Said> {

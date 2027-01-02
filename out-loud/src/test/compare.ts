@@ -6,7 +6,8 @@
 //   MODEL=<host:port> VOICE=<host:port> bun out-loud/src/test/compare.ts             from here
 //   ... compare.ts after                                                             that one alone
 //
-// In the pod it's piped in, and writes nothing there. NAMESPACE is app-out-loud unless it's given.
+// In the pod it's piped in, and writes nothing there. NAMESPACE is app-out-loud unless it's given. LOCALE=en-US asks as a
+// page does whose browser is an American's.
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -49,7 +50,7 @@ for (const run of RUNS) {
   for (const part of run.parts) {
     const script = ["judge", "notes", "overlap"].includes(part) ? `${part}.ts` : "everyday.ts", file = join(OUT, `${run.name}-${part.replaceAll(" ", "-")}.txt`);
     console.log(`${minutes()} min  ${run.name} (${run.why}): ${part}`);
-    const code = `process.env.PARTS = ${JSON.stringify(part)};\n${await bundle(run, script)}`;
+    const code = `Object.assign(process.env, ${JSON.stringify({ PARTS: part, LOCALE: process.env.LOCALE ?? "en-GB" })});\n${await bundle(run, script)}`;
     const command = pod ? ["kubectl", "-n", process.env.NAMESPACE ?? "app-out-loud", "exec", "-i", "deploy/out-loud", "-c", "out-loud", "--", "bun", "run", "-"] : [process.execPath, "run", "-"];
     const it = Bun.spawn(command, { stdin: new Blob([code]), stdout: "pipe", stderr: "pipe" }), [said, wrong] = await Promise.all([new Response(it.stdout).text(), new Response(it.stderr).text()]); await it.exited;
     writeFileSync(file, said + (wrong && `\n${wrong}`)); const line = said.split("\n").findLast((each) => each.startsWith("RESULT "));

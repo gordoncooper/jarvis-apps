@@ -39,7 +39,7 @@ async function runTurns(turns: string[], cutsIn = -1): Promise<{ answers: string
       if (message.t === "line" && ["nomodel", "waking"].includes(message.name)) done("no model");
     },
   });
-  it.message({ t: "hello", tz: "Europe/London", quiet: true });
+  it.message({ t: "hello", tz: "Europe/London", locale: process.env.LOCALE, quiet: true });
   for (let i = 0; i < turns.length; i++) {
     hears = turns[i]!;
     answer = "";

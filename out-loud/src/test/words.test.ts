@@ -1,6 +1,7 @@
 // What's said and what's heard: written answers into spoken words, answers into pieces, and speech into turns.
 import { describe, expect, test } from "bun:test";
 import { invites } from "../src/page/lines.js";
+import { englishOf } from "../src/server/english.ts";
 import { called, understand } from "../src/server/heard.ts";
 import { createPieces } from "../src/server/pieces.ts";
 import { plain, say } from "../src/server/say.ts";
@@ -41,7 +42,36 @@ test.each([
   ["Henry VIII, World War II, Baker St.", "Henry the eighth, World War two, Baker Street"],
   ["Dial 911, or 555-123-4567.", "Dial nine one one, or five five five, one two three, four five six seven."],
   ["Call 020 7946 0123.", "Call oh two oh, seven nine four six, oh one two three."],
+  ["A 12\" pan, 8\" x 10\", and 6' wide.", "A twelve inch pan, eight inches by ten inches, and six feet wide."],
+  ["Call (212) 555-0123, or 212.555.0199.", "Call two one two, five five five, oh one two three, or two one two, five five five, oh one nine nine."],
+  ["2 qt of stock at $3.29/gal, $4/lb, 500 sq ft.", "two quarts of stock at three dollars twenty-nine a gallon, four dollars a pound, five hundred square feet."],
+  ["Call +1 212-555-0123, or 1 (212) 555-0199.", "Call plus one, two one two, five five five, oh one two three, or one, two one two, five five five, oh one nine nine."],
+  ["It's 6 ft. tall. Add 2 tbsp. sugar.", "It's six feet tall. Add two tablespoons sugar."],
+  ["ZIP code 90210, or ZIP 02134-1234.", "ZIP code nine oh two one oh, or ZIP oh two one three four, one two three four."],
+  ["A $5 bill, a £2.50 coffee and a $1.5M house for $5.", "A five dollar bill, a two pound fifty coffee and a one and a half million dollar house for five dollars."],
 ])("%p is said %p", (written, spoken) => { expect(say(written)).toBe(spoken); });
+test.each([
+  ["Your train is at 14:30, or 5:45 pm.", "Your train is at two thirty, or five forty-five in the afternoon.", "Your train is at half past two, or quarter to six in the afternoon."],
+  ["At 7:50, 9:05 or 10:00.", "At seven fifty, nine oh five or ten o'clock.", "At ten to eight, five past nine or ten o'clock."],
+  ["It's on 4 July, or Dec 25th.", "It's on July fourth, or December twenty-fifth.", "It's on the fourth of July, or December the twenty-fifth."],
+  ["On Monday 28 December 2026, or 2027-01-04.", "On Monday, December twenty-eighth, twenty twenty-six, or January fourth, twenty twenty-seven.", "On Monday the twenty-eighth of December twenty twenty-six, or the fourth of January, twenty twenty-seven."],
+  ["On Monday, December 28, 2026.", "On Monday, December twenty-eighth, twenty twenty-six.", "On Monday, December the twenty-eighth, twenty twenty-six."],
+  ["From 17 to 31 July, or Dec 24-26.", "From July seventeenth to thirty-first, or December twenty-fourth to twenty-sixth.", "From seventeen to the thirty-first of July, or December the twenty-fourth to the twenty-sixth."],
+  ["The 4th of July, and the 4 July fireworks.", "The fourth of July, and the July fourth fireworks.", "The fourth of July, and the fourth of July fireworks."],
+  ["101 of 1,204, in 2005, and the 101st.", "one hundred one of one thousand two hundred four, in two thousand five, and the one hundred first.", "one hundred and one of one thousand two hundred and four, in two thousand and five, and the one hundred and first."],
+  ["20°C outside, 68°F in here.", "twenty degrees Celsius outside, sixty-eight degrees in here.", "twenty degrees outside, sixty-eight degrees Fahrenheit in here."],
+  ["5 kg at $3.50, or £1.01.", "five kilograms at three dollars and fifty cents, or one pound and one penny.", "five kilos at three dollars fifty, or one pound one."],
+  ["5 in wide, 3/4 in., a 27-in. screen, 9 x 13 in.", "five inches wide, three quarters of an inch, a twenty-seven inch screen, nine by thirteen inches.", "five in wide, three quarters in., a twenty-seven in. screen, nine by thirteen in."],
+  ["Call 1-800-555-0199.", "Call one, eight hundred, five five five, oh one nine nine.", "Call one, eight oh oh, five five five, oh one nine nine."],
+])("%p is said %p to an American, and %p to a Briton", (written, american, british) => { expect([say(written, "en-US"), say(written, "en-GB")]).toEqual([american, british]); });
+test("not every quote is inches, and not every \"in\"", () => {
+  expect(say("A 12\" pan, 1\"-2\" of snow, and 0.5\" of rain.")).toBe("A twelve inch pan, one inch to two inches of snow, and half an inch of rain.");
+  for (const [written, spoken] of [["It says \"$15\", not \"$50\".", "It says fifteen dollars, not fifty dollars."], ["Press \"#1\", or \"take all 12\".", "Press number one, or take all twelve."], ["2049\" by far.", "twenty forty-nine by far."], ["1 in high school, 4 in long-term care, all 3 in by Friday.", "one in high school, four in long-term care, all three in by Friday."], ["Get the $500 in by Friday, at 9:30 in high season.", "Get the five hundred dollars in by Friday, at nine thirty in high season."], ["12 in the box, 1 in 3, a 9 in history.", "twelve in the box, one in three, a nine in history."]]) expect(say(written!, "en-US")).toBe(spoken!);
+});
+test("who hears which", () => {
+  for (const locale of ["en-US", "es-US", "en-PR", "en-CA", "fr-CA", "fil-PH", "en"]) expect([locale, englishOf(locale)]).toEqual([locale, "en-US"]);
+  for (const locale of ["en-GB", "en-AU", "en-IN", "en-IE", "de", "ja", "pt-BR", "zzz", "nonsense_", undefined]) expect([locale, englishOf(locale as string)]).toEqual([locale, "en-GB"]);
+});
 
 test("nothing a voice would trip on is left of any answer", () => {
   for (const text of ["**All** `5` up: 3/5, #1 & 100%\n\n| a | b |\n|---|---|\n| 1 | 2 |", "```js\nlet x = 1;\n```\nDone.", "~10 µs… or 1e6 {x} <b>y</b> C:\\dir\\file_name.txt", "٣ and 12345678901234567890"]) {
@@ -62,6 +92,9 @@ describe("pieces", () => {
     ["Sorry, I can't do that yet.", ["Sorry, I can't do that yet."]],
     ["The temperature is twenty to twenty-five degrees.", ["The temperature is", "twenty to twenty-five degrees."]],
     ["We open at 9 a.m. on weekdays in the U.S. too.", ["We open at 9 a.m.", "on weekdays in the U.S. too."]],
+    ["On January 14, 2027, at nine, so leave at eight.", ["On January 14, 2027,", "at nine, so leave at eight."]],
+    ["It comes on January 14, 2027 at nine.", ["It comes", "on January 14, 2027 at nine."]],
+    ["It's 6 ft. The door is 7 ft. high. Mind it.", ["It's 6 ft.", "The door is 7 ft. high.", "Mind it."]],
     ["", []], ["…", []],
   ])("%p", (text, pieces) => { expect(cut(text)).toEqual(pieces); expect(cut(text, 1)).toEqual(pieces); expect(cut(text, 1000)).toEqual(pieces); });
   test("a voice that's heard while it still works gets whole phrases from the first on", () => {

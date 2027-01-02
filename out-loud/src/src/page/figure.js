@@ -438,7 +438,7 @@ export function createFigure(canvas, { reducedMotion = false } = {}) {
         settle(steps); breathe(); notice(steps, input.pointer); push(steps); fold(steps); speakUp(steps); started = true;
       }
       if (input.draw === false) { skipped = true; return 0; }
-      shine(); scene.slipCount = slipCount; scene.scale = input.scale ?? 1; scene.most = Math.max(scene.scale, input.most ?? 1); scene.lean = input.lean; scene.busy = state === 'hearing' || state === 'speaking' || state === 'thinking' || fastest > 0.004; scene.fresh = skipped;
+      shine(); scene.slipCount = slipCount; scene.scale = input.scale ?? 1; scene.most = Math.max(scene.scale, input.most ?? 1); scene.lean = input.lean; scene.dt = dt; scene.busy = state === 'hearing' || state === 'speaking' || state === 'thinking' || fastest > 0.004; scene.fresh = skipped;
       if (painter.draw(scene)) skipped = false;
       return fastest * painter.unit;
     },

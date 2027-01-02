@@ -1,5 +1,6 @@
 // What Jarvis writes down, puts right, takes back and forgets, one thing after the other. Nothing is written for a turn
 // before it's over; and if they go on with it all the same, before they've heard a word of the answer, what it wrote is undone.
+import type { English } from "./english.ts";
 import { type House, type Line, names, Refused, telling } from "./house.ts";
 import type { Call } from "./model.ts";
 import { plain } from "./say.ts";
@@ -73,8 +74,8 @@ export function createDesk(house: House) {
       by: number,
       lines: Line[],
       calls: Call[],
-      { heard, about, zone, again, listed, recent, restoreFirst = false, sure, signal }: {
-        heard: string; about: string; zone: string; again: boolean; listed: boolean; recent: Kept[]; restoreFirst?: boolean; sure: Promise<void>; signal: AbortSignal;
+      { heard, about, zone, english, again, listed, recent, restoreFirst = false, sure, signal }: {
+        heard: string; about: string; zone: string; english: English; again: boolean; listed: boolean; recent: Kept[]; restoreFirst?: boolean; sure: Promise<void>; signal: AbortSignal;
       },
     ): Promise<{ say?: string; tell?: string; listed?: boolean }> {
       const plans: { id: number | null; line: string; old: string; was: string; isFix: boolean }[] = [];
@@ -115,10 +116,10 @@ export function createDesk(house: House) {
         if (typeof given.line !== "string" || !given.line.trim()) return { tell: "Call remember with a line." };
         // As it will be said, so it's one and the same.
         const nowMs = Date.now();
-        const { line, vague } = lasting(plain(given.line), nowMs, zone);
-        if (vague) return again ? { say: `Which date is \u201c${vague}\u201d? Tell me the whole thing again with it.` } : { tell: `Nobody can tell in a year when \u201c${vague}\u201d was.${ahead(vague, nowMs, zone)} Replace \u201c${vague}\u201d with the exact calendar date and call remember again.` };
+        const { line, vague } = lasting(plain(given.line), nowMs, zone, english);
+        if (vague) return again ? { say: `Which date is \u201c${vague}\u201d? Tell me the whole thing again with it.` } : { tell: `Nobody can tell in a year when \u201c${vague}\u201d was.${ahead(vague, nowMs, zone, english)} Replace \u201c${vague}\u201d with the exact calendar date and call remember again.` };
         // Days are easy to get wrong by one.
-        const wrong = near(heard, nowMs, zone).find(({ days, date }) => days && !names(line, date));
+        const wrong = near(heard, nowMs, zone, english).find(({ days, date }) => days && !names(line, date));
         if (wrong && calls.length < 2) return again ? { say: "I\u2019m not sure of the date. Tell me the whole thing again with it." } : { tell: `\u201c${wrong.said}\u201d is ${wrong.date}. Call it again with that date.` };
         const insteadGiven = given.instead !== undefined && given.instead !== null;
         const insteadNum = Number(given.instead ?? 0);

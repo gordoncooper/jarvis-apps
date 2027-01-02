@@ -1,5 +1,6 @@
 // Who is speaking to Jarvis (and whether they are taking back what was just written, or it says that it wasn't meant), plus date helpers and note-lookup
 // wording. The model itself decides when to call remember or forget — no list of save/forget phrases.
+import type { English } from "./english.ts";
 import { NAME, named } from "./heard.ts";
 import { dated, names, telling } from "./house.ts";
 
@@ -103,25 +104,25 @@ export function lookup(text: string): string {
 const VAGUE = /\b(?:(?:next|this|last|the coming|the following) (?:week|month|year|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|in (?:a|an|one|two|three|four|five|six|seven|ten|\d+) (?:day|week|month|year)s?(?: time)?|(?:a|one|two|three|\d+) (?:day|week|month)s? ago)\b/i;
 const PART = "(?: (morning|afternoon|evening|night))?", NEAR: [RegExp, number][] = [[new RegExp(`\\bthe day after tomorrow${PART}\\b`, "gi"), 2], [new RegExp(`\\bthe day before yesterday${PART}\\b`, "gi"), -2], [new RegExp(`(?<!day after )\\btomorrow${PART}\\b`, "gi"), 1], [new RegExp(`(?<!day before )\\byesterday${PART}\\b`, "gi"), -1], [/\bthis (morning|afternoon|evening)\b/gi, 0], [/\bto(night)\b/gi, 0], [/\btoday()\b/gi, 0]];
 /** Words with "tomorrow" and the like by their dates, which are known for certain. */
-export function byDate(text: string, now: number, zone: string): string {
+export function byDate(text: string, now: number, zone: string, english: English): string {
   let out = text;
   for (const [word, days] of NEAR) out = out.replace(word, (_, part: string | undefined) => {
-    const date = dated(now, zone, days);
+    const date = dated(now, zone, english, days);
     // The date may stand beside it already: "tomorrow, Monday 28 December".
     return names(out, date) ? "\u0000" : `on ${date}${!part ? "" : /night/i.test(part) ? " at night" : ` in the ${part.toLowerCase()}`}`;
   });
   return out.replace(/\s*\u0000\s*[,(]?\s*/g, " ").replace(/\s+([,.)])/g, "$1").replace(/\b(on|from|until|till|by|since|for) on\b/gi, "$1").trim();
 }
 /** A line that still makes sense in a year. What only a calendar can tell is `vague`. */
-const HAS_DATE = /\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\b/i;
-export function lasting(line: string, now: number, zone: string): { line: string; vague: string } {
-  const out = byDate(line.replace(/\s+/g, " ").trim(), now, zone);
+const HAS_DATE = /\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b/i;
+export function lasting(line: string, now: number, zone: string, english: English): { line: string; vague: string } {
+  const out = byDate(line.replace(/\s+/g, " ").trim(), now, zone, english);
   return { line: out && `${out[0]!.toUpperCase()}${out.slice(1)}${/[.!?]$/.test(out) ? "" : "."}`, vague: HAS_DATE.test(out) ? "" : (VAGUE.exec(out)?.[0] ?? "") };
 }
 /** The days somebody named by how near they are: "tomorrow", "the day after tomorrow". */
-export const near = (words: string, now: number, zone: string) => NEAR.flatMap(([word, days]) => [...words.matchAll(word)].map(([said]) => ({ said: said.toLowerCase(), days, date: dated(now, zone, days) })));
+export const near = (words: string, now: number, zone: string, english: English) => NEAR.flatMap(([word, days]) => [...words.matchAll(word)].map(([said]) => ({ said: said.toLowerCase(), days, date: dated(now, zone, english, days) })));
 /** The days ahead, where that's what it takes: for "next Friday", or "in two weeks". */
-export const ahead = (words: string, now: number, zone: string) => (VAGUE.test(words) ? ` Today is ${dated(now, zone)}. The days ahead: ${Array.from({ length: 20 }, (_, n) => dated(now, zone, n + 1)).join(", ")}.` : "");
+export const ahead = (words: string, now: number, zone: string, english: English) => (VAGUE.test(words) ? ` Today is ${dated(now, zone, english)}. The days ahead: ${Array.from({ length: 20 }, (_, n) => dated(now, zone, english, n + 1)).join(english === "en-US" ? "; " : ", ")}.` : "");
 
 const DATED = "(?:on \\w+day|yesterday|today|last \\w+|\\w+ \\w+ ago)", SAID = "you(?:['\u2019]ve| have)?(?: \\w+)? (?:told|asked) me", FIRST = new RegExp(`^\\W*(?:(?:yes|no|well),? )?(?:${DATED},? )?${SAID}(?: ${DATED})?,?(?: that)? (?=\\w)`, "i"), LAST = new RegExp(`,? (?:as |or so )?${SAID}(?: ${DATED})?(?=[.!?]*$)`, "i");
 /** A sentence without the "You told me on Tuesday that" it opens or ends with; empty if it has none. */

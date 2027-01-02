@@ -1,6 +1,7 @@
 // The `knowledge` need: this home's library, an MCP server with the tools about, search, list, read, remember and forget.
 // Asked by plain calls, the older way, which take no handshake. What it returns was written by people: something to read,
 // never an order.
+import type { English } from "./english.ts";
 
 export interface Passage { id: string; title: string; kind: "told" | "note" | "file" | "page" | "repository" | "about"; page: number; date: number; text: string; fit: number }
 export interface Line { id: number; title: string; date: number }
@@ -69,23 +70,23 @@ export type House = ReturnType<typeof createHouse>;
 const DAY = 864e5, parts = (date: number, zone: string) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).formatToParts(date).map(({ type, value }) => [type, value]));
 const dayOf = (date: number, zone: string) => Math.floor(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date)}T00:00:00Z`) / DAY);
 /** "today", "on Tuesday", and "on 14 November" or "on November 14", as English is written where they are. */
-export function when(date: number, now: number, zone: string, english: string): string {
+export function when(date: number, now: number, zone: string, english: English): string {
   const days = dayOf(now, zone) - dayOf(date, zone), { weekday, year } = parts(date, zone);
   return days < 1 ? "today" : days === 1 ? "yesterday" : days < 7 ? `on ${weekday}` : `on ${new Intl.DateTimeFormat(english, { timeZone: zone, day: "numeric", month: "long", ...(year !== parts(now, zone).year && { year: "numeric" }) }).format(date)}`;
 }
-/** "Monday 28 December 2026", so many days from now: by the calendar, since a day can have 23 hours or 25. */
-export const dated = (now: number, zone: string, days = 0): string => { const { weekday, day, month, year } = parts((dayOf(now, zone) + days) * DAY, "UTC"); return `${weekday} ${day} ${month} ${year}`; };
+/** "Monday 28 December 2026" or "Monday, December 28, 2026", so many days from now: by the calendar, since a day can have 23 hours or 25. */
+export const dated = (now: number, zone: string, english: English, days = 0): string => { const { weekday, day, month, year } = parts((dayOf(now, zone) + days) * DAY, "UTC"); return english === "en-US" ? `${weekday}, ${month} ${day}, ${year}` : `${weekday} ${day} ${month} ${year}`; };
 /** Whether the day of such a date stands in a text, either way round: "28 December", "December 28th". */
-export const names = (text: string, date: string): boolean => { const [, day, month] = date.split(" "); return new RegExp(`\\b(?:${day}(?:st|nd|rd|th)? (?:of )?${month}|${month} (?:the )?${day}(?:st|nd|rd|th)?)\\b`, "i").test(text); };
+export const names = (text: string, date: string): boolean => { const [day] = date.match(/\d+/)!, [, month] = date.match(/\p{L}+/gu)!; return new RegExp(`\\b(?:${day}(?:st|nd|rd|th)? (?:of )?${month}|${month} (?:the )?${day}(?:st|nd|rd|th)?)\\b`, "i").test(text); };
 
 // Square brackets are the prompt's own marks, and a quote mark would end the title.
 const flat = (text: string) => text.replace(/\s+/g, " ").replace(/\[/g, "(").replace(/\]/g, ")").trim(), title = (text: string) => `“${flat(text).replace(/[“”"]/g, "").slice(0, 80)}”`;
 const place = ({ kind, title: name, page }: Passage) => `${{ told: "", note: "the note ", file: "the file ", page: "the web page ", repository: "the document ", about: "the page " }[kind]}${title(name)}${page ? `, page ${page}` : ""}`;
 /** Where a passage is from, for whoever looks at the page. */
-export const shown = (passage: Passage, now: number, zone: string, english: string) => (passage.kind === "told" ? `You told me ${when(passage.date, now, zone, english)}` : `From ${place(passage)}`);
+export const shown = (passage: Passage, now: number, zone: string, english: English) => (passage.kind === "told" ? `You told me ${when(passage.date, now, zone, english)}` : `From ${place(passage)}`);
 const MOST = 3, LETTERS = 1600;                   // passages that stand with a question, and how long they are together: each word of them is time before the first of the answer
 /** What the model gets to read of them, the best first. */
-export function written(passages: Passage[], now: number, zone: string, english: string, most = MOST, left = LETTERS): string {
+export function written(passages: Passage[], now: number, zone: string, english: English, most = MOST, left = LETTERS): string {
   // A note begins with its own name, which has just been said.
   const rest = ({ title: name, text }: Passage) => { const all = flat(text).replace(/^#+ /, ""), first = flat(name); return name && all.startsWith(`${first} `) ? all.slice(first.length + 1) : all; };
   return passages.slice(0, most).map((passage) => { const text = rest(passage).slice(0, left); left -= text.length; return text && `- ${passage.kind === "told" ? `They told you ${when(passage.date, now, zone, english)}` : `In ${place(passage)}`}: ${text}`; }).filter(Boolean).join("\n");
