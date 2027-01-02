@@ -61,7 +61,7 @@ export function running(act: { stop: () => Promise<unknown>; resume: () => Promi
 
 const NEEDS = `bench:
   grants:
-    - provide baseline llama-cpp:api`;
+    - provide baseline <app>:<port>`;
 
 /** What was chosen, kept while the page looks again. */
 const chosen: StartWish = { passes: 3, again: false };
@@ -130,6 +130,6 @@ export function start(s: State, go: (w: StartWish) => Promise<unknown>): HTMLEle
       h('div', h('span.field', 'Ask each question'), choose<'3' | '1'>('Ask each question', [['3', 'Three times'], ['1', 'Once']], String(chosen.passes) as '3' | '1', (v) => { chosen.passes = Number(v); draw(); })),
       measured && !seats.every((n) => model(n).onlyNamed) && h('label.tick', h('input', { type: 'checkbox', checked: chosen.again, onchange: (e: Event) => { chosen.again = (e.target as HTMLInputElement).checked; draw(); } }), h('span', 'From scratch, beside what’s kept')),
       button, after, why] : !waiting && !silent && [h('pre', NEEDS),
-        h('p.small', 'Where Switchboard runs, make that ', h('code', 'provide baseline switchboard:background'), ', so that chats go first.')])),
+        h('p.small', 'The app that serves your model, and its port: Bench’s README has examples. Where a queue stands in front of it, name the queue and its port for background jobs, so that chats go first.')])),
     first && [host, h('div.plate')]);
 }

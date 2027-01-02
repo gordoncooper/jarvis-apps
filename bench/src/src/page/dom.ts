@@ -43,7 +43,9 @@ export function choose<T extends string>(label: string, options: [T, string][], 
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const wide = () => innerWidth >= 1020;
-export const day = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', ...(new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+/** The page's words are English, and a date is written as it is where the browser is set to. */
+const here = () => `en-${new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale).maximize().region}`;
+export const day = (t: number) => new Date(t).toLocaleDateString(here(), { day: 'numeric', month: 'long', ...(new Date(t).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
 
 /**
  * A model's Markdown as plain elements, so that stars and hashes don't get in the way of reading it. Only bold, italics,
