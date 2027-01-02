@@ -70,6 +70,8 @@ spec:
               value: "${need_embeddings:=embeddings.invalid}"
             - name: RECALL_MODEL
               value: "${need_model:=model.invalid}"
+            - name: RECALL_CLUSTER
+              value: "${need_cluster:=cluster.invalid}"
             - name: HOME
               value: /tmp
             # The root filesystem is read-only, so Bun keeps no cache of what it compiled.
@@ -84,6 +86,8 @@ spec:
               containerPort: 8081
             - name: house
               containerPort: 8082
+            - name: apps-write
+              containerPort: 8083
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -155,3 +159,6 @@ spec:
     - name: house
       port: 8082
       targetPort: house
+    - name: apps-write
+      port: 8083
+      targetPort: apps-write
