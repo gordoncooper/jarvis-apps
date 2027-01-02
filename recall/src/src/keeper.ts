@@ -318,10 +318,12 @@ export class Keeper {
   removeDoc({ id, by }: { id: number; by: number }): null {
     const doc = this.own(id, by);
     if (!doc || doc.key === ABOUT) return null;
-    this.db.transaction(() => this.bin(doc, by, now()))();
+    this.db.transaction(() => this.bin(doc, by, this.moment()))();
     this.removedFrom(doc.shelf);
     return null;
   }
+  /** Now, or a moment later where something was removed just now: what has the same time went together. */
+  private moment(): number { let at = now(); while (this.db.query("SELECT 1 FROM removed WHERE at = ?").get(at)) at++; return at; }
   private bin({ id, kind }: Own, by: number, at: number): void {
     const { db } = this;
     db.query("INSERT OR REPLACE INTO removed SELECT id, source, key, title, type, file, bytes, added, changed, heard, wrote, ?, ?, ? FROM docs WHERE id = ?").run(kind === "notes" ? this.textOf(id) : "", at, by, id);
@@ -438,7 +440,7 @@ export class Keeper {
   }
   /** A label and everything that has it, for whoever reads Mine. It's one of the removed, by the number that's returned, and comes back with its notes and files. A page or a repository is added again by its address. */
   removeLabel({ name }: { name: string }): { id: number } {
-    const { db } = this, label = this.known(name, MINE), at = now(), all = db.query(`SELECT doc, source, shelf, kind FROM ${CARRIED} WHERE name = ?`).all(label) as { doc: number; source: number; shelf: number; kind: string }[], id = newId(db, "docs");
+    const { db } = this, label = this.known(name, MINE), at = this.moment(), all = db.query(`SELECT doc, source, shelf, kind FROM ${CARRIED} WHERE name = ?`).all(label) as { doc: number; source: number; shelf: number; kind: string }[], id = newId(db, "docs");
     db.transaction(() => {
       for (const { doc, source } of all) if (doc) this.bin(this.own(doc, MINE)!, MINE, at); else { db.query("UPDATE sources SET state = 'gone' WHERE id = ?").run(source); this.visiting.get(source)?.abort(); }
       if (all.some((one) => one.doc)) db.query("INSERT INTO removed VALUES (?, 0, ?, ?, 'label', '', 0, ?, ?, '', NULL, '', ?, ?)").run(id, label, label, at, at, at, MINE);

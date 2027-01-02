@@ -51,7 +51,7 @@ export const filter = (now, counted, choose) => drop(now ? `Label: ${word(now)}`
 async function removeAll(label, choose) {
   try {
     const { kinds } = await api.things({ label, shelf: "", n: 1 }), { notes = 0, files = 0, page = 0, repo = 0 } = kinds, some = (...all) => all.filter(([n]) => n).map(([n, ...words]) => count(n, ...words)).join(" and "), back = some([notes, "note"], [files, "file"]), not = some([page, "web page"], [repo, "repository", "repositories"]);
-    if (!(await sure(`Remove “${word(label)}” and all that has it?`, `Remove ${count(notes + files + page + repo, "thing")}`, [back && `${back}: back in one step, from Settings, for 30 days.`, not && `${not}: only added again by address.`].filter(Boolean).join(" "), true))) return;
+    if (!(await sure(`Remove “${word(label)}” and all that has it?`, `Remove ${count(notes + files + page + repo, "thing")}`, [back && `${back} can come back, from Settings, for 30 days.`, not && `${not} can't${back ? "" : " come back"}, and would have to be added again by address.`].filter(Boolean).join(" "), true))) return;
     const { id } = await api.removeLabel(label);
     choose("");
     await touch();

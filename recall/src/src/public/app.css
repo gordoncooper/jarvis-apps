@@ -48,11 +48,12 @@ mark { background: var(--lamp); color: var(--onlamp); border-radius: 3px; paddin
 .chips > .left { border-radius: 18px; } .chip.chosen { background: var(--tint); border-color: var(--pine); color: var(--pine); } .chip > .i-down { width: 13px; margin-left: -1px; }
 
 /* --- Labels: the list to choose from, on a card, and on what's open --------------------------------------------------- */
-.menu.left { display: inline-block; flex: none; } .menu .labels { left: 0; right: auto; min-width: 250px; max-width: min(340px, calc(100vw - 32px)); overflow-y: auto; } .menu .labels.far { left: auto; right: 0; }
+.menu.left { display: inline-block; flex: none; } .menu .labels { left: 0; right: auto; width: max-content; min-width: 250px; max-width: min(340px, calc(100vw - 32px)); overflow-y: auto; } .menu .labels.far { left: auto; right: 0; }
 .labels .item { white-space: normal; padding-block: 8px; line-height: 1.3; } .labels .item small { margin-left: auto; padding-left: 14px; white-space: nowrap; } .labels .item[aria-pressed=true] { background: var(--tint); color: var(--pine); font-weight: 600; } .labels .empty { padding: 10px 12px; color: var(--sub); white-space: normal; }
 .labels input { width: 100%; min-height: 40px; padding: 0 11px; margin-bottom: 5px; border: 1px solid var(--edge); border-radius: 8px; background: var(--bg); outline: 0; } .labels input:focus { border-color: var(--pine); box-shadow: 0 0 0 1px var(--pine); } .lrow { display: flex; align-items: center; } .lrow .item { flex: 1; min-width: 0; } .lrow > .icon .i { width: 16px; height: 16px; }
 /* One that finds no room beside the others isn't shown in halves. */
 .tags { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; min-width: 0; height: 24px; overflow: hidden; } .tags .tag { max-width: 100%; } .tag { padding: 1px 8px; border: 1px solid var(--line); border-radius: 7px; font-size: 13px; color: var(--sub); background: var(--side); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.labels .item span:has(.plug) { flex-shrink: 0; max-width: 65%; } .labels .item:has(.plug) small { white-space: normal; text-align: right; }
 .plug { display: inline-flex; vertical-align: -2px; margin-left: 4px; color: var(--sub); } .plug .i { width: 13px; height: 13px; }
 .onit { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 11px; } .tag.big { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 3px 0 10px; font-size: 14.5px; color: var(--ink); white-space: normal; } .tag.big > .i { width: 15px; height: 15px; color: var(--sub); } .tag.big button { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--sub); flex: none; } .tag.big button:hover { background: var(--hover); color: var(--ink); } .tag.big button .i { width: 13px; height: 13px; }
 .addl { display: inline-flex; align-items: center; gap: 5px; min-height: 34px; padding: 0 11px 0 8px; border: 1px dashed var(--edge); border-radius: 7px; font-size: 14.5px; color: var(--sub); } .addl:hover { background: var(--hover); color: var(--ink); } .addl .i { width: 15px; height: 15px; } .under { padding-top: 4px; }
@@ -177,7 +178,7 @@ dialog.broad { width: min(760px, calc(100vw - 32px)); } .both { display: grid; g
   .step { position: fixed; z-index: 12; left: 50%; translate: -50%; bottom: calc(12px + var(--tabs)); padding: 4px 4px 4px 18px; border: 0; border-radius: 26px; background: var(--raised); box-shadow: var(--deep); font-size: 16px; } .step .icon { width: 40px; height: 40px; } .from { flex-wrap: wrap; } .from > b { max-width: calc(100% - 40px); }
   /* The kinds go under it as they're pushed along. */
   .chips > .left { position: sticky; right: 0; background: var(--bg); box-shadow: 0 0 8px 8px var(--bg); } .chips .chosen > span { max-width: 38vw; overflow: hidden; text-overflow: ellipsis; }
-  .menu .labels { position: fixed; left: 16px !important; right: 16px !important; max-width: none; } .both { grid-template-columns: minmax(0, 1fr); gap: 10px; } .vers { max-height: 150px; } .old { height: auto; max-height: 36vh; }
+  .menu .labels { position: fixed; left: 16px !important; right: 16px !important; width: auto; max-width: none; } .both { grid-template-columns: minmax(0, 1fr); gap: 10px; } .vers { max-height: 150px; } .old { height: auto; max-height: 36vh; }
   #removed li { flex-wrap: wrap; gap: 8px 16px; }
   .none { padding: 40px 8px; } .none .row { flex-direction: column; width: 220px; } .end { gap: 8px; } .field input:not([hidden]) { font-size: 16px; }
 }

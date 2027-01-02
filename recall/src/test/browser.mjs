@@ -2,7 +2,7 @@
 //   node browser.mjs [folder for screenshots]        BUN=<path to bun> where it isn't on the PATH
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, extname, join } from "node:path";
@@ -42,6 +42,8 @@ const cards = (page) => page.locator("#things .card h3").allInnerTexts();
 const place = (page) => page.evaluate(() => [location.hash, Math.round(scrollY)]);
 const ask = async (at, path, body, method = body ? "POST" : "GET") => (await fetch(`${at.url}/api/${path}`, { method, body: body && JSON.stringify(body) })).json();
 const door = async (at, name, args = {}) => (await (await fetch(at.house, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json()).result.structuredContent;
+/** What the app `planner` does at the door where it may write: serve.ts says whose the address is. */
+const planner = (at, name, args) => new Promise((done, fail) => { const req = request(at.write, { method: "POST", localAddress: "127.0.0.11" }, (res) => { let said = ""; res.on("data", (part) => { said += part; }); res.on("end", () => done(JSON.parse(said).result.content[0].text)); }); req.on("error", fail); req.end(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } })); });
 const wrong = (words) => { throw new Error(typeof words === "string" ? words : JSON.stringify(words)); };
 
 const empty = await serve("empty"), full = await serve();
@@ -269,6 +271,42 @@ for (const [where, size] of [["a desk", WIDE], ["a phone", PHONE]]) await step(`
   await opened(); await act(page, "Remove"); await sees(page, "Removed. It's in Settings for 30 days."); await page.goto(`${empty.url}/#settings`);
   const row = page.locator("#removed li", { hasText: `Shed ${where}` }); await row.waitFor(); await shot(page, `recently-removed-${where.replaceAll(" ", "-")}`); await row.getByRole("button", { name: "Bring it back" }).click(); await sees(page, "It's back."); await row.waitFor({ state: "detached" });
   await ask(empty, `doc/${id}`, undefined, "DELETE"); await row.waitFor(); await row.getByRole("button", { name: /for good$/ }).click(); await sees(page, "Gone for good."); await row.waitFor({ state: "detached" });
+});
+
+// --- An app that writes ------------------------------------------------------------------------------------------------------
+
+for (const [where, size] of [["a desk", WIDE], ["a phone", PHONE], ["a small phone", { ...PHONE, viewport: { width: 320, height: 640 }, colorScheme: "dark" }]]) await step(`on ${where}, an app's note beside a person's: its label with the plug, put on and taken off, and what it changed brought back`, async () => {
+  const said = where.replaceAll(" ", "-"), name = `Packing ${where}`, id = /id (\d+)/.exec(await planner(empty, "save", { text: `# ${name}\n\n- [ ] Passports\n- [ ] Walking shoes` }))[1], own = (await ask(empty, "note", { text: `Shopping ${where}\n\n- [ ] Milk`, shelf: 2, labels: ["planner"] })).id;
+  const page = await open(`${empty.url}/#all`, size), card = (title) => page.locator(".card", { hasText: title }), tag = (plug) => page.locator("#v-doc .onit .tag", { hasText: "planner", [plug ? "has" : "hasNot"]: page.locator(".plug") });
+  await card(name).locator(".tag", { hasText: "planner" }).locator(".plug").waitFor(); await card(`Shopping ${where}`).locator(".tag", { hasText: "planner" }).waitFor();
+  if (await card(`Shopping ${where}`).locator(".plug").count()) wrong("a name that was typed has a plug"); await shot(page, `app-cards-${said}`);
+  // Nothing it can change till its label is put on, beside the one of theirs that's called the same.
+  if (!(await planner(empty, "change", { id: String(own), new: "- [ ] Eggs" })).startsWith("Nothing was changed")) wrong("it changed what it may not");
+  await card(`Shopping ${where}`).locator("> a").click(); await tag(false).waitFor(); await press(page, "Add a label"); await page.locator(".labels:not([hidden]) input").fill("plan");
+  const row = page.locator(".labels:not([hidden]) .lrow", { hasText: "an app, it may change this" }); await row.locator(".plug").waitFor(); const { height: line } = await row.locator("span", { has: page.locator(".plug") }).first().boundingBox(); if (line > 30) wrong(`its name is broken, ${line} high`); await shot(page, `app-label-to-put-on-${said}`); await row.getByRole("button").first().click();
+  await sees(page, "planner may change this from now on."); await tag(true).waitFor(); await tag(false).waitFor(); await shot(page, `app-label-on-${said}`);
+  await planner(empty, "change", { id: String(own), old: "- [ ] Milk", new: "- [ ] Oat milk" }); await page.locator("#text", { hasText: "Oat milk" }).waitFor();
+  await planner(empty, "change", { id: String(own), new: "- [ ] Eggs" }); await page.locator("#text", { hasText: "Eggs" }).waitFor();
+  await act(page, "Earlier versions"); const old = page.locator(".vers .item"); await old.first().getByText(/^by planner/).waitFor(); await old.nth(1).getByText(/^by a person/).waitFor(); await old.nth(1).click(); await page.locator(".old", { hasText: "- [ ] Milk" }).waitFor(); await shot(page, `app-versions-${said}`);
+  await press(page, "Bring it back"); await page.locator("#text", { hasText: /^Milk$/ }).waitFor();
+  await tag(true).getByRole("button").click(); await sees(page, "planner can't change this any more."); await tag(true).waitFor({ state: "detached" }); await tag(false).waitFor();
+  if (!(await planner(empty, "change", { id: String(own), new: "- [ ] Eggs" })).startsWith("Nothing was changed")) wrong("it still changes it");
+  // The button that undoes is one word, however narrow the page.
+  await act(page, "Remove"); const undo = page.locator("#word button"); await undo.waitFor(); const { height } = await undo.boundingBox(); if (height > 40) wrong(`Undo is ${height} high`); await shot(page, `app-undo-${said}`);
+  await ask(empty, `doc/${id}`, undefined, "DELETE");
+});
+await step("a label goes with all that has it: asked first, back with Undo or from Settings, each as one", async () => {
+  const text = async (i) => planner(empty, "save", { text: `Idea ${i}\n\nA long walk.`, labels: ["ideas"] }); for (let i = 0; i < 3; i++) await text(i);
+  await ask(empty, "add", { address: "https://github.com/example/tidepool", shelf: 1, labels: ["App:planner"] });
+  const page = await open(`${empty.url}/#label=App:planner`), ideas = page.locator(".card", { hasText: "A long walk." }); await ideas.nth(2).waitFor(); await page.locator(".chosen .plug").waitFor();
+  const away = async () => { await page.getByRole("button", { name: "Label: planner" }).click(); await page.getByRole("button", { name: "Remove it and all that has it" }).click(); };
+  await away(); await sees(page, "3 notes can come back, from Settings, for 30 days. 1 repository can't, and would have to be added again by address."); await shot(page, "app-remove-all");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click(); await ideas.nth(2).waitFor();
+  await away(); await press(page, "Remove 4 things"); await sees(page, "Removed. It's in Settings for 30 days."); await ideas.first().waitFor({ state: "detached" }); if ((await ask(empty, "labels")).labels.some((l) => l.name === "App:planner")) wrong("the label is still there");
+  await press(page, "Undo"); await sees(page, "It's back."); await ideas.nth(2).waitFor();
+  await ask(empty, "label?all=1&name=App:planner", undefined, "DELETE"); await ideas.first().waitFor({ state: "detached" });
+  await page.goto(`${empty.url}/#settings`); const row = page.locator("#removed li", { hasText: "planner" }); await row.getByText("with 3 things that had it").waitFor(); await shot(page, "app-recently-removed");
+  await row.getByRole("button", { name: "Bring it back" }).click(); await sees(page, "It's back."); if ((await ask(empty, "things?label=App:planner")).things.length !== 3) wrong("some are missing");
 });
 
 // --- A large library ---------------------------------------------------------------------------------------------------------

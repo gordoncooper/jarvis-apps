@@ -1,5 +1,8 @@
 // Apps that save and change notes: which app it is, what it may change, and what a person sees of it.
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { edited } from "../src/keeper.ts";
 import { cluster, embeddings, type Pod } from "./stand-ins.ts";
 import { start, type Recall } from "./stage.ts";
@@ -283,3 +286,23 @@ describe("at all the doors", () => {
     expect((await recall.house.call("list", { label: "travel", source: "Notes" })).structuredContent).toMatchObject({ total: 2, docs: [{ labels: ["long", "travel"] }, { id: house, labels: ["travel"] }] });
   }, 30_000);
 });
+
+// The real 0.4.0, where this checkout has its tag.
+const tagged = Bun.spawnSync(["git", "rev-parse", "--verify", "-q", "refs/tags/recall/v0.4.0"], { cwd: import.meta.dir }).success;
+test.if(tagged)("to 0.4.0 and here again: what an app wrote and what may be brought back is as it was, and there all else goes on", async () => {
+  const code = join(mkdtempSync(join(tmpdir(), "recall-0.4.0-")), "0.4.0"); mkdirSync(code); Bun.spawnSync(["sh", "-c", `git -C "$(git rev-parse --show-toplevel)" archive refs/tags/recall/v0.4.0:recall/src/src | tar -x -C ${code}`], { cwd: import.meta.dir });
+  const first = also(await start({}, undefined, code)), old = await note(first, "Bins\n\nTuesday.", HOUSE, "chores"); await first.ask(`/api/note/${old}`, { text: "Bins\n\nWednesday." }); await first.stop();
+  const around = also(cluster(PODS)), env = { RECALL_CLUSTER: around.host }, now = also(await start(env, first.data)), planner = now.from(PLANNER);
+  expect([(await now.ask(`/api/doc/${old}`)).labels, (await now.ask(`/api/doc/${old}/versions`)).versions]).toEqual([["chores"], [{ id: expect.any(Number), at: expect.any(Number), text: "Bins\n\nTuesday.", app: null }]]);
+  const id = idIn(await planner.tool("save", { text: LIST })); await planner.tool("change", { id, new: "- [ ] Hat" });
+  const gone = await note(now, "The wombat", HOUSE, "zoo"); await now.ask("/api/label?all=1&name=zoo", undefined, "DELETE"); await now.settle(); await Bun.sleep(300); await now.stop();
+  // There its label is a name like any other, and what was removed with one isn't listed.
+  const then = also(await start({}, now.data, code)), list = await then.ask("/api/removed");
+  expect([(await then.ask(`/api/doc/${id}`)).labels, list.removed.map((r: any) => r.title), (await then.find("wombat")).results]).toEqual([["App:planner-home"], ["The wombat"], []]);
+  await then.ask(`/api/note/${id}`, { text: "Packing\n\nDone." }); await then.ask(`/api/doc/${old}`, undefined, "DELETE"); expect((await then.ask(`/api/removed/${old}`, {})).id).toBe(old); await then.stop();
+  const again = also(await start(env, then.data));
+  expect((await again.ask(`/api/doc/${id}/versions`)).versions.map((v: any) => v.app)).toEqual(["planner-home", "planner-home"]);
+  expect(await again.from(PLANNER).tool("change", { id, new: "Really." })).toStartWith("Changed");
+  await again.ask(`/api/removed/${(await again.ask("/api/removed")).removed[0].id}`, {});
+  expect([(await again.ask(`/api/doc/${gone}`)).labels, (await again.ask("/api/labels")).labels.map((l: any) => l.name)]).toEqual([["zoo"], ["App:planner-home", "chores", "zoo"]]);
+}, 30_000);
