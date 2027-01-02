@@ -1,6 +1,6 @@
 // The frame: the way around, which view the address asks for, the keys, and what has to be said at the top.
 
-import { $, HOUSE, MARKS, SHELVES, api, focus, h, here, hush, icon, onState, poke, put, state, steps, to, wrong } from "./core.js";
+import { $, HOUSE, MARKS, SHELVES, api, figure, focus, h, here, hush, icon, onState, poke, put, state, steps, to, wrong } from "./core.js";
 import * as list from "./list.js";
 import * as find from "./find.js";
 import * as thing from "./thing.js";
@@ -68,7 +68,7 @@ onState((s) => {
     if (/list|docs/.test(now)) VIEWS[now].show(here());
   }
   if (now) around();
-  for (const a of $("places").querySelectorAll("a")) a.querySelector("small").textContent = total(a.dataset.shelf === "" ? -1 : Number(a.dataset.shelf)).toLocaleString("en-GB");
+  for (const a of $("places").querySelectorAll("a")) a.querySelector("small").textContent = figure(total(a.dataset.shelf === "" ? -1 : Number(a.dataset.shelf)));
   $("no-password").hidden = s.locked;
   $("notice").hidden = !s.said;
   $("said").textContent = s.said;

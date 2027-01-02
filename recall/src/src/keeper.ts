@@ -745,8 +745,7 @@ export class Keeper {
         // A sign-in page, an error or a parked address in place of the text: what's here may be the last of it, so it stays.
         const { n } = db.query("SELECT sum(length(text)) AS n FROM pieces WHERE doc = ?").get(d.old.id) as { n: number };
         if (n > 400 && d.rows.reduce((sum, r) => sum + r[0].length, 0) < n / 3) {
-          const day = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
-          result.note = source.note.startsWith("Since ") ? source.note : `Since ${day} the page gives something much shorter, so the text from before is kept. To have the new one, remove the page and add it again.`;
+          result.note = source.note.startsWith("Since ") ? source.note : `Since ${new Date().toISOString().slice(0, 10)} the page gives something much shorter, so the text from before is kept. To have the new one, remove the page and add it again.`;
           result.cut = true;
           db.query("UPDATE docs SET note = ? WHERE id = ?").run(result.note, d.old.id);
           return;
