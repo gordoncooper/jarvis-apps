@@ -37,13 +37,13 @@ spec:
   # Upstream's community chart, pinned by digest. The chart and the image move together.
   chart:
     url: oci://ghcr.io/jyje/hermes-agent-helm/hermes-agent
-    version: 1.37.1
-    digest: sha256:2d5a736b1daaf0bb8c8cedf3f62821f756e3f4590c7746ef45b9c0786c814887
+    version: 1.39.0
+    digest: sha256:a98138e0a069bb7c82c2f0936d4b57bbe2cbddd10f50240be8db49f64052b389
     values:
       fullnameOverride: hermes
       image:
         repository: nousresearch/hermes-agent
-        tag: v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
+        tag: v1.1.3@sha256:321d1f195d57d4662b7a3677216017ee38ca0fd461e5a01ac2ccb5cac0545527
       # What Git decides. The chart alone copies this into the volume once, on its first start; the
       # hermes-managed ConfigMap below lays it over the volume's own settings at every start, and
       # Hermes refuses to change it. All but `model`, which is only a new volume's first choice.
@@ -251,27 +251,14 @@ spec:
         - name: workshop
           mountPath: /etc/hermes-workshop
           readOnly: true
-      # The image's start-up hook switches user even when it already is that user, which fails
-      # without root, so it skips this: matching a plugin's Python packages to a new image.
+      # Two things to put right before Hermes starts.
       extraInitContainers:
-        - name: refresh-deps
-          image: nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
+        - name: mend
+          image: nousresearch/hermes-agent:v1.1.3@sha256:321d1f195d57d4662b7a3677216017ee38ca0fd461e5a01ac2ccb5cac0545527
           command:
             - /opt/hermes/.venv/bin/python
             - -c
             - |
-              from pathlib import Path
-              try:
-                  from hermes_cli.runtime_state import collect_generations
-                  from pm.environments import install_state_dir
-                  from pm.recovery import refresh_dependencies
-                  from pm.runtime import collect_runtime_generations
-                  root = Path("/opt/hermes")
-                  print("[refresh-deps] dependency environment:", refresh_dependencies(root))
-                  removed = collect_generations(root, min_age_seconds=0) + collect_runtime_generations(install_state_dir(root) / "pm-runtime")
-                  print("[refresh-deps] collected", len(removed), "unused dependency generations")
-              except Exception as exc:
-                  print("[refresh-deps] skipped:", exc)
               # Hermes frees a stopped worker's card only on the host it ran on, and every pod is a new
               # host. Hermes hasn't started yet here, so free every card the restart cut off.
               try:
@@ -319,7 +306,7 @@ spec:
         # Sets up what the env's entry asks for, a code factory or a machine to work on, with the files of this version.
         # Hermes starts without them too, so a GitHub that can't be reached doesn't keep the pod from starting.
         - name: setup
-          image: nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
+          image: nousresearch/hermes-agent:v1.1.3@sha256:321d1f195d57d4662b7a3677216017ee38ca0fd461e5a01ac2ccb5cac0545527
           command:
             - /bin/bash
             - -c
@@ -338,7 +325,7 @@ spec:
               echo "[setup] GitHub can't be reached. What's there stays."
           env:
             - name: VERSION
-              value: hermes/v0.7.5
+              value: hermes/v0.8.0
             - name: HERMES_HOME
               value: /opt/data
             - name: HERMES_MANAGED_DIR
@@ -374,7 +361,7 @@ spec:
       # copy goes beside them every hour, keeping three; snapshots made by hand are left alone.
       extraContainers:
         - name: state-snapshot
-          image: nousresearch/hermes-agent:v1.1.1@sha256:ddd4943cdf27b97202d3d045490bc4413cddfffd7d91ba7b04f06964b977ec6f
+          image: nousresearch/hermes-agent:v1.1.3@sha256:321d1f195d57d4662b7a3677216017ee38ca0fd461e5a01ac2ccb5cac0545527
           command:
             - /bin/sh
             - -c
