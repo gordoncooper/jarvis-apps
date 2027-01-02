@@ -42,7 +42,7 @@ BOTH = ["chess", "chess-club"]
     [
         (["chess/VERSION"], ["chess"]),
         (["README.md", "renovate.json"], []),
-        (["ci/check-versions", "ci/test_check_versions.py", "ci/test_pack.py"], []),
+        (["ci/check-names", "ci/check-versions", "ci/test_check_versions.py", "ci/test_pack.py"], []),
         (["ci/check-versions", "chess/app.yaml"], ["chess"]),
         (["ci/pack"], BOTH),
         (["ci/check"], BOTH),
@@ -69,7 +69,7 @@ def test_what_changed_counts_from_the_fork_and_before_the_commit(repo):
     assert sorted(check.changed("main")) == ["chess/a", "chess/app.yaml", "chess/new"]
 
 
-@pytest.mark.parametrize(("broken", "exit"), [(set(), 0), ({"ci/check-versions"}, 1), ({"test_chess.py"}, 1)])
+@pytest.mark.parametrize(("broken", "exit"), [(set(), 0), ({"ci/check-versions"}, 1), ({"ci/check-names"}, 1), ({"test_chess.py"}, 1)])
 def test_everything_runs_and_any_failure_counts(repo, monkeypatch, capfd, broken, exit):
     (repo / "chess/src/test").mkdir(parents=True)
     (repo / "chess/src/test/test_chess.py").touch()
@@ -83,4 +83,4 @@ def test_everything_runs_and_any_failure_counts(repo, monkeypatch, capfd, broken
     monkeypatch.setattr(check.subprocess, "run", run)
     monkeypatch.setattr(check.sys, "argv", ["check"])
     assert check.main() == exit
-    assert [Path(command[1]).name if "ci/" in str(command[1]) else command[0] for command in ran] == ["check-versions", "pytest", "pack", "pytest", "pack"]
+    assert [Path(command[1]).name if "ci/" in str(command[1]) else command[0] for command in ran] == ["check-versions", "check-names", "pytest", "pack", "pytest", "pack"]

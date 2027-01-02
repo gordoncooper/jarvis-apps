@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""No file of an app names another app of this repository, but for its README.
+
+  ci/check-names
+
+A name counts in any case. Not looked at: libraries under vendor/, and deploy/bundle/, which is src/src/ again.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ADVICE = """
+Say what kind of app it is, such as "a model server", or make a name up: AGENTS.md, "What goes where".
+Where a name has to stay, ALLOWED in ci/check-names says why."""
+# Plain words too: they count only as app-<name> or <name>:<port>.
+WORDS = {"arcade", "bench", "library", "notes", "town"}
+# Where a file may name another app all the same, and why. A line that isn't needed any more fails the check.
+ALLOWED = {
+    ("hello-web/app.yaml", "notes"): "it shows how one app calls another",
+    ("hello-web/deploy/hello-web.yaml", "notes"): "it shows how one app calls another",
+    ("hello-web/deploy/hello-web.yaml", "lan-demo"): "it shows a call that's refused",
+    ("localai/app.yaml", "llama-cpp"): "LocalAI's own name for that engine",
+    ("bench/src/src/shared/names.ts", "llama-cpp"): "the values it writes fit that app alone: until it says them for any model server",
+    # Others are at work in these two. Each line goes with the change that takes the name out.
+    ("atlas/src/test/read.test.mjs", "notes"): "until its made-up cluster has a made-up app",
+    ("hermes/app.yaml", "llama-cpp"): "until the comment on its need says the kind alone",
+    ("hermes/app.yaml", "recall"): "until the comment on its need says the kind alone",
+    ("hermes/app.yaml", "switchboard"): "until the comment on its need says the kind alone",
+}
+
+
+def apps() -> list[str]:
+    return sorted(path.parent.name for path in ROOT.glob("*/app.yaml"))
+
+
+def files(app: str) -> list[str]:
+    """What the app keeps, committed or not."""
+    listed = subprocess.run(("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", app), cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    return [name for name in listed.split("\0") if name and (ROOT / name).is_file() and name != f"{app}/README.md" and not name.startswith(f"{app}/deploy/bundle/") and "/vendor/" not in name]
+
+
+def problems() -> list[str]:
+    found, used, names = [], set(), sorted(apps(), key=len, reverse=True)  # the longest first, so chess-club isn't read as chess
+    named = re.compile(rf"(?<![a-z0-9])(app-)?({'|'.join(map(re.escape, names))})(?![a-z0-9])(:[a-z0-9])?", re.IGNORECASE)
+    for app in apps():
+        for file in files(app):
+            try:
+                lines = (ROOT / file).read_text(encoding="utf-8").split("\n")
+            except UnicodeDecodeError:
+                continue  # a picture, a sound or a font
+            for number, line in enumerate(lines, 1):
+                for name in sorted({name.lower() for prefix, name, port in named.findall(line) if prefix or port or name.lower() not in WORDS} - {app}):
+                    if (file, name) in ALLOWED:
+                        used.add((file, name))
+                    else:
+                        found.append(f"{file}:{number} names the app {name}")
+    return found + [f"{file} doesn't name {name} any more: take its line out of ALLOWED in ci/check-names" for file, name in ALLOWED if (file, name) not in used]
+
+
+def main() -> int:
+    found = problems()
+    for line in found:
+        print(line, file=sys.stderr)
+    if found:
+        print(ADVICE, file=sys.stderr)
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
