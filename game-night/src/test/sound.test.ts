@@ -66,6 +66,15 @@ test('a browser that can’t read an answer while it comes gets it whole', async
   Sound.speak(await clip)
   expect(laid.map(x => x.data.length)).toEqual([2 * RATE])
 })
+test('a tenth of a second of sound is kept ready, and one that goes with something on the stage is heard when that’s seen', () => {
+  const { Sound, how, noises, at } = page()
+  expect(how).toEqual({ latencyHint: 0.1 })
+  Sound.play('thud', 0.5)
+  expect(noises[0]! + LATENCY).toBeCloseTo(at.now + 0.51, 5)
+  noises.length = 0
+  Sound.play('thud')
+  expect(noises[0]).toBeCloseTo(at.now + 0.01, 5)
+})
 test('a line that couldn’t be had can be asked for again, however many came between', async () => {
   const { Sound, server } = page()
   server.get = async () => ({ ok: false })

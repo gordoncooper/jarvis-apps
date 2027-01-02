@@ -10,7 +10,8 @@ var AC = root.AudioContext || root.webkitAudioContext, ac = null, out, bus, voic
 
 function make() {
   if (ac || !AC) return;
-  try { ac = new AC(); } catch (e) { AC = null; return; }
+  /* Left to itself a browser keeps next to nothing ready, and while the stage moves a slow one doesn't keep up. */
+  try { ac = new AC({ latencyHint: .1 }); } catch (e) { AC = null; return; }
   out = ac.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 5; out.connect(ac.destination);
   bus = ac.createGain(); bus.gain.value = .8; bus.connect(out);
   voice = ac.createGain(); voice.gain.value = 1; voice.connect(out);
@@ -86,7 +87,8 @@ var FX = {
   step: function (t) { FX.thud(t, .12); FX.thud(t + .3, .10); }
 };
 var rolling = null;
-function play(name, delay, a, b) { if (!ready() || !FX[name]) return; try { FX[name](ac.currentTime + .01 + (delay || 0), a, b); } catch (e) { /* a sound isn't worth a stage */ } }
+/* One that's to fall together with something on the stage starts sooner, by as long as it takes to reach the room. */
+function play(name, delay, a, b) { if (!ready() || !FX[name]) return; try { FX[name](ac.currentTime + .01 + (delay > 0 ? Math.max(0, delay - lag()) : delay || 0), a, b); } catch (e) { /* a sound isn't worth a stage */ } }
 function hushRoll() { if (!rolling || !ready()) return; try { rolling.g.gain.cancelScheduledValues(ac.currentTime); rolling.g.gain.setValueAtTime(.0001, ac.currentTime); } catch (e) { /* over already */ } rolling = null; }
 
 /* ---------- the narrator ---------- */
