@@ -989,6 +989,16 @@ export class Engine {
     return beat && { beat, p: beat.kind === 'spot' ? this.choose(beat) : undefined }
   }
 
+  /** The same company, a stage further on: as if this had been heard out, or everybody kept what they've rolled.
+   *  Nothing of ours moves. Nobody can say what comes of a choice, or of an idea. */
+  onward(): Engine | undefined {
+    const s = this.stage
+    if (this.c.evening?.paused || !(s?.at === 'telling' && !s.wait || s?.at === 'rolling')) return
+    const next = new Engine(structuredClone(this.c), this.shelf, this.now)
+    if (s.at === 'telling') next.heard(s.id, s.lines.length); else next.settle()
+    return next
+  }
+
   /** The next change of scene, so a TV can cut it out before it's wanted. */
   nextScene(): string | undefined {
     const e = this.c.evening

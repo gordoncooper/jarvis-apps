@@ -87,6 +87,19 @@ test('who tells it is picked with the story, for every table in the house, and n
   } finally { void server.stop(true) }
 })
 
+test('a voice is given the lines to come, and what follows them, and the TV only what it’s to read', () => {
+  const t = theatre(), said = new Set<string>()
+  t.world.voice = { there: true, status: () => 'quick', offer() {}, say: (text: string) => { said.add(text); return '/audio/x' } } as never
+  const { r, tv, phones } = begun(t), here = () => tv.v.telling?.lines.map((l: any) => l.text) ?? []
+  expect(here().slice(0, 5).every((l: string) => said.has(l))).toBe(true)
+  // The first question of the evening, which no screen has yet.
+  const more = [...said].filter(l => !here().includes(l))
+  expect(more).toHaveLength(1)
+  for (const s of [tv, ...phones]) expect(JSON.stringify(s.got)).not.toContain(more[0]!)
+  readOn(r, tv)
+  expect(tv.v.ask.question).toBe(more[0])
+})
+
 describe('coming in', () => {
   test('one part each, whoever was first', () => {
     const t = theatre(), { r } = t.table('BCDF'), a = t.phone(r, 'device-a-00000000'), b = t.phone(r, 'device-b-00000000')

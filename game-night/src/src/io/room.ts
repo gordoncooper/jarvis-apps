@@ -1,6 +1,6 @@
 // One TV, its phones, and the company playing on it. Everything that happens to a game happens
 // here, in order: taps, the clock, and what the storyteller, the voice and the studio send back.
-import { Engine, newCompany, type Action } from '../game/engine'
+import { Engine, newCompany, PACE, type Action } from '../game/engine'
 import { ROLE_CARDS, ROLES, TONES } from '../game/rules'
 import type { Company, Job, Player, Told } from '../game/state'
 import { phoneView, shelfView, tableView } from '../game/views'
@@ -226,16 +226,23 @@ export class Room {
     const v = tableView(this.g) as ReturnType<typeof tableView> & Record<string, unknown>
     const { voice, studio, model } = this.world
     const say = (text: string | undefined, due?: number) => text && voice.there ? voice.say(text, due) : undefined
+    let due = this.g.c.evening?.paused ? 10_000 : v.since - Date.now()
     if (v.telling) {
       // Each of the next few lines, and in how long the TV will have got to it.
       const { heard } = v.telling
-      let due = this.g.e.paused ? 10_000 : this.g.e.since - Date.now()
       v.telling.lines = v.telling.lines.map((l, i) => {
-        if (i < heard || i > heard + 4) return l
-        const audio = say(l.text, Math.max(0, due))
+        if (i < heard) return l
+        const at = Math.max(0, due)
         due += this.g.reading(l.text)
-        return { ...l, audio }
+        return i > heard + 4 ? l : { ...l, audio: say(l.text, at) }
       })
+    }
+    // What's said after that is made ready as well, and no screen is told.
+    const next = voice.there && this.g.onward()
+    if (next) {
+      const { telling, ask } = tableView(next)
+      if (v.rolling) due += (v.rolling.landed ? 0 : PACE.land) + PACE.settle
+      for (const text of telling ? telling.lines.slice(0, 2).map(l => l.text) : [ask?.question ?? '']) { say(text, Math.max(0, due)); due += this.g.reading(text) }
     }
     if (v.ask && this.g.stage?.at === 'choosing') Object.assign(v.ask, { audio: say(v.ask.question) })
     if (v.confessing?.question) Object.assign(v.confessing, { audio: say(v.confessing.question) })
