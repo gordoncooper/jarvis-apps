@@ -15,17 +15,19 @@ LINK = f"[ -e {CACHE} ] || {{ mkdir -p /work/.pictures && sudo mkdir -p {os.path
 # Runs on the machine. It prints where the page with its pictures inside is, or nothing where it names none.
 INSIDE = r"""
 import base64, hashlib, io, os, re, sys, urllib.parse
-page = os.path.join("/work", os.path.expanduser(re.sub("^file://(localhost)?", "", sys.argv[1])))
+def local(name): return urllib.parse.unquote(re.sub("^file://(localhost)?", "", name)) if name.startswith("file:") else os.path.expanduser(name)
+page = os.path.join("/work", local(sys.argv[1]))
 text, put = open(page, encoding="utf-8").read(), 0
 def inside(found):
     global put
     named = next(g for g in found.groups() if g)
-    path = os.path.join(os.path.dirname(page), urllib.parse.unquote(re.sub("^file://(localhost)?", "", named)))
-    if not os.path.isfile(path): return found[0]
-    if path.lower().endswith((".svg", ".gif")): kind, raw = {"g": "svg+xml", "f": "gif"}[path.lower()[-1]], open(path, "rb").read()
-    else:
-        from PIL import Image
-        out, picture = io.BytesIO(), Image.open(path); picture.thumbnail((2000, 2000)); picture.save(out, "WEBP", quality=88); kind, raw = "webp", out.getvalue()
+    path = os.path.join(os.path.dirname(page), local(urllib.parse.unquote(named)))
+    try:
+        if path.lower().endswith((".svg", ".gif")): kind, raw = {"g": "svg+xml", "f": "gif"}[path.lower()[-1]], open(path, "rb").read()
+        else:
+            from PIL import Image, ImageOps
+            out, picture = io.BytesIO(), ImageOps.exif_transpose(Image.open(path)); picture.thumbnail((2000, 2000)); picture.save(out, "WEBP", quality=88); kind, raw = "webp", out.getvalue()
+    except Exception: return found[0]  # one that's missing or damaged leaves the others their place
     put += 1
     return found[0].replace(named, f"data:image/{kind};base64,{base64.b64encode(raw).decode()}")
 ends = r"\.(?:png|jpe?g|webp|gif|svg|bmp|avif)"

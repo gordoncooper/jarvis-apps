@@ -68,7 +68,8 @@ def test_a_page_opens_with_its_pictures_inside(home):
     assert Path(url).name == "story.html" and url.startswith(f"{work}/.pictures/pages/")
     assert (made.count("data:image/svg+xml;base64,Zm94LnN2Zw=="), made.count("data:image/gif;base64,R0lG")) == (1, 3)
     assert 'src="gone.png"' in made and 'src="https://example.com/a.png"' in made and made.endswith("Grüße")
-    assert run(home, tool_name="desktop_preview", tool_input={"action": "open", "url": "a page/story.html"}) == url
+    for same in ("a page/story.html", "file:///work/a%20page/story.html", "file://localhost/work/a page/story.html"):
+        assert run(home, tool_name="desktop_preview", tool_input={"action": "open", "url": same}) == url
 
 
 @pytest.mark.parametrize("asked", [{"action": "open", "url": "https://example.com/story.html"}, {"action": "open", "url": "/work/plain.html"}, {"action": "open", "url": "/work/notes.md"}, {"action": "close", "url": "/work/story.html"}, {"action": "read"}])
@@ -77,13 +78,17 @@ def test_any_other_preview_stays_as_it_was_asked_for(home, asked):
     assert run(home, tool_name="desktop_preview", tool_input=asked) == 0
 
 
-def test_a_photo_is_made_smaller(home):
-    image = pytest.importorskip("PIL.Image")
-    image.new("RGB", (3000, 1500), "red").save(home[1] / "work/big.png")
-    (home[1] / "work/story.html").write_text('<img src="big.png">')
+def test_photos_come_smaller_and_upright_and_a_damaged_one_spoils_nothing(home):
+    image, work = pytest.importorskip("PIL.Image"), home[1] / "work"  # the machine has Pillow (inside.sh)
+    turned = image.Exif()
+    turned[0x0112] = 6  # how a phone says that its photo lies on its side
+    image.new("RGB", (3000, 1500), "red").save(work / "big.png")
+    image.new("RGB", (60, 20), "blue").save(work / "phone.jpg", exif=turned)
+    (work / "broken.png").write_bytes(b"\x89PNG\r\n\x1a\nno more")
+    (work / "story.html").write_text('<img src="broken.png"><img src="big.png"><img src="phone.jpg">')
     made = Path(run(home, tool_name="desktop_preview", tool_input={"action": "open", "url": "/work/story.html"})).read_text()
-    raw = base64.b64decode(made.split("data:image/webp;base64,")[1].split('"')[0])
-    assert image.open(io.BytesIO(raw)).size == (2000, 1000)
+    sizes = [image.open(io.BytesIO(base64.b64decode(part.split('"')[0]))).size for part in made.split("data:image/webp;base64,")[1:]]
+    assert 'src="broken.png"' in made and sizes == [(2000, 1000), (20, 60)]
 
 
 def test_a_machine_that_is_away_changes_nothing(home):
