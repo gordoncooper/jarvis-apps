@@ -9,7 +9,7 @@ spec:
       - service: paperless
         port: 80
     # All extras. Without model and embeddings, both OpenAI-compatible, only the AI features stop; notify is where a
-    # workflow can post, such as ntfy.
+    # workflow can post.
     needs:
       - model
       - embeddings
