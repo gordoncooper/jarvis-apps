@@ -259,6 +259,7 @@
 .atlas-slate .x{display:grid;place-items:center;width:28px;height:28px;border-radius:6px;font-size:20px;line-height:1;color:var(--dim)}
 .atlas-slate .x:hover{background:var(--lift);color:var(--text)}
 .atlas-slate .ih{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:6px}
+.atlas-slate .says{margin:0 0 6px;overflow-wrap:anywhere}
 .atlas-slate h2{margin:0;font-size:18px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}
 .atlas-slate .st{flex:none;color:var(--ok)}
 .atlas-slate .st.warn{color:var(--warn)}

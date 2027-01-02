@@ -59,6 +59,7 @@ const head = (what, act, label, back) => `<div class="sheeth">${back ? '<button 
 export function card(c, html) {
   return `${head(`<span>${esc(c.kind || '')}</span>`, 'deselect', 'Clear selection (Esc)', c.back)}
   <h2>${wb(c.title)}</h2>
+  ${c.says ? `<p class="says">${esc(c.says)}</p>` : ''}
   ${c.status ? `<p class="state ${c.status.s}">${lamp(c.status.s)}${esc(c.status.t)}</p>` : ''}
   ${c.incident ? html([{ type: 'incident', ...c.incident }]) : c.made ? `<p class="note">${esc(c.made)}</p>` : ''}
   ${c.offline ? html([{ type: 'offline', ...c.offline }]) : ''}

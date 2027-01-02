@@ -64,7 +64,7 @@ export const PARTS = {
   help: { intro: 'One world.', elevations: [{ t: 'Floor', d: 'The machines' }], keys: [['Mouse', 'drag to turn'], [['Alt', '←'], 'back'], [['1', '–', '9'], 'lenses']],
     lenses: [{ n: '3', t: 'Egress', d: 'What leaves' }], paths: [['#ffc233', 'LoadBalancer ports']], shapes: '<ul><li>Node</li></ul>' },      // shapes is HTML: the world's own key
   /* the right panel. data-hold on a list keeps it still under the pointer while readings reorder it */
-  card: { back: true, kind: 'Pod', title: 'chat-1', status: { s: 'bad', t: 'Critical' }, made: 'Made by Flux',
+  card: { back: true, kind: 'Pod', title: 'chat-1', status: { s: 'bad', t: 'Critical' }, says: 'Talks with everybody', made: 'Made by Flux',      // says: its own words for what it's for, or none
     actions: [{ act: 'fly', t: 'Fly to it' }, { act: 'xray', t: 'X-ray', pressed: true }],      // also data-act="deselect", and "back" when back is set
     tiles: [{ metric: 'cpu', k: 'CPU', v: '31', u: '%', spark: [1, 2], max: 100 }],      // <canvas data-spark="<index>"> where a tile has spark
     rows: [['Runs on', 'node-3']],
