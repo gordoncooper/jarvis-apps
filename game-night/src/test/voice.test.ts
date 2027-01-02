@@ -226,6 +226,17 @@ test('a slow voice speaks the lines to come, not the ones already read', async (
   }
   expect(spoken).toBeGreaterThan(9)
 })
+test('no line waits for the list of voices but the first of a chosen one', () => house(async open => {
+  voices = [TOM]
+  const v = await open(), quick = async (line: string) => { const from = Date.now(); expect(await heard(v, [line])).toEqual([true]); expect(Date.now() - from).toBeLessThan(400) }
+  const again = () => { (v as unknown as { asked: number }).asked -= 61_000 }
+  listing = 800
+  try {
+    again(); await quick('One.')
+    // Nor where nobody is listed.
+    voices = undefined; again(); await Bun.sleep(900); again(); await quick('Two.')
+  } finally { listing = 0 }
+}))
 test('a chosen voice that breaks off in the middle rests, and the server’s own goes on', () => house(async open => {
   voices = [TOM]
   const v = await open(), all = async (line: string) => { const s = (await v.clip(id(v.say(line))))!; await until(() => s.over); return !s.broken }

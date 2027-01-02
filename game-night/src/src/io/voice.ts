@@ -128,7 +128,9 @@ export class Voice {
     const input = spoken(text)
     if (!/[\p{L}\d]/u.test(input)) return
     try {
-      await this.list()
+      // Only a chosen voice that isn't known yet is worth the wait.
+      const list = this.list()
+      if (!this.tellers.length && this.store?.setting('teller')) await list
       const his = this.teller && Date.now() >= this.hoarse && await this.ask(input, this.teller, begun).catch(() => undefined)
       // A line the chosen voice can't say is told in the server's own.
       const got = his && his.sound ? his : await this.ask(input, {}, begun)
