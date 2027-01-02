@@ -3,7 +3,7 @@
 Hermes starts, every time, so whatever it does has to be safe to repeat. What a person chose on Hermes's pages stays.
 
 FACTORY_REPOSITORY, as <owner>/<name>, makes it a code factory for that repository.
-WORKSHOP, as <address>[:<port>], gives it a machine to work on. app.yaml has its settings, so here it's only the skill."""
+WORKSHOP, as <address>:<port>, gives it a machine to work on. app.yaml has its settings, so here it's only the skill."""
 
 import json
 import os

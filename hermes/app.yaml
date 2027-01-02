@@ -9,11 +9,11 @@ spec:
       - service: hermes
         port: 9120
     needs:
-      # An OpenAI-compatible model server, such as llama-cpp:api.
+      # An OpenAI-compatible model server.
       - model
-      # Optional: the same model again, for work nobody waits for, such as switchboard:background.
+      # Optional: the same model again, for work nobody waits for.
       - background
-      # Optional: a library to look things up in, over the Model Context Protocol, such as recall:apps.
+      # Optional: a library to look things up in, over the Model Context Protocol.
       - knowledge
       # Optional: speech to text and text to speech, as the models transcribe and speak.
       - voice
@@ -112,22 +112,27 @@ spec:
                 "delegation" (dict "provider" "background" "model" $model)
                 "agent" (dict "local_stream_stale_timeout" 14400)) }}
           {{- end }}
-          {{- if $.Values.env.WORKSHOP }}
+          {{- if "${need_workshop:=}" }}
           {{- range $where, $what := dict "browser" "headed" "security" "allow_private_urls" }}
           {{- if not (hasKey (get $config $where | default dict) $what) }}{{ $_ := set $config $where (merge (dict $what true) (get $config $where | default dict)) }}{{ end }}
           {{- end }}
           {{- end }}
-          {{- with $.Values.env.WORKSHOP }}
-          {{- /* The machine that src/src/workshop/ makes, at <address>[:<port>]. Its browser shows on the Agent Screen, and opens
+          {{- with "${need_workshop:=}" }}
+          {{- /* The machine that src/src/workshop/ makes, at <address>:<port>. Its browser shows on the Agent Screen, and opens
                  what runs there. */}}
           {{- $at := splitList ":" . }}
+          {{- $pictures := printf "/work/roles/hermes/src/src/workshop/pictures-hook hermes@%s %s" (first $at) (last $at) }}
           {{- if eq $config.terminal.cwd "/opt/data/workspace" }}{{ $_ := set $config.terminal "cwd" "/work" }}{{ end }}
           {{- if eq $config.terminal.backend "local" }}{{ $_ := set $config.terminal "backend" "ssh" }}{{ end }}
           {{- $config = merge $config (dict
-                "terminal" (dict "ssh_host" (first $at) "ssh_port" (int (ternary (last $at) "2201" (gt (len $at) 1)))
+                "terminal" (dict "ssh_host" (first $at) "ssh_port" (int (last $at))
                   "ssh_user" "hermes" "ssh_key" "/etc/hermes-workshop/key")
                 "hooks_auto_accept" true
-                "hooks" (dict "pre_tool_call" (list (dict "matcher" "browser_exec" "command" "/work/roles/hermes/src/src/workshop/browser-hook")))) }}
+                "hooks" (dict
+                  "pre_tool_call" (list
+                    (dict "matcher" "browser_exec" "command" "/work/roles/hermes/src/src/workshop/browser-hook")
+                    (dict "matcher" "desktop_preview" "command" $pictures))
+                  "post_tool_call" (list (dict "matcher" "image_generate" "command" $pictures)))) }}
           {{- end }}
           {{- if $.Values.env.FACTORY_REPOSITORY }}
           {{- /* A code factory. One card at a time suits one model; Hermes would size it from the node's memory. Its own
@@ -175,7 +180,7 @@ spec:
             # For the start-up step. The chart's Secret has these lines too, and keeps one that the env has taken out.
             setup: |
               export FACTORY_REPOSITORY={{ $.Values.env.FACTORY_REPOSITORY | default "" | squote }}
-              export WORKSHOP={{ $.Values.env.WORKSHOP | default "" | squote }}
+              export WORKSHOP={{ "${need_workshop:=}" | squote }}
         - apiVersion: v1
           kind: PersistentVolumeClaim
           metadata:
@@ -192,6 +197,7 @@ spec:
         background: "${need_background:=none}"
         knowledge: "${need_knowledge:=none}"
         voice: "${need_voice:=none}"
+        workshop: "${need_workshop:=none}"
         studio: "${need_studio:=none}"
       serviceAccount:
         create: false
@@ -332,7 +338,7 @@ spec:
               echo "[setup] GitHub can't be reached. What's there stays."
           env:
             - name: VERSION
-              value: hermes/v0.7.4
+              value: hermes/v0.7.5
             - name: HERMES_HOME
               value: /opt/data
             - name: HERMES_MANAGED_DIR

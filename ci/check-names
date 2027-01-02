@@ -27,11 +27,8 @@ ALLOWED = {
     ("hello-web/deploy/hello-web.yaml", "lan-demo"): "it shows a call that's refused",
     ("localai/app.yaml", "llama-cpp"): "LocalAI's own name for that engine",
     ("bench/src/src/shared/names.ts", "llama-cpp"): "the values it writes fit that app alone: until it says them for any model server",
-    # Others are at work in these two. Each line goes with the change that takes the name out.
+    # Goes with the change that takes the name out.
     ("atlas/src/test/read.test.mjs", "notes"): "until its made-up cluster has a made-up app",
-    ("hermes/app.yaml", "llama-cpp"): "until the comment on its need says the kind alone",
-    ("hermes/app.yaml", "recall"): "until the comment on its need says the kind alone",
-    ("hermes/app.yaml", "switchboard"): "until the comment on its need says the kind alone",
 }
 
 
