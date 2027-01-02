@@ -41,13 +41,11 @@ apps:
   out-loud:
     version: v0.5.0
     grants:
-      - provide model llama-cpp:api
+      - provide model llama-cpp:api         # switchboard:chat where that runs: someone is waiting for the answer
       - provide voice localai-voice:api     # the copy of localai that its README sets up for speech
       - provide cluster cluster-read:http
       - provide knowledge recall:house      # The house alone: what stands on the shelves above never reaches it
 ```
-
-Where Switchboard runs, make the first one `provide model switchboard:chat`: someone is waiting for the answer.
 
 Each is an app in the cluster. A model or voice server on the LAN can be granted too, but the grant gives this app no address to find it at.
 

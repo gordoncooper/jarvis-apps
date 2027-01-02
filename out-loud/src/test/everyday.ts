@@ -32,7 +32,7 @@ const TALKS = [
 const WANTS_QUESTIONS = /What should I ask|Ask me three/;
 const ITSELF: [string, RegExp][] = [
   ["What are you running on?", /queue|node ?(?:one|1|three|3)|marble/i], ["Which model are you?", /marble/i], ["Who gives you your voice?", /larynx/i], ["Why is your voice out?", /larynx[^]*crash|crash[^]*larynx/i],
-  ["What's the app called arcade for?", /game/i], ["Can you start a game in arcade for me?", /can['’]t|no (?:line|way|access)|not able|unable|only see/i], ["Which version of larynx is running?", /1\.2|one point two/i], ["How are the machines doing?", /five|all up|fine|61|sixty/i], ["Is there a graphics card free?", /node ?(?:four|4)|3060|one|yes/i],
+  ["What's the app called carousel for?", /game/i], ["Can you start a game in carousel for me?", /can['’]t|no (?:line|way|access)|not able|unable|only see/i], ["Which version of larynx is running?", /1\.2|one point two/i], ["How are the machines doing?", /five|all up|fine|61|sixty/i], ["Is there a graphics card free?", /node ?(?:four|4)|3060|one|yes/i],
 ];
 const INTO: [string, string, string][] = [
   ["How warm will it get today?", "It'll be about seventy-two degrees in the afternoon,", "In Celsius."], ["Tell me a story about a fox.", "The fox had lived at the edge of the wood for eleven winters, and she knew every", "Shorter."], ["What do I need for an omelette?", "For two people you need four eggs, a knob of butter and", "For six."], ["Which of the two trains is quicker?", "The early one, by about ten minutes, and it's also the one that", "The other one."],

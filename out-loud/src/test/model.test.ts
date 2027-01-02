@@ -43,7 +43,7 @@ test("a tool call in fragments is one call", async () => {
 test("why it can't answer: loading, broken, or gone", async () => {
   const why = async (address: string) => { try { for await (const _ of createModel(address).think([], [], never)); } catch (error) { return (error as any).why; } };
   answers = () => Response.json({ error: { message: "Loading model", type: "unavailable_error", code: 503 } }, { status: 503 }); expect(await why(at)).toBe("waking"); expect(await createModel(at).up()).toBe("waking");
-  // Switchboard, with no model behind it.
+  // One that stands before a model, with none behind it.
   answers = () => Response.json({ error: { message: "The model server can't be reached, or closed the connection (ConnectionRefused).", type: "unavailable_error", code: 503 } }, { status: 503 }); expect(await why(at)).toBe("nomodel"); expect(await createModel(at).up()).toBe("down");
   answers = () => new Response("no", { status: 500 }); expect(await why(at)).toBe("nomodel");
   answers = () => new Response('data: {"error":{"message":"out of memory"}}\n\n'); expect(await why(at)).toBe("nomodel"); expect(await why("http://127.0.0.1:1")).toBe("nomodel");
@@ -110,7 +110,7 @@ test("raw tool-call markup in streamed text never leaks as speech and is recover
     port: 0,
     fetch(req) {
       const path = new URL(req.url).pathname;
-      if (path === "/v1/models") return Response.json({ data: [{ id: "qwen" }] });
+      if (path === "/v1/models") return Response.json({ data: [{ id: "any" }] });
       return new Response(chunks.map((c) => `data: ${JSON.stringify({ choices: [{ delta: { content: c } }] })}\n\n`).join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
     },
   });

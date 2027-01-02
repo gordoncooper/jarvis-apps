@@ -96,7 +96,7 @@ describe("asking", () => {
   });
   test("questions with no matching note stay clean, while honesty lives in the system prompt", async () => {
     const it = talk({ tools: createTools({ cluster: async () => "All up." }) });
-    for (const question of ["Where's the ladder?", "How is Paperless doing?", "Why is the sky blue?"]) {
+    for (const question of ["Where's the ladder?", "How is Pantry doing?", "Why is the sky blue?"]) {
       await it.hear(question);
       expect(it.asked.at(-1)!.messages.at(-1)!.content).toMatch(/^\[.*?\] /);
       expect(it.asked.at(-1)!.messages.at(-1)!.content).not.toContain("\n\n(");

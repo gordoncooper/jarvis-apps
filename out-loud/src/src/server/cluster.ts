@@ -71,7 +71,7 @@ export interface Shape {
   services: Service[]; grants: Grant[];
 }
 
-// "app-notes" is the app notes; a pod's own name loses the part Kubernetes made up.
+// "app-<name>" is the app of that name; a pod's own name loses the part Kubernetes made up.
 const appOf = (namespace: string, labels: Record<string, string> = {}, name = "") =>
   namespace.startsWith("app-") ? namespace.slice(4) : labels["app.kubernetes.io/name"] ?? labels.app ?? labels["k8s-app"] ?? name.replace(/-[a-z0-9]{6,10}-[a-z0-9]{5}$|-[a-z0-9]{5}$|-\d+$/, "");
 

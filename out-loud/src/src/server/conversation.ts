@@ -510,7 +510,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       const able: Tool[] = may ? [...tools, ...writes(libraryName())] : tools;
       const offeredNames = new Set(able.map(({ name }) => name));
       const userTurn = taken ? `[${stamp()}] ${writeHeard}` : exchange.user;
-      const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (near ? HOME(near.about) : "") }, ...recall(id, offeredNames), { role: "user", content: userTurn + (stands && `\n\n${stands}`) }];
+      const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (near ? HOME(near.about) : "") }, ...earlier(id, offeredNames), { role: "user", content: userTurn + (stands && `\n\n${stands}`) }];
       if (before) messages.push({ role: "assistant", content: before }, { role: "user", content: GO_ON });
       const offered = able.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
       let retriedCall = false;
@@ -689,7 +689,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   }
 
   // What was said lately, no more than a small prompt holds. Each answer follows a question, which some models insist on.
-  function recall(id: number, activeNames: Set<string>): Message[] {
+  function earlier(id: number, activeNames: Set<string>): Message[] {
     const kept: Message[] = [];
     let letters = 0;
     for (const { user, assistant, steps } of history.filter((each) => each.id !== id).slice(-TURNS_KEPT).reverse()) {

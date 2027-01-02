@@ -133,7 +133,7 @@ describe("voices to choose from", () => {
     set({ voices }); const voice = createVoice(at); await voice.list();
     expect(voice.speakers).toEqual([{ id: "speak-two ann+x.6", name: "Ann", model: "speak-two" }, { id: "speak-one /clips/old_tom.wav", name: "Old Tom", model: "speak-one" }, { id: "speak-one zoe", name: "Zoe", model: "speak-one" }]);
     await hear(voice, "Yes.", { voice: "speak-one zoe" }); expect(asked()).toMatchObject([{ model: "speak-one", voice: "zoe" }]);
-    set(); const none = createVoice(at); await none.list(); expect(none.speakers).toEqual([]); expect(called("bf_ada")).toBe("Bf Ada");
+    set(); const none = createVoice(at); await none.list(); expect(none.speakers).toEqual([]); expect(called("grey_ada")).toBe("Grey Ada");
   });
   test("one that fails is answered by the server's own, also for the next piece, unless only that voice will do", async () => {
     set({ voices, mute: ["zoe"] }); const voice = createVoice(at), zoe = { voice: "speak-one zoe" }; await voice.list();

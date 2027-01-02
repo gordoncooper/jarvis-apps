@@ -19,7 +19,7 @@ test("the whole home in a few lines", () => {
 test("one machine, or one app, by whatever name it's heard", () => {
   const all = shape(cluster.items);
   expect(tell(all, stats, "Node 3")).toStartWith("node3: processor 61%"); expect(tell(all, stats, "node-two")).toStartWith("node2: "); expect(tell(all, stats, "toaster")).toContain("Nothing here is called toaster.");
-  expect(tell(all, stats, "notes")).toStartWith("notes: running, on node1."); expect(tell(all, stats, "core dns")).toStartWith("coredns: running");
+  expect(tell(all, stats, "quill")).toStartWith("quill: running, on node1."); expect(tell(all, stats, "core dns")).toStartWith("coredns: running");
 });
 test("machines go by their first name, whatever their whole one is", () => {
   const long = (name: string) => `${name}.home.lan`, items = cluster.items.map((it: any) => it.spec?.nodeName ? { ...it, spec: { ...it.spec, nodeName: long(it.spec.nodeName) } } : it.kind === "ResourceClaim" ? { ...it, status: { allocation: { devices: { results: [{ pool: long("node2") }] } } } } : it);
@@ -29,8 +29,8 @@ test("machines go by their first name, whatever their whole one is", () => {
 });
 test("a word for all of it is no name", () => { for (const about of ["all", "machines", "the cluster", "GPUs", "Everything", "node"]) expect(tell(shape(cluster.items), stats, about)).toStartWith("5 machines, all up."); });
 test("a close name is the shortest that fits, and never another app's trouble", () => {
-  const text = tell(shape([...cluster.items, ill("homepage", "CrashLoopBackOff"), { ...ill("home-assistant", ""), status: { phase: "Running", conditions: [{ type: "Ready", status: "True" }] } }]), stats, "home assistant");
-  expect(text).toStartWith("home-assistant: running");
+  const text = tell(shape([...cluster.items, ill("harbourmaster", "CrashLoopBackOff"), { ...ill("harbour-lights", ""), status: { phase: "Running", conditions: [{ type: "Ready", status: "True" }] } }]), stats, "harbour lights");
+  expect(text).toStartWith("harbour-lights: running");
 });
 test("what's wrong comes in words", () => {
   const down = { ...stats, nodes: { ...stats.nodes, node5: { ready: false, cores: 8, memBytes: 32e9 } } };
@@ -60,11 +60,11 @@ test("topic views and app details cover versions, backups, storage, problems, gr
   const recent = new Date(Date.now() - 45 * 60_000).toISOString();
   const rich = shape([
     ...cluster.items,
-    { kind: "App", metadata: { name: "paperless", namespace: "app-paperless" }, spec: { network: { needs: ["model"] } } },
-    { kind: "Pod", metadata: { namespace: "app-paperless", name: "paperless-0", creationTimestamp: recent }, spec: { nodeName: "node1" }, status: { phase: "Running", startTime: recent, conditions: [{ type: "Ready", status: "True" }], containerStatuses: [{ ready: true, restartCount: 0 }] } },
-    { kind: "Kustomization", metadata: { name: "app-paperless", namespace: "flux-system" }, spec: { path: "./paperless/deploy" }, status: { lastAppliedRevision: "refs/tags/paperless/v0.1.0@sha1:abcdef1", history: [{ firstReconciled: recent, metadata: { revision: "refs/tags/paperless/v0.1.0@sha1:abcdef1" } }] } },
-    { kind: "PersistentVolumeClaim", metadata: { namespace: "app-paperless", name: "data" }, status: { phase: "Bound", capacity: { storage: "20Gi" } } },
-    { kind: "ReplicationSource", metadata: { namespace: "app-paperless", name: "paperless-data" }, spec: { sourcePVC: "data" }, status: { lastSyncTime: recent, lastSyncDuration: "6.2s" } },
+    { kind: "App", metadata: { name: "pantry", namespace: "app-pantry" }, spec: { network: { needs: ["model"] } } },
+    { kind: "Pod", metadata: { namespace: "app-pantry", name: "pantry-0", creationTimestamp: recent }, spec: { nodeName: "node1" }, status: { phase: "Running", startTime: recent, conditions: [{ type: "Ready", status: "True" }], containerStatuses: [{ ready: true, restartCount: 0 }] } },
+    { kind: "Kustomization", metadata: { name: "app-pantry", namespace: "flux-system" }, spec: { path: "./pantry/deploy" }, status: { lastAppliedRevision: "refs/tags/pantry/v0.1.0@sha1:abcdef1", history: [{ firstReconciled: recent, metadata: { revision: "refs/tags/pantry/v0.1.0@sha1:abcdef1" } }] } },
+    { kind: "PersistentVolumeClaim", metadata: { namespace: "app-pantry", name: "data" }, status: { phase: "Bound", capacity: { storage: "20Gi" } } },
+    { kind: "ReplicationSource", metadata: { namespace: "app-pantry", name: "pantry-data" }, spec: { sourcePVC: "data" }, status: { lastSyncTime: recent, lastSyncDuration: "6.2s" } },
     { kind: "CronJob", metadata: { namespace: "platform-backups", name: "etcd-snapshots" }, status: { lastSuccessfulTime: recent } },
     { kind: "App", metadata: { name: "kestrel-workshop", namespace: "app-kestrel-workshop" }, spec: {} },
     { kind: "Pod", metadata: { namespace: "app-kestrel-workshop", name: "kestrel-0", creationTimestamp: recent }, spec: { nodeName: "node3" }, status: { phase: "Running", startTime: recent, conditions: [{ type: "Ready", status: "True" }], containerStatuses: [{ ready: true, restartCount: 0 }] } },
@@ -74,15 +74,15 @@ test("topic views and app details cover versions, backups, storage, problems, gr
     { kind: "Kustomization", metadata: { name: "app-kestrel-desk-wiring", namespace: "flux-system" }, spec: { postBuild: { substitute: { app_folder: "kestrel", app_ref: "refs/tags/kestrel/v0.2.4" } } } },
   ]);
   expect(tell(rich, stats, "backups")).toContain("etcd-snapshots");
-  expect(tell(rich, stats, "backups")).toContain("paperless volume data: last ran");
-  expect(tell(rich, stats, "storage")).toContain("paperless data");
-  expect(tell(rich, stats, "updates")).toContain("paperless: v0.1.0");
+  expect(tell(rich, stats, "backups")).toContain("pantry volume data: last ran");
+  expect(tell(rich, stats, "storage")).toContain("pantry data");
+  expect(tell(rich, stats, "updates")).toContain("pantry: v0.1.0");
   expect(tell(rich, stats, "problems")).toContain("Everything is healthy");
-  expect(tell(rich, stats, "apps")).toContain("paperless v0.1.0");
+  expect(tell(rich, stats, "apps")).toContain("pantry v0.1.0");
   expect(tell(rich, stats, "graphics")).toContain("RTX 4070");
   expect(tell(rich, stats, "memory")).toContain("Most memory:");
-  expect(tell(rich, stats, "paperless")).toContain("Version v0.1.0");
-  expect(tell(rich, stats, "paperless")).toContain("last backed up");
+  expect(tell(rich, stats, "pantry")).toContain("Version v0.1.0");
+  expect(tell(rich, stats, "pantry")).toContain("last backed up");
   expect(tell(rich, stats, "workshop")).toStartWith("kestrel-workshop: running, on node3.");
   expect(tell(rich, stats, "workshop")).toContain("Purpose: workshop, a copy of kestrel.");
   const both = tell(rich, stats, "kestrel");
@@ -108,15 +108,15 @@ test("and what's wrong there, however far down", () => {
   expect(itself(cluster.items, "yourself", me({ out: () => ["voice"] }))).toContain("running on node4. It isn't answering you right now.");
 });
 test("a second copy knows itself, and one that nobody told where it is says nothing of itself", () => {
-  const copy = cluster.items.filter((it: any) => it.metadata?.namespace === "app-out-loud" || it.metadata?.name === "out-loud").map((it: any) => JSON.parse(JSON.stringify(it).replaceAll("app-out-loud", "app-out-loud-kitchen").replace('"name":"out-loud"', '"name":"out-loud-kitchen"').replace("app-larynx/api", "app-notes/notes")));
-  const text = itself([...cluster.items, ...copy], "yourself", me({ namespace: "app-out-loud-kitchen" })); expect(text).toStartWith("out-loud-kitchen (that's you): running, on node1."); expect(text).toContain("You hear and speak with notes, running on node1.");
+  const copy = cluster.items.filter((it: any) => it.metadata?.namespace === "app-out-loud" || it.metadata?.name === "out-loud").map((it: any) => JSON.parse(JSON.stringify(it).replaceAll("app-out-loud", "app-out-loud-kitchen").replace('"name":"out-loud"', '"name":"out-loud-kitchen"').replace("app-larynx/api", "app-quill/quill")));
+  const text = itself([...cluster.items, ...copy], "yourself", me({ namespace: "app-out-loud-kitchen" })); expect(text).toStartWith("out-loud-kitchen (that's you): running, on node1."); expect(text).toContain("You hear and speak with quill, running on node1.");
   expect(tell(shape(cluster.items), stats, "out-loud")).not.toContain("you");
 });
 test("of another app it says whether it has a line to it", () => {
-  expect(itself(cluster.items, "larynx")).toContain("It's what you hear and speak with."); expect(itself(cluster.items, "notes")).toContain("You have no line to it"); expect(tell(shape(cluster.items.map((it: any) => (it.kind === "App" && it.metadata.name === "queue" ? { ...it, spec: { network: { needs: ["model"] } } } : it))), stats, "queue")).toContain("Uses: model for its model.");
+  expect(itself(cluster.items, "larynx")).toContain("It's what you hear and speak with."); expect(itself(cluster.items, "quill")).toContain("You have no line to it"); expect(tell(shape(cluster.items.map((it: any) => (it.kind === "App" && it.metadata.name === "queue" ? { ...it, spec: { network: { needs: ["model"] } } } : it))), stats, "queue")).toContain("Uses: model for its model.");
 });
 test("an app is for what it says it's for, a copy too, and one that says nothing is known by its name", () => {
-  const text = tell(shape(cluster.items), stats, "apps"); expect(text).toContain("notes (running on node1): Plain text notes in the browser."); expect(text).toContain("larynx v1.2.0 (running on node4)."); expect(itself(cluster.items, "apps")).toContain("out-loud (that's you) (running on node1): Talk to Jarvis. It answers in a voice.");
+  const text = tell(shape(cluster.items), stats, "apps"); expect(text).toContain("quill (running on node1): Write letters in the browser."); expect(text).toContain("larynx v1.2.0 (running on node4)."); expect(itself(cluster.items, "apps")).toContain("out-loud (that's you) (running on node1): Talk to Jarvis. It answers in a voice.");
 });
 test("\"Why is your voice out?\" has an answer that needs no model", async () => {
   const why = async (items: object[], question: string, out: Need[] = []) => { const server = Bun.serve({ port: 0, fetch: () => Response.json({ items }) }); try { return await createCluster(`http://127.0.0.1:${server.port}`, me({ out: () => out })).why!(question, AbortSignal.timeout(1000)); } finally { void server.stop(true); } }, ill = but("larynx", { waiting: "CrashLoopBackOff", last: "OOMKilled" });

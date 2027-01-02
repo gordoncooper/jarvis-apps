@@ -5,7 +5,7 @@ import { unwav, wav } from "../src/server/sound.ts";
 import { CLUSTER } from "./cluster.ts";
 
 const CLIPS = `${import.meta.dir}/clips`;
-const texts: Record<string, string> = Object.fromEntries(Object.entries<[string, string]>(JSON.parse(readFileSync(`${CLIPS}/said.json`, "utf8"))).map(([name, [, text]]) => [name, text]));
+const texts: Record<string, string> = JSON.parse(readFileSync(`${CLIPS}/said.json`, "utf8"));
 
 // ---- knowing a recording again: loudness in eight bands, 20 ms at a time
 
@@ -75,7 +75,7 @@ export interface Paces {
   voices: string[];             // what it lists, as "<model> <voice>"
   off: string[];                // "model", "waking", "voice", "hear", "speak", "stall", "part" (it never says that only part was for it), "cluster"
 }
-// Parakeet on a card, a 35B model on another, and Kokoro on a CPU (LocalAI's was timed at half a second per second).
+// As it was timed in a home, with a voice that makes its speech on a processor.
 export const PACES: Paces = { hear: 120, first: 220, words: 45, speak: 0.45, stream: 0, breaks: 0, how: "error", mute: [], voices: [], off: [] };
 
 const speech = unwav(readFileSync(`${CLIPS}/answer.wav`)).pcm;

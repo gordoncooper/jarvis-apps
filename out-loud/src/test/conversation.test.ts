@@ -322,7 +322,7 @@ test("with the model away, it still says what's wrong with itself, if that was t
   }
 });
 test("what a cluster holds is in the tool's answer, and the prompt is the same with one and without", async () => {
-  const prompts = await Promise.all([createTools({ cluster: async () => "notes, arcade" }), createTools({ cluster: null })].map(async (tools) => { const it = made({ tools }); await tick(20); it.say({ t: "say", id: 1, text: "Tell me a story." }); await tick(10); return it.asked[0].messages[0].content; })); expect(prompts[0]).toBe(prompts[1]!);
+  const prompts = await Promise.all([createTools({ cluster: async () => "quill, carousel" }), createTools({ cluster: null })].map(async (tools) => { const it = made({ tools }); await tick(20); it.say({ t: "say", id: 1, text: "Tell me a story." }); await tick(10); return it.asked[0].messages[0].content; })); expect(prompts[0]).toBe(prompts[1]!);
 });
 
 test("everyday questions always receive the full tool list, and raw text tool calls never reach speech", async () => {
@@ -378,7 +378,7 @@ test("everyday questions always receive the full tool list, and raw text tool ca
   lastRound.talk.close();
 });
 test("cutting a sentence never drops a number after node", async () => {
-  const it = made({ says: ["Paperless is running smoothly on node 1. It has been up for two days."] });
-  it.say({ t: "say", id: 1, text: "How is Paperless?" }); await tick(20);
-  expect(it.answer()).toBe("Paperless is running smoothly on node 1. It has been up for two days.");
+  const it = made({ says: ["Pantry is running smoothly on node 1. It has been up for two days."] });
+  it.say({ t: "say", id: 1, text: "How is Pantry?" }); await tick(20);
+  expect(it.answer()).toBe("Pantry is running smoothly on node 1. It has been up for two days.");
 });

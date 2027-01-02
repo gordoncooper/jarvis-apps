@@ -2,12 +2,11 @@
 
   python tools/clips.py <server> <Jarvis's voice> <the person's voice> [part of a file name]     needs ffmpeg
 
-A voice is written as "<model> <voice>", or "<model>" alone for that model's own. What's here was made with localai 0.2.1:
+A voice is written as "<model> <voice>", or "<model>" alone for that model's own:
 
-  python tools/clips.py http://localhost:8080 "speak-qwen /voices/wren.wav" "speak-kokoro am_michael"
+  python tools/clips.py http://localhost:8080 "<model> <voice>" "<model> <voice>"
 
-Listen to them before they ship: a voice may add a word, or leave one out. The clips in test/ are older. They're
-Kokoro-82M's too, in the voices said.json names.
+Listen to them before they ship: a voice may add a word, or leave one out. The clips in test/ are older.
 """
 
 import array
