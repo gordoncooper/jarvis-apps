@@ -7,16 +7,19 @@ const DEEP = 8;
 
 /**
  * Blocks of a text, each { el, from, to }, in order and without gaps. A block never crosses one of the `cuts`, so what
- * lies between two of them can be lit by itself. `starts` are the pieces: { at, loc, trail }.
+ * lies between two of them can be lit by itself. `starts` are the pieces: { at, loc, trail }. `line` is how many lines of
+ * the document stand before this text, which a box that's ticked has to know.
  */
-export function blocks(text, { type, cuts = [], starts = [], keep = false, middle = false }) {
+export function blocks(text, { type, cuts = [], starts = [], keep = false, middle = false, line = 0 }) {
   const lines = [];
   // A page of a PDF ends where it ends, whether or not a line does.
   if (type === "pdf") cuts = [...cuts, ...starts.filter((s, i) => i && s.loc !== starts[i - 1].loc).map((s) => s.at)].sort((a, b) => a - b);
-  for (let s = 0, c = 0; s < text.length; ) {
+  for (let s = 0, c = 0, n = line, whole = ""; s < text.length; ) {
     while (c < cuts.length && cuts[c] <= s) c++;
     const nl = text.indexOf("\n", s), end = nl < 0 ? text.length : nl + 1, e = c < cuts.length && cuts[c] < end ? cuts[c] : end;
-    lines.push({ s, e, raw: text.slice(s, e).replace(/\n$/, ""), cut: cuts.includes(s) });
+    if (!s || text[s - 1] === "\n") whole = text.slice(s, end).replace(/\n$/, "");
+    lines.push({ s, e, raw: text.slice(s, e).replace(/\n$/, ""), cut: cuts.includes(s), whole, n });
+    if (text[e - 1] === "\n") n++;
     s = e;
   }
   const out = [];
@@ -137,7 +140,7 @@ function markdown(lines, add, { keep, inside, ours, depth = 0 }) {
     }
     if (!ours && /^\s{0,3}>/.test(raw)) {
       const inner = [];
-      while ((i === from || more()) && /^\s{0,3}>/.test(lines[i].raw)) { inner.push({ s: 0, e: 0, raw: lines[i].raw.replace(/^\s*> ?/, "") }); i++; }
+      while ((i === from || more()) && /^\s{0,3}>/.test(lines[i].raw)) { inner.push({ ...lines[i], s: 0, e: 0, cut: false, raw: lines[i].raw.replace(/^\s*> ?/, "") }); i++; }
       const box = h("blockquote");
       if (depth < DEEP) markdown(inner, (el) => el && box.append(el), { keep, depth: depth + 1 }); else box.append(inner.map((l) => l.raw).join("\n"));
       add(box, from, i);
@@ -170,12 +173,15 @@ function list(lines, from, add, keep, inline) {
     if (!m) break;
     const indent = m[1].replaceAll("\t", "    ").length;
     while (stack.length > 1 && indent < stack[stack.length - 1].indent) stack.pop();
+    // Numbers after points, or points after numbers, are a list of their own.
+    if (stack.length && indent <= stack[stack.length - 1].indent + 1 && Boolean(m[3]) !== (stack[stack.length - 1].el.tagName === "OL")) { if (stack.length === 1) break; stack.pop(); }
     if (!stack.length || (indent > stack[stack.length - 1].indent + 1 && stack.length < DEEP)) {
       const el = m[3] ? h("ol", { start: m[3] }) : h("ul");
       if (stack.length) stack[stack.length - 1].el.lastElementChild.append(el); else root = el;
       stack.push({ el, indent });
     }
-    let text = lines[i++].raw.slice(m[0].length);
+    const { raw, whole, n } = lines[i++], box = /^\[([ xX])\]\s+/.exec(raw.slice(m[0].length)), done = box && box[1] !== " ";
+    let text = raw.slice(m[0].length + (box?.[0].length ?? 0));
     // Lines that carry it on, and a blank one if what follows is still inside the item.
     while (i < lines.length && !lines[i].cut && !ITEM.test(lines[i].raw) && !FENCE.test(lines[i].raw) && !heading(lines[i].raw)) {
       const blank = !lines[i].raw.trim();
@@ -183,7 +189,8 @@ function list(lines, from, add, keep, inline) {
       if (!blank && !lines[i - 1].raw.trim() && !/^\s{2,}/.test(lines[i].raw)) break;
       text += "\n" + lines[i++].raw.trim();
     }
-    stack[stack.length - 1].el.append(h(keep ? "li.keep" : "li", inline(text.trim())));
+    // A box is ticked where the text is a note's own. Elsewhere it only shows.
+    stack[stack.length - 1].el.append(box ? h(`li.todo${done ? ".done" : ""}`, h("label", h("input", { type: "checkbox", checked: done, disabled: !keep, "data-line": whole, "data-at": n }), h("span", inline(text.trim())))) : h(keep ? "li.keep" : "li", inline(text.trim())));
   }
   add(root, from, i);
   return i;

@@ -1,6 +1,6 @@
 // The two doors for other apps. The env gives an app one of them by the port it grants, so no app says who it is and none
 // can ask for more. `apps` reads My apps and The house. `house` reads The house alone, and can write what someone asks
-// Jarvis to remember; what it says is said aloud in a room, so nothing in it hints that there is more elsewhere.
+// an app to remember; what it says is said aloud in a room, so nothing in it hints that there is more elsewhere.
 
 import { EMBEDDINGS, MAX_LINE, Unreadable } from "./config.ts";
 import type { Found } from "./find.ts";
@@ -150,7 +150,7 @@ export function door(level: number, library: Library, keep: Keep): Door {
     {
       name: "list", title: "List what's in the library", run: list, annotations: { title: "List what's in the library", ...only },
       description:
-        "Show what the library holds. Without arguments: its sources, each with its number and how much is in it. With `source`: the documents in that one, newest first for notes and files, by path for a repository, 100 at a time. With `name`: every document that has it in its name or path. " +
+        `Show what's in Recall, this ${house ? "home" : "person"}'s library of notes, files and web pages. Without arguments: its sources, each with its number and how much is in it. With \`source\`: the documents in that one, newest first for notes and files, by path for a repository, 100 at a time. With \`name\`: every document that has it in its name or path. ` +
         "To find something by what it says, use `search`; this is for seeing what there is.",
       inputSchema: {
         type: "object", additionalProperties: false,
