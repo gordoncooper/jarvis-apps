@@ -114,7 +114,7 @@ describe("asking", () => {
       ["What's for dinner?", "You told me on Tuesday that we had roast chicken.", unsure], ["He keeps waking up. What should we do?", "Try an earlier dinner. You told me on Thursday that he sleeps badly.", "Try an earlier dinner."],
       ["What's for dinner?", "The note says it's at half past six. Shall I think of something?", "Shall I think of something?"], ["What helps with a cough?", "According to the manual, honey.", unsure], ["What helps with a cough?", "It's in the note about colds that honey helps.", unsure],
       ["What does E5 mean on an oven?", "Look in the oven's manual, it's a sensor as a rule.", "Look in the oven's manual, it's a sensor as a rule."], ["What helps with a cough?", "It's not in my notes, but honey helps.", "It's not in my notes, but honey helps."],
-      ["What is the Notes app?", "You can keep plain text in the Notes app on this cluster.", "You can keep plain text in the Notes app on this cluster."],
+      ["What is the Notes app?", "You can keep plain text in the Notes app on your phone.", "You can keep plain text in the Notes app on your phone."],
       ["Where's the spare car key?", "You told me today that it's in the blue bowl. You told me on Friday that you like jazz.", "You told me today that it's in the blue bowl."], ["Where's the spare car key?", "In your note, it's in the blue bowl.", "In your note, it's in the blue bowl."], ["The boiler says F22. What do I do?", "It's in the boiler's manual: open the filling tap. The dentist's note says so too.", "It's in the boiler's manual: open the filling tap."],
       // It's right, and it's in a note: only that they told it isn't so.
       ["What time is the ferry to Vesterholm?", "You told me on Tuesday that the ferry leaves at ten past nine.", "The ferry leaves at ten past nine."], ["What time is the ferry to Vesterholm?", "It leaves at ten past nine, you told me on Tuesday. Be there at eight.", "It leaves at ten past nine, Be there at eight."],
@@ -163,6 +163,14 @@ describe("telling", () => {
     expect(it.asked.at(-1)!.messages.at(-1)!.content).toStartWith("Nobody can tell in a year when “next Tuesday” was.");
     expect(it.asked.at(-1)!.messages.at(-1)!.content).toContain("The days ahead:");
     await it.hear("Forget that.", { after: true });
+  });
+  test("the date of tomorrow is right whichever way round the model writes it, and the wrong day isn't", async () => {
+    const on = (days: number) => new Date(Date.now() + days * 864e5).toLocaleDateString("en-US", { timeZone: "Europe/London", day: "numeric", month: "long" });
+    for (const [days, asked] of [[1, 1], [2, 2]] as const) {
+      const it = talk({ brain: () => ({ remember: { line: `The chimney sweep comes on ${on(days)}.`, instead: 0 } }) }), said = await it.hear("Jarvis, remember that the chimney sweep comes tomorrow.");
+      expect([it.asked.length, said]).toEqual([asked, days === 1 ? `Okay, I’ll remember: The chimney sweep comes on ${on(1)}.` : "I’m not sure of the date. Tell me the whole thing again with it."]);
+    }
+    await talk().hear("Jarvis, forget the chimney sweep.");
   });
   test("a line that has nothing to do with it isn't replaced, whatever the model says", async () => {
     const before = at.library.lines(), it = talk({ brain: () => ({ remember: { line: "The piano tuner is called Anselm.", instead: 1 } }) });
@@ -451,9 +459,10 @@ test("who is speaking to Jarvis, undo, reciting and lookup", () => {
   expect([lookup("Check what I saved about the blue bowl."), lookup("Do I have any note or reminder about the boiler?"), lookup("What did I tell you about the drill?"), lookup("Where's the spare car key?")]).toEqual(["the blue bowl", "the boiler", "the drill", "Where's the spare car key?"]);
 });
 test("days in words", () => {
-  const now = Date.parse("2026-12-27T21:00:00Z"), zone = "Europe/London", days = (n: number) => when(now - n * 864e5, now, zone);
-  expect([days(0), days(1), days(3), days(9), days(400)]).toEqual(["today", "yesterday", "on Thursday", "on 18 December", "on 22 November 2025"]); expect(when(now, now + 4 * 36e5, "Asia/Tokyo")).toBe("today");
-  expect(["the plumber comes tomorrow morning", "Milo was sick yesterday.", "Odile leaves on tomorrow", "The plumber comes tomorrow, Monday 28 December."].map((line) => lasting(line, now, zone).line)).toEqual(["The plumber comes on Monday 28 December 2026 in the morning.", "Milo was sick on Saturday 26 December 2026.", "Odile leaves on Monday 28 December 2026.", "The plumber comes Monday 28 December."]);
+  const now = Date.parse("2026-12-27T21:00:00Z"), zone = "Europe/London", days = (n: number, english = "en-GB") => when(now - n * 864e5, now, zone, english);
+  expect([days(0), days(1), days(3), days(9), days(400)]).toEqual(["today", "yesterday", "on Thursday", "on 18 December", "on 22 November 2025"]); expect(when(now, now + 4 * 36e5, "Asia/Tokyo", "en-GB")).toBe("today");
+  expect([days(3, "en-US"), days(9, "en-US"), days(400, "en-US")]).toEqual(["on Thursday", "on December 18", "on November 22, 2025"]);
+  expect(["the plumber comes tomorrow morning", "Milo was sick yesterday.", "Odile leaves on tomorrow", "The plumber comes tomorrow, Monday 28 December.", "The plumber comes tomorrow, December 28th."].map((line) => lasting(line, now, zone).line)).toEqual(["The plumber comes on Monday 28 December 2026 in the morning.", "Milo was sick on Saturday 26 December 2026.", "Odile leaves on Monday 28 December 2026.", "The plumber comes Monday 28 December.", "The plumber comes December 28th."]);
   expect(["The plumber comes tomorrow and the course starts on 28 January", "The sweep comes the day after tomorrow."].map((line) => lasting(line, now, zone).line)).toEqual(["The plumber comes on Monday 28 December 2026 and the course starts on 28 January.", "The sweep comes on Tuesday 29 December 2026."]); expect(lasting("He comes tomorrow", Date.parse("2026-10-24T23:30:00Z"), zone).line).toBe("He comes on Monday 26 October 2026.");
   expect(["next Tuesday", "in two weeks", "last month"].map((time) => lasting(`It's ${time}.`, now, zone).vague)).toEqual(["next Tuesday", "in two weeks", "last month"]);
   expect(lasting("We need potting soil this weekend, Saturday 2 January 2027.", now, zone).vague).toBe("");
@@ -465,6 +474,15 @@ test("code isn't looked up for what's said aloud, and is for what's typed", asyn
   const it = talk({ house: createHouse(server.url.href) }), stood = () => it.asked.at(-1)!.messages.at(-1)!.content!;
   await it.hear("How long does the kettle take?"); expect(["“Kettle”", "“How the kettle is built”", "“KETTLE.md”", "kettle-0.ts"].map((title) => stood().includes(title))).toEqual([true, true, true, false]); await it.type("How long does the kettle take?"); expect(stood()).toContain("kettle-0.ts"); void server.stop(true);
 });
+test("the page reads a date the way it's written where its browser is set to", async () => {
+  const told = { id: "1:0", title: "", kind: "told", page: 0, date: Date.UTC(2019, 10, 14, 12), text: "The stopcock is under the stairs.", fit: 1 };
+  const server = Bun.serve({ port: 0, async fetch(request) { const { name } = ((await request.json()) as any).params; return Response.json({ jsonrpc: "2.0", id: 1, result: { content: [], structuredContent: name === "search" ? { passages: [told] } : { text: "", docs: [] } } }); } });
+  for (const [locale, date] of [["en-US", "November 14, 2019"], ["en-GB", "14 November 2019"], ["de", "14 November 2019"], [undefined, "14 November 2019"], ["nonsense_", "14 November 2019"], ["zzz", "14 November 2019"]]) {
+    const it = talk({ house: createHouse(server.url.href), brain: () => "It's under the stairs." }); it.say({ t: "hello", tz: "UTC", locale });
+    await it.hear("Where's the stopcock?"); expect([locale, it.from, it.asked.at(-1)!.messages.at(-1)!.content!.includes(`- They told you on ${date}: `)]).toEqual([locale, `You told me on ${date}`, true]);
+  }
+  void server.stop(true);
+});
 test("which passage an answer rests on", () => {
   const of = (title: string, text: string, kind = "note"): Passage => ({ id: title, title, kind: kind as "note", page: kind === "file" ? 3 : 0, date: 0, text, fit: 1 }), bins = of("Bins", "Recycling goes out on Tuesday evening, the blue one."), manual = of("Boiler [x] \"manual\"", "The pressure should read between 1.0 and 1.5 bar.", "file");
   expect([drawn("On Tuesday evening, the blue one.", "When does the recycling go out?", [manual, bins])?.title, drawn("Between 1 and 1.5 bar, it says.", "What should the pressure be?", [manual, bins])?.title, drawn("It's blue because of how light scatters.", "Why is the sky blue?", [manual, bins]), drawn("I don't have that written down.", "When does the recycling go out?", [bins])]).toEqual(["Bins", manual.title, null, null]);
@@ -473,5 +491,5 @@ test("which passage an answer rests on", () => {
   for (const [question, answer] of [["I'm a bit tired.", "That sounds like a long day. Shall we have some quiet?"], ["How was your night?", "Quiet, and I like those. Nobody needed me for a thing."], ["It's raining.", "I don't mind it, it's lovely on a window."], ["Tell me something.", "Put the kettle on first. Talks are better with tea."], ["Tell me about the blue whale.", "On a Tuesday evening it would fill half the street, and it eats four tonnes of tiny shrimps before breakfast."]] as const) expect([answer, drawn(answer, question, [letter, bins, manual, paint])]).toEqual([answer, null]);
   for (const [question, answer, from] of [["Which bin is it tonight?", "The blue one.", bins], ["What colour is the hall?", "It's called Wet Sand.", paint], ["Where's the rest of the paint?", "In the cellar.", paint], ["When is the recycling collected?", "Tuesday evening. Have you got a minute to take it out?", bins]] as const) expect([answer, drawn(answer, question, [letter, bins, manual, paint])?.title]).toEqual([answer, from.title]);
   const line = of("", "The bins go out on Thursday.", "told"), even = of("Bins", "General waste goes out every other Thursday."); expect(["On Thursday, you told me.", "On Thursday."].map((answer) => drawn(answer, "When do the bins go out?", [even, line]))).toEqual([line, even]);
-  expect([shown(manual, 0, "UTC"), written([manual, bins], 0, "UTC")]).toEqual(["From the file “Boiler (x) manual”, page 3", "- In the file “Boiler (x) manual”, page 3: The pressure should read between 1.0 and 1.5 bar.\n- In the note “Bins”: Recycling goes out on Tuesday evening, the blue one."]);
+  expect([shown(manual, 0, "UTC", "en-GB"), written([manual, bins], 0, "UTC", "en-GB")]).toEqual(["From the file “Boiler (x) manual”, page 3", "- In the file “Boiler (x) manual”, page 3: The pressure should read between 1.0 and 1.5 bar.\n- In the note “Bins”: Recycling goes out on Tuesday evening, the blue one."]);
 });

@@ -1,6 +1,6 @@
 // What Jarvis writes down, puts right, takes back and forgets, one thing after the other. Nothing is written for a turn
 // before it's over; and if they go on with it all the same, before they've heard a word of the answer, what it wrote is undone.
-import { type House, type Line, Refused, telling } from "./house.ts";
+import { type House, type Line, names, Refused, telling } from "./house.ts";
 import type { Call } from "./model.ts";
 import { plain } from "./say.ts";
 import { ahead, lasting, nameless, near } from "./told.ts";
@@ -118,7 +118,7 @@ export function createDesk(house: House) {
         const { line, vague } = lasting(plain(given.line), nowMs, zone);
         if (vague) return again ? { say: `Which date is \u201c${vague}\u201d? Tell me the whole thing again with it.` } : { tell: `Nobody can tell in a year when \u201c${vague}\u201d was.${ahead(vague, nowMs, zone)} Replace \u201c${vague}\u201d with the exact calendar date and call remember again.` };
         // Days are easy to get wrong by one.
-        const wrong = near(heard, nowMs, zone).find(({ days, date }) => days && !line.includes(date.split(" ").slice(1, 3).join(" ")));
+        const wrong = near(heard, nowMs, zone).find(({ days, date }) => days && !names(line, date));
         if (wrong && calls.length < 2) return again ? { say: "I\u2019m not sure of the date. Tell me the whole thing again with it." } : { tell: `\u201c${wrong.said}\u201d is ${wrong.date}. Call it again with that date.` };
         const insteadGiven = given.instead !== undefined && given.instead !== null;
         const insteadNum = Number(given.instead ?? 0);

@@ -75,7 +75,7 @@ export interface Paces {
   voices: string[];             // what it lists, as "<model> <voice>"
   off: string[];                // "model", "waking", "voice", "hear", "speak", "stall", "part" (it never says that only part was for it), "cluster"
 }
-// As it was timed in a home, with a voice that makes its speech on a processor.
+// Of a voice that makes its speech on a processor.
 export const PACES: Paces = { hear: 120, first: 220, words: 45, speak: 0.45, stream: 0, breaks: 0, how: "error", mute: [], voices: [], off: [] };
 
 const speech = unwav(readFileSync(`${CLIPS}/answer.wav`)).pcm;
