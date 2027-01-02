@@ -7,6 +7,7 @@ import { createGunzip, createInflateRaw, createBrotliDecompress, createInflate }
 import { MAX_PAGE, MAX_REPO_FILE, MAX_REPO_FILES, MAX_REPO_TEXT, MAX_TEXT, MAX_UNPACKED, Unreadable } from "./config.ts";
 import { readHtml } from "./html.ts";
 import { decoded } from "./net.ts";
+import { HEAD, ODD, odd, unreadable } from "./public/kinds.js";
 import { clean, Outline, split, typeOf, type Piece, type Type } from "./pieces.ts";
 
 export type Row = [text: string, trail: string, loc: number, at: number];
@@ -30,7 +31,7 @@ export function decode(bytes: Uint8Array, says = ""): string {
   const [a, b, c] = bytes;
   let label = a === 0xff && b === 0xfe ? "utf-16le" : a === 0xfe && b === 0xff ? "utf-16be" : a === 0xef && b === 0xbb && c === 0xbf ? "utf-8" : "";
   if (!label && says) try { label = new TextDecoder(says).encoding; } catch { /* a name nobody knows */ }
-  if (!label.startsWith("utf-16") && odd(bytes) > 0.02) throw new Unreadable("This isn't text. Recall reads text, Markdown, web pages, PDF and Word (.docx).");
+  if (!label.startsWith("utf-16") && odd(bytes) > ODD) throw new Unreadable("This isn't text. Recall reads text, Markdown, web pages, PDF and Word (.docx).");
   if (label && !(label === "utf-8" && !says)) return new TextDecoder(label).decode(bytes);
   try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { /* not all of it is UTF-8 */ }
   const loose = new TextDecoder("utf-8").decode(bytes);
@@ -42,14 +43,6 @@ export function decode(bytes: Uint8Array, says = ""): string {
   const text = new TextDecoder("latin1").decode(bytes), some = text.slice(0, 200_000);
   unsure = (some.match(/[\u0080-\uffff]/g) ?? []).length > (some.match(/[a-z]/gi) ?? []).length * 0.4;
   return text;
-}
-
-/** How much of it no text would hold: control characters and zeros. */
-function odd(bytes: Uint8Array): number {
-  const n = Math.min(bytes.length, 262_144);
-  let bad = 0;
-  for (let i = 0; i < n; i++) if (bytes[i] < 9 || (bytes[i] > 13 && bytes[i] < 32 && bytes[i] !== 27)) bad++;
-  return n ? bad / n : 0;
 }
 
 function mustRead(text: string): void {
@@ -100,18 +93,12 @@ const base = (path: string) => path.slice(path.lastIndexOf("/") + 1) || path;
 // --- One file or page -----------------------------------------------------------------------------------------------
 
 async function file(path: string, name: string): Promise<void> {
-  const disk = Bun.file(path);
-  if (!disk.size) throw new Unreadable("The file is empty.");
-  const head = await disk.slice(0, 1024).bytes();
-  const starts = (s: string) => new TextDecoder("latin1").decode(head).includes(s);
-  const type = typeOf(name);
-  if (starts("%PDF-")) return pdf(await disk.bytes(), name);
+  // One from an earlier Recall, which kept them all, may be of a kind that's turned away now.
+  const disk = Bun.file(path), head = await disk.slice(0, HEAD).bytes(), no = unreadable(name, head), type = typeOf(name);
+  if (no) throw new Unreadable(no);
+  if (new TextDecoder("latin1").decode(head.subarray(0, 1024)).includes("%PDF-")) return pdf(await disk.bytes(), name);
   if (type === "pdf") throw new Unreadable("It's named .pdf, but it isn't a PDF.");
-  if (head[0] === 0xd0 && head[1] === 0xcf) throw new Unreadable("It's an old Word file (.doc) or one locked with a password. Save it as .docx without a password and drop it in again.");
-  if (head[0] === 0x50 && head[1] === 0x4b) {
-    if (type === "word") return word(await disk.bytes(), name);
-    throw new Unreadable(/\.(xlsx|pptx|odt|ods|odp|epub|pages|numbers|key)$/i.test(name) ? "Recall can't read this kind of document yet. Save it as PDF and drop it in again." : "It's an archive. Unpack it and drop in the files.");
-  }
+  if (type === "word" && head[0] === 0x50 && head[1] === 0x4b) return word(await disk.bytes(), name);
   if (type === "word") throw new Unreadable("It's named .docx, but it isn't a Word file, or part of it is missing.");
   await plain(await disk.slice(0, MAX_TEXT).bytes(), name, type ?? "text", disk.size);
 }

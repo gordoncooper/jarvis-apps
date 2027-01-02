@@ -43,8 +43,8 @@ export class Meanings {
 
   move(piece: number, source: number): void { const row = this.rows.get(piece); if (row !== undefined) this.sources[row] = source; }
 
-  /** The `k` nearest, best first, from the sources in `allowed`, and how all of them lie, so near can be told from far. */
-  search(query: Float32Array, k: number, allowed: Set<number> | null): { top: [piece: number, near: number][]; mean: number; spread: number; count: number; near: (piece: number) => number | undefined } {
+  /** The `k` nearest, best first, from the sources in `allowed` and of them `only` these pieces, and how all of them lie, so near can be told from far. */
+  search(query: Float32Array, k: number, allowed: Set<number> | null, only: Set<number> | null = null): { top: [piece: number, near: number][]; mean: number; spread: number; count: number; near: (piece: number) => number | undefined } {
     const { dims, pieces, sources, scales } = this;
     const q = new Int8Array(dims), scale = shrink(query, q, 0);
     const all = new Float32Array(this.n);
@@ -52,7 +52,7 @@ export class Meanings {
     for (let row = 0; row < this.n; ) {
       const block = this.blocks[Math.floor(row / ROWS)], end = Math.min(this.n, row - (row % ROWS) + ROWS);
       for (let at = (row % ROWS) * dims; row < end; row++, at += dims) {
-        if (!pieces[row] || (allowed && !allowed.has(sources[row]))) { all[row] = -2; continue; }
+        if (!pieces[row] || (allowed && !allowed.has(sources[row])) || (only && !only.has(pieces[row]))) { all[row] = -2; continue; }
         let dot = 0;
         for (let i = 0; i < dims; i += 4) dot += block[at + i] * q[i] + block[at + i + 1] * q[i + 1] + block[at + i + 2] * q[i + 2] + block[at + i + 3] * q[i + 3];
         const near = dot * scales[row] * scale;

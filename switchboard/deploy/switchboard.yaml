@@ -107,6 +107,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: switchboard
+  annotations:
+    kubernetes.io/description: Keeps your chats quick by making background jobs wait their turn for the language model.
 spec:
   selector:
     app: switchboard

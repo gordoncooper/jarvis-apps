@@ -14,7 +14,7 @@ Point a phone at the machines on your shelf, and each one's pods, load and traff
 | The foot | The machine's name, or its first part where that tells the machines apart, Ready or not, CPU, memory, and what its own network port carries in and out |
 | The cord | That traffic: blue light runs in, amber runs out |
 | The green light in the cap | A GPU: lit when a claim holds it, dark when it's free. The pod that holds it wears one too |
-| A lamp that's off | The machine's kubelet missed two questions in a row, 15 seconds apart, or has repeated one measurement for a minute. The foot says since when, and the wax is what was last read. A machine with nothing to do is lit, with its wax at rest |
+| A lamp that's off | The machine's kubelet hasn't answered for over 20 seconds, or has repeated one measurement for a minute. The foot says since when, and the wax is what was last read. A machine with nothing to do is lit, with its wax at rest |
 | A lamp burning low | `cluster-read` itself has had no news for over a minute, so what the lamp shows is old. The foot says how old |
 
 Everything comes from `cluster-read`. A number that wasn't read shows as a dash. A machine's traffic is divided by its kubelet's own clock; a pod's is evened out over a minute, because its counters come without a time.
@@ -26,7 +26,7 @@ Everything comes from `cluster-read`. A number that wasn't read shows as a dash.
    ```yaml
    apps:
      goggles:
-       version: v0.1.1
+       version: v0.1.2
        grants:
          - provide cluster cluster-read:http
    ```
@@ -54,7 +54,7 @@ A lamp looks the same from every side. So how far a code is turned, which a flat
 ## Limits
 
 - **Anyone who can open the page can read what `cluster-read` hands an app:** the whole cluster but its Secrets. The environment values, commands and arguments of pods and the values of charts are left out, but core up to v0.14.0 still hands those over. There is no login, so grant it only where the people on your network may see all that.
-- Readings come every 15 seconds. The list of pods, and whether a machine is Ready or a GPU is held, comes every minute, and with core up to v0.14.0 every five. Bad news from it says how old it is, and the page says so when the list is two minutes overdue.
+- Readings come every 5 seconds, and with core up to v0.14.0 every 15. The list of pods, and whether a machine is Ready or a GPU is held, comes every minute, and with core up to v0.14.0 every five. Bad news from it says how old it is, and the page says so when the list is two minutes overdue.
 - No temperatures and no switch ports: `cluster-read` has none.
 - From 2 m, the lamp the phone points at covers part of its neighbours, so that it can be read. Twelve codes at once is the most.
 - A phone that can't keep up draws a coarser picture, down to half as fine, and a finer one again after ten quick seconds.

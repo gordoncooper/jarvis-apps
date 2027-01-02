@@ -1,23 +1,25 @@
-// The things themselves, the newest first: all of them, or a shelf's. And what one repository holds, or what Jarvis was told.
+// The things themselves, the newest first: all of them, or a shelf's. And what one repository holds, or what's remembered.
 
 import { $, FOR, HOUSE, SHELVES, api, choosing, count, go, h, icon, menu, onShelf, onState, put, sourceOf, state, to, when, wrong } from "./core.js";
 import { KINDS, acts, bar, doingWell, follow, github, nameOf, tile, what } from "./things.js";
 import { plainly } from "./rank.js";
+import { editor, filter, tags } from "./labels.js";
 
 const SIZE = 60, MOST = 600, cards = new Map(), seen = { list: "", docs: "" };
-let want = {}, got = [], ended = false, asking = 0, home = null, late;
+let want = {}, got = [], of = null, ended = false, asking = 0, home = null, late;
 const visible = (view) => document.body.dataset.view === view;
 
 /** `least` is how many of them there were when it was left. */
 export async function show(p, least = 0) {
-  const shelf = !state.all ? HOUSE : SHELVES[p.shelf] ? Number(p.shelf) : -1, kind = p.kind in KINDS ? p.kind : "";
-  const { all } = state, same = want.shelf === shelf && want.kind === kind && want.all === all;
+  const shelf = !state.all ? HOUSE : SHELVES[p.shelf] ? Number(p.shelf) : -1, kind = p.kind in KINDS ? p.kind : "", label = p.label ?? "";
+  const { all } = state, same = want.shelf === shelf && want.kind === kind && want.label === label && want.all === all;
   if (same && seen.list === state.version) return;
   if (!same) {
     // What's there stays till the next is here, but not for long, and not at all where it isn't theirs to see any more.
     seen.list = ""; clearTimeout(late);
     const clear = () => { got = []; home = null; top(); $("things").replaceChildren(); cards.clear(); $("none").hidden = true; }, was = want.all;
-    want = { shelf, kind, all };
+    if (want.label !== label || want.shelf !== shelf) of = null;
+    want = { shelf, kind, label, all };
     if (was && !all) clear(); else late = setTimeout(clear, 300);
     got = [];
   }
@@ -27,17 +29,18 @@ export const amount = () => got.length;
 onState((s) => { if (visible("list") && s.version !== seen.list) load(Math.max(SIZE, got.length)); });
 
 async function load(n, more = false) {
-  const mine = ++asking, { shelf, kind } = want, { version, about, sources } = state, told = sources.find((s) => s.told);
+  const mine = ++asking, { shelf, kind, label } = want, { version, about, sources } = state, told = sources.find((s) => s.told);
   try {
     const some = async () => {
       const all = [], from = more ? got.length : 0;
-      for (let part = MOST; part === MOST && all.length < n; ) { const { things } = await api.things({ shelf: shelf < 0 ? "" : shelf, kind, from: from + all.length, n: Math.min(MOST, n - all.length) }); all.push(...things); part = things.length; }
-      return all;
+      let kinds;
+      for (let part = MOST; part === MOST && all.length < n; ) { const some = await api.things({ shelf: shelf < 0 ? "" : shelf, kind, label, from: from + all.length, n: Math.min(MOST, n - all.length) }); all.push(...some.things); part = some.things.length; kinds = some.kinds; }
+      return { all, kinds };
     };
-    const [things, ...house] = await Promise.all([some(), ...(shelf === HOUSE && !kind && !more && about && told ? [api.doc(about.id, 0, 60), api.docs(told.id)] : [])]);
+    const [{ all: things, kinds }, ...house] = await Promise.all([some(), ...(shelf === HOUSE && !kind && !label && !more && about && told ? [api.doc(about.id, 0, 60), api.docs(told.id)] : [])]);
     if (mine !== asking) return;
     clearTimeout(late);
-    seen.list = version; ended = things.length < n; got = more ? [...got, ...things] : things;
+    seen.list = version; ended = things.length < n; got = more ? [...got, ...things] : things; of = kinds;
     if (!more) home = house.length ? { about: house[0], told: { ...told, lines: house[1].docs } } : null;
     draw();
   } catch (error) { if (mine === asking) wrong(error); }
@@ -53,13 +56,16 @@ export function numbers(shelf) {
 
 /** The name of it, what it's for, and the kinds that are on it. */
 function top() {
-  const { shelf, kind } = want, n = numbers(shelf), kinds = Object.keys(KINDS).filter((k) => n[k]), all = kinds.reduce((sum, k) => sum + n[k], 0);
+  // With a label, the numbers are of what has it, once they're here.
+  const { shelf, kind, label } = want, n = label ? of ?? {} : numbers(shelf), kinds = Object.keys(KINDS).filter((k) => n[k] || label && k === kind), all = kinds.reduce((sum, k) => sum + (n[k] ?? 0), 0);
   put($("list-head"), h("h1", SHELVES[shelf] ?? "Everything"), shelf >= 0 && !shut() && h("p.sub", FOR[shelf]));
-  put($("list-kinds"), kinds.length > 1 && ["", ...kinds].map((k) => h("button.chip", { type: "button", "aria-pressed": String(k === kind), onclick: () => go({ shelf: shelf < 0 ? "" : shelf, kind: k }, true) }, nameOf(k), h("small", (n[k] ?? all).toLocaleString("en-GB")))));
+  const on = { shelf: shelf < 0 ? "" : shelf, kind, label };
+  if (!choosing($("list-kinds"))) put($("list-kinds"), (kinds.length > 1 || label && kind) && ["", ...kinds].map((k) => h("button.chip", { type: "button", "aria-pressed": String(k === kind), onclick: () => go({ ...on, kind: k }, true) }, nameOf(k), h("small", (k ? n[k] ?? 0 : all).toLocaleString("en-GB")))),
+    (all > 0 || label) && filter(label, () => api.labels(on), (name) => go({ ...on, label: name }, true)));
   $("open").hidden = state.locked || shelf === HOUSE;
   $("house").hidden = !home; $("rest").hidden = !home || !got.length;
   // The one that's chosen is in sight on a phone too.
-  const on = $("list-kinds").querySelector("[aria-pressed=true]"); if (on) $("list-kinds").scrollLeft = on.offsetLeft - 90;
+  const now = $("list-kinds").querySelector("[aria-pressed=true]"); if (now && !choosing($("list-kinds"))) $("list-kinds").scrollLeft = now.offsetLeft - 90;
 }
 const shut = () => state.shut && !state.all;
 function draw() {
@@ -67,7 +73,7 @@ function draw() {
   if (home) house(home);
   const keep = new Set(), { shelf } = want;
   got.forEach((t, i) => {
-    const s = sourceOf(t.source), id = `${t.id} ${t.source}`, key = JSON.stringify([t, shelf < 0, when(t.time), state.all, s && [s.state, s.problem, s.docs, s.done, s.total, when(s.checked)]]);
+    const s = sourceOf(t.source), id = `${t.id} ${t.source}`, key = JSON.stringify([t, want.label, shelf < 0, when(t.time), state.all, s && [s.state, s.problem, s.docs, s.done, s.total, when(s.checked)]]);
     if (cards.get(id)?.key !== key && !choosing(cards.get(id)?.el)) { const el = card(t, s); cards.get(id)?.el.replaceWith(el); cards.set(id, { key, el }); }
     keep.add(id);
     const { el } = cards.get(id);
@@ -91,7 +97,7 @@ function card(t, s) {
   return h("li.card", h("a", { href: to(whole ? { docs: t.source } : { doc: t.id }) },
     h("div.name", tile(t.kind), h("div", h("h3", t.title), t.kind !== "notes" && h("p.of", what(t)))),
     words && h(`p.text${whole || busy ? ".sub" : ""}`, words), bad && h("p.bad", bad), whole && s?.state === "reading" && s.total > 0 && h("progress", { max: s.total, value: s.done }),
-    h("div.foot", want.shelf < 0 && onShelf(t.shelf), h("span", when(t.time).replace(/^on /, "")))), menu(`More for ${t.title}`, acts(t)));
+    h("div.foot", want.shelf < 0 && onShelf(t.shelf), tags(t.labels, want.label), h("span", when(t.time).replace(/^on /, "")))), menu(`More for ${t.title}`, acts(t)));
 }
 
 /** What the house has two pages for, saying what they say. */
@@ -99,20 +105,21 @@ function house({ about, told }) {
   const text = about.text.map((p) => p.text).join("").trim(), lines = told.lines.slice(0, 3);
   put($("house"),
     h("section.panel", h("header", h("h2", "About this home"), text && h("a.link", { href: to({ doc: about.id, edit: true }) }, "Edit")),
-      text ? h("a.say", { href: to({ doc: about.id }) }, text) : [h("p.sub", "Who lives here, what they like to be called, and what a guest should know. Jarvis has it in mind in every conversation."), h("a.plain", { href: to({ doc: about.id, edit: true }) }, icon("edit"), h("span", "Write it"))]),
-    h("section.panel", h("header", h("h2", "Told to Jarvis"), told.docs > lines.length && h("a.link", { href: to({ docs: told.id }) }, `See all ${told.docs}`)),
-      lines.length ? h("ul", lines.map((d) => h("li", h("a", { href: to({ doc: d.id }) }, h("span", d.title), h("small", when(d.changed).replace(/^on /, "")), icon("next"))))) : h("p.sub", "What you ask Jarvis to remember comes here. Say “Jarvis, remember that the bins go out on Tuesday.”")));
+      text ? h("a.say", { href: to({ doc: about.id }) }, text) : [h("p.sub", "Who lives here, what they like to be called, and what a guest should know. An app that talks with you can have it in mind."), h("a.plain", { href: to({ doc: about.id, edit: true }) }, icon("edit"), h("span", "Write it"))]),
+    h("section.panel", h("header", h("h2", told.title), told.docs > lines.length && h("a.link", { href: to({ docs: told.id }) }, `See all ${told.docs}`)),
+      lines.length ? h("ul", lines.map((d) => h("li", h("a", { href: to({ doc: d.id }) }, h("span", d.title), h("small", when(d.changed).replace(/^on /, "")), icon("next"))))) : h("p.sub", "What you ask an app to remember comes here, such as “remember that the bins go out on Tuesday.”")));
 }
 
 const add = (words, name, as, shelf) => h(`a.${name}`, { href: to({ add: true, as, on: shelf < 0 ? "" : shelf }) }, icon({ link: "page", files: "files" }[as] ?? "notes"), h("span", words));
 function none(shelf) {
   if (shut()) return put($("none"), h("p", "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again."));
+  if (want.label) return put($("none"), h("h2", `Nothing here has the label “${want.label}”`), h("div.row", h("button.solid", { type: "button", onclick: () => go({ shelf: shelf < 0 ? "" : shelf, kind: want.kind }, true) }, "Any label")));
   put($("none"), h("h2", shelf < 0 ? "Nothing in here yet" : home ? "Nothing else in here yet" : "Nothing here yet"),
     h("p", ["A present you're planning, what the doctor said.", "Projects, work, things to look up.", "The Wi-Fi password, a recipe, who has the spare key."][shelf] ?? "Put in what you'd like to find again, and later any word you remember brings it back."),
     h("div.row", add("Write a note", "solid", "", shelf), add("Add a web page", "plain", "link", shelf), add("Add files", "plain", "files", shelf)));
 }
 
-// --- What a repository holds, and what Jarvis was told -------------------------------------------------------------------
+// --- What a repository holds, and what's remembered ----------------------------------------------------------------------
 
 let open = null, name = "", page = 1, total = 0, filling = 0, soon;
 export async function holds(p) {
@@ -136,12 +143,13 @@ const rest = (hidden) => { for (const id of ["docs-find", "docs", "docs-more"]) 
 
 function head(s) {
   const own = /notes|files/.test(s.kind), [words, bad] = own ? ["", `${count(s.failed, "file")} couldn't be read`] : doingWell(s), t = { ...s, id: 0, source: s.id, url: s.kind === "page" ? s.key : github({ url: s.key }), original: s.kind === "repo" && { words: "Open on GitHub", icon: "out", href: github({ url: s.key }), out: true } }, out = Object.entries(s.skipped?.counts ?? {}).sort((a, b) => b[1] - a[1]);
+  if (choosing($("docs-head"))) return;
   if (!choosing($("docs-bar"))) $("docs-bar").replaceWith(bar({ shelf: s.shelf }, own ? [] : acts(t, () => go({ shelf: s.shelf }, true)), s.title, "docs-bar"));
   const title = h("h1", s.title);
   follow(title);
   put($("docs-head"), title,
-    s.told ? h("p.sub", "What Jarvis was asked to remember. It says these aloud, so put right what's wrong.")
-      : [h("p.meta", h("span", what({ ...s, url: s.key, key: "" })), onShelf(s.shelf), words && h("span", words)), bad && h("p.bad", bad), s.note && h("p.sub", s.note),
+    s.told ? h("p.sub", "What people here asked an app to remember. It may be said aloud, so put right what's wrong.")
+      : [h("p.meta", h("span", what({ ...s, url: s.key, key: "" })), onShelf(s.shelf), words && h("span", words)), !own && editor(s.labels, (name, on) => api.label({ source: s.id }, name, on)), bad && h("p.bad", bad), s.note && h("p.sub", s.note),
         out.length > 0 && h("details", h("summary", `${count(out.reduce((sum, [, n]) => sum + n, 0), "file")} left out`), h("ul", out.map(([why, n]) => h("li", `${n.toLocaleString("en-GB")}: ${why}`, s.skipped.examples?.[why]?.length > 0 && h("small", `Such as ${s.skipped.examples[why].slice(0, 3).join(", ")}`))))),
         s.docs > 0 && h("a.plain", { href: to({ q: "", source: s.id }) }, icon("search"), h("span", "Search in it"))]);
 }

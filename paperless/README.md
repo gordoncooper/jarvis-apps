@@ -40,7 +40,7 @@ jarvis secrets encrypt --env <env> --folder app-paperless --name paperless-crede
 
 ```yaml
   paperless:
-    version: v0.1.1
+    version: v0.1.2
     resources: {cpu: 500m, memory: 3328Mi}
 ```
 

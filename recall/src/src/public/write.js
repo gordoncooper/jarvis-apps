@@ -1,6 +1,8 @@
 // Putting something in, and changing what's written: a note, an address, or files. The shelf stands beside Save, already chosen.
 
 import { $, HOUSE, MARKS, SHELVES, api, count, draft, focus, go, h, here, icon, leave, onReturn, onState, put, resend, sourceOf, state, stay, sure, tell, to, touch, uuid, who, wrong } from "./core.js";
+import { editor } from "./labels.js";
+import { HEAD, unreadable } from "./kinds.js";
 import { moveTo } from "./things.js";
 
 const view = $("v-write"), WAYS = { "": ["Note", "notes"], link: ["Web page", "page"], files: ["Files", "files"] };
@@ -22,8 +24,11 @@ const NAMES = { "": "add", link: "link", files: "files" }, begun = (as) => (as =
 /** The shelf belongs to what's begun, and is kept with it. Only an empty form follows the one that's open. */
 const keepShelf = (as, shelf = chosen()) => draft.set(`${NAMES[as]} shelf`, begun(as) ? String(shelf) : "");
 const shelfOf = (as, on) => Number((begun(as) ? draft.get(`${NAMES[as]} shelf`) : SHELVES[on] && on) || 0);
+/** The labels for what's being added, whichever way: they wait beside it till it's saved or given up. */
+const labels = (next) => { if (next) draft.set("labels", next.length ? JSON.stringify(next) : ""); return JSON.parse(draft.get("labels") || "[]"); };
+const labelled = () => h("div.under", editor(labels(), (name, on, all) => labels(all)));
 /** Nothing is left of it here. */
-const forget = (as) => { for (const more of ["", " shelf", " key", " for"]) draft.set(NAMES[as] + more, ""); };
+const forget = (as) => { for (const more of ["", " shelf", " key", " for"]) draft.set(NAMES[as] + more, ""); labels([]); };
 /** Something was written or chosen here and isn't saved. Signing out throws it away. */
 export const unsaved = () => draft.any() || picked.length > 0 || added.some((it) => !it.id && !it.done);
 export const discard = () => { draft.drop(); picked = []; };
@@ -48,6 +53,7 @@ export async function show(p, swap) {
   const as = p.as in WAYS ? p.as : "";
   // The words that were looked for in vain, say. What's written there already isn't lost to them.
   if (p.add && p.add !== draft.get("add for")) { draft.set("add", [draft.get("add").trimEnd(), p.add].filter(Boolean).join("\n\n")); draft.set("add for", p.add); }
+  if (document.body.dataset.view !== "write" && !Object.keys(WAYS).some(begun)) labels([]);
   const on = shelfOf(as, p.on);
   const tabs = h("div.tabs", { role: "group", "aria-label": "What to add" }, Object.entries(WAYS).map(([k, [words, sign]]) => h("a", { href: to({ add: true, as: k, on: p.on }), "aria-current": k === as && "true", onclick: (e) => { e.preventDefault(); go({ add: true, as: k, on: chosen() }, true); } }, icon(sign), words)));
   ({ "": note, link, files: pick })[as](on, tabs);
@@ -65,7 +71,7 @@ function note(on, tabs) {
   const save = h("button.solid", { type: "button", title: "Ctrl+Enter", onclick: () => send(box, save, chosen()) }, "Save");
   const look = () => { save.disabled = !box.value.trim(); const url = /^\s*(https?:\/\/\S+)\s*$/i.exec(box.value)?.[1]; put(hint, url && h("p.hint", "That's an address. ", h("button.link", { type: "button", onclick: () => { draft.set("link", url); keepShelf("link"); forget(""); go({ add: true, as: "link", on: chosen() }, true); } }, "Add the web page itself"))); };
   box.value = draft.get("add");
-  put(view, top(() => drop(box.value.trim(), () => { forget(""); cancel(); }), on, save), h("h1.vh", "Add"), tabs, hint, box);
+  put(view, top(() => drop(box.value.trim(), () => { forget(""); cancel(); }), on, save), h("h1.vh", "Add"), tabs, hint, box, labelled());
   keys(save);
   look();
 }
@@ -76,7 +82,7 @@ async function send(box, save, shelf) {
   // One name for this note however often it's sent, so it's never kept twice.
   if (!draft.get("add key")) draft.set("add key", uuid());
   try {
-    const { id } = await api.note(text, 0, { key: draft.get("add key"), shelf });
+    const { id } = await api.note(text, 0, { key: draft.get("add key"), shelf, labels: labels() });
     forget("");
     await touch();
     sent(box, "", () => go({ doc: id }, true));
@@ -96,7 +102,7 @@ function link(on, tabs) {
   const box = h("input", { id: "link", type: "text", inputmode: "url", autocomplete: "off", autocapitalize: "off", spellcheck: "false", maxlength: 4000, placeholder: "https://", oninput: () => { draft.set("link", box.value); keepShelf("link"); save.disabled = !box.value.trim(); } });
   const save = h("button.solid", { type: "button", onclick: () => add(box, save, chosen()) }, "Save");
   box.value = draft.get("link"); save.disabled = !box.value.trim();
-  put(view, top(() => { forget("link"); cancel(); }, on, save), h("h1.vh", "Add"), tabs, h("form.field", { onsubmit: (e) => { e.preventDefault(); if (!save.disabled) save.click(); } }, h("label", { for: "link" }, "Address"), box, h("p.sub", "The text of the page is kept here, and Recall looks every day whether it has changed. The address of a public GitHub repository works too.")));
+  put(view, top(() => { forget("link"); cancel(); }, on, save), h("h1.vh", "Add"), tabs, h("form.field", { onsubmit: (e) => { e.preventDefault(); if (!save.disabled) save.click(); } }, h("label", { for: "link" }, "Address"), box, h("p.sub", "The text of the page is kept here, and Recall looks every day whether it has changed. The address of a public GitHub repository works too.")), labelled());
   keys(save);
 }
 
@@ -104,7 +110,7 @@ async function add(box, save, shelf) {
   const text = box.value;
   save.disabled = box.readOnly = true;
   try {
-    const { id, had } = await api.add(text.trim(), shelf);
+    const { id, had } = await api.add(text.trim(), shelf, labels());
     forget("link");
     await touch();
     sent(box, "link", () => go({ docs: id }, true));
@@ -117,10 +123,10 @@ async function add(box, save, shelf) {
 const MOST = 256 * 2 ** 20, size = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString("en-GB")} kB` : `${(n / 1e6).toLocaleString("en-GB", { maximumFractionDigits: 1 })} MB`);
 function pick(on, tabs) {
   const save = h("button.solid", { type: "button", disabled: !picked.length, onclick: () => upload(chosen()) }, picked.length > 1 ? `Save ${picked.length} files` : "Save");
-  put(view, top(() => { picked = []; added = []; cancel(); }, on, save, added.length && !picked.length ? "Done" : "Cancel"), h("h1.vh", "Add"), tabs,
+  put(view, top(() => { picked = []; added = []; labels([]); cancel(); }, on, save, added.length && !picked.length ? "Done" : "Cancel"), h("h1.vh", "Add"), tabs,
     h("button.drophere", { type: "button", onclick: () => $("pick").click() }, icon("files"), h("b", picked.length ? "Choose more" : "Choose files"), h("span", h("span.mouse", "Or drop them anywhere on this page, whole folders too. "), "PDF, Word, HTML, Markdown and plain text.")),
-    picked.length > 0 && h("ul.queue", picked.slice(0, 100).map((f) => h("li", h("b", f.name), h("small", f.size === undefined ? "" : size(f.size)), h("button.icon", { type: "button", "aria-label": `Leave out ${f.name}`, onclick: () => { picked = picked.filter((x) => x !== f); pick(chosen(), tabs); } }, icon("x")))), picked.length > 100 && h("li", `And ${picked.length - 100} more`)),
-    added.length > 0 && [h("h2", "Added just now"), h("ul.queue", { id: "added" }, added.map((it) => it.row))]);
+    picked.length > 0 && h("ul.queue", picked.slice(0, 100).map((f) => h("li", h("b", f.name), h("small", f.size === undefined ? "" : size(f.size)), h("button.icon", { type: "button", "aria-label": `Leave out ${f.name}`, onclick: () => { picked = picked.filter((x) => x !== f); pick(chosen(), tabs); } }, icon("x")))), picked.length > 100 && h("li", `And ${picked.length - 100} more`)), picked.length > 0 && labelled(),
+    added.length > 0 && [h("h2", "Just now"), h("ul.queue", { id: "added" }, added.map((it) => it.row))]);
   keys(save);
 }
 /** Files from anywhere: they wait here, with those that do already, for their shelf. */
@@ -138,8 +144,8 @@ function turn(as) {
 }
 function line(it, words, bad = false) { put(it.row, it.id ? h("a", { href: to({ doc: it.id }) }, it.name) : h("b", it.name), h(`small${bad ? ".bad" : ""}`, words)); }
 async function upload(shelf) {
-  const some = picked, left = some.map((file) => ({ file, name: file.name, row: h("li") }));
-  picked = []; added = [...left, ...added].slice(0, 300);
+  const some = picked, names = labels(), left = some.map((file) => ({ file, name: file.name, row: h("li") }));
+  labels([]); picked = []; added = [...left, ...added].slice(0, 300);
   for (const it of left) line(it, "Waiting");
   pick(shelf, view.querySelector(".tabs"));
   // Two at a time: a big one doesn't hold up the rest, and the server isn't swamped.
@@ -147,10 +153,12 @@ async function upload(shelf) {
     for (let it; (it = left.shift()); ) try {
       const { file } = it;
       // Asked first, since sending one the browser can't open looks just like a server that's away.
-      if (!(await file.slice?.(0, 1).arrayBuffer().catch(() => null))) throw Object.assign(new Error("Your browser couldn't open this one, so it isn't in."), { said: true });
+      const head = await file.slice?.(0, HEAD).arrayBuffer().catch(() => null), no = head && unreadable(file.name, new Uint8Array(head));
+      if (!head) throw Object.assign(new Error("Your browser couldn't open this one, so it isn't in."), { said: true });
       if (file.size > MOST) throw Object.assign(new Error("It's bigger than 256 MB, which is more than Recall takes."), { said: true });
+      if (no) throw Object.assign(new Error(`Not saved. ${no}`), { said: true });
       let last = 0;
-      const { id, title, had } = await api.file(file, shelf, (part) => { const now = Date.now(); if (now - last > 200 || part === 1) { last = now; line(it, part < 1 ? `Sending, ${Math.floor(part * 100)}%` : "Being read"); } });
+      const { id, title, had } = await api.file(file, shelf, names, (part) => { const now = Date.now(); if (now - last > 200 || part === 1) { last = now; line(it, part < 1 ? `Sending, ${Math.floor(part * 100)}%` : "Being read"); } });
       Object.assign(it, { id, name: title, shelf, done: had });
       line(it, had ? `It was in ${SHELVES[shelf]} already` : "Being read");
       await touch();
@@ -255,7 +263,7 @@ async function edit(id, swap) {
   const left = () => { const n = most - box.value.trimEnd().length; keep.disabled = most && n < 0 || box.value === old && (!own || chosen() === note.shelf); room.classList.toggle("bad", n < 0); room.textContent = !most || note.told && n > 50 ? "" : n < 0 ? `${count(-n, "character")} too many` : `${count(n, "character")} left`; };
   box.value = had?.text ?? old;
   put(view, top(() => drop(box.value !== old, () => { draft.set(name, ""); away(); }), own ? had?.shelf ?? note.shelf : null, keep), h("h1", note.about ? note.title : note.told ? "Correct this line" : "Edit note"),
-    note.about ? h("p.sub", "Who lives here, and what they like to be called. The pets. What matters to you all, and what a guest should know. Jarvis has it in mind in every conversation, so keep it short.") : note.heard && h("p.sub", `Heard as “${note.heard}”`),
+    note.about ? h("p.sub", "Who lives here, and what they like to be called. The pets. What matters to you all, and what a guest should know. An app that talks with you has it in mind in every conversation, so keep it short.") : note.heard && h("p.sub", `Heard as “${note.heard}”`),
     had && h("p.hint", "This is what you wrote and didn't save."), other, room, box);
   if (had && was !== note.changed) clash("This note was changed somewhere else since you wrote this.");
   keys(keep);
