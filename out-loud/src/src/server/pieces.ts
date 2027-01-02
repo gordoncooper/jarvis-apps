@@ -4,11 +4,14 @@
 // A full stop after these ends no sentence.
 const SHORT = /(?:^|\s)(?:Dr|Mr|Mrs|Ms|St|Mt|No|Prof|Jr|Sr|Inc|vs|approx|etc|Jan|Feb|Mar|Apr|Aug|Sept?|Oct|Nov|Dec|(?:[A-Za-z]\.)*[A-Za-z])\.$/;
 
+// "6 ft. tall" goes on, and "6 ft. The door" doesn't.
+const UNIT = /\d ?(?:sq |fl )?[a-z]{1,4}\.$/, NEW = /^\s+[^\sa-z]/;
+
 function sentenceEnd(text: string): number {
   for (const match of text.matchAll(/[.!?…]+["'”’)]*(?=\s)|\n/g)) {
     const end = match.index! + match[0].length, before = text.slice(0, end);
     // The mark of a list isn't a sentence, with its line's end or without.
-    if (match[0] === "\n" ? !/^\s*(?:[-*•]|\d{1,2}[.)]|#+)?\s*$/.test(before) : !SHORT.test(before) && !/^\s*\d{1,2}\.$/.test(before)) return end;
+    if (match[0] === "\n" ? !/^\s*(?:[-*•]|\d{1,2}[.)]|#+)?\s*$/.test(before) : !SHORT.test(before) && !/^\s*\d{1,2}\.$/.test(before) && (!UNIT.test(before) || NEW.test(text.slice(end)))) return end;
   }
   return 0;
 }

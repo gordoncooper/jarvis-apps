@@ -140,8 +140,10 @@ export function say(text: string, english: English = "en-GB"): string {
   t = t.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, "$1 $2 $3");
 
   // ---- read figure by figure: phone numbers, addresses, versions, countdowns
+  t = t.replace(/(?<![\w.,])(\+?)1[ .-]?(?=(?:\(\d{3}\) ?|\d{3}[ .-])\d{3}[ .-]\d{4}\b)/g, (_, plus) => `${plus && "plus "}one, `);
   t = t.replace(/(?<![\d.,])\+?\d{2,5}(?: \d{3,4}){2,3}\b|(?:\(\d{3}\) ?|\b\d{3}-|\b)\d{3}-\d{4}\b|\b\d{3}\.\d{3}\.\d{4}\b/g, (phone) => phone.replace(/\D*(\d+)/g, (_, part) => ` ${american && part === "800" ? "eight hundred" : figures(part)},`).replace(/,$/, ""));
   t = t.replace(/\b((?:call|dial|ring|phone|text)(?:ing)? )(\d{3})\b(?![-\d])/gi, (_, call, n) => call + figures(n));
+  t = t.replace(/\b(ZIP(?: codes?)?(?: is|:)? )(\d{5})(?:-(\d{4}))?\b/gi, (_, zip, n, more) => zip + figures(n) + (more ? `, ${figures(more)}` : ""));
   t = t.replace(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g, (ip) => ip.split(".").map((part) => figures(part).replace(/\boh\b/g, "zero")).join(" dot "));
   t = t.replace(/\bv?(\d+(?:\.\d+){2,})\b/g, (_, v: string) => v.split(".").map(words).join(" point "));
   t = t.replace(/\bv(\d+(?:\.\d+)?)\b/g, (_, v: string) => `version ${v.split(".").map(words).join(" point ")}`);
@@ -163,16 +165,17 @@ export function say(text: string, english: English = "en-GB"): string {
     return of ? (part === "half" ? `half ${a} ${one}` : `${part} of ${a} ${one}`) : part;
   });
   t = t.replace(/\b(\d{3})\/(\d{2,3})\b/g, "$1 over $2").replace(/(\d+)\/(\d+)/g, "$1 out of $2").replace(/\/(?=(?:day|week|month|year|hour|minute|second|night|person|kilo|kg|litre)\b)/g, " a ").replace(/\/(gal|qt|lb|oz|yd|sq ft)\b/g, (_, of) => ` ${an(units[of]![0]!)} ${units[of]![0]}`);
-  t = t.replace(re(`([$£€])\\s?(${NUM})(?: ?(thousand|million|billion|k|K|M|m|bn|B)\\b)?`), (_, sign, n: string, size) => {
-    const [one, many, small] = MONEY[sign], [whole, part] = n.replace(/,/g, "").split(".");
-    if (size) return `${much(n)} ${SIZES[size] ?? size} ${many}`;
+  t = t.replace(re(`(\\b[Aa]n? )?([$£€])\\s?(${NUM})(?: ?(thousand|million|billion|k|K|M|m|bn|B)\\b)?(?= (\\w)|)`), (_, a = "", sign, n: string, size, next) => {
+    // "A $5 bill" is a five dollar bill.
+    const [one, many, small] = MONEY[sign], [whole, part] = n.replace(/,/g, "").split("."), bill = a && next;
+    if (size) return `${a}${much(n)} ${SIZES[size] ?? size} ${bill ? one : many}`;
     const cents = part ? Number(part.padEnd(2, "0").slice(0, 2)) : 0;
-    const coins = `${words(cents)} ${cents > 1 ? small : small === "pence" ? "penny" : "cent"}`;
-    if (!Number(whole) && cents) return coins;
-    return `${words(whole)} ${Number(whole) === 1 ? one : many}${!cents ? "" : american ? ` and ${coins}` : ` ${words(cents)}`}`;
+    const coins = `${words(cents)} ${small === "pence" ? (cents > 1 ? small : "penny") : cents > 1 && !bill ? small : "cent"}`;
+    if (!Number(whole) && cents) return a + coins;
+    return `${a}${words(whole)} ${bill || Number(whole) === 1 ? one : many}${!cents ? "" : american ? ` and ${coins}` : ` ${words(cents)}`}`;
   });
   t = t.replace(/(\d)(k|M|bn)\b(?!\/)/g, (_, n, size) => `${n} ${SIZES[size]}`);
-  t = t.replace(re(`\\b([Aa]n? )?(${NUM})([ -]?)(${unit})(?![\\w/])(?= (\\w+)|)`), (_, a = "", n: string, gap, of, next = "by") => {
+  t = t.replace(re(`\\b([Aa]n? )?(${NUM})([ -]?)(${unit})(?![\\w/])(?:\\.(?= [a-z]))?(?= (\\w+)|)`), (_, a = "", n: string, gap, of, next = "by") => {
     // "A 12 oz can" is a twelve ounce can, and "the 55″ screen" a fifty-five inch one.
     const one = a || [1, 0.5].includes(Number(n.replace(/,/g, ""))) || (of === "″" && !/^(?:by|wide|long|tall|high|deep|thick|across|apart|of|from|for|with|and|or|on|in|at|is|to)$/.test(next));
     const unit = units[of]![one ? 0 : 1]!;

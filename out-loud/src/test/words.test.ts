@@ -45,6 +45,10 @@ test.each([
   ["A 12\" pan, 8\" x 10\", and 6' wide.", "A twelve inch pan, eight inches by ten inches, and six feet wide."],
   ["Call (212) 555-0123, or 212.555.0199.", "Call two one two, five five five, oh one two three, or two one two, five five five, oh one nine nine."],
   ["2 qt of stock at $3.29/gal, $4/lb, 500 sq ft.", "two quarts of stock at three dollars twenty-nine a gallon, four dollars a pound, five hundred square feet."],
+  ["Call +1 212-555-0123, or 1 (212) 555-0199.", "Call plus one, two one two, five five five, oh one two three, or one, two one two, five five five, oh one nine nine."],
+  ["It's 6 ft. tall. Add 2 tbsp. sugar.", "It's six feet tall. Add two tablespoons sugar."],
+  ["ZIP code 90210, or ZIP 02134-1234.", "ZIP code nine oh two one oh, or ZIP oh two one three four, one two three four."],
+  ["A $5 bill, a £2.50 coffee and a $1.5M house for $5.", "A five dollar bill, a two pound fifty coffee and a one and a half million dollar house for five dollars."],
 ])("%p is said %p", (written, spoken) => { expect(say(written)).toBe(spoken); });
 test.each([
   ["Your train is at 14:30, or 5:45 pm.", "Your train is at two thirty, or five forty-five in the afternoon.", "Your train is at half past two, or quarter to six in the afternoon."],
@@ -90,6 +94,7 @@ describe("pieces", () => {
     ["We open at 9 a.m. on weekdays in the U.S. too.", ["We open at 9 a.m.", "on weekdays in the U.S. too."]],
     ["On January 14, 2027, at nine, so leave at eight.", ["On January 14, 2027,", "at nine, so leave at eight."]],
     ["It comes on January 14, 2027 at nine.", ["It comes", "on January 14, 2027 at nine."]],
+    ["It's 6 ft. The door is 7 ft. high. Mind it.", ["It's 6 ft.", "The door is 7 ft. high.", "Mind it."]],
     ["", []], ["…", []],
   ])("%p", (text, pieces) => { expect(cut(text)).toEqual(pieces); expect(cut(text, 1)).toEqual(pieces); expect(cut(text, 1000)).toEqual(pieces); });
   test("a voice that's heard while it still works gets whole phrases from the first on", () => {
