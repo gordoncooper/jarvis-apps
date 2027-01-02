@@ -74,7 +74,7 @@ export const PARTS = {
   /* what would stop without the selection: one line, a button (data-act="offline", aria-expanded) while there are groups to
      show; the groups and the note only when open. Nothing is wrong: no alarm colors. An item without an id is only text */
   offline: { t: 'If this goes offline', line: '3 apps stop, 1 loses something it needs', open: true, note: 'Read from routes and needs.',
-    groups: [{ t: 'Stops', items: [{ id: 'pod:a/b', t: 'chat', sub: 'chat.home.lan' }, { t: '2 system parts', sub: 'one, two' }] }, { t: 'Keeps running', items: [{ id: 'pod:a/c', t: 'notes', sub: '' }] }] },
+    groups: [{ t: 'Stops', items: [{ id: 'pod:a/b', t: 'chat', sub: 'chat.home.lan' }, { t: '2 system parts', sub: 'one, two' }] }, { t: 'Keeps running', items: [{ id: 'pod:a/c', t: 'diary', sub: '' }] }] },
   findings: { replay: 'Replaying 1:05 ago.', incidents: [{ id: 'pod:a/b', sev: 'bad', title: 'chat is down', why: 'its probe fails', where: 'a/chat', impact: [{ t: 'chat.home.lan' }] }],
     clear: 'Nothing is broken.' },      // data-act="unpin"; clear only when there are no incidents
   /* what the lens on show lists, for reading: each section in an element with data-sec="<id>", its count beside its title */

@@ -7,19 +7,20 @@
 // Atlas stands the machines on a shelf of its own.
 export const SAMPLE_LAB = {
   schema: 'jarvis.lab/1',
-  name: 'home-ai-lab',
+  name: 'sample-home',
   arrangement: 'shelf-on-edge',     // nodes stand on edge in a row, switches stacked at the right
   devices: [
-    ...[1, 2, 3, 4, 5, 6, 7].map((i) => ({
-      key: `node-${i}`, model: 'minipc-1', node: { ip: `192.168.50.2${i}` },
-      extras: i === 1 ? [{ kind: 'egpu', via: 'usb_c', name: 'eGPU (USB4)' }] : undefined,
+    ...['alder', 'birch', 'cedar', 'maple', 'rowan'].map((key, i) => ({
+      key, model: 'minipc-1', node: { ip: `192.168.50.1${i}` },
+      extras: key === 'cedar' ? [{ kind: 'egpu', via: 'usb_c', name: 'GPU in a case of its own' }] : undefined,
     })),
-    { key: 'sw25', model: 'switch-8x2g5', name: '2.5G switch', capacityGbps: 20 },
-    { key: 'sw1g', model: 'switch-8p', name: 'Gigabit switch', capacityGbps: 8 },
+    { key: 'fast', model: 'switch-8x2g5', name: '2.5G switch', capacityGbps: 20 },
+    { key: 'slow', model: 'switch-8p', name: 'Gigabit switch', capacityGbps: 8 },
   ],
   links: [
-    ...[1, 2, 3, 4, 5, 6, 7].map((i) => ({ a: [`node-${i}`, 'eth0'], b: ['sw25', `port_${i}`], kind: 'eth', speed: '2.5g' })),
-    { a: ['sw25', 'port_8'], b: ['sw1g', 'port_1'], kind: 'uplink', speed: '1g' },
-    { a: ['sw1g', 'port_2'], peer: 'Router / LAN', kind: 'wan', speed: '1g' },
+    ...['alder', 'birch', 'cedar'].map((key, i) => ({ a: [key, 'eth0'], b: ['fast', `port_${i + 1}`], kind: 'eth', speed: '2.5g' })),
+    ...['maple', 'rowan'].map((key, i) => ({ a: [key, 'eth0'], b: ['slow', `port_${i + 1}`], kind: 'eth', speed: '1g' })),
+    { a: ['fast', 'port_8'], b: ['slow', 'port_8'], kind: 'uplink', speed: '1g' },
+    { a: ['slow', 'port_7'], peer: 'Router / LAN', kind: 'wan', speed: '1g' },
   ],
 };

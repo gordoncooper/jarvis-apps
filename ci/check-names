@@ -27,8 +27,6 @@ ALLOWED = {
     ("hello-web/deploy/hello-web.yaml", "lan-demo"): "it shows a call that's refused",
     ("localai/app.yaml", "llama-cpp"): "LocalAI's own name for that engine",
     ("bench/src/src/shared/names.ts", "llama-cpp"): "the values it writes fit that app alone: until it says them for any model server",
-    # Goes with the change that takes the name out.
-    ("atlas/src/test/read.test.mjs", "notes"): "until its made-up cluster has a made-up app",
 }
 
 

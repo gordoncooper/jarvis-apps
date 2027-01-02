@@ -26,36 +26,36 @@ const mk = {
 const nodes = [...WHOLE, mk.node('a', '192.0.2.1'), mk.node('b', '192.0.2.2'), mk.node('c', '192.0.2.3')];
 
 test('a node: what runs only there stops, with its addresses, and who needs it is named', () => {
-  const o = offline(A, node('node-6'));
-  assert.deepEqual(names(o, 'stops').sort(), ['3 volumes', 'mqtt', 'postgres', 'uptime-kuma']);
-  assert.equal(by(o, 'stops', '3 volumes').sub, 'tied to this machine: mqtt, postgres and uptime-kuma can start nowhere else');
-  assert.match(by(o, 'stops', 'uptime-kuma').sub, /uptime-kuma\.apps\.lab\.home\.arpa/);
-  assert.deepEqual(names(o, 'needs').sort(), ['code-factory', 'gitea', 'node-red', 'photos']);
-  assert.equal(by(o, 'needs', 'gitea').sub, 'needs postgres');
-  assert.equal(by(o, 'needs', 'node-red').sub, 'needs mqtt');
-  assert.equal(by(o, 'needs', 'photos').sub, 'needs postgres; already down');
-  assert.equal(o.line, '3 apps stop, 4 lose something they need');
+  const o = offline(A, node('rowan'));
+  assert.deepEqual(names(o, 'stops').sort(), ['4 volumes', 'database', 'messages', 'restic-apps', 'uptime']);
+  assert.equal(by(o, 'stops', '4 volumes').sub, 'tied to this machine: database, messages, restic-apps and uptime can start nowhere else');
+  assert.match(by(o, 'stops', 'uptime').sub, /uptime\.apps\.lab\.home\.arpa/);
+  assert.deepEqual(names(o, 'needs').sort(), ['automations', 'builder', 'code', 'photos']);
+  assert.equal(by(o, 'needs', 'code').sub, 'needs database');
+  assert.equal(by(o, 'needs', 'automations').sub, 'needs messages');
+  assert.equal(by(o, 'needs', 'photos').sub, 'needs database; already down');
+  assert.equal(o.line, '3 apps and 1 other workload stop, 4 lose something they need');
 });
 
 test('the way in: read from the address and ports a Gateway reports, said once', () => {
-  const o = offline(A, node('node-2')), way = o.stops.filter((x) => /hostnames/.test(x.t));
+  const o = offline(A, node('birch')), way = o.stops.filter((x) => /hostnames/.test(x.t));
   assert.deepEqual(way.map((x) => [x.t, x.sub]), [['8 hostnames', 'through Service traefik']]);
   assert.ok(o.stops.every((x) => x === way[0] || !/\.apps\./.test(x.sub)));
 });
 
 test('a node: a Service with no pod behind it, and what is still published elsewhere', () => {
-  const o = offline(A, node('node-1'));
+  const o = offline(A, node('alder'));
   assert.equal(by(o, 'stops', 'Service kubernetes').sub, 'no endpoint left');
-  assert.deepEqual(o.stays.map((x) => [x.t, x.sub]), [['9 LoadBalancer Services', 'still published at 192.168.50.22']]);
+  assert.deepEqual(o.stays.map((x) => [x.t, x.sub]), [['9 LoadBalancer Services', 'still published at 192.168.50.11']]);
   assert.ok(!names(o, 'stops').includes('photos'), 'photos is already down: it cannot stop again');
-  assert.equal(o.line, '1 app, 3 other workloads and Service kubernetes stop, 2 lose something they need');
+  assert.equal(o.line, '3 other workloads and Service kubernetes stop');
 });
 
 test('what is not an app is a workload, and those share one line', () => {
-  const o = offline(A, node('node-3')), rest = o.stops.find((x) => /workloads/.test(x.t));
+  const o = offline(A, node('cedar')), rest = o.stops.find((x) => /workloads/.test(x.t));
   assert.equal(rest.t, '5 other workloads');
   assert.match(rest.sub, /metrics-server/);
-  assert.equal(o.line, '2 apps and 5 other workloads stop');
+  assert.equal(o.line, '3 apps and 5 other workloads stop, builder loses something it needs');
 });
 
 test('what points at a Service with nothing behind it is named, with the field that matters', () => {
@@ -89,10 +89,10 @@ test('any cluster: another ingress controller, no Jarvis', () => {
 
 test('one thing is named in the line, several are counted', () => {
   assert.equal(offline(A, 'app:app-chat/chat').line, 'chat.apps.lab.home.arpa stops');
-  assert.equal(offline(A, node('node-7')).line, 'restic-apps stops');
-  assert.equal(offline(A, node('node-5')).line, '3 apps and 3 other workloads stop, chat loses something it needs');
-  assert.equal(offline(A, 'app:app-mqtt/mqtt').line, 'published ports 1883 and 8883 stop, node-red loses something it needs');
-  assert.equal(offline(A, 'app:app-postgres/postgres').line, 'Service postgres stops, 3 apps lose something they need');
+  assert.equal(offline(A, 'pod:platform-backups/' + Object.keys(A.R).find((k) => /restic-apps-/.test(k)).split('/')[1]).line, 'Service restic-apps stops');
+  assert.equal(offline(A, node('maple')).line, '5 apps and 7 other workloads stop, chat loses something it needs');
+  assert.equal(offline(A, 'app:app-messages/messages').line, 'published ports 1883 and 8883 stop, automations loses something it needs');
+  assert.equal(offline(A, 'app:app-database/database').line, 'Service database stops, 3 apps lose something they need');
 });
 
 test('another ready copy keeps running; one that is not ready does not count', () => {
@@ -141,7 +141,7 @@ test('a hostname with a second Service behind it says how many are lost', () => 
 });
 
 test('nothing known to depend on it: say so, without promising', () => {
-  assert.match(offline(A, 'node:' + node('node-7').slice(5)).line, /stop/);
+  assert.match(offline(A, 'node:' + node('rowan').slice(5)).line, /stop/);
   const B = analyze([...nodes, mk.ns('app-x', 'x'), mk.pod('app-x', 'x', 0, 'a')]);
   assert.equal(offline(B, 'pod:app-x/x-0').line, 'nothing else is affected, as far as Atlas can see');
 });

@@ -1,38 +1,38 @@
 // data/sample-cluster.js: example cluster objects, written the way kubectl returns them.
 //
-// The same seven-node home lab the lab layout describes (node-1 … node-7, 192.168.50.21–27, eGPU
-// on node-1, GPUs in node-5 and node-6), running Jarvis core and hosted apps, one of them waiting for a bigger GPU. Addresses, placement, NodePorts, the problems
+// An invented home: the five machines of sample-lab.js, graphics cards in two of them, running Jarvis core and hosted
+// apps, one of them waiting for a bigger GPU. Names, addresses, placement, NodePorts and the problems
 // Health shows are examples. What Jarvis makes for each app has the names and shapes its app hosting gives them.
 export function sampleCluster(){
  const I=[],Z='lab.home.arpa',AZ='apps.'+Z,LAN=['192.168.50.0/24','192.168.60.0/24'];
  const ago=min=>new Date(Date.now()-min*6e4).toISOString();
- const ND=[['node-1','192.168.50.21',['control_plane','edge','gpu'],1,1,0],['node-2','192.168.50.22',['edge','workers'],0,1,0],['node-3','192.168.50.23',['workers'],0,0,0],['node-4','192.168.50.24',['workers'],0,0,0],['node-5','192.168.50.25',['workers','gpu'],0,0,0],['node-6','192.168.50.26',['workers','gpu'],0,0,0],['node-7','192.168.50.27',['backup'],0,0,1]];
+ const ND=[['alder','192.168.50.10',['control_plane','edge'],1,1],['birch','192.168.50.11',['edge','workers'],0,1],['cedar','192.168.50.12',['workers','gpu'],0,0],['maple','192.168.50.13',['workers','gpu'],0,0],['rowan','192.168.50.14',['workers','backup'],0,0]];
  const H=n=>n,NIP={},NPC={},NX={};
- ND.forEach(([n,ip,roles,cp,lb,taint],i)=>{const labels={'kubernetes.io/hostname':H(n),'kubernetes.io/os':'linux','kubernetes.io/arch':'amd64'};
+ ND.forEach(([n,ip,roles,cp,lb],i)=>{const labels={'kubernetes.io/hostname':H(n),'kubernetes.io/os':'linux','kubernetes.io/arch':'amd64'};
   roles.forEach(r=>labels['node-role.jarvis.io/'+r]='true');
   if(cp)Object.assign(labels,{'node-role.kubernetes.io/control-plane':'true','node-role.kubernetes.io/etcd':'true','node-role.kubernetes.io/master':'true'});
   if(lb)labels['svccontroller.k3s.cattle.io/enablelb']='true';
   NIP[n]=ip;NPC[n]='10.52.'+i+'.';NX[n]=4;
   I.push({apiVersion:'v1',kind:'Node',metadata:{name:H(n),labels,annotations:{'flannel.alpha.coreos.com/backend-type':'vxlan','flannel.alpha.coreos.com/public-ip':ip,'flannel.alpha.coreos.com/backend-data':'{"VNI":1,"VtepMAC":"6e:2f:4a:1'+i+':c3:0'+i+'"}'}},
-   spec:{podCIDR:'10.52.'+i+'.0/24',taints:taint?[{key:'node-role.jarvis.io/dedicated',value:'true',effect:'NoSchedule'}]:undefined},
+   spec:{podCIDR:'10.52.'+i+'.0/24'},
    status:{addresses:[{type:'InternalIP',address:ip},{type:'Hostname',address:H(n)}],daemonEndpoints:{kubeletEndpoint:{Port:10250}},conditions:[{type:'NetworkUnavailable',status:'False'},{type:'Ready',status:'True'}],nodeInfo:{kubeletVersion:'v1.34.2+k3s1'}}})});
  const APP=[
-  {id:'chat',node:'node-3',web:[['chat',8080,'']],ports:[],lan:[],pa:[['llm','ollama','api'],['vectors','qdrant','http']],pl:[],net:1,bk:1},
-  {id:'ollama',node:'node-1',web:[],ports:[['api','ollama',11434,11434,'TCP']],lan:[],pa:[],pl:[],net:1,bk:0,gpu:['16Gi','node-1','gpu-0']},
-  {id:'code-factory',deploy:1,node:'node-4',web:[['code-factory',3000,'']],ports:[],lan:[],pa:[['git','gitea','ssh'],['llm','ollama','api'],['database','postgres','sql']],pl:[],net:1,bk:1},
-  {id:'gitea',deploy:1,node:'node-4',web:[['gitea-http',3000,'']],ports:[['ssh','gitea-ssh',22,22,'TCP']],lan:[['ssh',2222]],pa:[['database','postgres','sql']],pl:[],net:1,bk:1},
-  {id:'qdrant',node:'node-5',web:[],ports:[['http','qdrant',6333,6333,'TCP']],lan:[],pa:[],pl:[],bk:1},
-  {id:'postgres',node:'node-6',web:[],ports:[['sql','postgres',5432,5432,'TCP']],lan:[],pa:[],pl:[],bk:1},
-  {id:'photos',node:'node-1',web:[['photos',80,''],['photos-share',3000,'share']],ports:[],lan:[],pa:[['database','postgres','sql']],pl:[],net:1,bk:1,ready:false},
-  {id:'home-assistant',node:'node-5',web:[['home-assistant',8123,'']],ports:[],lan:[],pa:[],pl:[],unmet:['broker'],bk:1,host:1},
-  {id:'unifi',node:'node-3',web:[],ports:[['inform','unifi',8080,8080,'TCP'],['stun','unifi',3478,3478,'UDP'],['ui','unifi',8443,8443,'TCP']],lan:[['inform',8080],['stun',3478],['ui',8443]],pa:[],pl:[],bk:1,restarts:3},
-  {id:'node-red',node:'node-2',web:[['node-red',1880,'']],ports:[],lan:[],pa:[['broker','mqtt','mqtt-tls']],pl:[['hue-bridge','192.168.60.5/32',[80,443]]],bk:1},
-  {id:'uptime-kuma',node:'node-6',web:[['uptime-kuma',3001,'']],ports:[],lan:[],pa:[],pl:[],net:1,lanall:1,bk:0},
-  {id:'adguard',node:'node-2',web:[['adguard-ui',80,'']],ports:[['dns-udp','adguard-dns',53,53,'UDP'],['dns-tcp','adguard-dns',53,53,'TCP']],lan:[['dns-udp',1053],['dns-tcp',1053]],pa:[],pl:[],net:1,bk:1},
-  {id:'mqtt',node:'node-6',web:[],ports:[['mqtt','mqtt',1883,1883,'TCP'],['mqtt-tls','mqtt',8883,8883,'TCP']],lan:[['mqtt',1883],['mqtt-tls',8883]],pa:[],pl:[],bk:1},
-  {id:'transcribe',node:'node-5',web:[['transcribe',9000,'']],ports:[],lan:[],pa:[],pl:[],bk:0,gpu:['8Gi','node-5','gpu-0']},
-  {id:'image-gen',web:[['image-gen',7860,'']],ports:[],lan:[],pa:[],pl:[],bk:1,ready:false,gpu:['24Gi']}];
- const GPUS={'node-1':[['Sample GPU 16G','16Gi']],'node-5':[['Sample GPU 8G','8Gi'],['Sample GPU 8G','8Gi']],'node-6':[['Sample GPU 8G','8Gi']]};
+  {id:'chat',node:'cedar',web:[['chat',8080,'']],ports:[],lan:[],pa:[['llm','models','api'],['vectors','vectors','http']],pl:[],net:1,bk:1},
+  {id:'models',node:'cedar',web:[],ports:[['api','models',9600,9600,'TCP']],lan:[],pa:[],pl:[],net:1,bk:0,gpu:['16Gi','cedar','gpu-0']},
+  {id:'builder',deploy:1,node:'maple',web:[['builder',3000,'']],ports:[],lan:[],pa:[['git','code','ssh'],['llm','models','api'],['database','database','sql']],pl:[],net:1,bk:1},
+  {id:'code',deploy:1,node:'maple',web:[['code-http',3000,'']],ports:[['ssh','code-ssh',22,22,'TCP']],lan:[['ssh',2222]],pa:[['database','database','sql']],pl:[],net:1,bk:1},
+  {id:'vectors',node:'maple',web:[],ports:[['http','vectors',7700,7700,'TCP']],lan:[],pa:[],pl:[],bk:1},
+  {id:'database',node:'rowan',web:[],ports:[['sql','database',5432,5432,'TCP']],lan:[],pa:[],pl:[],bk:1},
+  {id:'photos',node:'alder',web:[['photos',80,''],['photos-share',3000,'share']],ports:[],lan:[],pa:[['database','database','sql']],pl:[],net:1,bk:1,ready:false},
+  {id:'home',node:'maple',web:[['home',8100,'']],ports:[],lan:[],pa:[],pl:[],unmet:['broker'],bk:1,host:1},
+  {id:'wifi',node:'cedar',web:[],ports:[['inform','wifi',8080,8080,'TCP'],['stun','wifi',3478,3478,'UDP'],['ui','wifi',8443,8443,'TCP']],lan:[['inform',8080],['stun',3478],['ui',8443]],pa:[],pl:[],bk:1,restarts:3},
+  {id:'automations',node:'birch',web:[['automations',1900,'']],ports:[],lan:[],pa:[['broker','messages','mqtt-tls']],pl:[['lamp-bridge','192.168.60.5/32',[80,443]]],bk:1},
+  {id:'uptime',node:'rowan',web:[['uptime',3100,'']],ports:[],lan:[],pa:[],pl:[],net:1,lanall:1,bk:0},
+  {id:'ad-filter',node:'birch',web:[['ad-filter-ui',80,'']],ports:[['dns-udp','ad-filter-dns',53,53,'UDP'],['dns-tcp','ad-filter-dns',53,53,'TCP']],lan:[['dns-udp',1053],['dns-tcp',1053]],pa:[],pl:[],net:1,bk:1},
+  {id:'messages',node:'rowan',web:[],ports:[['mqtt','messages',1883,1883,'TCP'],['mqtt-tls','messages',8883,8883,'TCP']],lan:[['mqtt',1883],['mqtt-tls',8883]],pa:[],pl:[],bk:1},
+  {id:'transcribe',node:'maple',web:[['transcribe',9000,'']],ports:[],lan:[],pa:[],pl:[],bk:0,gpu:['8Gi','maple','gpu-0']},
+  {id:'pictures',web:[['pictures',7800,'']],ports:[],lan:[],pa:[],pl:[],bk:1,ready:false,gpu:['24Gi']}];
+ const GPUS={cedar:[['Sample GPU 16G','16Gi']],maple:[['Sample GPU 8G','8Gi'],['Sample GPU 8G','8Gi']]};
  const AP={};APP.forEach(a=>AP[a.id]=a);
  ['default','kube-system','kube-public','kube-node-lease','flux-system','kyverno','platform-cert-manager','platform-gateway','platform-app-dns','platform-backups'].concat(APP.map(a=>'app-'+a.id))
   .forEach(n=>I.push({apiVersion:'v1',kind:'Namespace',metadata:{name:n,labels:{'kubernetes.io/metadata.name':n}}}));
@@ -46,32 +46,32 @@ export function sampleCluster(){
  const svc=(ns,name,type,cip,ports,sel,o={})=>{const s={apiVersion:'v1',kind:'Service',metadata:{namespace:ns,name,annotations:o.ann},
   spec:{type,clusterIP:cip,ports:ports.map(([port,proto,nm,tp,np])=>({name:nm||undefined,port,protocol:proto||'TCP',targetPort:tp??port,nodePort:np})),selector:sel,allocateLoadBalancerNodePorts:o.alloc},
   status:{loadBalancer:o.lb?{ingress:o.lb.map(ip=>({ip,ipMode:'VIP'}))}:{}}};S.push(s);I.push(s);return s};
- const EIP=['node-1','node-2'].map(n=>NIP[n]);
- pod('kube-system','coredns-6799fbcd5-7kq2x','node-1',{'k8s-app':'kube-dns'},[[53,'UDP','dns'],[53,'TCP','dns-tcp'],[9153,'TCP','metrics']],{image:'docker.io/rancher/mirrored-coredns-coredns:1.12.1'}).spec.volumes=[{name:'config-volume',configMap:{name:'coredns'}},{name:'custom-config-volume',configMap:{name:'coredns-custom',optional:true}}];
- pod('kube-system','traefik-6b8c4d97f-p4m9z','node-2',{'app.kubernetes.io/name':'traefik'},[[8000,'TCP','web'],[8443,'TCP','websecure']],{image:'docker.io/rancher/mirrored-library-traefik:3.3.6'});
- pod('kube-system','metrics-server-5985cbc9d7-hx2lw','node-3',{'k8s-app':'metrics-server'},[[10250,'TCP','https']],{image:'docker.io/rancher/mirrored-metrics-server:v0.7.2'});
- pod('kube-system','local-path-provisioner-5cf85fd84d-9tq7c','node-4',{app:'local-path-provisioner'},[],{image:'docker.io/rancher/local-path-provisioner:v0.0.31'});
+ const EIP=['alder','birch'].map(n=>NIP[n]);
+ pod('kube-system','coredns-6799fbcd5-7kq2x','alder',{'k8s-app':'kube-dns'},[[53,'UDP','dns'],[53,'TCP','dns-tcp'],[9153,'TCP','metrics']],{image:'docker.io/rancher/mirrored-coredns-coredns:1.12.1'}).spec.volumes=[{name:'config-volume',configMap:{name:'coredns'}},{name:'custom-config-volume',configMap:{name:'coredns-custom',optional:true}}];
+ pod('kube-system','traefik-6b8c4d97f-p4m9z','birch',{'app.kubernetes.io/name':'traefik'},[[8000,'TCP','web'],[8443,'TCP','websecure']],{image:'docker.io/rancher/mirrored-library-traefik:3.3.6'});
+ pod('kube-system','metrics-server-5985cbc9d7-hx2lw','cedar',{'k8s-app':'metrics-server'},[[10250,'TCP','https']],{image:'docker.io/rancher/mirrored-metrics-server:v0.7.2'});
+ pod('kube-system','local-path-provisioner-5cf85fd84d-9tq7c','maple',{app:'local-path-provisioner'},[],{image:'docker.io/rancher/local-path-provisioner:v0.0.31'});
  svc('kube-system','kube-dns','ClusterIP','10.53.0.10',[[53,'UDP','dns'],[53,'TCP','dns-tcp'],[9153,'TCP','metrics']],{'k8s-app':'kube-dns'});
  svc('kube-system','metrics-server','ClusterIP','10.53.112.40',[[443,'TCP','https',10250]],{'k8s-app':'metrics-server'});
  svc('kube-system','traefik','LoadBalancer','10.53.71.9',[[80,'TCP','web',8000,31786],[443,'TCP','websecure',8443,30893]],{'app.kubernetes.io/name':'traefik'},{lb:EIP});
  svc('default','kubernetes','ClusterIP','10.53.0.1',[[443,'TCP','https',6443]],undefined);
- [['source-controller','node-1',[[9090,'TCP','http']]],['kustomize-controller','node-3',[]],['helm-controller','node-4',[]],['notification-controller','node-5',[[9090,'TCP','http'],[9292,'TCP','http-webhook']]]]
+ [['source-controller','alder',[[9090,'TCP','http']]],['kustomize-controller','cedar',[]],['helm-controller','maple',[]],['notification-controller','maple',[[9090,'TCP','http'],[9292,'TCP','http-webhook']]]]
   .forEach(([n,node,ports],i)=>pod('flux-system',n+'-'+['7c9f6d4b8','6bd4f8c9d','58d9c7f6b','5c7f9b8d4'][i]+'-'+['q2z8m','x7k4p','m9t2c','w4r8n'][i],node,{app:n},ports,{image:'ghcr.io/fluxcd/'+n+':v1.6.0'}));
  svc('flux-system','source-controller','ClusterIP','10.53.40.11',[[80,'TCP','http',9090]],{app:'source-controller'});
  svc('flux-system','notification-controller','ClusterIP','10.53.40.12',[[80,'TCP','http',9090]],{app:'notification-controller'});
  svc('flux-system','webhook-receiver','ClusterIP','10.53.40.13',[[80,'TCP','http',9292]],{app:'notification-controller'});
- [['admission-controller','node-3',[[9443,'TCP','https']]],['background-controller','node-4',[]],['cleanup-controller','node-5',[[9443,'TCP','https']]],['reports-controller','node-3',[]]]
+ [['admission-controller','cedar',[[9443,'TCP','https']]],['background-controller','maple',[]],['cleanup-controller','maple',[[9443,'TCP','https']]],['reports-controller','cedar',[]]]
   .forEach(([c,node,ports],i)=>pod('kyverno','kyverno-'+c+'-'+['7d4b9c6f5','6f8d5b7c9','5b7c4d8f6','84cd9b6f7'][i]+'-'+['xk2p9','mm4q1','tt8x2','p2v7w'][i],node,{'app.kubernetes.io/component':c,'app.kubernetes.io/part-of':'kyverno'},ports,{image:'reg.kyverno.io/kyverno/'+(c==='admission-controller'?'kyverno':c)+':v1.15.0'}));
  svc('kyverno','kyverno-svc','ClusterIP','10.53.88.20',[[443,'TCP','https',9443]],{'app.kubernetes.io/component':'admission-controller'});
  svc('kyverno','kyverno-cleanup-controller','ClusterIP','10.53.88.21',[[443,'TCP','https',9443]],{'app.kubernetes.io/component':'cleanup-controller'});
- pod('platform-cert-manager','cert-manager-6dc66985d4-8xg2n','node-4',{'app.kubernetes.io/name':'cert-manager'},[[9402,'TCP','http-metrics']],{image:'quay.io/jetstack/cert-manager-controller:v1.18.2'});
- pod('platform-cert-manager','cert-manager-cainjector-5c9d8f7b6-d4h7q','node-3',{'app.kubernetes.io/name':'cainjector'},[],{image:'quay.io/jetstack/cert-manager-cainjector:v1.18.2'});
- pod('platform-cert-manager','cert-manager-webhook-7b6c5d9f8-r2n5k','node-5',{'app.kubernetes.io/name':'webhook'},[[10250,'TCP','https']],{image:'quay.io/jetstack/cert-manager-webhook:v1.18.2'});
+ pod('platform-cert-manager','cert-manager-6dc66985d4-8xg2n','maple',{'app.kubernetes.io/name':'cert-manager'},[[9402,'TCP','http-metrics']],{image:'quay.io/jetstack/cert-manager-controller:v1.18.2'});
+ pod('platform-cert-manager','cert-manager-cainjector-5c9d8f7b6-d4h7q','cedar',{'app.kubernetes.io/name':'cainjector'},[],{image:'quay.io/jetstack/cert-manager-cainjector:v1.18.2'});
+ pod('platform-cert-manager','cert-manager-webhook-7b6c5d9f8-r2n5k','maple',{'app.kubernetes.io/name':'webhook'},[[10250,'TCP','https']],{image:'quay.io/jetstack/cert-manager-webhook:v1.18.2'});
  svc('platform-cert-manager','cert-manager','ClusterIP','10.53.91.4',[[9402,'TCP','tcp-prometheus-servicemonitor']],{'app.kubernetes.io/name':'cert-manager'});
  svc('platform-cert-manager','cert-manager-webhook','ClusterIP','10.53.91.5',[[443,'TCP','https',10250]],{'app.kubernetes.io/name':'webhook'});
- pod('platform-app-dns','k8s-gateway-7f9c8d6b5-zr4kq','node-1',{'app.kubernetes.io/name':'k8s-gateway'},[[1053,'UDP','dns-udp'],[1053,'TCP','dns-tcp']],{image:'quay.io/oriedge/k8s_gateway:v0.4.0'});
+ pod('platform-app-dns','k8s-gateway-7f9c8d6b5-zr4kq','alder',{'app.kubernetes.io/name':'k8s-gateway'},[[1053,'UDP','dns-udp'],[1053,'TCP','dns-tcp']],{image:'quay.io/oriedge/k8s_gateway:v0.4.0'});
  svc('platform-app-dns','k8s-gateway','LoadBalancer','10.53.0.53',[[53,'UDP','dns-udp',1053,32053],[53,'TCP','dns-tcp',1053,31553]],{'app.kubernetes.io/name':'k8s-gateway'},{lb:EIP});
- pod('platform-backups','restic-apps-6c5d8f7b9-l2k8v','node-7',{'app.kubernetes.io/name':'restic-apps'},[[8000,'TCP','http']],{image:'docker.io/restic/rest-server:0.13.0',tol:[{key:'node-role.jarvis.io/dedicated',operator:'Exists',effect:'NoSchedule'}]});
+ pod('platform-backups','restic-apps-6c5d8f7b9-l2k8v','rowan',{'app.kubernetes.io/name':'restic-apps'},[[8000,'TCP','http']],{image:'docker.io/restic/rest-server:0.13.0'});
  svc('platform-backups','restic-apps','ClusterIP','10.53.60.8',[[8000,'TCP','http']],{'app.kubernetes.io/name':'restic-apps'});
  APP.forEach((a,i)=>{const ns='app-'+a.id,lab={'app.kubernetes.io/name':a.id},seen={},ports=[];
   a.web.forEach(w=>{const k=w[1]+'TCP';if(!seen[k]){seen[k]=1;ports.push([w[1],'TCP',w[2]?w[2]:'http'])}});
@@ -80,10 +80,10 @@ export function sampleCluster(){
   const sv={};a.web.forEach(w=>(sv[w[0]]=sv[w[0]]||[]).push([w[1],'TCP',w[2]||'http',w[1]]));a.ports.forEach(p=>(sv[p[1]]=sv[p[1]]||[]).push([p[2],p[4],p[0],p[3]]));
   Object.entries(sv).forEach(([n,ps],j)=>svc(ns,n,'ClusterIP','10.53.'+(20+i)+'.'+(10+j),ps,lab));
   a.lan.forEach(([pn,num],j)=>{const p=a.ports.find(x=>x[0]===pn);svc(ns,'lan-'+pn,'LoadBalancer','10.53.'+(20+i)+'.'+(50+j),[[num,p[4],pn,p[3]]],lab,{lb:EIP,alloc:false,ann:{'coredns.io/hostname':a.id+'.'+AZ}})})});
- S.filter(s=>s.spec.type==='LoadBalancer').forEach((s,k)=>['node-1','node-2'].forEach(n=>pod('kube-system','svclb-'+s.metadata.name+'-'+(4096+k*7919).toString(36)+'-'+n,n,
+ S.filter(s=>s.spec.type==='LoadBalancer').forEach((s,k)=>['alder','birch'].forEach(n=>pod('kube-system','svclb-'+s.metadata.name+'-'+(4096+k*7919).toString(36)+'-'+n,n,
   {'svccontroller.k3s.cattle.io/svcname':s.metadata.name,'svccontroller.k3s.cattle.io/svcnamespace':s.metadata.namespace},s.spec.ports.map(p=>[p.port,p.protocol,'lb-'+p.port,p.port]),{owner:'DaemonSet',ownerName:'svclb-'+s.metadata.name,image:'docker.io/rancher/klipper-lb:v0.4.13'})));
  S.forEach((s,k)=>{const sel=s.spec.selector,ns=s.metadata.namespace;let eps;
-  if(!sel){if(s.metadata.name!=='kubernetes')return;eps=[{addresses:['192.168.50.21'],conditions:{ready:true}}]}
+  if(!sel){if(s.metadata.name!=='kubernetes')return;eps=[{addresses:[NIP.alder],conditions:{ready:true}}]}
   else eps=P.filter(p=>p.status.podIP&&p.metadata.namespace===ns&&Object.entries(sel).every(([x,y])=>p.metadata.labels[x]===y)).map(p=>({addresses:[p.status.podIP],conditions:{ready:p.status.conditions[0].status==='True'},nodeName:p.spec.nodeName,targetRef:{kind:'Pod',namespace:ns,name:p.metadata.name}}));
   I.push({apiVersion:'discovery.k8s.io/v1',kind:'EndpointSlice',metadata:{namespace:ns,name:s.metadata.name+'-'+(k*7919%46656).toString(36),labels:{'kubernetes.io/service-name':s.metadata.name}},addressType:'IPv4',endpoints:eps,
    ports:s.spec.ports.map(p=>({name:p.name,port:typeof p.targetPort==='number'?p.targetPort:p.port,protocol:p.protocol}))})});
@@ -124,8 +124,8 @@ export function sampleCluster(){
  I.push({apiVersion:'v1',kind:'ConfigMap',metadata:{namespace:'kube-system',name:'coredns'},data:{Corefile:'.:53 {\n    errors\n    health\n    ready\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\n      pods insecure\n      fallthrough in-addr.arpa ip6.arpa\n    }\n    hosts /etc/coredns/NodeHosts {\n      ttl 60\n      reload 15s\n      fallthrough\n    }\n    prometheus :9153\n    forward . /etc/resolv.conf\n    cache 30\n    loop\n    reload\n    loadbalance\n    import /etc/coredns/custom/*.override\n}\nimport /etc/coredns/custom/*.server\n'}});
  I.push({apiVersion:'v1',kind:'ConfigMap',metadata:{namespace:'kube-system',name:'coredns-custom'},data:{'app-dns.server':Z+':53 {\n    errors\n    cache 30\n    forward . 10.53.0.53\n}\n'}});
  I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-photos',name:'photos-0.18a7c2d4e'},type:'Warning',reason:'Unhealthy',message:'Readiness probe failed: HTTP probe failed with statuscode: 503',count:41,involvedObject:{kind:'Pod',namespace:'app-photos',name:'photos-0'}});
- I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-unifi',name:'unifi-0.18a7b9e01'},type:'Warning',reason:'BackOff',message:'Back-off restarting failed container main in pod unifi-0',count:3,lastTimestamp:ago(7),involvedObject:{kind:'Pod',namespace:'app-unifi',name:'unifi-0'}});
- I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-image-gen',name:'image-gen-0.18a7d1f3c'},type:'Warning',reason:'FailedScheduling',message:'0/7 nodes are available: no GPU with 24Gi of memory',count:12,involvedObject:{kind:'Pod',namespace:'app-image-gen',name:'image-gen-0'}});
+ I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-wifi',name:'wifi-0.18a7b9e01'},type:'Warning',reason:'BackOff',message:'Back-off restarting failed container main in pod wifi-0',count:3,lastTimestamp:ago(7),involvedObject:{kind:'Pod',namespace:'app-wifi',name:'wifi-0'}});
+ I.push({apiVersion:'v1',kind:'Event',metadata:{namespace:'app-pictures',name:'pictures-0.18a7d1f3c'},type:'Warning',reason:'FailedScheduling',message:'0/7 nodes are available: no GPU with 24Gi of memory',count:12,involvedObject:{kind:'Pod',namespace:'app-pictures',name:'pictures-0'}});
  /* what runs the pods, read back from them, and what the apps keep: on the machine they run on, but the photos on a file server */
  const works=new Map(),HASH='pod-template-hash';
  P.forEach(p=>{const m=p.metadata,o=m.ownerReferences[0],rs=o.kind==='ReplicaSet'&&/^(.*)-([a-z0-9]+)$/.exec(o.name),kind=rs?'Deployment':o.kind,name=rs?rs[1]:o.name,key=[m.namespace,kind,name].join('/'),labels={...m.labels};
@@ -133,7 +133,7 @@ export function sampleCluster(){
   const w=works.get(key)||works.set(key,{apiVersion:'apps/v1',kind,metadata:{namespace:m.namespace,name},spec:{template:{metadata:{labels},spec:{}}},status:{}}).get(key),st=w.status,ds=kind==='DaemonSet',up=p.status.conditions[0].type==='Ready'&&p.status.conditions[0].status==='True';
   const [all,ok]=ds?['currentNumberScheduled','numberReady']:['replicas','readyReplicas'];st[all]=(st[all]||0)+1;if(up)st[ok]=(st[ok]||0)+1;if(ds)st.desiredNumberScheduled=st[all];else w.spec.replicas=st[all]});
  I.push(...works.values());
- const KEEP={chat:'5Gi',ollama:'200Gi','code-factory':'20Gi',gitea:'50Gi',qdrant:'20Gi',postgres:'40Gi','home-assistant':'10Gi',unifi:'10Gi','node-red':'2Gi','uptime-kuma':'2Gi',adguard:'2Gi',mqtt:'1Gi','image-gen':'100Gi'};
+ const KEEP={chat:'5Gi',models:'200Gi',builder:'20Gi',code:'50Gi',vectors:'20Gi',database:'40Gi',home:'10Gi',wifi:'10Gi',automations:'2Gi',uptime:'2Gi','ad-filter':'2Gi',messages:'1Gi',pictures:'100Gi'};
  const claim=(ns,name,size,node,o={})=>{const pv=node||o.nfs?'pvc-'+[...ns+name].reduce((h,c)=>(h*33^c.charCodeAt(0))>>>0,5381).toString(16).padStart(8,'0'):undefined,cls=o.nfs?'':'local-path',modes=[o.nfs?'ReadWriteMany':'ReadWriteOnce'];
   I.push({apiVersion:'v1',kind:'PersistentVolumeClaim',metadata:{namespace:ns,name},spec:{accessModes:modes,storageClassName:cls,volumeName:pv,resources:{requests:{storage:size}}},status:pv?{phase:'Bound',accessModes:modes,capacity:{storage:size}}:{phase:'Pending'}});
   if(pv)volume(pv,size,node,{...o,cls,modes,claimRef:{namespace:ns,name}})};
@@ -141,13 +141,13 @@ export function sampleCluster(){
   ...(o.nfs?{nfs:{server:'192.168.60.20',path:o.nfs}}:{local:{path:'/var/lib/rancher/k3s/storage/'+name},nodeAffinity:{required:{nodeSelectorTerms:[{matchExpressions:[{key:'kubernetes.io/hostname',operator:'In',values:[H(node)]}]}]}}})},status:{phase:o.phase||'Bound'}});
  const uses=(ns,podName,c)=>{(P.find(p=>p.metadata.namespace===ns&&p.metadata.name.startsWith(podName)).spec.volumes||=[]).push({name:'data',persistentVolumeClaim:{claimName:c}})};
  APP.filter(a=>KEEP[a.id]).forEach(a=>{const ns='app-'+a.id;works.get(ns+'/StatefulSet/'+a.id).spec.volumeClaimTemplates=[{metadata:{name:'data'}}];claim(ns,'data-'+a.id+'-0',KEEP[a.id],a.node);uses(ns,a.id+'-0','data-'+a.id+'-0')});
- claim('app-photos','library','2Ti','',{nfs:'/photos',keep:'Retain'});uses('app-photos','photos-0','library');
- claim('platform-backups','restic-apps','1Ti','node-7');uses('platform-backups','restic-apps','restic-apps');
+ claim('app-photos','albums','2Ti','',{nfs:'/photos',keep:'Retain'});uses('app-photos','photos-0','albums');
+ claim('platform-backups','restic-apps','1Ti','rowan');uses('platform-backups','restic-apps','restic-apps');
  /* a build runner scaled to 0, with its cache; a claim nothing uses any more; a volume kept after its claim went */
- const named=c=>({volumes:[{name:'data',persistentVolumeClaim:{claimName:c}}]}),runner={'app.kubernetes.io/name':'code-factory-runner'};
- I.push({apiVersion:'apps/v1',kind:'Deployment',metadata:{namespace:'app-code-factory',name:'code-factory-runner'},spec:{replicas:0,template:{metadata:{labels:runner},spec:named('runner-cache')}},status:{}});claim('app-code-factory','runner-cache','30Gi','node-3');
- claim('app-adguard','data-before-move','2Gi','node-4');
- volume('pvc-9d41c07e','5Gi','node-2',{cls:'local-path',modes:['ReadWriteOnce'],keep:'Retain',phase:'Released',claimRef:{namespace:'app-wiki',name:'data-wiki-0'}});
+ const named=c=>({volumes:[{name:'data',persistentVolumeClaim:{claimName:c}}]}),runner={'app.kubernetes.io/name':'builder-runner'};
+ I.push({apiVersion:'apps/v1',kind:'Deployment',metadata:{namespace:'app-builder',name:'builder-runner'},spec:{replicas:0,template:{metadata:{labels:runner},spec:named('runner-cache')}},status:{}});claim('app-builder','runner-cache','30Gi','cedar');
+ claim('app-ad-filter','data-before-move','2Gi','maple');
+ volume('pvc-9d41c07e','5Gi','birch',{cls:'local-path',modes:['ReadWriteOnce'],keep:'Retain',phase:'Released',claimRef:{namespace:'app-wiki',name:'data-wiki-0'}});
  I.push({apiVersion:'batch/v1',kind:'CronJob',metadata:{namespace:'platform-backups',name:'restic-check'},spec:{schedule:'30 4 * * *',jobTemplate:{spec:{template:{spec:named('restic-apps')}}}},status:{lastScheduleTime:ago(410),lastSuccessfulTime:ago(402)}});
  /* who made what, the way the objects themselves say it */
  const T0='2026-11-20T08:00:00Z',lab=(o,x)=>{o.metadata.labels=Object.assign({},o.metadata.labels,x)},ann=(o,x)=>{o.metadata.annotations=Object.assign({},o.metadata.annotations,x)};
@@ -155,7 +155,7 @@ export function sampleCluster(){
  const HRl=(o,r)=>{lab(o,{'helm.toolkit.fluxcd.io/name':r,'helm.toolkit.fluxcd.io/namespace':'flux-system','app.kubernetes.io/managed-by':'Helm'});ann(o,{'meta.helm.sh/release-name':r,'meta.helm.sh/release-namespace':o.metadata.namespace})};
  const KY=(o,pn)=>lab(o,{'app.kubernetes.io/managed-by':'kyverno','generate.kyverno.io/policy-name':pn});
  const LAYER={'kyverno':'platform','platform-cert-manager':'platform','platform-gateway':'platform','platform-backups':'platform','platform-app-dns':'feature'};
- const SAYS={chat:'Talk with a language model that runs at home.',photos:'Your photos and videos, kept at home and shared with the family.','code-factory':'Turns a card on the board into a pull request.',transcribe:'Writes down what was said in a recording.','image-gen':'Draws a picture from a sentence.'};
+ const SAYS={chat:'Talk with a language model that runs at home.',photos:'Your photos and videos, kept at home and shared with the family.',builder:'Builds and tests every change before it goes out.',transcribe:'Writes down what was said in a recording.',pictures:'Draws a picture from a sentence.'};
  I.forEach(o=>{const m=o.metadata,ns=m.namespace,n=m.name,k=o.kind;
   if(k==='Service'&&ns==='app-'+n&&SAYS[n])ann(o,{'kubernetes.io/description':SAYS[n]});
   if(k==='Node'){m.managedFields=[{manager:'k3s',operation:'Update',time:T0}];return}
@@ -187,7 +187,7 @@ export function sampleCluster(){
  ['flux-system','platform-controllers','platform-configs','features','app-hosting'].forEach(n=>fx('kustomize.toolkit.fluxcd.io/v1','Kustomization',n));
  APP.forEach(a=>{fx('kustomize.toolkit.fluxcd.io/v1','Kustomization','app-'+a.id+'-wiring');fx('kustomize.toolkit.fluxcd.io/v1','Kustomization','app-'+a.id+'-file');if(a.deploy)fx('kustomize.toolkit.fluxcd.io/v1','Kustomization','app-'+a.id)});
  ['kyverno','cert-manager','k8s-gateway','volsync','flux-operator'].concat(APP.filter(a=>!a.deploy).map(a=>'app-'+a.id)).forEach(n=>fx('helm.toolkit.fluxcd.io/v2','HelmRelease',n));
- I.find(o=>o.kind==='Kustomization'&&o.metadata.name==='app-code-factory').spec.suspend=true;
+ I.find(o=>o.kind==='Kustomization'&&o.metadata.name==='app-builder').spec.suspend=true;
  fx('notification.toolkit.fluxcd.io/v1beta3','Provider','alerts',{type:'discord',secretRef:{name:'alerts-address'}});fx('notification.toolkit.fluxcd.io/v1beta3','Alert','cluster',{providerRef:{name:'alerts'}});
  I.push({apiVersion:'cert-manager.io/v1',kind:'ClusterIssuer',metadata:{name:'internal-ca'},spec:{ca:{secretName:'cert-manager-ca'}},status:{conditions:[{type:'Ready',status:'True'}]}});
  const WORK=[[[''],['pods','persistentvolumeclaims']],[['apps'],['deployments','statefulsets','daemonsets','replicasets']],[['batch'],['jobs','cronjobs']],[['gateway.networking.k8s.io'],['httproutes']]];

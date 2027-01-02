@@ -868,7 +868,7 @@ function openSrc() {
     ? 'Showing live cluster data (read-only via cluster-read).'
     : kind === 'own'
       ? `Showing ${store.source.name}. Nothing here left this tab.`
-      : 'Showing the sample cluster: an example seven-node cluster running Jarvis, with simulated telemetry.');
+      : 'Showing the sample cluster: an invented home running Jarvis, with simulated telemetry.');
   $('#srcDet').innerHTML = A ? theme.parts.found({ items: foundItems(A) }) : '';
   $('#dumpCmd').textContent = DUMP_COMMAND; $('#loadMsg').textContent = '';
   $('#liveBtn').hidden = !liveSource || kind === 'live';

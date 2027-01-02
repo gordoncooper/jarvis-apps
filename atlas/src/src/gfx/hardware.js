@@ -296,7 +296,7 @@ export async function createHardware(parent, store, { layout: L, scale, at }) {
           dv.d.setLevel('throughput', metric(dv, 'net').x * 100);
           const fast = ['2.5g', '5g', '10g'].includes(modelSpec(dv.model)?.maxPortSpeed);
           for (const [p, v] of Object.entries(x.ports || {})) {
-            const st = v.link === 'off' ? 'off' : (v.link === '2.5g' || v.link === 'up') && fast ? '2.5g' : '1g';
+            const st = ['off', '100m'].includes(v.link) ? v.link : fast && v.link !== '1g' ? '2.5g' : '1g';      // the lights know no faster one
             dv.d.setState(`port_${p}_link`, st);
             dv.d.setState(`port_${p}_act`, st !== 'off' && v.active ? 'traffic' : 'off');
           }

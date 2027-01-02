@@ -32,7 +32,7 @@ export function createSim(layout, { seed = 0x5eed1ab, down = () => false, pods =
   const rnd = () => { s0 |= 0; s0 = (s0 + 0x6d2b79f5) | 0; let t = Math.imul(s0 ^ (s0 >>> 15), 1 | s0); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const gauss = () => Math.sqrt(-2 * Math.log(rnd() + 1e-9)) * Math.cos(6.2832 * rnd());
   const nodes = layout.devices.filter((d) => isNodeModel(d.model)).map((d, i) => ({
-    key: d.key, i, gpu: !!d.extras?.some((x) => x.kind === 'egpu'),
+    key: d.key, i, line: 0.95 * (parseFloat(layout.links.find((l) => l.a[0] === d.key)?.speed) || 1), gpu: !!d.extras?.some((x) => x.kind === 'egpu'),
     s: { cpu: 20 + rnd() * 20, mu: 30, job: 0, mem: 40, memBase: rnd() * 12, temp: 45, disk: 22 + ((i * 17) % 41) + (i === layout.devices.filter((x) => isNodeModel(x.model)).length - 1 ? 22 : 0) },
     h: { cpu: new Ring(), mem: new Ring(), temp: new Ring(), rx: new Ring(), tx: new Ring(), w: new Ring(), disk: new Ring() },
   }));
@@ -59,8 +59,8 @@ export function createSim(layout, { seed = 0x5eed1ab, down = () => false, pods =
       s.cpu = clamp(s.cpu + 0.16 * (s.mu - s.cpu) + gauss() * 3.4, 1, 100);
       s.mem = clamp(s.mem + 0.03 * (28 + s.memBase + s.cpu * 0.42 - s.mem) + gauss() * 0.35, 8, 99);
       s.temp = clamp(s.temp + 0.07 * (35 + s.cpu * 0.5 - s.temp) + gauss() * 0.25, 30, 100);
-      const rx = clamp(2.5 * (0.03 + 0.74 * s.cpu / 100) * (0.85 + 0.3 * rnd()), 0.002, 2.37);
-      const tx = clamp(rx * (0.38 + 0.22 * Math.sin(t / 37 + n.i)), 0.002, 2.37);
+      const rx = clamp(n.line * (0.03 + 0.74 * s.cpu / 100) * (0.85 + 0.3 * rnd()), 0.002, n.line);
+      const tx = clamp(rx * (0.38 + 0.22 * Math.sin(t / 37 + n.i)), 0.002, n.line);
       const w = 8.5 + s.cpu * 0.47 + (n.gpu ? 18 + s.cpu * 1.1 : 0) + gauss() * 0.35;
       n.h.cpu.push(s.cpu); n.h.mem.push(s.mem); n.h.temp.push(s.temp); n.h.rx.push(rx); n.h.tx.push(tx); n.h.w.push(w);
       rxs += rx; txs += tx; watts += w; cpuSum += s.cpu;

@@ -38,7 +38,7 @@ test('analysis of a stock k3s cluster and of the sample', () => {
   assert.ok(k3s.nodes.length >= 1 && k3s.pods.length >= 1);
   assert.ok(k3s.detect.k3s && !k3s.detect.jarvis, 'a stock k3s cluster is k3s, not Jarvis');
   const A = analyze(sampleCluster().items);
-  assert.equal(A.nodes.length, 7);
+  assert.equal(A.nodes.length, 5);
   assert.ok(A.pods.length > 20);
   assert.ok(A.detect.jarvis, 'the sample is a Jarvis cluster');
   for (const n of A.nodes) assert.match(n.id, /^node:/);
@@ -49,7 +49,7 @@ test('the store joins lab devices to cluster nodes by InternalIP', () => {
   store.setCluster(sampleCluster().items, { kind: 'sample', name: 'test' });
   store.setLab(SAMPLE_LAB);
   const nodes = store.lab.devices.filter((d) => d.model === 'minipc-1');
-  assert.equal(nodes.length, 7);
+  assert.equal(nodes.length, 5);
   for (const d of nodes) { assert.match(d.id, /^node:/); assert.ok(d.nodeRec); }
   for (const d of store.lab.devices.filter((x) => x.model !== 'minipc-1')) assert.equal(d.id, 'dev:' + d.key);
   assert.throws(() => store.setLab({ ...SAMPLE_LAB, schema: 'nope' }), /Invalid lab layout/);
@@ -61,16 +61,16 @@ test('telemetry samples have the documented shape', () => {
   let m; for (let i = 0; i < 3; i++) m = sim.tick();
   assert.equal(typeof m.t, 'number');
   assert.deepEqual(Object.keys(m.dev).sort(), SAMPLE_LAB.devices.map((d) => d.key).sort());
-  for (const key of ['cpu', 'mem', 'temp', 'rx', 'tx', 'w']) assert.equal(typeof m.dev['node-1'][key], 'number');
-  for (const key of ['cpu', 'temp', 'net', 'w']) assert.equal(m.dev['node-1'].h[key].length, HISTORY);
-  assert.equal(m.dev.sw25.kind, 'switch');
-  assert.ok(['off', '100m', '1g', '2.5g', 'fault'].includes(m.dev.sw25.ports['1'].link));
+  for (const key of ['cpu', 'mem', 'temp', 'rx', 'tx', 'w']) assert.equal(typeof m.dev.alder[key], 'number');
+  for (const key of ['cpu', 'temp', 'net', 'w']) assert.equal(m.dev.alder.h[key].length, HISTORY);
+  assert.equal(m.dev.fast.kind, 'switch');
+  assert.ok(['off', '100m', '1g', '2.5g', 'fault'].includes(m.dev.fast.ports['1'].link));
   for (const key of ['watts', 'cpu', 'rx', 'tx']) assert.equal(typeof m.totals[key], 'number');
-  assert.equal(m.dev.sw25.ports['1'].gbps, m.dev[m.dev.sw25.ports['1'].peer].rx + m.dev[m.dev.sw25.ports['1'].peer].tx);
+  assert.equal(m.dev.fast.ports['1'].gbps, m.dev[m.dev.fast.ports['1'].peer].rx + m.dev[m.dev.fast.ports['1'].peer].tx);
 });
 
 test('isPrivate tells private ranges from public ones', () => {
-  for (const c of ['10.0.0.0/8', '10.42.1.0/24', '172.16.0.0/12', '192.168.50.21/32', '127.0.0.1']) assert.equal(isPrivate(c), true, c);
+  for (const c of ['10.0.0.0/8', '10.42.1.0/24', '172.16.0.0/12', '192.168.50.10/32', '127.0.0.1']) assert.equal(isPrivate(c), true, c);
   for (const c of ['0.0.0.0/0', '8.8.8.8/32', '172.32.0.0/16', '10.0.0.0/7']) assert.equal(isPrivate(c), false, c);
 });
 
@@ -170,7 +170,7 @@ test('the store auto-synthesizes a valid Hardware layout when no lab.json is pro
   store.setCluster(sampleCluster().items, { kind: 'live', name: 'This cluster' });
   assert.ok(store.lab);
   assert.equal(store.lab.synthetic, true);
-  assert.equal(store.lab.devices.filter((d) => d.node).length, 7);
+  assert.equal(store.lab.devices.filter((d) => d.node).length, 5);
   assert.equal(store.lab.devices.filter((d) => !d.node).length, 1);
   for (const d of store.lab.devices.filter((x) => x.node)) assert.ok(d.nodeRec);
 
@@ -290,7 +290,7 @@ test('switch port activity mirrors the machine on it; a cable no machine is on h
     ],
     links: [
       { kind: 'eth', a: ['n1', 'eth0'], b: ['sw1', 'port_1'], speed: '2.5g' },
-      { kind: 'eth', a: ['n2', 'eth0'], b: ['sw2', 'port_1'], speed: '2.5g' },
+      { kind: 'eth', a: ['n2', 'eth0'], b: ['sw2', 'port_1'], speed: '10g' },
       { kind: 'uplink', a: ['sw1', 'port_7'], b: ['sw2', 'port_8'], speed: '2.5g' },
       { kind: 'wan', a: ['sw1', 'port_8'], speed: '2.5g', peer: 'LAN (inferred)' },
     ],
@@ -316,6 +316,7 @@ test('switch port activity mirrors the machine on it; a cable no machine is on h
   assert.equal(s2.dev.sw1.ports['1'].active, false);   // node-1 idle -> port_1 inactive
   assert.equal(s2.dev.sw2.ports['1'].active, true);    // node-2 active -> sw2 port_1 active
   assert.equal(s2.dev.sw2.ports['1'].gbps, 0.002);
+  assert.deepEqual([s2.dev.sw1.ports['1'].link, s2.dev.sw2.ports['1'].link], ['2.5g', '10g'], 'each cable at the speed it was given');
   for (const p of ['7', '8']) assert.deepEqual([s2.dev.sw1.ports[p].gbps, s2.dev.sw1.ports[p].active, s2.dev.sw1.ports[p].link], [null, false, '2.5g'], 'up, and not measured');
   assert.deepEqual([s2.dev.sw1.gbps, s2.dev.sw2.gbps], [0, 0.002], 'a switch: its own machines');
 });
