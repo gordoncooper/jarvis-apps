@@ -30,6 +30,7 @@ export const status = (x) => `<i></i><b>${x.n !== '' ? x.n + ' ' : ''}${esc(x.t)
 export function card(c, html) {
   return `<div class="card-k"><span>${c.back ? '<button type="button" class="cb" data-act="back" title="Back (Alt+←)">‹ Back</button>' : ''}${esc(c.kind || '')}</span><button class="x" type="button" data-act="deselect" aria-label="Clear selection">×</button></div>
   <div class="ih"><h2>${wb(c.title)}</h2>${c.status ? `<span class="st ${c.status.s}">${esc(c.status.t)}</span>` : ''}</div>
+  ${c.says ? `<p class="says">${esc(c.says)}</p>` : ''}
   ${c.incident ? html([{ type: 'incident', ...c.incident }]) : c.made ? `<p class="made">${esc(c.made)}</p>` : ''}
   ${c.offline ? html([{ type: 'offline', ...c.offline }]) : ''}
   ${c.actions?.length ? `<div class="acts">${c.actions.map((a) => `<button class="btn sm" type="button" data-act="${esc(a.act)}"${a.pressed != null ? ' ' + pressed(a.pressed) : ''}>${esc(a.t)}</button>`).join('')}</div>` : ''}

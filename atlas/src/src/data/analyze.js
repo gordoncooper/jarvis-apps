@@ -55,6 +55,11 @@ const dur=s=>[...String(s||'').matchAll(/([\d.]+)(h|ms|m|s)/g)].reduce((t,[,n,u]
    keeps failing tries again within 17 (client-go's longest wait), so an event half an hour old has stopped. */
 const RESTARTS=36e5,EVENT=18e5;
 /** A moment as text, to the minute, in UTC. */
+const own=r=>((r.ann||{})['kubernetes.io/description']||'').trim();
+/** What a thing says it is for. Without words of its own, a pod has those of the Services that select it, and a namespace
+ *  labeled as one app those of its Services: only where they all say the same, or they'd stand for what they aren't about. */
+export function purpose(A,r){const ns=r.kind==='App'?A.nsMap[r.ns]:r,of=r.kind==='Pod'||(ns.labels||{})['hosting.jarvis.io/app']?ns.svcs:[];
+ const said=[...new Set((of||[]).map(own).filter(Boolean))];return own(r)||own(ns)||(said.length===1?said[0]:'')}
 export const stamp=t=>new Date(t).toISOString().slice(0,16).replace('T',' ')+' UTC';
 export function analyze(items,{at}={}){
  const read=Date.parse(at)||Math.max(0,...items.filter(o=>o&&o.kind==='Node').flatMap(o=>((o.status||{}).conditions||[]).map(c=>Date.parse(c.lastHeartbeatTime)||0))),now=read||Date.now();

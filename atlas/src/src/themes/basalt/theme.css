@@ -201,6 +201,7 @@
 .atlas-basalt .x{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;font-size:22px;line-height:1;color:var(--dim)}
 .atlas-basalt .x:hover{background:var(--lift);color:var(--text)}
 .atlas-basalt .ih{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:6px}
+.atlas-basalt .says{margin:0 0 6px;overflow-wrap:anywhere}
 .atlas-basalt h2{margin:0;font-size:20px;line-height:1.2;overflow-wrap:anywhere}
 .atlas-basalt .st{flex:none;color:var(--ok)}
 .atlas-basalt .st.warn{color:var(--warn)}
