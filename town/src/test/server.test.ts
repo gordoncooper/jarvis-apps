@@ -31,8 +31,9 @@ test("a server that refuses the extras is asked again without them, and isn't se
   d.stop();
 });
 
-test("a model that thinks its allowance away is given more room", async () => {
+test.each(["reasoning_content", "reasoning"])("a model that thinks its allowance away is given more room, where its server calls that %s", async (thinking) => {
   const d = desk(0, "loud");
+  d.thinking = thinking;
   expect(await new Model(d.url).ask(ask, new AbortController().signal)).toEqual({ say: "I'd have to think about that." });
   d.stop();
 });
@@ -90,7 +91,7 @@ test("an answer comes as a stream: hanging up is noticed at once, and one cut of
   d.temper = "cut";
   await expect(new Model(d.url).ask(ask, new AbortController().signal)).rejects.toThrow("cut off");
   d.stop();
-  // What Switchboard says to a caller it has kept waiting, when the model's server refuses or goes away.
+  // What a queue in front says to a caller it has kept waiting, when the model's server refuses or goes away.
   const sorry = Bun.serve({ port: 0, fetch: (request) => (request.url.endsWith("/models") ? Response.json({ data: [{ id: "x" }] }) : new Response(': waiting\n\nevent: error\ndata: {"error":{"message":"Loading model"},"type":"error"}\n\n', { headers: { "Content-Type": "text/event-stream" } })) });
   await expect(new Model(`http://127.0.0.1:${sorry.port}`).ask(ask, new AbortController().signal)).rejects.toThrow("Loading model");
   sorry.stop(true);

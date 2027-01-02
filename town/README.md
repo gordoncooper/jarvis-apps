@@ -20,7 +20,7 @@ With `/?source=sample` the whole town runs in the page itself, with no server an
 ```yaml
 apps:
   town:
-    version: v0.1.2
+    version: v0.1.3
     grants:
       - provide model llama-cpp:api
 ```

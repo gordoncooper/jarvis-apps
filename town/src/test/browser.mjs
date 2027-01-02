@@ -1,7 +1,7 @@
 // The main flow in a headless browser, against the real server and a stand-in for the model, then
 // the town by day, by night and in weather. Fails if a step doesn't do what it says.
 //   node test/browser.mjs <folder for the pictures> [--picture]      needs Playwright and Bun on the PATH
-// With --picture it also writes picture.webp, the one the README and the Library show.
+// With --picture it also writes picture.webp, the one the README shows.
 
 import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
