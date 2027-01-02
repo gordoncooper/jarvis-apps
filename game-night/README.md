@@ -28,7 +28,7 @@ You're a broke travelling theatre company, famous for one play. The goat has eat
 ```yaml
 apps:
   game-night:
-    version: v0.2.1
+    version: v0.2.2
     grants:
       - provide model llama-cpp:api
       - provide voice localai:api
@@ -40,7 +40,7 @@ Where Switchboard runs, make the first one `provide model switchboard:chat`: peo
 | Need | What answers it | Without it |
 | --- | --- | --- |
 | `model` | An OpenAI-compatible chat server. It takes the first model `/v1/models` lists that isn't called `transcribe`, `speak`, `embeddings` or `picture`, and stays with it | Your own ideas still work, told in lines written for them |
-| `voice` | An OpenAI-compatible speech server with a model named `speak` that returns WAV. If it lists voices at `/v1/audio/voices`, whoever picks the story can hear them and choose who tells it. That choice is for the whole house. Until then, and when that voice fails, it's the server's own | The narrator's words are on the screen, which they are anyway |
+| `voice` | An OpenAI-compatible speech server with a model named `speak` that returns WAV, best if it sends it while it speaks. One that's twice as quick as it plays says every line. A slower one leaves some of them to be read. If it lists voices at `/v1/audio/voices`, whoever picks the story can hear them and choose who tells it. That choice is for the whole house. Until then, and when that voice fails, it's the server's own | The narrator's words are on the screen, which they are anyway |
 | `studio` | An OpenAI-compatible image server with a model named `picture` | Every scene is cut from paper by the page itself |
 
 It works with none of the three. It asks for no internet.
@@ -85,11 +85,11 @@ What it's made from is in `src/`, and what ships is `src/src/`, every file as it
 
 ```sh
 cd game-night/src && npm install && npm run types
-bun test ./test/                                # rules, secrets, whole evenings, and one over real sockets
+bun test ./test/                                # rules, secrets, whole evenings, three told aloud, and one over real sockets
 bun test/check.ts dragon                        # an adventure, held to its format
 bun test/standin.ts &                           # plays the model, the voice and the studio, well or badly (MODE=nonsense, slow, hang, stall, endless, off)
 MODEL=localhost:9090 VOICE=localhost:9090 STUDIO=localhost:9090 DEV=1 bun src/server.ts
-node test/browser.mjs /tmp/shots house          # a TV and four phones, in real browsers; needs Playwright
+node test/browser.mjs /tmp/shots house          # a TV and four phones, in real browsers; needs Playwright. SKIP=0 tells every line
 node test/scenes.mjs /tmp/shots house           # its scenes, drawn as the TV hangs them
 node test/phones.mjs /tmp/shots                 # every sort of phone screen, with awkward names, on three sizes
 node test/old-browsers.mjs /tmp/shots           # the TV's page in Chromium 68, 80 and 85, from npm

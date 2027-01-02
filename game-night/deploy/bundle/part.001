@@ -1,4 +1,63 @@
- 0, facet: 15, curl: .05 });
+3 Z', as({ fill: '#f2e2bb', lift: 2.2 }, o)); }
+function leg(p, o) {               /* a front leg, foot flat on the floor at 0, 0, pointing left */
+  o = o || {}; var g = function (k) { return mix(GREEN[k], '#0f2030', o.dim || 0); }, h = o.h || 150;
+  p.cut('M-26 -8 C-34 ' + (-h * .4) + ' -48 ' + (-h * .6) + ' -44 ' + -h + ' L50 ' + -h + ' C52 ' + (-h * .6) + ' 34 ' + (-h * .4) + ' 34 -8 Z', { fill: g(3), lift: 3.5, to: g(4) }); p.hatch('M4 -8 L10 ' + -h + ' L50 ' + -h + ' L34 -8 Z', { a: 80, gap: 5, w: 1.5, k: .4 });
+  patch(p, -4, -h * .52, 40, 34, o.patch || OCHRE, { turn: 8 });
+  p.cut('M-54 2 C-58 -20 -30 -30 0 -30 C28 -30 42 -20 42 2 Z', { fill: g(0), lift: 3 });
+  [[-44, 0], [-20, 1], [6, 1]].forEach(function (q, i) { p.cut('M' + (q[0] - 8) + ' -13 Q' + (q[0] - 26) + ' -8 ' + (q[0] - 28) + ' 4 Q' + (q[0] - 8) + ' 5 ' + (q[0] + 10) + ' 2 Q' + (q[0] + 10) + ' -10 ' + (q[0] - 8) + ' -13 Z', { fill: '#f2e2bb', lift: 2 }); if (i === 1 && o.string !== 0) bow(p.at(q[0] - 2, -11), .56); });
+}
+
+/* ---------- the people ---------- one design each */
+var WHO = {
+  mayor: { coat: '#6b3568', to: '#3d2048', look: -.7, hairKind: 'bun', hair: '#cfc6c0', skin: '#e6b48e', collar: I.cream, h: 146, girth: .98, brow: 5, mouth: 'smile', l: [26, -92], r: [-26, 92], hemTrim: OCHRE,
+    extra: function (p, h) { p.ink('M-15 ' + (h + 6) + ' Q-16 ' + (h + 40) + ' 0 ' + (h + 52) + ' Q16 ' + (h + 40) + ' 15 ' + (h + 6), { w: 6.5, even: 1, c: '#e8b23e', a: 1 }); p.cut(E(0, h + 58, 13), { fill: '#f0be4a', lift: 2.6 }); p.cut(P.Path.star(0, h + 58, 8), { fill: '#a5681c', lift: 0, edge: .4 }); },
+    after: function (p) { p.cut('M-38 -56 Q-32 -36 0 -34 Q32 -36 38 -56 Q22 -51 13 -64 Q0 -78 -13 -64 Q-22 -51 -38 -56 Z', { fill: '#4a2450', lift: 3 }); p.ink('M-37 -55 Q-22 -50 -13 -63 Q0 -77 13 -63 Q22 -50 37 -55', { w: 3.4, even: 1, c: '#e8b23e', a: 1 }); p.cut(E(-14, -47, 7), { fill: CURTAIN, lift: 2 }); p.pin(-14, -47, 2.4); } },
+  osk: { coat: '#c9803a', to: '#8a5228', look: .6, hat: 'cap', hatFill: '#4b6674', beard: '#b8542a', hair: '#b8542a', skin: '#e2a77c', apron: '#6a4128', h: 142, girth: .9, brow: 4,
+    after: function (p) { p.cut('M14 -30 L31 -37 L32 -33 L15 -26 Z', { fill: '#e8b23e', lift: 1.5 }); } },
+  nan: { coat: '#a8432c', look: .4, apron: I.cream, h: 116, girth: 1.34, hairKind: 'wild', hair: '#8a4a26', skin: '#eab491', mouth: 'smile', brow: 3,
+    after: function (p) { p.cut(S.leafy(p.s.r, 0, -44, 31, 20, 3, 7), { fill: '#fbf0d6', lift: 3 }); p.cut('M-24 -35 Q0 -42 24 -35 L24 -30 Q0 -37 -24 -30 Z', { fill: CURTAIN, lift: 1.4 }); } },
+  pim: { coat: '#4e93ae', to: '#2f5f7c', look: -.6, h: 76, flare: 27, hem: -18, arm: 42, hair: '#6b2f1c', hairKind: 'fringe', skin: '#f0bf98', wide: 1, brow: 6, apron: '#f3e2bd',
+    extra: function (p, h) { [-1, 1].forEach(function (k) { p.cut('M' + k * 14 + ' ' + (h - 40) + ' Q' + k * 30 + ' ' + (h - 46) + ' ' + k * 44 + ' ' + (h - 34) + ' L' + k * 47 + ' ' + (h - 26) + ' Q' + k * 28 + ' ' + (h - 34) + ' ' + k * 13 + ' ' + (h - 28) + ' Z', { fill: '#6b2f1c', lift: 2 }); p.cut('M' + k * 40 + ' ' + (h - 42) + ' L' + k * 58 + ' ' + (h - 40) + ' L' + k * 46 + ' ' + (h - 31) + ' L' + k * 56 + ' ' + (h - 20) + ' L' + k * 40 + ' ' + (h - 24) + ' Z', { fill: CURTAIN, lift: 2 }); }); } },
+  baker: { coat: '#cfa877', look: .5, apron: '#fff6e2', h: 138, girth: 1.62, skin: '#f0b796', tache: '#7a4526', hair: '#7a4526', mouth: 'smile', brow: 3,
+    after: function (p) { p.cut('M-22 -34 L-23 -52 C-42 -58 -40 -86 -18 -82 C-10 -98 14 -96 18 -82 C40 -86 42 -58 23 -52 L22 -34 Q0 -41 -22 -34 Z', { fill: '#fff4dc', lift: 3 }); p.ink('M-10 -52 Q-14 -66 -8 -76 M4 -52 Q6 -66 12 -74', { w: 1.8, a: .35 }); } },
+  sprake: { coat: '#5c6a74', to: '#39434e', look: -.8, h: 110, girth: .78, hat: 'bowler', hatFill: '#262b34', band: '#8c96a0', collar: '#f6efdc', tache: '#2b2730', hair: '#2b2730', skin: '#e9c3a4', buttons: 4, mouth: 'flat', brow: 0, legs: '#262b34',
+    after: function (p, o) { var f = o.look * 7 + o.look; p.ink(E(f - 8, -25, 6.5) + ' ' + E(f + 8, -25, 6.5), { w: 2, even: 1, c: '#e8d9a8', a: 1 }); } }
+};
+function folk(p, who, more) { var o = as(WHO[who], more); S.person(p, o); if (o.after) o.after(p.at(o.look * 3, -(o.h || 132) - 8, o.head || 1), o); }
+/* Bishop, who has never lost. Faces left. */
+function goose(p) {
+  p.cut('M-6 -8 L-2 -30 L4 -30 L2 -8 L10 -2 L10 2 L-14 2 L-12 -3 Z', { fill: '#e07a2c', lift: 1.5 });
+  p.cut('M-34 -44 C-34 -70 0 -76 26 -70 C44 -66 56 -76 66 -80 C62 -58 50 -30 14 -24 C-14 -20 -34 -26 -34 -44 Z', { fill: '#fbf4e2', lift: 3 });
+  p.cut('M-34 -50 C-40 -80 -26 -96 -30 -112 C-34 -128 -56 -128 -58 -112 C-52 -104 -48 -96 -50 -82 C-54 -60 -44 -40 -24 -36 Z', { fill: '#fffaf0', lift: 2.5 });
+  p.cut('M-54 -116 L-80 -106 L-56 -103 Z', { fill: '#ee8a30', lift: 2 }); p.ink('M-56 -110 L-74 -107', { w: 1.6 }); p.cut(E(-48, -113, 2.8), { fill: I.line, lift: 0, edge: 0, grain: 0 }); p.ink('M-56 -121 L-42 -117', { w: 3, even: 1 });
+  p.cut('M-14 -56 C8 -66 34 -62 50 -66 C40 -46 20 -34 -4 -36 C-16 -38 -20 -48 -14 -56 Z', { fill: '#e9dfc8', lift: 2.4 }); p.ink('M2 -46 Q22 -46 34 -56 M-4 -52 Q16 -54 30 -60', { w: 1.6, a: .4 });
+}
+/* five petals; a cloud, or a puff of anything */
+function bloom(x, y, r, a) { var d = 'M' + (x + Math.cos(a) * r * .55) + ' ' + (y + Math.sin(a) * r * .55), i; for (i = 0; i < 5; i++) { var b = a + (i + .5) * 1.2566, c = a + (i + 1) * 1.2566; d += ' Q' + (x + Math.cos(b) * r * 1.75) + ' ' + (y + Math.sin(b) * r * 1.75) + ' ' + (x + Math.cos(c) * r * .55) + ' ' + (y + Math.sin(c) * r * .55); } return d + ' Z'; }
+function puff(x, y, r, n, t) { var d = '', i; n = n || 7; for (i = 0; i <= n; i++) { var c = (t || 0) + i / n * P.TAU, b = c - .5 / n * P.TAU, q = [x + Math.cos(c) * r * 1.2, y + Math.sin(c) * r * .82], m = 1.32 + .16 * Math.sin(i * 2.7); d += i ? ' Q' + (x + Math.cos(b) * r * 1.2 * m) + ' ' + (y + Math.sin(b) * r * .82 * m) + ' ' + q.join(' ') : 'M' + q.join(' '); } return d + ' Z'; }
+/* flowers, in a cone of newspaper: the hand is at 0, 0 */
+function posy(p, cs, o) {
+  o = o || {}; var i, r = p.s.r, d = ['', '', ''], n = o.n || 9;
+  p.cut('M-24 -14 L0 30 L22 -16 Z', { fill: '#efe2c0', lift: 2.5 }); p.ink('M-12 -8 L0 20 M8 -10 L2 16', { w: 1.2, a: .35 });
+  p.cut(S.leafy(r, 0, -26, 35, 28, 10, 11), { fill: '#5d7a3c', lift: 2 });
+  for (i = 0; i < n; i++) { var a = i * 2.4, l = 24 * Math.sqrt((i + .4) / n); d[i % 3] += bloom(Math.cos(a) * l * 1.2, -28 + Math.sin(a) * l, 10.5, a) + ' '; }
+  d.forEach(function (q, j) { if (q) p.cut(q, { fill: cs[j], lift: 2.4 }); });
+  p.cut(many(n, function (i) { var a = i * 2.4, l = 24 * Math.sqrt((i + .4) / n); return E(Math.cos(a) * l * 1.2, -28 + Math.sin(a) * l, 3); }), { fill: '#7a3a1c', lift: 0, edge: .3 });
+}
+function crate(p, w, h) { var i; for (i = 0; i < 4; i++) p.cut(R(-w / 2, -h + i * h / 4, w, h / 4 - 5), { fill: mix('#a8743c', '#2a1420', (i % 2) * .16), lift: 2.4 }); [-1, 1].forEach(function (k) { p.cut(R(k * (w / 2 - 6) - 5, -h - 3, 10, h + 5), { fill: '#8a5a30', lift: 2.4 }); }); }
+
+/* ---------- the street ---------- the sun has got down behind the quarry, and shines through the bite */
+root.Scenes['dragon/street'] = { sun: [1130, 380], spot: [716, 694], goat: { x: 520, y: 692, s: 1.02 }, draw: function (on) {
+  var SX = 1130, SY = 352, i;
+  lights(on, { near: '#5c4c72', deep: '#74607e', candle: .6, fall: 1, rim: '#ffd468', lamps: [{ x: SX, y: SY + 40, r: 760, i: .95, c: '#ffc04a', z0: .5 }, { x: SX - 60, y: 660, r: 720, i: .75, c: '#ffb648', z0: .1, z1: .35 }] });
+  on.far(function () {
+    var sk = T.sky({ x: X, y: 70, w: W, h: 600, sun: [SX, SY], seed: 12, stars: 0, bands: [['#55507c', 0], ['#84708c', .12], ['#b88d86', .20], ['#dba76c', .29], ['#edb850', .39], ['#f5c850', .50], ['#f9d878', .64]], clouds: [[.30, .22, .44, 17, '#a08496', .6], [.50, .33, .40, 15, '#f3c878', .7], [.16, .42, .30, 13, '#f7dc96', .7], [.74, .15, .30, 14, '#c99a8c', .6]] });
+    T.job(function () { var p = sk.pen; p.cut(E(SX, SY + 4, 66), { fill: '#fff3c4', lift: 0, edge: .6 }); p.bloom(SX, SY, 300, '#ffd040', .8); sk.late.forEach(function (f) { f(sk.g); }); sk.late = []; });
+    on.put(sk, 0);
+    on.sheet(.95, 21, 1.5, function (p) {
+      var d = 'M80 500 C240 470 420 480 560 440 C700 396 800 312 900 246 C930 226 960 214 996 210', cx = 1126, cy = 214, n = 5;
+      for (i = 0; i < n; i++) { var a = (180 - (i + 1) * 172 / n) * Math.PI / 180, b = (180 - (i + .5) * 172 / n) * Math.PI / 180, r1 = 130, r2 = i === 0 || i === n - 1 ? 164 : 186; d += ' Q' + (cx + Math.cos(b) * r2) + ' ' + (cy + Math.sin(b) * r2) + ' ' + (cx + Math.cos(a) * r1) + ' ' + (cy + Math.sin(a) * r1); }
+      p.cut(d + ' C1300 236 1380 292 1470 320 L1470 700 L80 700 Z', { fill: '#54446c', lift: 0, facet: 15, curl: .05 });
       p.cut('M80 552 C300 520 480 540 640 492 C800 444 900 440 1010 460 C1150 486 1300 430 1470 450 L1470 700 L80 700 Z', { fill: '#48395f', lift: 5, facet: 17, curl: .05 });
       p.cut('M700 700 C730 610 900 600 890 552 C880 512 780 520 800 470 C820 424 1040 440 1090 392 L1118 394 C1080 452 860 446 846 480 C838 510 960 510 966 556 C972 610 880 640 880 700 Z', { fill: '#d9a56c', lift: 1.5 });
       S.hedge(p, 620, 516, 800, 462, { h: 10, step: 6, fill: '#43345c' }); S.hedge(p, 1180, 470, 1400, 446, { h: 10, step: 6, fill: '#43345c' });
@@ -2068,7 +2127,7 @@ function leave(then) {
 }
 root.Dice = { prepare: prepare, hand: hand, show: show, leave: leave, open: function () { return opened; } };
 })(window);
-                                                                                                                                                                                                                                                                                                                                                                                 web/table/main.js                                                                                   0000644 0000000 0000000 00000054315 03732334011 011136  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* main.js: what the TV does with a view. The server holds the whole game and sends all of it every
+                                                                                                                                                                                                                                                                                                                                                                                 web/table/main.js                                                                                   0000644 0000000 0000000 00000054440 00140336314 011133  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* main.js: what the TV does with a view. The server holds the whole game and sends all of it every
    time; nothing here remembers anything that the next view wouldn't say again. Each kind of stage
    has a function that can be called as often as you like: it puts things as they should be, and
    only what's different moves.                                                                  */
@@ -2151,6 +2210,7 @@ var show = { id: -1, opened: 0 }, waitTimer = 0, reader = Reader({
   },
   line: function (i, secs) { play(i, secs); },
   heard: function (id, n) { Net.heard(id, n); },
+  quick: function () { return v.extras.voice === 'quick'; },
   out: function (t) { if (t.waiting && !waitTimer && !Wait.on()) waitTimer = setTimeout(function () { waitTimer = 0; if (v && v.telling && v.telling.waiting) beginWait(); }, 1000); }
 });
 /* Whose idea it is and what they said goes up; under it, what the shadows are up to. */
@@ -2188,7 +2248,7 @@ function choosing() {
     H.light(false); H.actor('lead', null); H.actor('friend', null); var left = a.waiting, here = v.cast.length;
     playbill({ who: a.kind === 'vote' ? 'A secret vote' : a.kind === 'all' ? 'Everybody at once' : 'On your phones', ask: a.question, foot: !left.length ? 'That’s everybody.' : left.length === here ? noticed(a.whispered) : left.length < 3 && and(left).length < 24 ? 'Still thinking: ' + and(left) : NUM[left.length] ? NUM[left.length][0].toUpperCase() + NUM[left.length].slice(1) + ' still thinking' : '' });
   }
-  if (asked !== k) { asked = k; if (a.audio && !a.thinking) setTimeout(function () { if (v && v.at === 'choosing' && asked === k && v.ask.audio) reader.once(v.ask.audio); }, 450); }
+  if (asked !== k) { asked = k; if (a.audio && !a.thinking) setTimeout(function () { if (v && v.at === 'choosing' && asked === k && v.ask.audio) reader.once(v.ask.audio, v.ask.question); }, 450); }
 }
 function helping() {
   var h = v.helping, p = lit(v.cast) || v.ask.who, friend = h.helper && byName(h.helper); reader.stop(); H.bills(null);
@@ -2206,7 +2266,7 @@ function confessing() {
   var c = v.confessing, p = byName(c.name); if (!c.question || night.text !== c.question) reader.stop(); H.bills(null); playbill(null); speak(null);
   if (!night.el) { night.el = true; el('pool', L.night); night.soul = el('soul', L.night); night.tell = el('tell print', L.night); night.p = el('', night.tell, '', 'p'); }
   if (night.who !== p.id) { night.who = p.id; H.clear(night.soul); Sound.play('hush'); H.later(function () { if (night.who !== p.id) return; var s = H.puppet(p.role, 960, 720, 1.9, new T.Rig({ candles: [{ x: 960, on: 1 }], y: 760 }), { look: .1, light: { ambient: '#9a8890', back: 'rgba(255,214,160,.4)', shadow: null } }); night.soul.appendChild(s.el); }, true); }
-  var text = c.question || c.name + ' has something to tell you.'; if (night.text !== text) { night.text = text; night.p.textContent = text; H.fit(night.p, 76, 44, 1600, 230); H.move(night.p, [{ opacity: 0 }, { opacity: 1 }], 700); if (c.question) { asked = text; setTimeout(function () { if (v && v.confessing && v.confessing.audio && asked === text) reader.once(v.confessing.audio); }, 500); } }
+  var text = c.question || c.name + ' has something to tell you.'; if (night.text !== text) { night.text = text; night.p.textContent = text; H.fit(night.p, 76, 44, 1600, 230); H.move(night.p, [{ opacity: 0 }, { opacity: 1 }], 700); if (c.question) { asked = text; setTimeout(function () { if (v && v.confessing && v.confessing.audio && asked === text) reader.once(v.confessing.audio, text); }, 500); } }
   L.night.classList.add('up'); H.curtain('bows', true);
 }
 
@@ -2316,7 +2376,7 @@ function begin() {
 H.scale(); fonts.then(begin, begin);
 root.Table = { view: function () { return v; }, set: function (now, age) { v = now; render(age || 0); } };      /* for whoever is looking in from the console */
 })(window);
-                                                                                                                                                                                                                                                                                                                   web/table/net.js                                                                                    0000644 0000000 0000000 00000005102 06706521170 010776  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* net.js: the line to the server. It says hello, keeps the code so that a reload (or next week's
+                                                                                                                                                                                                                                web/table/net.js                                                                                    0000644 0000000 0000000 00000005102 06706521170 010776  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* net.js: the line to the server. It says hello, keeps the code so that a reload (or next week's
    evening) comes back to the same table, and when the line drops it dials again by itself, for ever.
 
      Net.open({ view: function (v, age) {}, fx: function (m) {}, lost: function (yes) {} });
@@ -2362,7 +2422,7 @@ setInterval(function () {
 
 root.Net = { sample: sample, open: function (handlers) { on = handlers; dial(); }, heard: function (id, n) { send({ t: 'heard', id: id, n: n }); } };
 })(window);
-                                                                                                                                                                                                                                                                                                                                                                                                                                                              web/table/say.js                                                                                    0000644 0000000 0000000 00000007413 06476545772 011035  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* say.js: reads a telling aloud, one line at a time, at the pace of the voice, and tells the server
+                                                                                                                                                                                                                                                                                                                                                                                                                                                              web/table/say.js                                                                                    0000644 0000000 0000000 00000013135 02350571361 011007  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* say.js: reads a telling aloud, one line at a time, at the pace of the voice, and tells the server
    after each. The server may know that somebody has skipped ahead, or send more lines while we read
    (the storyteller writes as we go), so it is always given the newest telling and carries on.
 
@@ -2370,10 +2430,11 @@ root.Net = { sample: sample, open: function (handlers) { on = handlers; dial(); 
      show(parts, i, line)    put these sentences up; later() brings in the next one
      heard(id, n)            line n is finished
      line(i, seconds)        line i has just begun and will take this long
+     quick()                 whether the voice is one that gets round to every line
      out(telling)            nothing left to read                                             */
 (function (root) {
 'use strict';
-var PATIENCE = 1500;                       /* how long a clip may keep the room waiting */
+var PATIENCE = 1500, QUICK = 4000;         /* how long a clip may keep the room waiting, and a quick voice's */
 
 /* A line is one or two sentences. They're shown as they're said, so that the eye doesn't get to the
    joke first. */
@@ -2385,28 +2446,54 @@ function sentences(text) {
 function length(text) { return 1.2 + .36 * text.split(/\s+/).length; }
 
 function Reader(o) {
-  var id = -1, at = 0, t = null, busy = null, held = false, gap = 0, breath = false, timers = [];
+  var id = -1, at = 0, t = null, busy = null, held = false, gap = 0, breath = false, timers = [], letter = .065;      /* seconds a letter takes this voice */
   function later(f, ms) { timers.push(setTimeout(f, ms)); }
   function drop() { busy = null; timers.forEach(clearTimeout); timers = []; Sound.hushVoice(); }
   function go() {
     if (busy || held || breath || !t) return;
     var line = t.lines[at];
     if (!line) return o.out(t);
-    var me = busy = { i: at }, started = false;
+    var me = busy = { i: at }, started = false, clipped = !!line.audio && Sound.ready(), from = Date.now();
     [1, 2].forEach(function (n) { var next = t.lines[at + n]; if (next) Sound.clip(next.audio); });
     function begin(clip) {
       if (busy !== me || started) return; started = true;
-      var parts = sentences(line.text), secs = clip ? clip.duration : length(line.text), all = line.text.length, said = 0;
-      var shown = o.show(parts, me.i, line);
-      parts.forEach(function (p, i) { if (i) later(function () { shown && shown(i); }, Math.max(0, said / all * secs * 1000 - 60)); said += p.length; });
-      o.line && o.line(me.i, secs);
-      if (clip) { Sound.speak(clip, end); later(end, secs * 1000 + 1500); } else later(end, secs * 1000);
+      var parts = sentences(line.text), shown = o.show(parts, me.i, line);
+      o.line && o.line(me.i, clip ? long(clip, line.text) : length(line.text));
+      if (clip) Sound.speak(clip);
+      follow(me, clip, line.text, parts, shown, end);
     }
-    function end() { if (busy !== me) return; drop(); at = me.i + 1; breath = true; gap = setTimeout(function () { breath = false; go(); }, clipped ? 280 : 60); o.heard(id, at); }
-    var clipped = !!line.audio && Sound.ready();
+    function end() { drop(); at = me.i + 1; breath = true; gap = setTimeout(function () { breath = false; go(); }, clipped ? 280 : 60); o.heard(id, at); }
     if (!clipped) return begin(null);
-    Sound.clip(line.audio).then(function (b) { begin(b); });
-    later(function () { begin(null); }, PATIENCE);
+    Sound.clip(line.audio).then(begin);
+    (function wait() { if (busy !== me || started) return; if (Date.now() - from >= (o.quick() ? QUICK : PATIENCE)) begin(null); else later(wait, 100); })();
+  }
+  /* How long a line will be: nobody knows until all of it has come, only how long such a line takes. */
+  function long(clip, text) { return clip.whole ? clip.secs : Math.max(clip.secs, text.length * letter); }
+  /* Where a sentence begins that should begin about there: after the longest pause nearby. Nobody knows yet
+     when that part of the line hasn't come. */
+  function start(clip, guess, last) {
+    var best = clip.whole || clip.secs > guess + 1.2 ? guess : Infinity, most = 0;
+    if (best === guess) clip.pauses.forEach(function (p) { var n = p[1] - p[0] - .25 * Math.abs((p[0] + p[1]) / 2 - guess); if (p[0] > last && Math.abs(p[0] - guess) < 1.2 && n > most) { most = n; best = p[1]; } });
+    return best;
+  }
+  /* Keeps the words in step with what's heard, and sees the line out. When the sound gives out in the
+     middle, the rest of it goes on as a line that never had any. */
+  function follow(me, clip, text, parts, shown, done) {
+    var n = 1, before = parts[0].length, last = 0, from = Date.now(), got = 0, moved = from, whole = length(text);
+    (function look() {
+      if (busy !== me) return;
+      var now = Date.now(), secs = clip ? long(clip, text) : whole, is = clip ? Sound.said() : (now - from) / 1000, next;
+      if (is > got) { got = is; moved = now; }
+      if (clip && !(clip.whole && is >= secs - .01) && now - moved > PATIENCE) { Sound.hushVoice(); from = now - is / secs * whole * 1000; clip = null; return look(); }
+      for (; n < parts.length; n++) {
+        next = before / text.length * secs; if (clip) next = start(clip, next, last);
+        if (is < next - .06) break;
+        last = next; before += parts[n].length; shown && shown(n);
+      }
+      if (is < secs - .01 || clip && !clip.whole) return later(look, Math.max(15, Math.min(100, (secs - is) * 1000)));
+      if (clip) letter += .5 * (secs / text.length - letter);
+      done();
+    })();
   }
   return {
     tell: function (now) {
@@ -2418,12 +2505,12 @@ function Reader(o) {
     stop: function () { drop(); clearTimeout(gap); breath = false; t = null; id = -1; },
     idle: function () { return !busy; },
     /* one sentence outside any telling: a question, said once */
-    once: function (url, done) { if (!url || !Sound.ready()) return; var me = {}; busy = busy || me; if (busy !== me) return; Sound.clip(url).then(function (b) { if (busy !== me) return; if (!b) { busy = null; return; } Sound.speak(b, function () { if (busy === me) busy = null; done && done(); }); }); }
+    once: function (url, text) { if (!url || !Sound.ready() || busy) return; var me = busy = {}; Sound.clip(url).then(function (clip) { if (busy !== me) return; if (!clip) return drop(); Sound.speak(clip); follow(me, clip, text, [text], null, drop); }); }
   };
 }
 root.Reader = Reader; root.Reader.sentences = sentences;
 })(window);
-                                                                                                                                                                                                                                                     web/table/sound.js                                                                                  0000644 0000000 0000000 00000027113 02670747771 011363  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* sound.js: everything you hear. The narrator's clips come from the server; every other sound is
+                                                                                                                                                                                                                                                                                                                                                                                                                                   web/table/sound.js                                                                                  0000644 0000000 0000000 00000037665 02441527621 011362  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* sound.js: everything you hear. The narrator's clips come from the server; every other sound is
    made here, out of noise and a few oscillators. All of it is quiet enough to talk over, and all of
    it drops under the voice while the voice is speaking.
 
@@ -2435,12 +2522,15 @@ var AC = root.AudioContext || root.webkitAudioContext, ac = null, out, bus, voic
 
 function make() {
   if (ac || !AC) return;
-  try { ac = new AC(); } catch (e) { AC = null; return; }
+  /* Left to itself a browser keeps next to nothing ready, and while the stage moves a slow one doesn't keep up. */
+  try { ac = new AC({ latencyHint: .1 }); } catch (e) { AC = null; return; }
   out = ac.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 5; out.connect(ac.destination);
   bus = ac.createGain(); bus.gain.value = .8; bus.connect(out);
   voice = ac.createGain(); voice.gain.value = 1; voice.connect(out);
   var n = ac.sampleRate * 2, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; hiss = b;
 }
+/* Seconds from here to the room. */
+function lag() { return ac.outputLatency || ac.baseLatency || 0; }
 function ready() { return !!ac && ac.state === 'running'; }
 function wake() {
   make(); if (!ac) return;
@@ -2509,34 +2599,86 @@ var FX = {
   step: function (t) { FX.thud(t, .12); FX.thud(t + .3, .10); }
 };
 var rolling = null;
-function play(name, delay, a, b) { if (!ready() || !FX[name]) return; try { FX[name](ac.currentTime + .01 + (delay || 0), a, b); } catch (e) { /* a sound isn't worth a stage */ } }
+/* One that's to fall together with something on the stage starts sooner, by as long as it takes to reach the room. */
+function play(name, delay, a, b) { if (!ready() || !FX[name]) return; try { FX[name](ac.currentTime + .01 + (delay > 0 ? Math.max(0, delay - lag()) : delay || 0), a, b); } catch (e) { /* a sound isn't worth a stage */ } }
 function hushRoll() { if (!rolling || !ready()) return; try { rolling.g.gain.cancelScheduledValues(ac.currentTime); rolling.g.gain.setValueAtTime(.0001, ac.currentTime); } catch (e) { /* over already */ } rolling = null; }
 
 /* ---------- the narrator ---------- */
 var clips = {}, order = [];
-/* A clip is asked for as soon as its address is known, so that it's here when its turn comes. */
+/* A clip is asked for as soon as its address is known, so that it's here when its turn comes. It's here
+   once its first sound is, and grows while the rest of it comes: the server lets go of a line when it
+   won't run dry. */
 function fetchClip(url) {
   if (!url || !ready()) return Promise.resolve(null);
   if (!clips[url]) {
-    clips[url] = fetch(url).then(function (x) { if (!x.ok) throw 0; return x.arrayBuffer(); }).then(function (b) { return new Promise(function (yes, no) { ac.decodeAudioData(b, yes, no); }); }).catch(function () { delete clips[url]; return null; });
+    clips[url] = fetch(url).then(function (x) { if (!x.ok) throw 0; return pour(x, url); }).catch(function () { lose(url); return null; });
     order.push(url); if (order.length > 12) delete clips[order.shift()];
   }
   return clips[url];
 }
-function duck(on) { if (!bus) return; var t = ac.currentTime; bus.gain.cancelScheduledValues(t); bus.gain.setTargetAtTime(on ? .22 : .8, t, on ? .06 : .35); }
-/* says it, and calls back when it's said. Returns how long it is, in seconds. */
-function speak(buffer, done) {
-  hushVoice(); if (!ready()) { return 0; }
-  var s = ac.createBufferSource(), me = { s: s }; s.buffer = buffer; s.connect(voice); s.onended = function () { if (speaking !== me) return; speaking = null; duck(false); done && done(); };
-  speaking = me; duck(true); s.start(); return buffer.duration;
+function lose(url) { var i = order.indexOf(url); if (i >= 0) order.splice(i, 1); delete clips[url]; }
+/* bits: stretches of sound that belong end to end. whole: no more of them will come. pauses: where the voice
+   takes a breath, from and to, in seconds. */
+function pour(x, url) {
+  var clip = { bits: [], secs: 0, whole: false, pauses: [] }, still = null, rate = Number(x.headers.get('x-rate')), turn = resampler(rate, ac.sampleRate), rest = new Uint8Array(0);
+  function add(bytes, last) {
+    var all = new Uint8Array(rest.length + bytes.length); all.set(rest); all.set(bytes, rest.length); rest = all;
+    if (!last && rest.length < rate * .3) return;                 /* not a source for every crumb */
+    var n = rest.length >> 1, v = new DataView(rest.buffer), pcm = new Float32Array(n), i; for (i = 0; i < n; i++) pcm[i] = v.getInt16(i * 2, true) / 32768;
+    rest = rest.slice(n * 2); pcm = turn(pcm, last);
+    if (pcm.length) { listen(pcm); var b = ac.createBuffer(1, pcm.length, ac.sampleRate); b.getChannelData(0).set(pcm); clip.bits.push(b); clip.secs += b.duration; }
+    clip.whole = last; lay();
+  }
+  function listen(pcm) {
+    var hop = Math.round(ac.sampleRate / 100), i, n, t, loud;
+    for (i = 0; i < pcm.length; i += hop) { for (loud = false, n = i; !loud && n < pcm.length && n < i + hop; n++) loud = Math.abs(pcm[n]) > .01; t = clip.secs + i / ac.sampleRate; if (!loud) still = still === null ? t : still; else { if (still !== null && t - still > .12) clip.pauses.push([still, t]); still = null; } }
+  }
+  if (!x.body || !x.body.getReader) return x.arrayBuffer().then(function (b) { add(new Uint8Array(b), true); return clip; });
+  var from = x.body.getReader();
+  return new Promise(function (yes, no) {
+    /* one that breaks off is never whole, and is asked for again the next time */
+    (function next() { from.read().then(function (r) { add(r.value || new Uint8Array(0), r.done); if (clip.bits.length) yes(clip); if (!r.done) next(); }).catch(function () { lose(url); no(); }); })();
+  });
 }
-function hushVoice() { if (!speaking) return; var s = speaking.s; speaking = null; try { s.stop(); } catch (e) { /* not begun */ } duck(false); }
+/* Turns speech into the rate of this page's sound, going on where the last stretch ended: a browser does
+   that for each by itself, and every seam would click. A windowed sinc, for each place between two
+   samples that comes up. */
+function resampler(from, to) {
+  var HALF = 16, a = from, b = to, t; while (b) { t = a % b; a = b; b = t; }
+  var up = to / a, down = from / a, cut = Math.min(1, to / from) * .94, kernels = [], kept = new Float32Array(HALF - 1), at = 0;
+  function kernel(k) { var w = new Float32Array(2 * HALF), sum = 0, n, x; for (n = 0; n < w.length; n++) { x = n - HALF + 1 - k / up; sum += w[n] = (x ? Math.sin(Math.PI * x * cut) / (Math.PI * x) : cut) * (.5 + .5 * Math.cos(Math.PI * x / HALF)); } for (n = 0; n < w.length; n++) w[n] /= sum; return w; }
+  return function (pcm, last) {
+    var all = new Float32Array(kept.length + pcm.length + (last ? HALF : 0)); all.set(kept); all.set(pcm, kept.length);
+    var out = new Float32Array(Math.max(0, Math.ceil(((all.length - 2 * HALF + 1) * up - at) / down))), i, n, k, first, sum;
+    for (i = 0; i < out.length; i++, at += down) { first = Math.floor(at / up); k = at % up; k = kernels[k] || (kernels[k] = kernel(k)); sum = 0; for (n = 0; n < 2 * HALF; n++) sum += all[first + n] * k[n]; out[i] = sum; }
+    i = Math.min(all.length, Math.floor(at / up)); kept = all.slice(i); at -= i * up;
+    return out;
+  };
+}
+function duck(on) { if (!bus) return; var t = ac.currentTime; bus.gain.cancelScheduledValues(t); bus.gain.setTargetAtTime(on ? .22 : .8, t, on ? .06 : .35); }
+/* Says it, from its first sound on, until somebody hushes it. */
+function speak(clip) {
+  hushVoice(); if (!ready()) return;
+  speaking = { clip: clip, next: 0, from: 0, ends: 0, said: [] }; duck(true); lay();
+}
+/* Lays down all that has come of it, each stretch on the sample where the last one ends. */
+function lay() {
+  var me = speaking, soon, b, s; if (!me) return;
+  while (b = me.clip.bits[me.next]) {
+    soon = Math.ceil((ac.currentTime + .03) * ac.sampleRate);
+    if (!me.next) me.from = me.ends = soon; else if (me.ends < soon - .03 * ac.sampleRate) { me.from += soon - me.ends; me.ends = soon; }      /* it ran dry */
+    s = ac.createBufferSource(); s.buffer = b; s.connect(voice); s.start(me.ends / ac.sampleRate); me.said.push(s); me.ends += b.length; me.next++;
+  }
+}
+/* How many seconds of it have been heard. */
+function said() { return speaking ? Math.max(0, Math.min(ac.currentTime - lag(), speaking.ends / ac.sampleRate) - speaking.from / ac.sampleRate) : 0; }
+function hushVoice() { if (!speaking) return; var list = speaking.said; speaking = null; list.forEach(function (s) { try { s.stop(); } catch (e) { /* over already */ } }); duck(false); }
 
 make();
 if (ac) { ac.onstatechange = woke; woke(); }      /* some TVs allow sound from the start */
-root.Sound = { ready: ready, able: function () { return !!AC; }, wake: wake, whenReady: function (f) { if (ready()) f(); else waiting.push(f); }, play: play, hushRoll: hushRoll, clip: fetchClip, speak: speak, hushVoice: hushVoice };
+root.Sound = { ready: ready, able: function () { return !!AC; }, wake: wake, whenReady: function (f) { if (ready()) f(); else waiting.push(f); }, play: play, hushRoll: hushRoll, clip: fetchClip, speak: speak, said: said, hushVoice: hushVoice };
 })(window);
-                                                                                                                                                                                                                                                                                                                                                                                                                                                     web/table/stage.js                                                                                  0000644 0000000 0000000 00000100645 01064404531 011314  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* stage.js: the building the show happens in. It draws the theatre once, keeps at most two scenes
+                                                                           web/table/stage.js                                                                                  0000644 0000000 0000000 00000100645 01064404531 011314  0                                                                                                    ustar 00                                                                                                                                                                                                                                                       /* stage.js: the building the show happens in. It draws the theatre once, keeps at most two scenes
    ready, and moves things: curtains, puppets, signs, candles, whatever is thrown. It knows nothing
    about whose turn it is; main.js tells it.
 
@@ -3158,4 +3300,4 @@ function stop() {
 }
 root.Wait = { start: start, stop: stop, ready: ready, on: function () { return on; }, acts: ACTS.length, force: function (i) { next = null; seen = ACTS.map(function (_, k) { return k; }).filter(function (k) { return k !== i; }); } };
 })(window);
-                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     
+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     
