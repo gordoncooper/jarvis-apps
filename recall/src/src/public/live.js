@@ -51,6 +51,8 @@ export default {
   /** On a note or a file, { doc }, or on a whole repository or page, { source }. */
   label: (what, name, on) => send("POST", "label", { ...what, name, on }),
   forgetLabel: (name) => send("DELETE", `label?${new URLSearchParams({ name })}`),
+  /** With everything that has it. It comes back by the { id } that's returned, as what's removed does. */
+  removeLabel: (name) => send("DELETE", `label?${new URLSearchParams({ name, all: 1 })}`),
   /** To another shelf: a note or a file, or a whole repository or page. */
   moveDoc: (id, shelf) => send("POST", `doc/${id}`, { shelf }),
   moveSource: (id, shelf) => send("POST", `source/${id}`, { shelf }),

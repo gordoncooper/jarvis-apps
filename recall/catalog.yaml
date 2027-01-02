@@ -1,4 +1,4 @@
 title: Recall
 tagline: Find anything you've written or saved, on shelves for you, your apps and your home.
 category: Every day
-extras: [embeddings, model]
+extras: [embeddings, model, cluster]

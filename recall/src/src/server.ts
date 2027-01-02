@@ -7,15 +7,16 @@
 import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { answer, model, type Source as Quoted } from "./ask.ts";
-import { APPS_PORT, EMBEDDINGS, HOUSE_PORT, KEPT_MS, MAX_FILE, MAX_NOTE, MODEL, PORT, Unreadable, VERSION, VERSIONS, free, spare } from "./config.ts";
-import { door, type Got, type Known, type Library, type Shelved } from "./doors.ts";
+import { caller } from "./caller.ts";
+import { APPS_PORT, CLUSTER, EMBEDDINGS, HOUSE_PORT, KEPT_MS, MAX_FILE, MAX_NOTE, MODEL, PORT, Unreadable, VERSION, VERSIONS, WRITE_PORT, free, spare } from "./config.ts";
+import { door, type Got, type Known, type Library, type Shelved, type Write } from "./doors.ts";
 import { NoAnswer, STYLES, embed } from "./embed.ts";
 import type { Answer, Ask } from "./find.ts";
 import { cookie, locked, rightPassword, setPassword, signedIn, stays } from "./lock.ts";
 import { mcp } from "./mcp.ts";
 import { save } from "./net.ts";
 import { HEAD, unreadable } from "./public/kinds.js";
-import { ABOUT, APPS, CARRIED, FILES, HOUSE, MINE, NOBODY, PARTS, TOLD, get, open, prepare, type Doc, type Source } from "./store.ts";
+import { ABOUT, APP, APPS, CARRIED, FILES, HOUSE, MINE, NOBODY, PARTS, TOLD, WORDS, get, open, prepare, type Doc, type Source } from "./store.ts";
 
 prepare();
 const db = open(8, true);
@@ -201,7 +202,7 @@ function view(level: number): View {
     pieces: sources.reduce((sum, s) => sum + s.pieces, 0), docs: sources.reduce((sum, s) => sum + s.docs, 0), unlearned, moves: moves[level], edits: edits[level],
     embeddings: Boolean(EMBEDDINGS), learning: learning && unlearned > 0, model: Boolean(MODEL), said: level === MINE ? get<string>(db, "said") || trouble : "",
     /** Whether there's a password, whether this device may read every shelf, and whether the others wait to be let in again. */
-    locked: locked(), all: level === MINE, shut: shut(), about: about && { id: about.id, letters: about.bytes, changed: about.changed },
+    locked: locked(), all: level === MINE, shut: shut(), apps: Object.fromEntries(words(level)), about: about && { id: about.id, letters: about.bytes, changed: about.changed },
     sources: sources.map(({ id, kind, key, title, shared, state, problem, note, added, checked, changed, total, done, skipped, docs, pieces, failed, waiting, noted }): Shelved & { refused: number } => ({ id, kind, key: kind === "repo" || kind === "page" ? key : "", title, shelf: shared, told: key === TOLD, about: about?.source === id ? about.id : 0, state, problem, note, added, checked, changed, total, done, skipped: skipped ? JSON.parse(skipped) : null, docs, pieces, failed, waiting, noted, refused: refused.get(id) ?? 0, labels: labels.get(id)?.map((l) => l.name) ?? [] } as never)),
   };
   const now = { state, version: Bun.hash(JSON.stringify(state)).toString(36), fresh: true, made: performance.now(), cost: performance.now() - start };
@@ -237,12 +238,13 @@ const docOf = (id: number, level: number) => db.query(`
 const textOf = (doc: number, from: number, most: number) => db.query("SELECT seq, loc, at, trail, text FROM pieces WHERE doc = ? AND seq >= ? ORDER BY seq LIMIT ?").all(doc, from, most) as ReturnType<Library["text"]>;
 
 const LISTED = "d.id, d.key, d.title, d.type, d.bytes, d.state, d.problem, d.note, d.pieces, d.added, d.changed, d.heard, d.source", LISTS = `FROM docs d JOIN sources s ON s.id = d.source WHERE s.state <> 'gone' AND s.shared >= ? AND d.state <> 'gone' AND NOT (d.key = '${ABOUT}' AND d.pieces = 0)`;
-function documents(source: number, text: string, page: number, size: number, level: number): { docs: Doc[]; total: number } {
-  const like = `%${text.replace(/[\\%_]/g, "\\$&")}%`, where = `${LISTS} AND s.id = ? AND (d.title LIKE ? ESCAPE '\\' OR s.kind <> 'notes' AND d.key LIKE ? ESCAPE '\\')`; // a note's key is only for Recall
+function documents(source: number, text: string, page: number, size: number, level: number, labels?: string[]): { docs: Doc[]; total: number } {
+  const like = `%${text.replace(/[\\%_]/g, "\\$&")}%`, having = JSON.stringify(labels ?? null), names = "(SELECT value FROM json_each(?5))";
+  const where = `${LISTS} AND s.id = ? AND (d.title LIKE ? ESCAPE '\\' OR s.kind <> 'notes' AND d.key LIKE ? ESCAPE '\\') AND (?5 = 'null' OR d.id IN (SELECT doc FROM labelled WHERE name IN ${names}) OR s.id IN (SELECT source FROM labelled WHERE name IN ${names}))`; // a note's key is only for Recall
   const { kind } = (db.query("SELECT kind FROM sources WHERE id = ?").get(source) as { kind: string } | null) ?? { kind: "" };
   return {
-    total: (db.query(`SELECT count(*) AS n ${where}`).get(level, source, like, like) as { n: number }).n,
-    docs: db.query(`SELECT ${LISTED} ${where} ORDER BY d.state = 'failed' DESC, ${kind === "repo" ? "d.key" : "d.changed DESC, d.id DESC"} LIMIT ? OFFSET ?`).all(level, source, like, like, size, (page - 1) * size) as Doc[],
+    total: (db.query(`SELECT count(*) AS n ${where}`).get(level, source, like, like, having) as { n: number }).n,
+    docs: db.query(`SELECT ${LISTED} ${where} ORDER BY d.state = 'failed' DESC, ${kind === "repo" ? "d.key" : "d.changed DESC, d.id DESC"} LIMIT ? OFFSET ?`).all(level, source, like, like, having, size, (page - 1) * size) as Doc[],
   };
 }
 
@@ -278,20 +280,34 @@ function labels(level: number, shelf: number, kind: string): unknown[] {
     SELECT name, 1 AS n FROM ${CARRIED} WHERE shelf >= ?1 AND (?2 < 0 OR shelf = ?2) AND (?3 = '' OR kind = ?3)
     UNION ALL SELECT name, 0 FROM labels WHERE ?1 = ${MINE} AND ?2 < 0 AND ?3 = '') GROUP BY name ORDER BY name`).all(level, shelf, kind);
 }
-/** What a note said before, where the shelf those words were written on can be read. */
-const versions = (doc: number, level: number) => db.query("SELECT id, at, text FROM versions WHERE doc = ? AND shelf >= ? AND until > ? ORDER BY at DESC LIMIT ?").all(doc, level, Date.now() - KEPT_MS, VERSIONS);
-const removed = () => db.query("SELECT r.id, r.title, r.at, s.kind, s.shared AS shelf FROM removed r JOIN sources s ON s.id = r.source WHERE r.at > ? ORDER BY r.at DESC, r.id").all(Date.now() - KEPT_MS);
+/** The word on each app's label, for whoever sees one of its labels somewhere. */
+const words = (level: number) => new Map(db.query(`SELECT label, word FROM ${WORDS} w WHERE ?1 = ${MINE} OR EXISTS (SELECT 1 FROM ${CARRIED} c WHERE c.name = w.label AND c.shelf >= ?1)`).values(level) as [string, string][]);
+/** What a note said before, and which app wrote it if one did, where the shelf those words were written on can be read. */
+const versions = (doc: number, level: number) => db.query(`SELECT v.id, v.at, v.text, coalesce(a.word, w.app) AS app FROM versions v LEFT JOIN written w ON w.doc = v.doc AND w.at = v.at LEFT JOIN ${WORDS} a ON a.label = '${APP}' || w.app WHERE v.doc = ? AND v.shelf >= ? AND v.until > ? ORDER BY v.at DESC LIMIT ?`).all(doc, level, Date.now() - KEPT_MS, VERSIONS);
+/** Notes and files, and a label with the notes and files that went with it as one. */
+const removed = () => db.query(`SELECT r.id, r.title, r.at, s.kind, s.shared AS shelf, CASE r.source WHEN 0 THEN (SELECT count(*) FROM removed WHERE at = r.at) - 1 ELSE 0 END AS had
+  FROM removed r LEFT JOIN sources s ON s.id = r.source WHERE r.at > ? AND (r.source = 0 AND had > 0 OR s.id > 0 AND r.at NOT IN (SELECT at FROM removed WHERE source = 0)) ORDER BY r.at DESC, r.id`).all(Date.now() - KEPT_MS);
 
 /** Someone at The house waits for what's said aloud, so there the words don't wait long for the meaning. It's known the next time. */
 const inTime = (q: string, level: number) => (level === HOUSE ? Promise.race([meaning(q, level, 3000), Bun.sleep(400).then(() => null)]) : meaning(q, level, 3000));
+/** What's found or listed, each with the words on its labels. */
+function labelled<T extends { source: number }>(all: T[], id: (one: T) => number, level: number): (T & { labels: string[] })[] {
+  const word = words(level), of = labelsOf(all.map(id), all.map((one) => one.source));
+  return all.map((one) => ({ ...one, labels: [...new Set(of(id(one), one.source).map((l) => word.get(l) ?? l))] }));
+}
 const library = (level: number): Library => ({
-  search: async (q, most, source) => (await findNow<Got>("passages", { q, level, source, most, near: await inTime(q, level), app: true })) ?? { found: [], instead: [], absent: [] },
-  doc: (id) => docOf(id, level), text: textOf, shut,
-  docs: (source, name, page, size) => documents(source, name, page, size, level),
+  search: async (q, most, source, labels) => {
+    const { found = [], instead = [], absent = [] } = (await findNow<Got>("passages", { q, level, source, labels, most, near: await inTime(q, level), app: true })) ?? {};
+    return { found: labelled(found, (f) => f.doc, level), instead, absent };
+  },
+  doc: (id) => { const doc = docOf(id, level); return doc && labelled([doc], (d) => d.id, level)[0]!; }, text: textOf, shut,
+  docs: (source, name, page, size, labels) => { const { docs, total } = documents(source, name, page, size, level, labels); return { docs: labelled(docs, (d) => d.id, level), total }; },
+  labels: () => { const word = words(level); return (labels(level, -1, "") as { name: string; n: number }[]).filter((l) => l.n).map(({ name }) => ({ name, word: word.get(name) ?? name })); },
   sources: () => (view(level).state as unknown as { sources: Shelved[] }).sources,
   behind: () => (db.query("SELECT count(*) AS n FROM (SELECT 1 FROM unlearned u JOIN pieces p ON p.id = u.piece JOIN docs d ON d.id = p.doc JOIN sources s ON s.id = d.source WHERE s.shared >= ? LIMIT 21)").get(level) as { n: number }).n,
 });
 const keep = { remember: (args: object) => keeper.call<never>("remember", args), forget: (args: object) => keeper.call<never>("forget", args) };
+const write: Write = { who: caller, save: (args) => keeper.call("save", args), change: (args) => keeper.call("change", args) };
 
 // --- The page ---------------------------------------------------------------------------------------------------------
 
@@ -352,7 +368,7 @@ async function upload(req: Request, p: URLSearchParams, long: number): Promise<R
   try {
     if (free() < spare() + long) await keeper.call("clear", { need: long });
     const bytes = await save(part, readable(name, (req.body ?? new Blob([]).stream()) as unknown as AsyncIterable<Uint8Array>), MAX_FILE, (chunk) => { hash.update(chunk); });
-    return json(await keeper.call("file", { part, hash: hash.digest("hex"), name, bytes, labels: p.getAll("label"), shelf: shelfFor(p.get("shelf"), levelOf(req)) }));
+    return json(await keeper.call("file", { part, hash: hash.digest("hex"), name, bytes, labels: p.getAll("label"), shelf: shelfFor(p.get("shelf"), levelOf(req)), by: levelOf(req) }));
   } catch (error) { rmSync(part, { force: true }); throw error; }
 }
 
@@ -376,7 +392,7 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
     case "GET find": {
       const q = (p.get("q") ?? "").slice(0, 600);
       if (!q.trim()) return json({ q, results: [], kinds: {}, instead: [], meaning: false, ms: 0, last: true });
-      return findStream({ q, level, typing: p.get("typing") === "1", kind: p.get("kind") || undefined, source: number(p.get("source")) || undefined, label: p.get("label") || undefined }, req);
+      return findStream({ q, level, typing: p.get("typing") === "1", kind: p.get("kind") || undefined, source: number(p.get("source")) || undefined, labels: p.get("label") ? [p.get("label")!] : undefined }, req);
     }
     case "GET ask": {
       const q = (p.get("q") ?? "").trim().slice(0, 600);
@@ -414,8 +430,9 @@ async function api(req: Request, url: URL, server: Bun.Server<undefined>): Promi
     case "POST label": { const { doc, source, name, on } = await body<{ doc?: number; source?: number; name: string; on: boolean }>(); return json(await keeper.call("label", { id: Number(doc) || undefined, source: Number(source) || undefined, name, on: on === true, by: levelOf(req) })); }
     case "GET removed": return json({ removed: level === MINE ? removed() : [] });
     case "POST removed": return json(await keeper.call("restore", { id: n, by: level }));
-    case "DELETE label": case "DELETE removed": if (level > MINE) return json({ error: "Sign in first." }, 403); return json(await (what === "label" ? keeper.call("forgetLabel", { name: p.get("name") ?? "" }) : keeper.call("forgetDoc", { id: n })));
-    case "POST add": { const { address, labels, shelf } = await body<{ address: string; labels?: string[]; shelf?: number }>(); return json(await keeper.call("add", { address, labels, shelf: shelfFor(shelf, levelOf(req)) })); }
+    // One that nothing has, or with `all` a label and everything that has it.
+    case "DELETE label": case "DELETE removed": if (level > MINE) return json({ error: "Sign in first." }, 403); return json(await (what === "label" ? keeper.call(p.has("all") ? "removeLabel" : "forgetLabel", { name: p.get("name") ?? "" }) : keeper.call("forgetDoc", { id: n })));
+    case "POST add": { const { address, labels, shelf } = await body<{ address: string; labels?: string[]; shelf?: number }>(), by = levelOf(req); return json(await keeper.call("add", { address, labels, shelf: shelfFor(shelf, by), by })); }
     case "POST file": {
       shelfFor(p.get("shelf"), level);
       if (long > MAX_FILE) throw new Unreadable(`It's bigger than ${MAX_FILE / 1048576} MB, which is more than Recall takes.`);
@@ -459,11 +476,10 @@ Bun.serve({
   error: failed,
 });
 
-for (const [port, level] of [[APPS_PORT, APPS], [HOUSE_PORT, HOUSE]]) {
-  const way = door(level, library(level), keep);
+for (const [port, way] of [[APPS_PORT, door(APPS, library(APPS), keep)], [WRITE_PORT, door(APPS, library(APPS), keep, write)], [HOUSE_PORT, door(HOUSE, library(HOUSE), keep)]] as const) {
   Bun.serve({
     port, maxRequestBodySize: 1048576, idleTimeout: 60,
-    fetch: (req) => mcp(req, way),
+    fetch: (req, server) => mcp(req, way, server.requestIP(req)?.address ?? ""),
     error(error) { console.error("mcp:", error); return new Response(null, { status: 500 }); },
   });
 }
@@ -477,4 +493,4 @@ setInterval(() => {
 }, 60_000);
 
 process.on("SIGTERM", () => { void Promise.race([keeper.call("leave"), Bun.sleep(3000)]).finally(() => process.exit(0)); });
-console.log(`Recall ${VERSION} on ${PORT}, for other apps on ${APPS_PORT}, for the house on ${HOUSE_PORT}; embeddings ${EMBEDDINGS || "not provided"}, model ${MODEL || "not provided"}`);
+console.log(`Recall ${VERSION} on ${PORT}, for other apps on ${APPS_PORT} and ${WRITE_PORT}, for the house on ${HOUSE_PORT}; embeddings ${EMBEDDINGS || "not provided"}, model ${MODEL || "not provided"}, cluster ${CLUSTER || "not provided"}`);

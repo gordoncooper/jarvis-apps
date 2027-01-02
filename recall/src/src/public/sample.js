@@ -49,7 +49,15 @@ Three still owe for last year, see the list Dennis keeps. Tell them kindly, once
 It's the small black box on the top shelf. If the house loses power it comes back by itself, but the disk has to be unlocked: the key is on the USB stick in the desk.
 
 Backups run at 3 in the morning. Last time I tried a restore it took 40 minutes for the photos.`],
+[APPS, 3, `# Packing list, Lisbon
+
+- [x] Passports, and the cards
+- [ ] Two plugs for abroad
+- [ ] Walking shoes
+- [ ] Sunscreen`],
 ];
+/** An app that saves notes here, as the server tells of one: its label, and the word on it. */
+const PLANNER = "App:planner", WRITERS = { [PLANNER]: "planner" };
 const ABOUT = "Ada and Joe live here with Pip, who is six. Joe likes to be called Captain. The cat is Ottoline, and she has her pill at eight. Pip can't have nuts, not even a trace. Nobody rings the bell before nine.";
 const TOLD = [[2, "The bins go out on Wednesday evening.", "remember that the bins go out on Wednesday evening now"], [6, "Ruth has the spare key for the car.", "can you remember that Ruth has the spare key for the car"], [19, "The boiler man comes on Tuesday 9 December.", "remember the boiler man comes next Tuesday"]];
 const MANUAL = [[12, "3 Commissioning", `3.2 First fill
@@ -215,10 +223,15 @@ source("page", "https://oldharbour.example/wiki", "Old Harbour wiki", { shelf: A
 
 /** What a label is on: a whole repository or page, or else the document. */
 const holder = (d) => { const s = sources.find((s) => s.id === d.source); return /page|repo/.test(s.kind) ? s : d; }, known = new Set(), gone = [], past = new Map();
-for (const [what, ...names] of [[/^Boiler, what/, "heating"], [/^Why is my heating/, "heating"], [/^Harland/, "heating", "manuals"], [/^utility room/, "heating"], [/^Mooring fees/, "boat", "money"], [/^Cleaning a clinker/, "boat"], [/^Who has a key/, "keys"], [/^The server/, "computers"]]) for (const d of docs) if (what.test(d.title)) for (const name of names) { holder(d).labels.push(name); known.add(name); }
+for (const [what, ...names] of [[/^Boiler, what/, "heating"], [/^Why is my heating/, "heating"], [/^Harland/, "heating", "manuals"], [/^utility room/, "heating"], [/^Mooring fees/, "boat", "money"], [/^Cleaning a clinker/, "boat"], [/^Who has a key/, "keys"], [/^The server/, "computers"], [/^Packing/, PLANNER, "travel"]]) for (const d of docs) if (what.test(d.title)) for (const name of names) { holder(d).labels.push(name); known.add(name); }
 watched.labels.push("computers", "heating");
 const reads = (d) => d.all.map((p) => p.text).join(""), says = (d, text) => Object.assign(d, { all: cut(text, "markdown").map((p, seq) => ({ ...p, seq })), changed: Date.now(), title: d === about ? d.title : titled(text) });
-const before = (d) => reads(d) && past.set(d.id, [{ id: ++ids, at: d.changed, text: reads(d) }, ...(past.get(d.id) ?? [])].slice(0, 10));
+const before = (d) => reads(d) && past.set(d.id, [{ id: ++ids, at: d.changed, text: reads(d), app: d.app ?? null }, ...(past.get(d.id) ?? [])].slice(0, 10));
+{
+  const list = docs.find((d) => /^Packing/.test(d.title));
+  list.app = WRITERS[PLANNER];
+  past.set(list.id, [["- [ ] Walking shoes", null, 4], ["- [ ] Umbrella", list.app, 5]].map(([line, app, days]) => ({ id: ++ids, at: now - days * DAY, app, text: reads(list).replace("- [ ] Walking shoes\n- [ ] Sunscreen", line) })));
+}
 
 // --- The same functions as live.js --------------------------------------------------------------------------------------
 
@@ -273,7 +286,7 @@ export default {
   async state(since, signal) {
     if (since === String(version)) { await Promise.race([new Promise((go) => { heard = go; }), later(1500, signal)]); if (slip.state === "reading") { slip.done = Math.min(slip.total, slip.done + 7); if (slip.done === slip.total) slip.state = "ready"; version++; } }
     const counted = sources.filter(visible).map((s) => { const mine = docs.filter((d) => d.source === s.id); return { ...s, docs: mine.length, pieces: mine.reduce((n, d) => n + d.all.length, 0), failed: mine.filter((d) => d.state === "failed").length, waiting: mine.filter((d) => d.state === "waiting").length, noted: 0 }; });
-    return { version: String(version), docs: seenDocs().length, pieces: seenDocs().reduce((n, d) => n + d.all.length, 0), moves, edits: version, unlearned: 0, embeddings: true, learning: true, model: true, said: "", locked, all, shut: false, about: { id: about.id, letters: about.all.map((p) => p.text).join("").length, changed: about.changed }, sources: counted };
+    return { version: String(version), docs: seenDocs().length, pieces: seenDocs().reduce((n, d) => n + d.all.length, 0), moves, edits: version, unlearned: 0, embeddings: true, learning: true, model: true, said: "", locked, all, shut: false, apps: all || docs.some((d) => d.labels.includes(PLANNER) && visible(sourceOf(d))) ? WRITERS : {}, about: { id: about.id, letters: about.all.map((p) => p.text).join("").length, changed: about.changed }, sources: counted };
   },
   async find(ask, heard, signal) {
     if (!ask.q.trim()) return heard({ q: "", results: [], kinds: {}, instead: [], absent: [], meaning: false, ms: 0, last: true });
@@ -323,12 +336,12 @@ export default {
     for (const name of labels) known.add(name);
     const old = id ? docOf(id) : null;
     if (!old) { const d = keep(notes[shelf], { title: titled(text), type: "markdown", changed: Date.now(), added: Date.now(), labels }, text.trim()); return { id: d.id, title: d.title }; }
-    if (reads(old).trim() !== text.trim()) { if (!old.told) before(old); says(old, text.trim()); news(); }
+    if (reads(old).trim() !== text.trim()) { if (!old.told) before(old); says(old, text.trim()); old.app = null; news(); }
     return { id: old.id, title: old.title };
   },
   async tick(id, line, at, on) { const d = docOf(id), was = d.changed, text = ticked(reads(d), line, at, on); if (text === null) throw no("This note was changed somewhere else since you opened it."); says(d, text); news(); return { was, changed: d.changed, title: d.title }; },
   async versions(id) { return { changed: docOf(id).changed, versions: past.get(Number(id)) ?? [] }; },
-  async bringBack(id, version) { const d = docOf(id), then = past.get(d.id).find((v) => v.id === version); before(d); past.set(d.id, past.get(d.id).filter((v) => v !== then)); says(d, then.text); news(); },
+  async bringBack(id, version) { const d = docOf(id), then = past.get(d.id).find((v) => v.id === version); before(d); past.set(d.id, past.get(d.id).filter((v) => v !== then)); says(d, then.text); d.app = then.app; news(); },
   async labels({ shelf = "", kind = "" }) {
     const n = new Map(all && shelf === "" && !kind ? [...known].map((name) => [name, 0]) : []), whole = new Set([...docs.filter((d) => d !== about).map(holder), ...sources.filter((s) => s.kind === "repo")]);
     for (const it of whole) { const s = it.kind ? it : sourceOf(it); if (visible(s) && (shelf === "" || s.shelf === Number(shelf)) && (!kind || s.kind === kind)) for (const name of it.labels) n.set(name, (n.get(name) ?? 0) + 1); }
@@ -336,6 +349,14 @@ export default {
   },
   async label({ doc, source }, name, on) { const it = source ? sources.find((s) => s.id === Number(source)) : holder(docOf(doc)); it.labels = [...it.labels.filter((l) => l !== name), ...(on ? [name] : [])].sort(); if (on) known.add(name); news(); },
   async forgetLabel(name) { known.delete(name); },
+  async removeLabel(name) {
+    const at = Date.now(), some = docs.filter((d) => d.labels.includes(name)), id = ++ids;
+    for (const s of sources.filter((s) => s.labels.includes(name))) await this.removeSource(s.id);
+    for (const d of some) docs.splice(docs.indexOf(d), 1);
+    if (some.length) gone.unshift({ d: { id, title: name }, some, at });
+    known.delete(name); moves++; news();
+    return { id };
+  },
   async add(given, shelf, labels) {
     const had = sources.find((s) => s.key === given && s.shelf === shelf), repo = !/^https?:|\.\w+\//.test(given) || /github\.com/.test(given);
     if (had) return { id: had.id, kind: had.kind, title: had.title, had: true };
@@ -360,7 +381,7 @@ export default {
   async refresh(id) { const s = sources.find((s) => s.id === id); Object.assign(s, { state: "waiting" }); news(); setTimeout(() => { Object.assign(s, { state: "ready", checked: Date.now() }); news(); }, 1500); },
   async removeSource(id) { sources.splice(sources.findIndex((s) => s.id === id), 1); for (let i = docs.length; i--; ) if (docs[i].source === id) docs.splice(i, 1); moves++; news(); },
   async removeDoc(id) { const d = docOf(id); docs.splice(docs.indexOf(d), 1); gone.unshift({ d, at: Date.now() }); moves++; news(); },
-  async removed() { return { removed: all ? gone.map(({ d, at }) => ({ id: d.id, title: d.title, shelf: sourceOf(d).shelf, at })) : [] }; },
-  async restore(id) { const i = gone.findIndex(({ d }) => d.id === id); if (i >= 0) docs.push(gone.splice(i, 1)[0].d); moves++; news(); },
+  async removed() { return { removed: all ? gone.map(({ d, some, at }) => ({ id: d.id, title: d.title, shelf: sourceOf(d)?.shelf, had: some?.length ?? 0, at })) : [] }; },
+  async restore(id) { const i = gone.findIndex(({ d }) => d.id === id); if (i >= 0) { const [{ d, some }] = gone.splice(i, 1); docs.push(...(some ?? [d])); if (some) known.add(d.title); } moves++; news(); },
   async forgetDoc(id) { gone.splice(gone.findIndex(({ d }) => d.id === id), 1); news(); },
 };

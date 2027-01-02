@@ -27,6 +27,11 @@ export type Doc = {
   pieces: number; lines: number; outline: string; added: number; changed: number; tries: number; /** Of a line that's remembered, the words it's from. */ heard: string;
   /** The shelf its words were written on, or null where that's the one it's on. */ wrote: number | null;
 };
+/**
+ * The label of an app that saves notes here: this, and the name of the app in the env. Nobody can type one, since what's
+ * typed is kept in small letters. What stands on it is the app's folder, or where two of one folder write here, that name.
+ */
+export const APP = "App:", WORDS = `(SELECT '${APP}' || name AS label, CASE count(*) OVER (PARTITION BY folder) WHEN 1 THEN folder ELSE name END AS word FROM writers)`;
 /** What has a label now, and where: a note or a file by `doc`, and a whole repository or page with 0 for it. */
 export const CARRIED = `(SELECT l.name, l.doc, s.id AS source, s.shared AS shelf, s.kind FROM labelled l LEFT JOIN docs d ON d.id = l.doc JOIN sources s ON s.id = coalesce(d.source, l.source) WHERE s.state <> 'gone' AND coalesce(d.state, '') <> 'gone')`;
 
@@ -65,8 +70,11 @@ CREATE INDEX IF NOT EXISTS labelled_by ON labelled (doc, source);
 CREATE TABLE IF NOT EXISTS versions (id INTEGER PRIMARY KEY, doc INTEGER NOT NULL, shelf INTEGER NOT NULL, at INTEGER NOT NULL, until INTEGER NOT NULL, text TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS versions_doc ON versions (doc, shelf);
 CREATE INDEX IF NOT EXISTS versions_until ON versions (until);
+-- The apps that save notes here, and which of them wrote what a note says since \`at\`. All else is a person's.
+CREATE TABLE IF NOT EXISTS writers (name TEXT PRIMARY KEY, folder TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS written (doc INTEGER NOT NULL, at INTEGER NOT NULL, app TEXT NOT NULL, PRIMARY KEY (doc, at)) WITHOUT ROWID;
 -- Notes and files that were removed, as they were, and the shelf at which whoever did it reads. They stand in no other
--- table, so nothing else can show them.
+-- table, so nothing else can show them. A label that was removed is one too, with no source: what it was on has its \`at\`.
 CREATE TABLE IF NOT EXISTS removed (
   id INTEGER PRIMARY KEY, source INTEGER NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, type TEXT NOT NULL, file TEXT NOT NULL, bytes INTEGER NOT NULL,
   added INTEGER NOT NULL, changed INTEGER NOT NULL, heard TEXT NOT NULL, wrote INTEGER, text TEXT NOT NULL, at INTEGER NOT NULL, by INTEGER NOT NULL);
@@ -137,7 +145,7 @@ export function prepare(): void {
   }
   const db = open(16);
   // Written once and not at every start, so a full disk doesn't keep Recall from starting. An earlier Recall makes it its own number again.
-  if (said || (db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== 4) db.transaction(() => {
+  if (said || (db.query("PRAGMA user_version").get() as { user_version: number }).user_version !== 5) db.transaction(() => {
     // 0.1.0 held an address once. Now each shelf may have it, so that nobody learns from "it's here already" what's on another.
     const once = /UNIQUE \(kind, key\)/.test((db.query("SELECT sql FROM sqlite_master WHERE name = 'sources'").get() as { sql: string } | null)?.sql ?? "");
     if (once) db.run("ALTER TABLE sources RENAME TO before");
@@ -147,7 +155,7 @@ export function prepare(): void {
     for (const [name, type] of [["heard", "TEXT NOT NULL DEFAULT ''"], ["wrote", "INTEGER"]]) if (!has.includes(name)) db.run(`ALTER TABLE docs ADD COLUMN ${name} ${type}`);
     furnish(db);
     if (said) set(db, "said", said);
-    db.run("PRAGMA user_version = 4");
+    db.run("PRAGMA user_version = 5");
   })();
   db.close();
 }

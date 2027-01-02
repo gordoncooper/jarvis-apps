@@ -7,7 +7,7 @@ import { Meanings, dot } from "./meaning.ts";
 import { MINE, get, ofKey, open, type Database } from "./store.ts";
 
 /** `level` is the shelf at which whoever asks reads: they get what stands there and below, and nothing in the answer comes from what's above. */
-export type Ask = { q: string; level: number; typing?: boolean; near?: Float32Array | null; kind?: string; source?: number; label?: string; most?: number };
+export type Ask = { q: string; level: number; typing?: boolean; near?: Float32Array | null; kind?: string; source?: number; /** Any of these. */ labels?: string[]; most?: number };
 export type Passage = {
   piece: number; doc: number; seq: number; loc: number; at: number; trail: string; text: string;
   title: string; key: string; type: string; source: number; kind: string; from: string; url: string; sha: string; changed: number; lines: number; outline: string; pieces: number; shelf: number; told: number;
@@ -151,7 +151,7 @@ export class Finder {
     const allowed = sources.filter((s) => s.state !== "gone" && s.shared >= ask.level && (!ask.kind || s.kind === ask.kind) && (!ask.source || s.id === ask.source)).map((s) => s.id);
     const { instead, absent } = this.weigh(q, some ? allowed : null);
     // A label stands on single notes as well, so it's the passages themselves that are picked.
-    const only = ask.label ? (db.query("SELECT p.id FROM pieces p JOIN docs d ON d.id = p.doc WHERE d.id IN (SELECT doc FROM labelled WHERE name = ?1) OR d.source IN (SELECT source FROM labelled WHERE name = ?1)").values(ask.label) as [number][]).map(([id]) => id) : null;
+    const only = ask.labels ? (db.query("WITH l AS (SELECT doc, source FROM labelled WHERE name IN (SELECT value FROM json_each(?))) SELECT p.id FROM pieces p JOIN docs d ON d.id = p.doc WHERE d.id IN (SELECT doc FROM l) OR d.source IN (SELECT source FROM l)").values(JSON.stringify(ask.labels)) as [number][]).map(([id]) => id) : null;
     const none = some && !allowed.length;
     const ids = new Set(none ? [] : this.words(q, some ? allowed : null, gone, ask.level > MINE, only ? JSON.stringify(only) : ""));
     const W = WEIGHTS;
