@@ -6,16 +6,21 @@ import { createTurns } from './turns.js';
 const BEFORE = 20;                                // frames sent from before a turn was noticed: 640 ms
 const SOON = 1500;                                // quiet after which a small sound says "I heard you"
 const ECHO = 650;                                 // an echo is no longer than Jarvis took to go quiet, and a little
-// This long with nothing said to it, or since something wasn't, or since several things weren't, and only its name wakes it.
-const DOZE = 60_000, LINGER = 8000, MOMENT = 1500;
+// This long since something wasn't said to it, or since several things weren't, and only its name wakes it. Without that, USUAL.doze.
+const LINGER = 8000, MOMENT = 1500;
 const FOLLOW = 6000;                              // by name, how long after an answer or a touch one can begin without it
+// What each device can choose: the same after a question of its own; that quiet; and how much longer a pause may be. All in ms.
+export const USUAL = { asked: 12_000, doze: 60_000, pause: 0 };
+const HINT = 4000;
 
-export function createTalk({ audio, link, clips, doze = DOZE }) {
-  const turns = createTurns(), ring = [], log = [], timings = [];
+/** `chosen` may change at any time. */
+export function createTalk({ audio, link, clips, chosen = USUAL }) {
+  const turns = createTurns({}, chosen), ring = [], log = [], timings = [];
   let count = 0, sent = 0, seen = 0, sending = false;     // frames of sound: made, sent, sent when they last fell silent, and whether they're wanted
   let typed = '', pending = '', missed = false;   // typed words; a question with no line to send it on; one whose words were lost with it
   let again = false;                              // whether what's asked again was spoken, and so is no surer than it was
-  let answeredAt = -Infinity;                     // when they had last heard an answer to its end
+  let answeredAt = -Infinity, invited = false;    // when they had last heard an answer to its end, and whether that was a question
+  let hint = { what: '', until: 0 };              // what the page shows for a moment
   let leaving = 0, blipped = true;                // the answer after which it sleeps; whether the wait has been filled
   let trying = 0, leaks = 0, echoes = 0;          // while it says hello: is this a device that hears itself?
   let choosing = null;                            // the voice somebody listens to, before they choose: its turn, and whom to tell
@@ -33,7 +38,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       perform(turns.sounding(real));
     },
     onDone(id, text) {
-      active(); answeredAt = performance.now();
+      active(); answeredAt = performance.now(); invited = invites(text);
       if (!chose(id, text)) entry(id).answer ||= text;
       const { speech } = turns.state;
       perform(turns.silent());
@@ -42,8 +47,8 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       if (leaving === id) { leaving = 0; if (!speech) talk.sleep(); }
     },
   });
-  const patience = () => (turns.state.mode === 'name' ? Math.min(doze, FOLLOW) : doze);
-  const active = () => { activeAt = performance.now(); }, whole = (id, text) => (joined.id === id ? `${joined.text} ${text}` : text);
+  const follow = () => (invited ? chosen.asked : FOLLOW), patience = () => (turns.state.mode === 'name' ? Math.min(chosen.doze, follow()) : chosen.doze);
+  const active = () => { activeAt = performance.now(); invited = false; }, whole = (id, text) => (joined.id === id ? `${joined.text} ${text}` : text);
   // What was asked and what was heard of the answer, by turn. It lives as long as the page does.
   const entry = id => { let it = log.find(each => each.id === id); if (!it) log.push(it = { id, asked: '', answer: '' }); return it; };
   // A voice that said its line for somebody who's choosing: that's no part of the talk.
@@ -59,7 +64,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     open({ id, over, cut, asleep, on }) {
       const { turn, alone } = turns.state, held = Boolean(turn?.held);
       // Right after an answer, or into it, and nothing shows that others are there: that's said to Jarvis, name or no name.
-      const after = alone && !asleep && (over ? Boolean(mouth.begun) : performance.now() - answeredAt < FOLLOW);
+      const after = alone && !asleep && (over ? Boolean(mouth.begun) : performance.now() - answeredAt < follow());
       // Over Jarvis: had it asked something by then? Held, whatever they say is meant for it.
       link.message({ t: 'open', id, over, cut, asleep, held, on, after, asked: held || (over && invites(heardOf())) });
       if (held) sent = Math.max(sent, count - 3);  // what was said before the button isn't
@@ -111,10 +116,11 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       if (asked) { joined = { id: by, text: asked }; if (talk.heard.id === by) talk.heard = { id: by, text: whole(by, talk.heard.text) }; }
     },
     // The server goes on with it only when it's told to: it can't know what else happened here meanwhile.
-    takeUp() { mouth.takeUp(); if (!mouth.said) return; const { id } = mouth.said; entry(id).answer = ''; link.message({ t: 'goOn', id }); },
+    takeUp({ hold }) { mouth.takeUp(hold); if (!mouth.said) return; const { id } = mouth.said; entry(id).answer = ''; link.message({ t: 'goOn', id }); },
     linger({ long }) { activeAt = performance.now() - patience() + Math.min(patience(), long ? LINGER : MOMENT); }, sleep() { talk.sleep(); },
     leak() { does.stop(); turns.silent(); talk.mode('hold'); talk.say('echo'); },
     again() { talk.say('again'); },
+    hint({ what }) { hint = { what, until: performance.now() + HINT }; },
     wake() { active(); },
     say({ id }) {
       active(); voiceAt = performance.now(); blipped = false; clocks.set(id, { id, spoke: voiceAt, typed: true });
@@ -144,7 +150,7 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
       // one says to "shall I go on?".
       const own = over && !turn.faint && turn.voiced < ECHO && !invites(heardOf(0)) && !text.endsWith('?') && isEcho(text, mouth.said);
       if (sorry || own) {
-        perform(turns.words({ id, kind: 'nothing', wait: 0, quietly: true }));
+        perform(turns.words({ id, kind: 'nothing', wait: 0, quietly: own || !over, begun: mouth.begun }));
         if (own) { if (++echoes > 1) does.leak(); } else if (!asleep && !over) talk.say(sorry);
         return;
       }
@@ -248,9 +254,9 @@ export function createTalk({ audio, link, clips, doze = DOZE }) {
     get waiting() { return pending; },
     // What the figure shows.
     get now() {
-      const { floor, turn, asleep, mode } = turns.state, well = online && (!needs || needs.model === 'ok');
-      const state = turn && !turn.asleep && !turn.faint ? 'hearing' : mouth.talking ? 'speaking' : floor !== 'free' ? 'thinking' : asleep ? 'asleep' : well ? 'ready' : 'trouble';
-      return { state, asleep, mode, floor, online, needs, deaf, user: Math.max(0, Math.min(1, (20 * Math.log10(level + 1e-5) + 52) / 34)), voice: mouth.level };
+      const { floor, turn, asleep, mode, waits } = turns.state, well = online && (!needs || needs.model === 'ok');
+      const state = waits || (turn && !turn.asleep && !turn.faint) ? 'hearing' : mouth.talking ? 'speaking' : floor !== 'free' ? 'thinking' : asleep ? 'asleep' : well ? 'ready' : 'trouble';
+      return { state, hint: performance.now() < hint.until ? hint.what : '', asleep, mode, floor, online, needs, deaf, user: Math.max(0, Math.min(1, (20 * Math.log10(level + 1e-5) + 52) / 34)), voice: mouth.level };
     },
   };
   return talk;
@@ -263,6 +269,9 @@ export function isEcho(text, said) {
   const heard = words(text), own = (said?.parts ?? []).filter(part => part.done > 0).flatMap(part => { const all = words(part.text); return all.slice(0, Math.ceil(part.done * all.length) + 1); }).slice(-5);
   return heard.length >= 2 && heard.join('').length < 10 && own.some((_, at) => heard.every((word, n) => own[at + n] === word));
 }
+
+// What was said, for whoever reads it back: whose it is, and the words. Of an answer that nobody heard a word of there's nothing.
+export const readBack = log => log.flatMap(({ asked, answer, from }) => [['asked', asked], ...(answer === '—' ? [] : [['answer', answer], ['from', from]])]).filter(([, text]) => text);
 
 export function exchanges(log) {
   return log.filter(({ asked }) => asked).slice(-8).map(({ asked, answer }) => ({ user: asked, assistant: answer }));

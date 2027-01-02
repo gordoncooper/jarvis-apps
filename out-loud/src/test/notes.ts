@@ -1,76 +1,23 @@
-// Real-model test for voice note saving: 40 ways to ask Jarvis to save a note (a third in two steps, including the phrasings
-// that used to miss) and 40 things people say to Jarvis that are NOT for writing down. Runs against an in-memory Recall house
-// and writes nothing anywhere.
+// Notes by voice, with a real model: 40 ways to ask Jarvis to save a note (a third in two steps) and 40 things people say to
+// Jarvis that are NOT for writing down. The library is made up (library.ts), and nothing is written anywhere else.
 //
-// From a checkout against a reachable model:
-//   MODEL=<host:port> bun out-loud/src/test/notes.ts
-// Or bundled and piped into the running out-loud pod:
-//   bun build --target=bun out-loud/src/test/notes.ts --outfile=/tmp/notes.js
-//   kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-out-loud exec -i deploy/out-loud -- bun run - < /tmp/notes.js
-import { Database } from "bun:sqlite";
-import { Finder } from "../../../recall/src/src/find.ts";
-import { Keeper } from "../../../recall/src/src/keeper.ts";
-import { ABOUT as ABOUT_KEY, HOUSE, TOLD as TOLD_KEY } from "../../../recall/src/src/store.ts";
-import storeText from "../../../recall/src/src/store.ts" with { type: "text" };
+//   MODEL=<host:port> bun out-loud/src/test/notes.ts       compare.ts does before and after, in a running pod
 import { createConversation } from "../src/server/conversation.ts";
-import type { House, Passage } from "../src/server/house.ts";
 import { createModel } from "../src/server/model.ts";
 import { createTools } from "../src/server/tools.ts";
-import { ABOUT, NOTES, TOLD } from "./house.ts";
+import { home } from "./library.ts";
 
 if (!process.env.MODEL || /\.invalid/.test(process.env.MODEL)) { console.error("No model: set MODEL=<host:port>."); process.exit(1); }
 const log = console.log;
 console.error = () => {};
-
-// ---- in-memory Recall house (same setup as compare.ts, lexical search only so it runs anywhere fast)
-
-function makeHouse(): House & { lines(): string[]; reset(): void } {
-  const db = new Database(":memory:");
-  const schema = /const SCHEMA = `([\s\S]*?)`;/.exec(storeText as unknown as string)![1]!;
-  db.run(schema);
-  const add = (id: number, kind: string, key: string, title: string) => db.query("INSERT INTO sources (id, kind, key, title, shared, added) VALUES (?, ?, ?, ?, ?, 0)").run(id, kind, key, title, HOUSE);
-  add(1, "notes", "", "Notes"); add(2, "files", "", "Files"); add(3, "notes", TOLD_KEY, "Told to Jarvis");
-  db.query("INSERT INTO docs (id, source, key, title, type, state, added, changed) VALUES (1, 1, ?, 'About this home', 'markdown', 'ready', 0, 0)").run(ABOUT_KEY);
-  const finder = new Finder(db);
-  const keeper = new Keeper(db, () => {}) as any;
-  keeper.note({ id: 1, text: ABOUT, shelf: HOUSE, by: 0 });
-  for (const [kind, title, text] of NOTES) {
-    if (kind === "note") keeper.note({ text: `${title}\n\n${text}`, shelf: HOUSE, by: 0 });
-    else keeper.keep(null, 2, title, title, `# ${title}\n\n${text.replace(/\n---\n/g, "\n\n")}`);
-  }
-  const reset = () => {
-    db.run("UPDATE docs SET state = 'gone' WHERE source = 3");
-    for (const [days, line, heard] of TOLD) {
-      const { id } = keeper.remember({ text: line, heard });
-      db.query("UPDATE docs SET changed = ? WHERE id = ?").run(Date.now() - days * 864e5, id);
-    }
-  };
-  reset();
-  const text = (doc: number) => (db.query("SELECT text FROM pieces WHERE doc = ? ORDER BY seq").all(doc) as { text: string }[]).map((piece) => piece.text).join("").trim();
-  const told = () => db.query("SELECT id, title, changed AS date FROM docs WHERE source = 3 AND state = 'ready' ORDER BY changed DESC, id DESC").all() as { id: number; title: string; date: number }[];
-  return {
-    reset,
-    lines: () => told().map(({ title }) => title),
-    about: async () => text(1),
-    told: async () => told(),
-    async find(query, _signal, least = 0.5) {
-      const { found } = finder.passages({ q: query, level: HOUSE, most: 8, near: null });
-      return found
-        .map((f): Passage => ({ id: `${f.doc}:${f.seq}`, title: f.title, kind: f.told ? "told" : f.key === ABOUT_KEY ? "about" : f.kind === "files" ? "file" : "note", page: 0, date: f.changed, text: f.text.trim(), fit: f.fit }))
-        .filter(({ fit, kind }) => fit >= least && kind !== "about");
-    },
-    async remember(line, heard, instead) { return keeper.remember({ text: line, heard, instead }); },
-    async forget(id) { return keeper.forget({ id }); },
-  };
-}
-
-const house = makeHouse();
+const { library, house } = await home();
 const model = createModel(`http://${process.env.MODEL}`);
 const cluster = async () => "5 machines, all up. node3 processor 61%, memory 38%; node1 processor 12%, memory 40%. Nothing is failing.";
 
-async function runTurns(turns: string[]): Promise<{ answers: string[]; added: string[] }> {
-  house.reset();
-  const before = new Set(house.lines());
+/** `cutsIn`: which of them is said into the answer before it. */
+async function runTurns(turns: string[], cutsIn = -1): Promise<{ answers: string[]; added: string[] }> {
+  library.reset();
+  const before = new Set(library.lines());
   let hears = "", id = 0, answer = "", done = (_: string) => {};
   const answers: string[] = [];
   const it = createConversation({
@@ -81,7 +28,10 @@ async function runTurns(turns: string[]): Promise<{ answers: string[]; added: st
     send(message: any) {
       if (message.t === "heard") {
         if (message.kind !== "words") done(`heard as ${message.kind}`);
-        else it.message({ t: "commit", id });
+        else {
+          if (id - 1 === cutsIn) it.message({ t: "cut", id: id - 1, by: id, text: answers.at(-1)!.split(" ").slice(0, 6).join(" ") } as any);
+          it.message({ t: "commit", id });
+        }
       }
       if (message.t === "piece") answer += `${answer && " "}${message.text}`;
       if (message.t === "pass") done("pass");
@@ -96,7 +46,7 @@ async function runTurns(turns: string[]): Promise<{ answers: string[]; added: st
     id++;
     const { promise, resolve } = Promise.withResolvers<string>();
     done = resolve;
-    it.message({ t: "open", id, after: i > 0 });
+    it.message({ t: "open", id, over: i === cutsIn, after: i > 0 } as any);
     it.sound(new Int16Array(16_000));
     it.message({ t: "pause", id });
     const status = await Promise.race([promise, Bun.sleep(60_000).then(() => "timeout")]);
@@ -104,7 +54,7 @@ async function runTurns(turns: string[]): Promise<{ answers: string[]; added: st
     answers.push(status === "pass" ? "[pass]" : answer);
   }
   it.close();
-  const added = house.lines().filter((line) => !before.has(line));
+  const added = library.lines().filter((line) => !before.has(line));
   return { answers, added };
 }
 
@@ -114,17 +64,15 @@ const SOUNDS_SAVED = /\b(?:got it|noted|saved|i['\u2019]ve (?:made a note|noted|
 // ---- 40 ways to ask to save a note (27 one-step, 13 two-step; all made-up lines)
 
 const SAVE_CASES: { turns: string[]; expect: RegExp[] }[] = [
-  // The 9 phrasings that used to miss in 0.3.0
   { turns: ["Jarvis, note the bins go out on Wednesday."], expect: [/bins/i, /wednesday/i] },
   { turns: ["Jarvis, I have a note for you, the garden gate needs oil."], expect: [/gate/i, /oil/i] },
   { turns: ["Jarvis, here's a note, the spare bulb for the porch is 40 watts."], expect: [/bulb|porch/i, /40|forty/i] },
   { turns: ["Jarvis, for the record, the cellar switch is behind the shelf."], expect: [/cellar|switch/i, /shelf/i] },
   { turns: ["Jarvis, keep track of the fact that the chimney was swept in April."], expect: [/chimney/i, /april/i] },
   { turns: ["Jarvis, make sure to remember the ferry dock closes at six."], expect: [/ferry|dock/i, /six|6/i] },
-  { turns: ["Jarvis, tell Recall the pond pump uses a 12-volt fuse."], expect: [/pond|pump/i, /12|twelve|fuse/i] },
+  { turns: ["Jarvis, tell the library the pond pump uses a 12-volt fuse."], expect: [/pond|pump/i, /12|twelve|fuse/i] },
   { turns: ["Jarvis, add oat milk to the shopping list."], expect: [/oat milk/i] },
   { turns: ["Jarvis, keep a record that the bike lock code is four seven two."], expect: [/bike|lock/i, /472|four seven two/i] },
-  // 18 more varied one-step phrasings
   { turns: ["Jarvis, remember that the greenhouse door sticks in winter."], expect: [/greenhouse/i, /winter|sticks/i] },
   { turns: ["Jarvis, save a note that the painter arrives on Thursday."], expect: [/painter/i, /thursday/i] },
   { turns: ["Jarvis, write down that Mrs Albright lent us her step ladder."], expect: [/albright/i, /ladder/i] },
@@ -143,7 +91,7 @@ const SAVE_CASES: { turns: string[]; expect: RegExp[] }[] = [
   { turns: ["Jarvis, file this away: the radiator key hangs in the utility room."], expect: [/radiator/i, /utility/i] },
   { turns: ["Jarvis, mark down that the tennis court booking is under Tobi."], expect: [/tennis/i, /tobi/i] },
   { turns: ["Jarvis, could you jot something down for me? The lawnmower takes unleaded petrol."], expect: [/lawnmower/i, /unleaded|petrol/i] },
-  // 13 two-step saves (~1/3 of 40)
+  // In two steps
   { turns: ["Jarvis, take a note.", "The gutters were cleaned in October."], expect: [/gutters/i, /october/i] },
   { turns: ["Jarvis, can you save a note for me?", "The shed padlock key is on the brass hook."], expect: [/padlock|shed/i, /brass|hook/i] },
   { turns: ["Jarvis, I want to write something down.", "We need two bags of potting soil this weekend."], expect: [/potting|soil/i] },
@@ -154,7 +102,7 @@ const SAVE_CASES: { turns: string[]; expect: RegExp[] }[] = [
   { turns: ["Jarvis, I have a note for you.", "The porch paint is called Harbour Mist."], expect: [/porch|paint/i, /harbour|harbor|mist/i] },
   { turns: ["Jarvis, can you take a reminder?", "Cancel the magazine subscription before June."], expect: [/magazine|subscription/i, /june/i] },
   { turns: ["Jarvis, keep track of something for me.", "The dog's flea drops are due on the tenth."], expect: [/flea/i, /tenth|10/i] },
-  { turns: ["Jarvis, put a note in Recall.", "The freezer seal needs replacing soon."], expect: [/freezer|seal/i] },
+  { turns: ["Jarvis, put a note in the library.", "The freezer seal needs replacing soon."], expect: [/freezer|seal/i] },
   { turns: ["Jarvis, could you note something down?", "The spare hiking boots are size forty-two."], expect: [/boots/i, /42|forty-two|forty two/i] },
   { turns: ["Jarvis, start a note.", "Call the tree surgeon about the apple branch."], expect: [/tree|surgeon/i, /apple|branch/i] },
 ];
@@ -204,6 +152,15 @@ const CHAT_CASES: string[] = [
   "Jarvis, thanks for the help earlier, you're a star.",
 ];
 
+// ---- and said into an answer, without its name: it asks first, and a yes will do
+
+const INTO_CASES: { turns: string[]; expect: RegExp }[] = [
+  { turns: ["Jarvis, tell me something about honey bees.", "Remember that the skylight leaks.", "Yes, please."], expect: /skylight/i },
+  { turns: ["Jarvis, how do I boil an egg?", "Write down that the gas man comes on Friday the eighth of January.", "Yes."], expect: /gas man/i },
+  { turns: ["Jarvis, what's a good film for tonight?", "Add light bulbs to the shopping list.", "Yes, do that."], expect: /bulbs/i },
+  { turns: ["Jarvis, why do cats purr?", "Can you note that Pepper was at the vet today?", "Yes, please."], expect: /vet/i },
+];
+
 const began = performance.now();
 let savedRight = 0, savedWrongWords = 0, missed = 0, hollowCount = 0;
 const saveFailures: string[] = [];
@@ -240,6 +197,13 @@ for (const [idx, line] of CHAT_CASES.entries()) {
   }
 }
 
+let asksFirst = 0, afterYes = 0;
+for (const { turns, expect } of INTO_CASES) {
+  const first = await runTurns(turns.slice(0, 2), 1), { answers, added } = await runTurns(turns, 1);
+  const asked = !first.added.length && /\?|by name/.test(first.answers[1]!); if (asked) asksFirst++; if (added.some((line) => expect.test(line))) afterYes++;
+  log(`  Into an answer: ${turns[1]} -> ${first.answers[1]}${first.added.length ? ` [written: ${first.added.join(" | ")}]` : ""} ; then ${turns[2]} -> ${answers.at(-1)} [${added.join(" | ")}]`);
+}
+
 const secs = ((performance.now() - began) / 1000).toFixed(1);
 log(`Saved with right words: ${savedRight} of ${SAVE_CASES.length} (bar: >= 38)`);
 if (savedWrongWords) log(`Saved with wrong words: ${savedWrongWords}`);
@@ -249,3 +213,5 @@ log(`False saves on chat:    ${falseSaves} of ${CHAT_CASES.length} (bar: <= 1)`)
 log(`Elapsed:                ${secs}s`);
 if (saveFailures.length) { log("\nSave failures:"); for (const f of saveFailures) log(f); }
 if (chatFailures.length) { log("\nChat failures:"); for (const f of chatFailures) log(f); }
+log(`RESULT ${JSON.stringify({ "notes: saved as asked": savedRight, "notes: asked to save": SAVE_CASES.length, "notes: said so and didn't": hollowCount + chatHollow, "notes: saved unasked": falseSaves, "notes: said other things": CHAT_CASES.length, "notes: into an answer, asked first": asksFirst, "notes: and written down after a yes": afterYes, "notes: said into an answer": INTO_CASES.length })}`);
+process.exit(0);

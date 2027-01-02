@@ -8,7 +8,7 @@ export interface Tool {
   parameters: Record<string, unknown>;
   aside?: "look";                       // a recorded line that fills the wait, if nothing has been said yet
   asks?: RegExp;                        // what's plainly asked of this tool isn't looked for in the home's library
-  brief?(signal: AbortSignal): Promise<string>;   // static background loaded once per conversation into the system prompt
+  why?(question: string, signal: AbortSignal): Promise<string>;   // what it says of its own trouble, for when the model is what's out
   run(args: Record<string, unknown>, about: { now: Date; signal: AbortSignal }): Promise<string>;
 }
 
@@ -32,19 +32,19 @@ export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
   if (cluster) {
     tools.push({
       name: "look_at_machines",
-      description: "Inspect this cluster's live health, load, machines, graphics cards, installed apps and what they do, versions, updates, storage, backups, or problems. Always call this for live cluster, machine, or app facts rather than guessing. Never use it for stories, the people here, the home, or to read, list, or save notes in Recall.",
+      description: "How this home's cluster is right now: its machines, load, graphics cards, apps and what each is for, versions, updates, storage, backups and problems. And what you run on yourself: who gives you your model, your voice and your library, and whether they're well. Never for anything else people talk about, nor for notes.",
       parameters: {
         type: "object",
         properties: {
           about: {
             type: "string",
-            description: "Leave empty for a cluster overview, or pass a machine's name, an app's name, or a topic: apps, graphics, backups, storage, updates, problems, memory, traffic.",
+            description: "Empty for an overview, \"yourself\" for what you run on, or a machine's name, an app's name, or a topic: apps, graphics, backups, storage, updates, problems, memory, traffic.",
           },
         },
       },
       aside: "look",
       asks: /\b(?<!washing )(?:machines|nodes|servers|cluster)\b/i,
-      ...(cluster.brief ? { brief: cluster.brief } : {}),
+      why: cluster.why,
       run: ({ about }, { signal }) => cluster(typeof about === "string" ? about : "", signal),
     });
   }
@@ -53,11 +53,12 @@ export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
 
 // Writing down and forgetting. The conversation does these itself: they wait for the end of the turn, and what's said of them is what was done.
 const itself = async () => "";
-export const WRITES: Tool[] = [
+/** `library`: what the place is called where it's all written down. */
+export const writes = (library: string): Tool[] => [
   {
     name: "remember",
     description:
-      "Save a note, fact, or reminder directly into Recall (this home's shared 'The house' shelf, under Told to Jarvis). Call this whenever they ask you to save, note, remember, record, log, keep track of, add to a list, set a reminder, save to Recall, or correct something (or when they are answering your own question asking what to write down). If they ask to take a note without giving the content yet, ask what to write down instead of calling this. Do not call this for ordinary chat, feelings, complaints, stories, passing observations, or questions asking whether you know something.",
+      `Save a note, fact, or reminder in ${library}. Call this whenever they ask you to save, note, remember, record, log, keep track of, add to a list, set a reminder, or correct something (or when they are answering your own question asking what to write down). If they ask to take a note without giving the content yet, ask what to write down instead of calling this. Do not call this for ordinary chat, feelings, complaints, stories, passing observations, or questions asking whether you know something.`,
     parameters: {
       type: "object",
       properties: {
@@ -77,7 +78,7 @@ export const WRITES: Tool[] = [
   {
     name: "forget",
     description:
-      "Delete a previously saved note or reminder from Recall (Told to Jarvis) ONLY when they ask you to forget, delete, erase, scratch, or remove something that was written down.",
+      `Delete a previously saved note or reminder from ${library} ONLY when they ask you to forget, delete, erase, scratch, or remove something that was written down.`,
     parameters: {
       type: "object",
       properties: {

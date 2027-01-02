@@ -81,6 +81,12 @@ describe("slow or missing", () => {
   });
 });
 
+test("what was said leaves out an answer of which nothing was heard", async () => {
+  const { readBack } = await import("../src/page/talk.js"), it = await room({ reply: (said) => (/toast/.test(said) ? "Off it goes." : LONG) });
+  await it.say("How do I make eggs?"); await it.until(() => it.talk.said?.parts.length); it.talk.type("Tell me about toast."); await it.speaks(); await it.quiet(); await it.say(500, "How do I make eggs?"); await it.speaks(); await pass(1500); it.talk.hush();
+  expect(readBack(it.talk.log)).toEqual([["asked", "How do I make eggs?"], ["asked", "Tell me about toast."], ["answer", "Off it goes."], ["asked", "How do I make eggs?"], ["answer", expect.stringMatching(/^First you .*—$/)]]);
+});
+
 describe("the line", () => {
   test("drops while it's thinking: the question is asked again when it's back", async () => {
     const it = await room({ pace: { first: 2000 } }); await it.say("What time is it?"); await pass(900); it.line.drop(); await pass(3000); it.line.back(); await it.speaks(); await it.quiet(); expect(it.log).toEqual([["What time is it?", expect.stringContaining("Right you are.")]]);
@@ -125,8 +131,15 @@ describe("held", () => {
 });
 
 describe("asleep", () => {
+  test("after how long is chosen, and holds at once", async () => {
+    for (const [doze, later, asleep] of [[60_000, 60_000, [false, false, true]], [60_000, 30_000, [false, true, true]], [30_000, 120_000, [false, false, false]]] as const) { const it = await room({ chosen: { doze } }), slept: boolean[] = []; await pass(25_000); it.chosen.doze = later; slept.push(it.talk.now.asleep); for (const ms of [10_000, 30_000]) { await pass(ms); slept.push(it.talk.now.asleep); } expect([doze, later, slept]).toEqual([doze, later, [...asleep]]); }
+  });
+  test("what the page offers to choose is what the talk knows, and the usual is among it", async () => {
+    const { USUAL } = await import("../src/page/talk.js"), page = await Bun.file(new URL("../src/page/index.html", import.meta.url)).text(), offered: Record<string, number[]> = {}; for (const [, name, value] of page.matchAll(/type="radio" name="(\w+)" value="(\d+)"/g)) (offered[name!] ??= []).push(Number(value));
+    expect(Object.keys(offered).sort()).toEqual(Object.keys(USUAL).sort()); for (const [name, usual] of Object.entries(USUAL)) expect(offered[name]).toContain(usual);
+  });
   test("it hears its name, and nothing else; nothing makes it speak up", async () => {
-    const it = await room({ doze: 3000 }); await pass(3500); expect(it.talk.now.state).toBe("asleep");
+    const it = await room({ chosen: { doze: 3000 } }); await pass(3500); expect(it.talk.now.state).toBe("asleep");
     await it.say("I told him it would rain.", 900, "Did you?", 900); it.talk.say("lost"); it.line.drop(); await pass(4000); expect(it.audio.sounds).toEqual([]); expect(it.asked).toEqual([]);
     it.line.back(); await it.until(() => it.talk.now.online); await it.say("Jarvis, what time is it?"); expect(await it.speaks()).toBe(true); await it.quiet(); expect(it.log).toHaveLength(1);
   });
@@ -142,7 +155,7 @@ test("no conversation hangs, wastes the model or leaves a question hanging", asy
   let seed = 11; const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647, pick = <T>(list: T[]) => list[Math.floor(random() * list.length)];
   for (let round = 0; round < Number(process.env.ROUNDS ?? 150); round++) {
     const passes = random() < 0.4, telly = random() < 0.3, trail: string[] = [], how = round % 3 ? "open" : "name";
-    const it = await room({ doze: pick([3000, 60_000]), reply: () => pick([LONG, "Yes.", "It's ten past nine, and it looks like rain. Shall I go on?", "  ", ...(passes ? ["[pass]"] : [])]), pace: { hear: pick([80, 300, 1400, 4000, 8000]), first: pick([150, 900, 4000, 9000]), words: pick([10, 45]), speak: pick([0.15, 0.5, 1.2]), stream: pick([0, 0, 0.32]), delay: pick([3, 60, 200]) } });
+    const it = await room({ chosen: { doze: pick([3000, 60_000]) }, reply: () => pick([LONG, "Yes.", "It's ten past nine, and it looks like rain. Shall I go on?", "  ", ...(passes ? ["[pass]"] : [])]), pace: { hear: pick([80, 300, 1400, 4000, 8000]), first: pick([150, 900, 4000, 9000]), words: pick([10, 45]), speak: pick([0.15, 0.5, 1.2]), stream: pick([0, 0, 0.32]), delay: pick([3, 60, 200]) } });
     it.talk.mode(how); let wasted = 0, longest = 0; setInterval(() => { const { floor, state } = it.talk.now; wasted = floor === "free" && state !== "hearing" && (it.busy.model || it.busy.voice) ? wasted + 50 : 0; longest = Math.max(longest, wasted); }, 50);
     const events: Record<string, () => unknown> = {
       hold: async () => { it.talk.press(); await it.say(pick([0, 300]), pick(["Yeah.", "What time is it?"])); it.talk.release(); }, touch: async () => { it.talk.press(); await pass(80); it.talk.release(); },

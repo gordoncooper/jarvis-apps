@@ -131,6 +131,16 @@ await scene('"stop"', {}, async (v, h, m) => {
   assert.equal((await v.now()).state, 'ready'); assert.equal((await v.outs()).some(([t, loud]) => t > end + 100 && loud > 0.01), false);
   assert.match(answers(await v.log())[0][1], / —$/); assert.equal((await h.log()).some(({ what }) => what === 'think'), false);
 });
+await scene('a word or two into it', { clips: ['long', 'stop', 'shoes', 'time'] }, async (v, h, m) => {
+  const hint = text => v.page.waitForFunction(text => document.getElementById('hint').textContent === text, text, { polling: 20, timeout: 8000 }), cut = async name => { await v.talks(); await sleep(1200); const end = await v.say(name); return Math.round(await v.voice(end + 60) - end); };
+  await h.hears({ stop: 'Shorter.' }); await v.say('long'); await v.talks(); await h.says('Vegetables and a chicken, in one oven.'); await cut('stop'); await v.quiet(); assert.deepEqual(answers(await v.log()).at(-1), ['Shorter.', 'Vegetables and a chicken, in one oven.']);
+  // Nobody could make it out: it waits for that to be said again, says so, and goes on.
+  await h.knows(['long']); await h.says(); await v.say('long'); const waited = cut('stop'); waited.catch(() => {}); await hint('I didn\u2019t catch that'); assert.equal((await v.now()).state, 'hearing'); m.waited = await waited; assert.ok(m.waited > 1700); await v.quiet(); assert.match(answers(await v.log()).at(-1)[1], /until it's done\.$/);
+  // By name it goes on over them, and the page says what it takes.
+  await h.knows(['long', 'shoes', 'time']); await v.page.click('#mic'); await v.page.click('#touch'); await v.say('long'); await v.talks(); await sleep(1200); const said = v.say('shoes'); await hint('Say \u201cJarvis\u201d to interrupt me'); await said; assert.equal((await v.now()).state, 'speaking'); await v.quiet(); assert.match(answers(await v.log()).at(-1)[1], /until it's done\.$/);
+  // An answer that nobody heard anything of isn't in what was said.
+  await v.page.click('#touch'); await v.say('time'); await v.page.keyboard.press('t'); await v.page.fill('#line', 'How long do I boil an egg?'); await v.page.keyboard.press('Enter'); await v.page.keyboard.press('Escape'); await v.talks(); await v.quiet(); await v.page.click('#read'); assert.equal((await v.page.locator('#lines li').allInnerTexts()).includes('\u2014'), false); await v.page.click('#close');
+});
 await scene('stopping while the model still writes', { paces: { words: 4, off: [] } }, async (v, h, m) => {
   await v.say('long'); await v.talks(); await v.say('paris'); await v.quiet();
   const log = await h.log(), first = log.find(({ what }) => what === 'think'), dropped = log.find(({ what, id }) => what === 'dropped' && id === first.id), heard = log.filter(({ what }) => what === 'hear');
@@ -192,7 +202,7 @@ await scene('a menu of voices', { paces: { voices: VOICES, speak: 0.22, stream: 
   const spoke = async () => (await h.log()).filter(({ what }) => what === 'speak').map(({ model, voice, text }) => ({ who: voice ? `${model} ${voice}` : '', text }));
   // Its fixed lines are spoken in its own voice when nobody waits, once, and kept.
   const lines = Object.values(LINES).map(line => line.replaceAll('\u2019', "'")); await v.kept(); assert.ok((await spoke()).every(({ who }) => who === ''));
-  await v.page.click('#sound'); assert.deepEqual(await v.page.locator('#speakers .pick').allInnerTexts(), ['The usual voice', 'Ann speak-two', 'Old Tom speak-one', 'Zoe speak-one']); assert.equal(await v.page.locator('#speakers [aria-pressed="true"]').innerText(), 'The usual voice');
+  await v.page.click('#choose'); assert.deepEqual(await v.page.locator('#speakers .pick').allInnerTexts(), ['The usual voice', 'Ann speak-two', 'Old Tom speak-one', 'Zoe speak-one']); assert.equal(await v.page.locator('#speakers [aria-pressed="true"]').innerText(), 'The usual voice');
   // Hearing one changes nothing, and isn't part of the talk.
   const row = name => v.page.locator('#speakers li', { hasText: name }); await row('Ann').locator('.hear').click(); await v.talks(); await v.quiet(); assert.deepEqual((await spoke()).map(({ who }) => who), ['speak-two ann']); assert.equal((await v.log()).some(([, answer]) => /from now on/.test(answer)), false);
   await h.pace({ voices: VOICES, speak: 0.22, stream: 0.25, mute: ['/clips/old_tom.wav'] }); await row('Old Tom').locator('.hear').click(); await v.page.waitForFunction(() => [...document.querySelectorAll('.hear')].some(({ textContent }) => textContent === 'No sound')); assert.equal(await v.page.locator('#speakers [aria-pressed="true"]').innerText(), 'The usual voice');
@@ -203,6 +213,14 @@ await scene('a menu of voices', { paces: { voices: VOICES, speak: 0.22, stream: 
   const other = await visit(browser, h.url, { clips: ['time'] }); await other.start(); await other.quiet(); await sleep(400); await other.say('time'); await other.quiet(); assert.ok((await spoke()).every(({ who }) => who === '')); await other.close();
   // The voice is gone from the server: its own answers, and the choice stays.
   await h.pace({ voices: VOICES, speak: 0.22, stream: 0.25, mute: ['zoe'] }); await v.say('time'); await v.quiet(); assert.match(answers(await v.log()).at(-1)[1], /^It's \d+:\d\d\.$/); assert.deepEqual((await spoke()).filter(({ text }) => /^It's/.test(text)).map(({ who }) => who).slice(-2), ['speak-one zoe', '']);
+});
+await scene('the settings', { clips: ['time'] }, async (v, h, m) => {
+  const on = async page => page.locator('#choices fieldset :checked').evaluateAll(all => all.map(({ name, value }) => `${name} ${value}`)), usual = ['pause 0', 'doze 60000', 'asked 12000'];
+  m.before = await gapAfter(v, 'time'); await v.quiet(); await v.page.click('#choose'); assert.deepEqual([await on(v.page), await v.page.locator('#speakers').isVisible()], [usual, false]);
+  // What's chosen holds at once, on this device alone, and is remembered.
+  for (const label of ['longer', '30 s', '20 s']) await v.page.getByLabel(label, { exact: true }).first().click(); await v.page.keyboard.press('Escape'); m.after = await gapAfter(v, 'time'); await v.quiet(); assert.ok(m.after > m.before + 400);
+  await v.page.reload(); await v.start(); await v.quiet(); assert.deepEqual(await on(v.page), ['pause 1500', 'doze 30000', 'asked 20000']); await sleep(400); m.again = await gapAfter(v, 'time'); assert.ok(m.again > m.before + 400);
+  const other = await visit(browser, h.url); assert.deepEqual(await on(other.page), usual); await other.close();
 });
 await scene('the voice breaks', { paces: { off: ['speak'] }, expect: /./ }, async (v, h, m) => {
   await v.say('time'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /My voice is out, so I\u2019ll write instead\. It's/);
@@ -216,6 +234,9 @@ await scene('it can\'t make out words', { paces: { off: ['hear'] } }, async (v, 
 });
 await scene('no model', { paces: { off: ['waking'] } }, async (v, h, m) => {
   await v.say('time'); await v.talks(); await v.quiet(); m.said = (await v.log()).at(-1)[1]; assert.match(m.said, /waking up/);
+});
+await scene('what it runs on, with no model to ask', { paces: { off: ['model'] }, expect: /./ }, async (v, h, m) => {
+  await v.page.keyboard.press('t'); await v.page.fill('#line', 'Why can\u2019t you think?'); await v.page.keyboard.press('Enter'); await v.talks(); await v.quiet(); m.said = answers(await v.log())[0][1]; assert.match(m.said, /^I think with queue, on node3\. It looks well from here/);
 });
 await scene('no microphone', { mic: false, expect: /no microphone/ }, async (v, h, m) => {
   m.said = (await v.log())[0][1]; assert.match(m.said, /type to me/);
@@ -278,10 +299,10 @@ await scene('the line drops while they speak', { expect: /WebSocket/ }, async (v
 await scene('the button that says to hold it, and nothing to hear or read', { clips: ['time'] }, async (v, h, m) => {
   await v.page.click('#mic'); await v.page.click('#mic'); assert.equal((await v.now()).mode, 'hold'); const { x, y, width, height } = await v.page.locator('#mic').boundingBox(); await v.page.mouse.move(x + width / 2, y + height / 2); await v.page.mouse.down(); await sleep(200); await v.say('time'); await v.page.mouse.up(); await v.talks(); await v.quiet();
   assert.match(answers(await v.log())[0][1], /It's/); assert.equal((await v.now()).mode, 'hold'); await v.page.click('#mic'); assert.equal((await v.now()).mode, 'open');
-  await v.page.click('#sound'); await v.page.click('#read'); await v.page.click('#caption'); await v.page.click('#close'); await v.say('time'); await v.talks(); await sleep(700); assert.equal(await v.page.evaluate(() => getComputedStyle(document.getElementById('answer')).opacity), '1');
+  await v.page.click('#choose'); await v.page.click('#speaks'); await v.page.click('#enough'); await v.page.click('#read'); await v.page.click('#caption'); await v.page.click('#close'); await v.say('time'); await v.talks(); await sleep(700); assert.equal(await v.page.evaluate(() => getComputedStyle(document.getElementById('answer')).opacity), '1');
 });
 await scene('typing over it, with the sound off', {}, async (v, h, m) => {
-  await v.page.click('#sound'); await v.page.click('#typing'); await v.page.keyboard.type('What can I cook for friends?'); await v.page.keyboard.press('Enter'); await v.talks();
+  await v.page.click('#choose'); await v.page.click('#speaks'); await v.page.keyboard.press('Escape'); await v.page.click('#typing'); await v.page.keyboard.type('What can I cook for friends?'); await v.page.keyboard.press('Enter'); await v.talks();
   await v.page.waitForFunction(() => document.getElementById('aloud').textContent.length > 0); await sleep(1500);
   { const outs = await v.outs(); assert.equal(outs.filter(([t]) => t > outs.at(-1)[0] - 1200).every(([, loud]) => loud < 0.003), true); } assert.equal((await h.log()).some(({ what }) => what === 'speak'), false);
   await v.page.click('#line'); await v.page.keyboard.type('Never mind, what time is it?'); await v.page.keyboard.press('Enter'); await v.quiet();
@@ -300,7 +321,7 @@ for (const [size, viewport] of [['a phone', { width: 390, height: 844 }], ['a de
   await h.says('Got it, I\u2019ll remember that.', '[pass]', '[pass]', '[pass]', '[pass]', '[pass]'); await sleep(7000); await h.log(); await v.tv(500); await sleep(9000); await v.tvOff(); await v.quiet(); assert.equal((await h.told()).length, 5);
   assert.ok((await h.log()).filter(({ what }) => what === 'think').every(({ tools }) => !tools.includes('remember'))); await h.says();
   await h.says('The bins go out on Thursday, you told me today.'); await type('When do the bins go out?'); await from('You told me today'); await v.quiet(); await type('Forget that.'); await v.talks(); await v.quiet(); assert.match((await last())[1], /^Nothing was written down just now/);
-  await v.page.click('#read'); assert.equal(await v.page.locator('#lines .from').count(), 2); await sleep(300); await shot('read-back'); await v.page.click('#close');
+  await v.page.click('#read'); assert.equal(await v.page.locator('#lines .from').count(), 2); await sleep(300); await shot('read-back'); assert.match(await v.page.textContent('#kept'), /is in Almanac\.$/); await v.page.click('#close');
   h.shut(); await sleep(300); await h.says('I don\u2019t know who has it.'); await type('Who has our spare key?'); await v.talks(); await v.quiet(); assert.match((await h.log()).filter(({ what }) => what === 'think').at(-1).messages[0].content, /answer only what's meant for you\.$/); assert.equal(await v.page.textContent('#from'), '');
 });
 await scene('the sample, with nothing behind it', { needs: [], query: '?source=sample&timings', wait: true }, async (v, h, m) => {

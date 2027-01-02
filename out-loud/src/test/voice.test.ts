@@ -94,10 +94,16 @@ describe("speech", () => {
     const { got } = await hear(createVoice(`http://127.0.0.1:${steady.port}`), "It's a word that never ends, they say."); void steady.stop(true); let until = got[0].ms; expect(got.length).toBeGreaterThan(2); expect(got[0].ms).toBeLessThan(2500);
     for (const { ms, pcm } of got) { expect(ms).toBeLessThan(until + 30); until += pcm.length / 16; }
   });
-  test("that goes on for minutes, past the end of its sentence, is cut", async () => {
-    const forever = Bun.serve({ port: 0, fetch: ({ signal }) => new Response(new ReadableStream({ async start(out) { const head = wav(tone(100, 16000), 16000); head.fill(255, 40, 44); out.enqueue(head); while (!signal.aborted) { out.enqueue(new Uint8Array(tone(500, 16000).buffer)); await Bun.sleep(5); } out.close(); } })) });
-    // Nor does that tell how fast this voice speaks.
-    const voice = createVoice(`http://127.0.0.1:${forever.port}`), before = voice.takes(TEXT), { pcm, wrong } = await hear(voice, TEXT); expect(wrong).toBe(""); expect(pcm.length / 16000).toBeWithin(5, 14); expect(voice.takes(TEXT)).toBe(before); void forever.stop(true);
+  test("is asked for with a limit, that leaves each sentence room enough, and everything it's asked for has one", async () => {
+    set(); const voice = createVoice(at); for (const text of ["Yes.", TEXT, `${TEXT} ${TEXT} ${TEXT}`]) { const { pcm } = await hear(voice, text), { limit } = asked().at(-1) as any, seconds = pcm.length / 16000; expect([text, limit > seconds + 2, limit < 3.3 * seconds + 4]).toEqual([text, true, true]); }
+    set({ stream: 0.02, speak: 0.3, breaks: 1 }); await hear(voice, TEXT); expect(asked()).toHaveLength(2); for (const { limit } of asked() as any[]) expect(limit).toBeWithin(3, 17);
+  });
+  test("that goes on for minutes, past the end of its sentence, is cut, and so is one that stops at its limit", async () => {
+    for (const obeys of [false, true]) {
+      const forever = Bun.serve({ port: 0, fetch: async (request) => { const { signal } = request, { max_new_tokens: steps } = ((await request.json()) as any).params, most = obeys ? steps / 12.5 : Infinity; return new Response(new ReadableStream({ async start(out) { const head = wav(tone(100, 16000), 16000); head.fill(255, 40, 44); out.enqueue(head); for (let so = 0.1; !signal.aborted && so < most; so += 0.5) { out.enqueue(new Uint8Array(tone(Math.min(500, (most - so) * 1000), 16000).buffer)); await Bun.sleep(5); } out.close(); } })); } });
+      // Nor does that tell how fast this voice speaks.
+      const voice = createVoice(`http://127.0.0.1:${forever.port}`), before = voice.takes(TEXT), { pcm, wrong } = await hear(voice, TEXT); expect(wrong).toBe(""); expect(pcm.length / 16000).toBeWithin(5, 14); expect([obeys, voice.takes(TEXT)]).toEqual([obeys, before]); void forever.stop(true);
+    }
   });
 });
 
@@ -127,7 +133,7 @@ describe("voices to choose from", () => {
     set({ voices }); const voice = createVoice(at); await voice.list();
     expect(voice.speakers).toEqual([{ id: "speak-two ann+x.6", name: "Ann", model: "speak-two" }, { id: "speak-one /clips/old_tom.wav", name: "Old Tom", model: "speak-one" }, { id: "speak-one zoe", name: "Zoe", model: "speak-one" }]);
     await hear(voice, "Yes.", { voice: "speak-one zoe" }); expect(asked()).toMatchObject([{ model: "speak-one", voice: "zoe" }]);
-    set(); const none = createVoice(at); await none.list(); expect(none.speakers).toEqual([]); expect(called("bf_ada")).toBe("Bf Ada");
+    set(); const none = createVoice(at); await none.list(); expect(none.speakers).toEqual([]); expect(called("grey_ada")).toBe("Grey Ada");
   });
   test("one that fails is answered by the server's own, also for the next piece, unless only that voice will do", async () => {
     set({ voices, mute: ["zoe"] }); const voice = createVoice(at), zoe = { voice: "speak-one zoe" }; await voice.list();

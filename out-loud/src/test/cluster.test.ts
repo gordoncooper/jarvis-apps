@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { brief, createCluster, describe as tell, shape } from "../src/server/cluster.ts";
+import { createCluster, describe as tell, shape } from "../src/server/cluster.ts";
+import type { Me, Need } from "../src/server/itself.ts";
 import { say } from "../src/server/say.ts";
-import { CLUSTER } from "./standin.ts";
+import { CLUSTER } from "./cluster.ts";
 
 const { cluster, stats } = CLUSTER;
 const ill = (name: string, waiting: string, restarts = 0) => ({
@@ -18,7 +19,7 @@ test("the whole home in a few lines", () => {
 test("one machine, or one app, by whatever name it's heard", () => {
   const all = shape(cluster.items);
   expect(tell(all, stats, "Node 3")).toStartWith("node3: processor 61%"); expect(tell(all, stats, "node-two")).toStartWith("node2: "); expect(tell(all, stats, "toaster")).toContain("Nothing here is called toaster.");
-  expect(tell(all, stats, "notes")).toStartWith("notes: running, on node1."); expect(tell(all, stats, "core dns")).toStartWith("coredns: running");
+  expect(tell(all, stats, "quill")).toStartWith("quill: running, on node1."); expect(tell(all, stats, "core dns")).toStartWith("coredns: running");
 });
 test("machines go by their first name, whatever their whole one is", () => {
   const long = (name: string) => `${name}.home.lan`, items = cluster.items.map((it: any) => it.spec?.nodeName ? { ...it, spec: { ...it.spec, nodeName: long(it.spec.nodeName) } } : it.kind === "ResourceClaim" ? { ...it, status: { allocation: { devices: { results: [{ pool: long("node2") }] } } } } : it);
@@ -28,8 +29,8 @@ test("machines go by their first name, whatever their whole one is", () => {
 });
 test("a word for all of it is no name", () => { for (const about of ["all", "machines", "the cluster", "GPUs", "Everything", "node"]) expect(tell(shape(cluster.items), stats, about)).toStartWith("5 machines, all up."); });
 test("a close name is the shortest that fits, and never another app's trouble", () => {
-  const text = tell(shape([...cluster.items, ill("homepage", "CrashLoopBackOff"), { ...ill("home-assistant", ""), status: { phase: "Running", conditions: [{ type: "Ready", status: "True" }] } }]), stats, "home assistant");
-  expect(text).toStartWith("home-assistant: running");
+  const text = tell(shape([...cluster.items, ill("harbourmaster", "CrashLoopBackOff"), { ...ill("harbour-lights", ""), status: { phase: "Running", conditions: [{ type: "Ready", status: "True" }] } }]), stats, "harbour lights");
+  expect(text).toStartWith("harbour-lights: running");
 });
 test("what's wrong comes in words", () => {
   const down = { ...stats, nodes: { ...stats.nodes, node5: { ready: false, cores: 8, memBytes: 32e9 } } };
@@ -55,30 +56,15 @@ test("a big cluster is still a few lines", () => {
 test("an empty snapshot isn't an error", () => { expect(tell(shape([]), {})).toContain("0 machines"); });
 test("every line of it can be said", () => { expect(say(tell(shape(cluster.items), stats))).not.toMatch(/[%\d/]/); });
 
-test("brief stays compact, listing installed apps without volatile numbers or machine status", () => {
-  const rich = shape([
-    ...cluster.items,
-    { kind: "App", metadata: { name: "out-loud", namespace: "app-out-loud" }, spec: {} },
-    { kind: "App", metadata: { name: "paperless", namespace: "app-paperless" }, spec: { network: { needs: ["model"] } } },
-    { kind: "App", metadata: { name: "kestrel-workshop", namespace: "app-kestrel-workshop" }, spec: {} },
-  ]);
-  const text = brief(rich);
-  expect(text).toContain("out-loud (you)");
-  expect(text).toContain("paperless");
-  expect(text).toContain("kestrel-workshop");
-  expect(text.length).toBeLessThan(400);
-  expect(text).not.toMatch(/\d+%/);
-});
-
 test("topic views and app details cover versions, backups, storage, problems, graphics and multi-copy folders", () => {
   const recent = new Date(Date.now() - 45 * 60_000).toISOString();
   const rich = shape([
     ...cluster.items,
-    { kind: "App", metadata: { name: "paperless", namespace: "app-paperless" }, spec: { network: { needs: ["model"] } } },
-    { kind: "Pod", metadata: { namespace: "app-paperless", name: "paperless-0", creationTimestamp: recent }, spec: { nodeName: "node1" }, status: { phase: "Running", startTime: recent, conditions: [{ type: "Ready", status: "True" }], containerStatuses: [{ ready: true, restartCount: 0 }] } },
-    { kind: "Kustomization", metadata: { name: "app-paperless", namespace: "flux-system" }, spec: { path: "./paperless/deploy" }, status: { lastAppliedRevision: "refs/tags/paperless/v0.1.0@sha1:abcdef1", history: [{ firstReconciled: recent, metadata: { revision: "refs/tags/paperless/v0.1.0@sha1:abcdef1" } }] } },
-    { kind: "PersistentVolumeClaim", metadata: { namespace: "app-paperless", name: "data" }, status: { phase: "Bound", capacity: { storage: "20Gi" } } },
-    { kind: "ReplicationSource", metadata: { namespace: "app-paperless", name: "paperless-data" }, spec: { sourcePVC: "data" }, status: { lastSyncTime: recent, lastSyncDuration: "6.2s" } },
+    { kind: "App", metadata: { name: "pantry", namespace: "app-pantry" }, spec: { network: { needs: ["model"] } } },
+    { kind: "Pod", metadata: { namespace: "app-pantry", name: "pantry-0", creationTimestamp: recent }, spec: { nodeName: "node1" }, status: { phase: "Running", startTime: recent, conditions: [{ type: "Ready", status: "True" }], containerStatuses: [{ ready: true, restartCount: 0 }] } },
+    { kind: "Kustomization", metadata: { name: "app-pantry", namespace: "flux-system" }, spec: { path: "./pantry/deploy" }, status: { lastAppliedRevision: "refs/tags/pantry/v0.1.0@sha1:abcdef1", history: [{ firstReconciled: recent, metadata: { revision: "refs/tags/pantry/v0.1.0@sha1:abcdef1" } }] } },
+    { kind: "PersistentVolumeClaim", metadata: { namespace: "app-pantry", name: "data" }, status: { phase: "Bound", capacity: { storage: "20Gi" } } },
+    { kind: "ReplicationSource", metadata: { namespace: "app-pantry", name: "pantry-data" }, spec: { sourcePVC: "data" }, status: { lastSyncTime: recent, lastSyncDuration: "6.2s" } },
     { kind: "CronJob", metadata: { namespace: "platform-backups", name: "etcd-snapshots" }, status: { lastSuccessfulTime: recent } },
     { kind: "App", metadata: { name: "kestrel-workshop", namespace: "app-kestrel-workshop" }, spec: {} },
     { kind: "Pod", metadata: { namespace: "app-kestrel-workshop", name: "kestrel-0", creationTimestamp: recent }, spec: { nodeName: "node3" }, status: { phase: "Running", startTime: recent, conditions: [{ type: "Ready", status: "True" }], containerStatuses: [{ ready: true, restartCount: 0 }] } },
@@ -88,15 +74,15 @@ test("topic views and app details cover versions, backups, storage, problems, gr
     { kind: "Kustomization", metadata: { name: "app-kestrel-desk-wiring", namespace: "flux-system" }, spec: { postBuild: { substitute: { app_folder: "kestrel", app_ref: "refs/tags/kestrel/v0.2.4" } } } },
   ]);
   expect(tell(rich, stats, "backups")).toContain("etcd-snapshots");
-  expect(tell(rich, stats, "backups")).toContain("paperless volume data: last ran");
-  expect(tell(rich, stats, "storage")).toContain("paperless data");
-  expect(tell(rich, stats, "updates")).toContain("paperless: v0.1.0");
+  expect(tell(rich, stats, "backups")).toContain("pantry volume data: last ran");
+  expect(tell(rich, stats, "storage")).toContain("pantry data");
+  expect(tell(rich, stats, "updates")).toContain("pantry: v0.1.0");
   expect(tell(rich, stats, "problems")).toContain("Everything is healthy");
-  expect(tell(rich, stats, "apps")).toContain("paperless v0.1.0");
+  expect(tell(rich, stats, "apps")).toContain("pantry v0.1.0");
   expect(tell(rich, stats, "graphics")).toContain("RTX 4070");
   expect(tell(rich, stats, "memory")).toContain("Most memory:");
-  expect(tell(rich, stats, "paperless")).toContain("Version v0.1.0");
-  expect(tell(rich, stats, "paperless")).toContain("last backed up");
+  expect(tell(rich, stats, "pantry")).toContain("Version v0.1.0");
+  expect(tell(rich, stats, "pantry")).toContain("last backed up");
   expect(tell(rich, stats, "workshop")).toStartWith("kestrel-workshop: running, on node3.");
   expect(tell(rich, stats, "workshop")).toContain("Purpose: workshop, a copy of kestrel.");
   const both = tell(rich, stats, "kestrel");
@@ -104,23 +90,41 @@ test("topic views and app details cover versions, backups, storage, problems, gr
   expect(both).toContain("kestrel-workshop: running, on node3.");
 });
 
-test("cluster.brief reads only /cluster and never waits on /stats", async () => {
-  const paths: string[] = [];
-  const server = Bun.serve({
-    port: 0,
-    fetch(req) {
-      const path = new URL(req.url).pathname;
-      paths.push(path);
-      if (path === "/cluster") return Response.json({ items: [{ kind: "App", metadata: { name: "notes" } }, { kind: "App", metadata: { name: "out-loud" } }] });
-      return new Response("stats should not be requested", { status: 500 });
-    },
-  });
-  try {
-    const c = createCluster(`http://127.0.0.1:${server.port}`);
-    const text = await c.brief!(new AbortController().signal);
-    expect(text).toBe("Apps on this cluster: notes, out-loud (you).");
-    expect(paths).toEqual(["/cluster"]);
-  } finally {
-    server.stop(true);
-  }
+// ---- itself
+
+const me = (more: Partial<Me> = {}): Me => ({ namespace: "app-out-loud", out: () => [], model: () => "small-9b", ...more }), itself = (items: object[], about = "yourself", who = me()) => tell(shape(items), stats, about, who);
+// The same home, with one pod of it in another state.
+const but = (name: string, more: { waiting?: string; last?: string; gone?: boolean }) => cluster.items.flatMap((it: any) => (it.kind !== "Pod" || !it.metadata.name.startsWith(name) ? [it] : more.gone ? [] : [{ ...it, metadata: { ...it.metadata, creationTimestamp: "2026-01-01T00:00:00Z" }, status: { phase: "Running", startTime: "2026-01-01T00:00:00Z", conditions: [{ type: "Ready", status: "False" }], containerStatuses: [{ restartCount: 7, state: { waiting: { reason: more.waiting } }, lastState: more.last ? { terminated: { reason: more.last, exitCode: 137 } } : {} }] } }]));
+
+test("it knows who answers each of its needs, where, at which version, and what that leans on", () => {
+  const text = itself(cluster.items); expect(text).toStartWith("out-loud (that's you): running, on node1.\nPurpose: Talk to Jarvis.");
+  expect(text).toContain("You think with queue, running on node3; that in turn leans, for its model, on model, running on node2 with its RTX 4070, 12 GB. The model it has for you is small-9b.");
+  expect(text).toContain("You hear and speak with larynx v1.2.0, running on node4."); expect(text).toContain("You keep what's written down in almanac, running on node1."); expect(text).toContain("You see the machines through cluster-read, running on node5.");
+  // By whatever it's asked for, unless an app has that name.
+  for (const about of ["you", "Jarvis", "your voice", "out-loud", "Out loud"]) expect([about, itself(cluster.items, about)]).toEqual([about, text]); expect(itself(cluster.items, "model")).toStartWith("model: running, on node2.");
+});
+test("and what's wrong there, however far down", () => {
+  expect(itself(but("larynx", { waiting: "CrashLoopBackOff", last: "OOMKilled" }))).toContain("You hear and speak with larynx v1.2.0, which is not well: keeps crashing (last exit: out of memory) on node4."); expect(itself(but("model", { gone: true }))).toContain("on model, which is not well: not running.");
+  expect(itself(cluster.items, "yourself", me({ out: () => ["voice"] }))).toContain("running on node4. It isn't answering you right now.");
+});
+test("a second copy knows itself, and one that nobody told where it is says nothing of itself", () => {
+  const copy = cluster.items.filter((it: any) => it.metadata?.namespace === "app-out-loud" || it.metadata?.name === "out-loud").map((it: any) => JSON.parse(JSON.stringify(it).replaceAll("app-out-loud", "app-out-loud-kitchen").replace('"name":"out-loud"', '"name":"out-loud-kitchen"').replace("app-larynx/api", "app-quill/quill")));
+  const text = itself([...cluster.items, ...copy], "yourself", me({ namespace: "app-out-loud-kitchen" })); expect(text).toStartWith("out-loud-kitchen (that's you): running, on node1."); expect(text).toContain("You hear and speak with quill, running on node1.");
+  expect(tell(shape(cluster.items), stats, "out-loud")).not.toContain("you");
+});
+test("of another app it says whether it has a line to it", () => {
+  expect(itself(cluster.items, "larynx")).toContain("It's what you hear and speak with."); expect(itself(cluster.items, "quill")).toContain("You have no line to it"); expect(tell(shape(cluster.items.map((it: any) => (it.kind === "App" && it.metadata.name === "queue" ? { ...it, spec: { network: { needs: ["model"] } } } : it))), stats, "queue")).toContain("Uses: model for its model.");
+});
+test("an app is for what it says it's for, a copy too, and one that says nothing is known by its name", () => {
+  const text = tell(shape(cluster.items), stats, "apps"); expect(text).toContain("quill (running on node1): Write letters in the browser."); expect(text).toContain("larynx v1.2.0 (running on node4)."); expect(itself(cluster.items, "apps")).toContain("out-loud (that's you) (running on node1): Talk to Jarvis. It answers in a voice.");
+});
+test("\"Why is your voice out?\" has an answer that needs no model", async () => {
+  const why = async (items: object[], question: string, out: Need[] = []) => { const server = Bun.serve({ port: 0, fetch: () => Response.json({ items }) }); try { return await createCluster(`http://127.0.0.1:${server.port}`, me({ out: () => out })).why!(question, AbortSignal.timeout(1000)); } finally { void server.stop(true); } }, ill = but("larynx", { waiting: "CrashLoopBackOff", last: "OOMKilled" });
+  for (const [items, question, out, says] of [
+    [ill, "Why is your voice out?", ["voice"], "I hear and speak with larynx, on node4, and it keeps crashing. The last time it stopped, it was this: out of memory."], [ill, "Why can’t you hear me?", ["voice"], "I hear and speak with larynx, on node4, and it keeps crashing."],
+    [but("model", { waiting: "ImagePullBackOff" }), "Why can't you think?", ["model"], "I think with queue, on node3. That runs, but it leans on model, on node2, and it can't fetch its image."], [but("queue", { gone: true }), "What's wrong with you?", [], "I think with queue, and it isn't running."],
+    [cluster.items, "Are you okay?", [], "I think with queue, on node3. It looks well from here, and still it doesn't answer me."], [cluster.items, "Why is your voice out?", [], "I hear and speak with larynx, on node4, and as far as I can see that's fine."], [cluster.items.filter((it: any) => it.metadata?.name !== "env-need-knowledge"), "Why don't you remember that?", [], "I've been given nothing to keep what's written down in."],
+    [cluster.items, "Why is the sky blue?", ["model"], ""], [cluster.items, "What time is it?", ["model"], ""],
+  ] as [object[], string, Need[], string][]) expect([question, await why(items, question, out)]).toEqual([question, says && expect.stringContaining(says)]);
+  const outside = cluster.items.map((it: any) => (it.metadata?.name === "env-need-voice" ? { ...it, metadata: { ...it.metadata, annotations: {} } } : it)); expect(await why(outside, "Why is your voice out?", ["voice"])).toBe("What I hear and speak with is a server outside this cluster, so I can't see what's wrong with it.");
 });

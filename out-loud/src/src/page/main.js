@@ -5,19 +5,25 @@ import { LINES } from './lines.js';
 import { createLink } from './link.js';
 import { createSample } from './sample.js';
 import { createStage } from './stage.js';
-import { createTalk } from './talk.js';
+import { createTalk, readBack, USUAL } from './talk.js';
 
 const $ = id => document.getElementById(id), body = document.body, query = new URLSearchParams(location.search);
 const sampling = query.get('source') === 'sample';
 const LINGER = 9000;                              // how long the last words stay
+const HINTS = { again: 'I didn\u2019t catch that', name: 'Say \u201cJarvis\u201d to interrupt me' };
 
 // Small choices, for this device only.
 const keep = { get(key) { try { return localStorage.getItem(key); } catch { return null; } }, set(key, value) { try { localStorage.setItem(key, value); } catch { /* not kept, then */ } } };
 let captions = keep.get('captions') !== 'off', silent = keep.get('sound') === 'off', mode = keep.get('mode') ?? 'open', voice = keep.get('voice') ?? '';
 $('caption').checked = captions;
+const waits = { ...USUAL }, picks = [...document.querySelectorAll('#choices [type="radio"]')];
+for (const { name, value } of picks) if (keep.get(name) === value) waits[name] = Number(value);
+for (const pick of picks) { pick.checked = Number(pick.value) === waits[pick.name]; pick.addEventListener('change', () => { waits[pick.name] = Number(pick.value); keep.set(pick.name, pick.value); }); }
+if (query.has('doze')) waits.doze = Number(query.get('doze')) * 1000;
 
 let audio = null, talk = null, ear = null, sample = null, needs = null, lost = 0;
 let voices = [], speakAs = null, speaks = null;   // whom the speech server lists; who says the fixed lines; and who does now
+let library = '';                                 // what the home's library calls itself
 let canHear = false, granted = false;              // whether there's a microphone now, and whether there has been one
 let newer = false;                                // whether the server has a newer page than this
 // Before the tap there is only the figure, resting.
@@ -36,7 +42,7 @@ async function start() {
   await Promise.all(fetched.map(async ([name, early]) => { try { clips[name] = await audio.decodeAudioData(await early ?? await recording(name)); } catch { /* shown, then, not said */ } }));
   if (sampling) sample = await createSample({ audio, onMessage: receive });
   const link = sample ?? createLink(receive, online);
-  talk = createTalk({ audio, link, clips, doze: Number(query.get('doze')) * 1000 || undefined });
+  talk = createTalk({ audio, link, clips, chosen: waits });
   speakAs = createKept(audio, clips, () => needs?.voice === 'ok' && talk.now.online && talk.now.floor === 'free' && talk.now.state !== 'hearing');
   talk.voice = voice;
   if (sampling) mode = 'open';                    // nobody holds anything in a recording
@@ -79,7 +85,7 @@ async function listen() {
 function receive(message) {
   talk.receive(message);
   if (message.t !== 'needs') return;
-  const before = needs; needs = message.needs;
+  const before = needs; needs = message.needs; library = message.library;
   newer = Boolean(message.edition) && message.edition !== document.documentElement.dataset.edition;
   if (needs.voice === 'ok' && !sample) offer(message.voices ?? []);
   settle();
@@ -98,7 +104,7 @@ function online(up) {
 function settle() {
   talk.deafen(!canHear || document.hidden || Boolean(needs && needs.voice !== 'ok'));
   $('mic').hidden = !canHear;
-  $('kept').textContent = `Kept only on this page, until you close it.${needs?.knowledge ? ' What I was asked to remember is in Recall.' : ''}`;
+  $('kept').textContent = `Kept only on this page, until you close it.${needs?.knowledge ? ` What I was asked to remember is in ${library || 'your library'}.` : ''}`;
 }
 
 async function stayAwake() { try { await navigator.wakeLock?.request('screen'); } catch { /* it dims, then */ } }
@@ -165,22 +171,20 @@ function setMode(how, remember = true) {
 }
 function setSound(off, remember = true) {
   silent = off; talk?.quieten(off); if (remember) keep.set('sound', off ? 'off' : 'on');
-  $('sound').toggleAttribute('data-on', !off); $('speaks').checked = !off;
-  // Where there's nobody to choose from, the button only turns the sound off and on.
-  if (voices.length) { $('sound').setAttribute('aria-haspopup', 'dialog'); $('sound').removeAttribute('aria-pressed'); } else { $('sound').removeAttribute('aria-haspopup'); $('sound').setAttribute('aria-pressed', !off); }
+  $('speaks').checked = !off;
 }
 
 // ---- whose voice it is
 
 function offer(list) {
-  if (JSON.stringify(list) !== JSON.stringify(voices)) { voices = list; setSound(silent, false); choices(); if (!list.length) $('voices').close(); }
+  if (JSON.stringify(list) !== JSON.stringify(voices)) { voices = list; choices(); }
   // One that's gone may be back one day. Until then the server speaks in its own.
   const who = list.some(({ id }) => id === voice) ? voice : '';
   if (who !== speaks) void speakAs(speaks = who);
 }
 function choices() {
   const several = new Set(voices.map(({ model }) => model)).size > 1, add = (tag, props, ...inside) => { const it = Object.assign(document.createElement(tag), props); it.append(...inside); return it; };
-  $('speakers').replaceChildren(...[{ id: '', name: 'The usual voice' }, ...voices].map(({ id, name, model }) => {
+  $('speakers').replaceChildren(...(voices.length ? [{ id: '', name: 'The usual voice' }, ...voices] : []).map(({ id, name, model }) => {
     const pick = add('button', { type: 'button', className: 'pick', value: id }, add('span', { textContent: name }), ...(several && model ? [' ', add('small', { textContent: model })] : [])), hear = add('button', { type: 'button', className: 'hear', textContent: 'Hear', ariaLabel: `Hear ${name}` });
     pick.addEventListener('click', () => { voice = id; keep.set('voice', id); talk.speakAs(id); offer(voices); chosen(); });
     hear.addEventListener('click', async () => { void audio.resume(); if (silent) setSound(false); hear.textContent = 'Listen\u2026'; hear.textContent = await talk.hear(id) ? 'Hear' : 'No sound'; });
@@ -190,14 +194,14 @@ function choices() {
 }
 function chosen() { const now = voices.some(({ id }) => id === voice) ? voice : ''; for (const pick of $('speakers').querySelectorAll('.pick')) pick.setAttribute('aria-pressed', pick.value === now); }
 $('speaks').addEventListener('change', event => setSound(!event.target.checked));
-$('voices').addEventListener('click', event => { if (event.target === $('voices') || event.target === $('enough')) $('voices').close(); });
+$('settings').addEventListener('click', event => { if (event.target === $('settings') || event.target === $('enough')) $('settings').close(); });
 // The button that says "Hold to talk" can be held too. A tap on it changes the way of talking.
 let heldAt = 0;
 $('mic').addEventListener('pointerdown', event => { heldAt = 0; if (mode !== 'hold' || !holds()) return; heldAt = performance.now(); $('mic').setPointerCapture(event.pointerId); void audio.resume(); talk.press(); });
 for (const end of ['pointerup', 'pointercancel']) $('mic').addEventListener(end, () => { if (heldAt) talk.release(); });
 $('mic').addEventListener('contextmenu', event => event.preventDefault());
 $('mic').addEventListener('click', () => { if (heldAt && performance.now() - heldAt > 240) return; const ways = Object.keys(MODES); setMode(ways[(ways.indexOf(mode) + 1) % ways.length]); $('touch').focus({ preventScroll: true }); });
-$('sound').addEventListener('click', () => { if (!voices.length) { setSound(!silent); return; } $('voices').showModal(); $('speakers').querySelector('[aria-pressed="true"]').focus(); });
+$('choose').addEventListener('click', () => $('settings').showModal());
 setMode(mode, false); setSound(silent, false);
 
 $('read').addEventListener('click', () => { list(); $('log').showModal(); $('lines').scrollTop = 1e6; });
@@ -205,7 +209,7 @@ $('close').addEventListener('click', () => $('log').close());
 $('caption').addEventListener('change', event => { captions = event.target.checked; keep.set('captions', captions ? 'on' : 'off'); });
 function list() {
   const row = (kind, text) => { const li = document.createElement('li'); li.className = kind; li.textContent = text; return li; };
-  $('lines').replaceChildren(...talk.log.flatMap(({ asked, answer, from }) => [asked && row('asked', asked), answer && row('answer', answer), from && row('from', from)].filter(Boolean)));
+  $('lines').replaceChildren(...readBack(talk.log).map(([kind, text]) => row(kind, text)));
 }
 
 // ---- the words
@@ -250,6 +254,7 @@ function hint(room = true) {
   if (!talk) text = audio ? 'One moment' : 'Tap to start';
   else if (audio.state !== 'running') text = 'Tap to go on';
   else if (!now.online) text = talk.waiting ? 'Looking for home, then I\u2019ll ask' : 'Looking for home\u2026';
+  else if (now.hint) text = HINTS[now.hint];
   else if (room && offers()) text = 'There\u2019s a newer me. Tap to load it';
   else if (room && now.state === 'trouble') text = needs?.model === 'waking' ? LINES.waking : LINES.nomodel;
   else if (room && now.state === 'ready') text = !canHear || now.deaf ? 'Type to me' : now.mode === 'hold' ? 'Hold me while you talk' : talk.log.some(({ asked }) => asked) ? '' : `Go ahead, I\u2019m listening${needs?.knowledge ? '. Or say \u201cJarvis, remember that\u2026\u201d' : ''}`;

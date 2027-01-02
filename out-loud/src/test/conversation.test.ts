@@ -31,7 +31,7 @@ function made({ says = ["Right you are."] as (string | Delta[] | Error)[], hears
     send: (message, sound) => sent.push(sound ? { ...message, sound: true } : message),
   });
   const say = (message: Record<string, unknown>) => talk.message(message as { t: string });
-  const turn = async (id: number, { over = false, asleep = false } = {}) => { say({ t: "open", id, over, asleep }); talk.sound(pcm); say({ t: "pause", id }); await tick(); };
+  const turn = async (id: number, more = {}) => { say({ t: "open", id, ...more }); talk.sound(pcm); say({ t: "pause", id }); await tick(); };
   const does = (t: string) => sent.filter((message) => message.t === t);
   return { talk, model, say, turn, sent, asked, heard, spoken, does, answer: () => does("piece").map(({ text }) => text).join(" ") };
 }
@@ -271,6 +271,17 @@ test("words meant for someone else get no answer and no place in what's remember
   for (const says of ["Pass me the other one.", "Pa. It's short for father."]) { const other = made({ says: [says] }); await other.turn(1); await tick(20); expect([says, other.answer()]).toEqual([says, says]); }
   const it = made({ says: ["[Laughs] Not a chance."] }); await it.turn(1); await tick(20); expect(it.does("pass")).toEqual([]); expect(it.answer()).toContain("Not a chance.");
 });
+test("if it only says that it wasn't meant, that's a pass, and nobody hears it", async () => {
+  const says = "This is people talking to each other about lunch on the counter — not directed at me. I'll stay quiet.";
+  for (const each of [says, "This isn't directed at me", "I should pass."]) { const it = made({ says: [each], hears: ["Have you got your lunch? It's on the counter."] }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(20); expect([it.does("pass").length, it.does("piece"), it.talk.history]).toEqual([1, [], []]); }
+  // Whoever said its name is asked about again, and then hears whatever it says. Typed, nobody else can have been meant.
+  for (const [again, hears] of [["It is.", "It is."], ["This isn't directed at me.", "This isn't directed at me."]] as const) { const named = made({ says: [says, again], hears: ["Jarvis, it's on the counter."] }); await named.turn(1); named.say({ t: "commit", id: 1 }); await tick(20); expect([named.asked.length, named.answer(), named.does("pass").length]).toEqual([2, hears, 0]); }
+  const typed = made({ says: ["This isn't directed at me."] }); typed.say({ t: "say", id: 1, text: "It's on the counter." }); await tick(20); expect(typed.answer()).toBe("This isn't directed at me.");
+});
+test("an answer that opens like that is said as soon as it can't be one", async () => {
+  const it = made({ says: ["That's a question people have asked for a very long time, and nobody has found an answer that everyone likes."], slow: 8 }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(110); expect(it.does("piece").length).toBe(0);
+  const other = made({ says: ["That's a lovely thing to do on a day as long and as warm as this one, and it costs nothing."], slow: 8 }); await other.turn(1); other.say({ t: "commit", id: 1 }); await tick(90); expect(other.does("piece").length).toBeGreaterThan(0);
+});
 test("the prompt stays small however long they talk, and starts the same each time", async () => {
   const it = made({ says: ["This is a sentence of about the usual length, and here is one more to go with it, for good measure."] });
   for (let id = 1; id <= 30; id++) { it.say({ t: "say", id, text: "Tell me something else about that, would you?" }); await tick(4); }
@@ -304,42 +315,14 @@ test("a long time talking is written down once, not over and over", async () => 
   expect(it.heard.length).toBeLessThan(5);
 });
 
-test("a tool brief is read when the conversation opens, never holds up answers, and refreshes in the background", async () => {
-  let calls = 0, apps = "Apps on this cluster: notes, out-loud (you).";
-  const cluster = Object.assign(async () => "All up.", { brief: async () => { calls++; return apps; } });
-  const it = made({ tools: createTools({ cluster }), waits: { brief: 35 } });
-  await tick(5);
-  expect(calls).toBe(1);
-  for (let id = 1; id <= 2; id++) { it.say({ t: "say", id, text: "How are things?" }); await tick(5); }
-  expect(it.asked[0].messages[0].content).toContain("Apps on this cluster: notes, out-loud (you).");
-  expect(new Set(it.asked.map(({ messages }) => messages[0].content)).size).toBe(1);
-  // App added while page stays open: next background refresh updates the brief
-  apps = "Apps on this cluster: notes, out-loud (you), recall.";
-  await tick(45);
-  it.say({ t: "say", id: 3, text: "How are things?" }); await tick(5);
-  expect(calls).toBeGreaterThanOrEqual(2);
-  expect(it.asked[2].messages[0].content).toContain("recall");
-  it.talk.close();
-  const afterClose = calls;
-  await tick(50);
-  expect(calls).toBe(afterClose);
+test("with the model away, it still says what's wrong with itself, if that was the question and the cluster knows", async () => {
+  const knows = Object.assign(async () => "All up.", { why: async (question: string) => (/voice/.test(question) ? "I hear and speak with larynx, on node2, and it keeps crashing." : "") }), fails = Object.assign(async () => "", { why: async () => { throw new Error("gone"); } });
+  for (const [cluster, text, says] of [[knows, "Why is your voice out?", "I hear and speak with larynx, on node2, and it keeps crashing."], [knows, "What time is it?", ""], [fails, "Why is your voice out?", ""], [null, "Why is your voice out?", ""]] as const) {
+    const it = made({ tools: createTools({ cluster }), says: [new ModelError("nomodel", "")] }); it.say({ t: "say", id: 1, text }); await tick(20); expect([text, it.answer(), it.does("line").map(({ name }) => name)]).toEqual([text, says, says ? [] : ["nomodel"]]); expect(it.does("end")).toHaveLength(1);
+  }
 });
-
-test("a slow or failing tool brief never delays the first or later answers", async () => {
-  const hanging = Object.assign(async () => "All up.", {
-    brief: async (_signal: AbortSignal) => new Promise<string>(() => {}),
-  });
-  const it = made({ tools: createTools({ cluster: hanging }) });
-  const t0 = performance.now();
-  it.say({ t: "say", id: 1, text: "Is everything okay?" }); await tick(15);
-  const firstMs = performance.now() - t0;
-  const t1 = performance.now();
-  it.say({ t: "say", id: 2, text: "What about now?" }); await tick(15);
-  const secondMs = performance.now() - t1;
-  expect(firstMs).toBeLessThan(200);
-  expect(secondMs).toBeLessThan(200);
-  expect(it.answer()).toContain("Right you are.");
-  it.talk.close();
+test("what a cluster holds is in the tool's answer, and the prompt is the same with one and without", async () => {
+  const prompts = await Promise.all([createTools({ cluster: async () => "quill, carousel" }), createTools({ cluster: null })].map(async (tools) => { const it = made({ tools }); await tick(20); it.say({ t: "say", id: 1, text: "Tell me a story." }); await tick(10); return it.asked[0].messages[0].content; })); expect(prompts[0]).toBe(prompts[1]!);
 });
 
 test("everyday questions always receive the full tool list, and raw text tool calls never reach speech", async () => {
@@ -395,7 +378,7 @@ test("everyday questions always receive the full tool list, and raw text tool ca
   lastRound.talk.close();
 });
 test("cutting a sentence never drops a number after node", async () => {
-  const it = made({ says: ["Paperless is running smoothly on node 1. It has been up for two days."] });
-  it.say({ t: "say", id: 1, text: "How is Paperless?" }); await tick(20);
-  expect(it.answer()).toBe("Paperless is running smoothly on node 1. It has been up for two days.");
+  const it = made({ says: ["Pantry is running smoothly on node 1. It has been up for two days."] });
+  it.say({ t: "say", id: 1, text: "How is Pantry?" }); await tick(20);
+  expect(it.answer()).toBe("Pantry is running smoothly on node 1. It has been up for two days.");
 });
