@@ -16,7 +16,7 @@ apps:
     version: v0.1.3
     # as before
   switchboard:
-    version: v0.2.0
+    version: v0.2.1
     grants:
       - provide model llama-cpp:api
   my-chat:

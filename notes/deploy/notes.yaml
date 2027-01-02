@@ -120,6 +120,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: notes
+  annotations:
+    kubernetes.io/description: Plain text notes in the browser, kept on your cluster and backed up.
 spec:
   selector:
     app: notes

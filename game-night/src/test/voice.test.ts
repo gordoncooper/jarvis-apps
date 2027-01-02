@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Store } from '../src/io/store'
 import { called, Voice, whole } from '../src/io/voice'
 
-type Asked = { model: string; input: string; voice?: string; language?: string; stream?: boolean }
+type Asked = { model: string; input: string; voice?: string; language?: string; stream?: boolean; params?: { max_new_tokens: string } }
 const asked: Asked[] = []
 let answer: (a: Asked, n: number) => { ms?: number; status?: number; bytes: number } = () => ({ bytes: 4000 })
 /** The voices it lists. Nobody, as from a server that has no such list. */
@@ -40,12 +40,25 @@ async function heard(voice: Voice, lines: string[]) {
 test('every answer is asked for as a stream, and is given its length', async () => {
   asked.length = 0; answer = () => ({ bytes: 4000 })
   const v = new Voice(base), clip = await v.clip(id(v.say('Good evening.')))
-  expect(asked).toEqual([{ model: 'speak', input: 'Good evening.', response_format: 'wav', stream: true } as never])
+  expect(asked).toEqual([{ model: 'speak', input: 'Good evening.', response_format: 'wav', stream: true, params: { max_new_tokens: '49' } } as never])
   const d = new DataView(clip!.buffer)
   expect([d.getUint32(4, true), d.getUint32(40, true)]).toEqual([4036, 4000])
   expect(whole(wav(4000, 4000))!.length).toBe(4044)
   for (const bad of [new Uint8Array(5000), wav(0), new Uint8Array(0)]) expect(whole(bad)).toBeUndefined()
 })
+test('every piece has a limit of about twice the sound its words need, whoever says it', () => house(async open => {
+  voices = [TOM]
+  const v = await open()
+  v.choose('speak-well /clips/old_tom.wav')
+  answer = a => ({ bytes: a.voice ? 0 : 4000 })
+  await v.sample('')
+  await heard(v, ['Nobody has seen the goat since supper, and the soup is gone. '.repeat(5)])
+  expect(asked.map(a => a.model)).toEqual(['speak', 'speak-well', 'speak'])
+  for (const { input, params } of asked) {
+    const needs = input.length / 14, most = Number(params!.max_new_tokens) / 12.5
+    expect(most / needs).toBeWithin(2, 2.5)
+  }
+}))
 test('one empty clip is one silent line', async () => {
   asked.length = 0; answer = (_, n) => ({ bytes: n === 3 ? 0 : 4000 })
   expect(await heard(new Voice(base), ['One.', 'Two.', 'Three.', 'Four.', 'Five.', 'Six.'])).toEqual([true, true, false, true, true, true])

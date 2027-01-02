@@ -127,6 +127,8 @@ spec:
                   nvidia.com/gpu: 1
       service:
         llama-cpp:
+          annotations:
+            kubernetes.io/description: Runs a language model on your own graphics card, for your other apps to use.
           controller: llama-cpp
           type: ClusterIP
           ports:

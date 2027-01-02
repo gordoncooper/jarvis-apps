@@ -46,6 +46,17 @@ test('steady traffic reads as steady, though kubelet and answers keep different 
   for (const v of pod) assert.ok(Math.abs(v / 12.5e6 - 1) < 0.35, `${v}`);
 });
 
+test('a pod\'s traffic is evened out over a minute, however often the answers come', () => {
+  for (const every of [5, 15]) {
+    const r = createRates(), rx = {};
+    for (let s = 0; s <= 90; s += every) {
+      r.push({ t: T + s, nodes: { a: node(read(s, s)) }, pods: { 'x/p': { node: 'a', memWorkingSetBytes: 1, rxBytes: s < 30 ? 0 : 6000, txBytes: 0 } } });
+      rx[s] = one(r, listed({ 'x/p': {} })).pods[0].rx;
+    }
+    assert.deepEqual([rx[60], rx[75], rx[90]], [100, 100, 0], `every ${every} s`);
+  }
+});
+
 test('a counter that starts again is not a burst, and neither is a new port', () => {
   const r = createRates(), port = (rxBytes, name = 'eno1') => ({ name, rxBytes, txBytes: 0 });
   r.push({ t: T, nodes: { a: node(read(0, 100, { interfaces: [port(9e9)] })) }, pods: {} });
@@ -79,6 +90,14 @@ test('a machine that stops answering is silent, not idle', () => {
   assert.equal(join(r)[0].state, 'ready');
   assert.equal(join(r)[0].cpu, 30 / 75 / 4, 'over the whole gap, not a spike');
   assert.equal(join(r)[0].pods.length, 0);
+});
+
+test('a machine is silent after as many seconds, however often the answers come', () => {
+  for (const [every, last, silent] of [[5, 20, 25], [15, 15, 30]]) {
+    const r = createRates(), state = {};
+    for (let s = 0; s <= 30; s += every) { r.push({ t: T + s, intervalSeconds: every, nodes: { a: s ? node() : node(read(0, 0)) }, pods: {} }); state[s] = one(r).state; }
+    assert.deepEqual([state[last], state[silent]], ['ready', 'silent'], `every ${every} s`);
+  }
 });
 
 test('one question missed is no news, and two are', () => {

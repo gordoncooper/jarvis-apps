@@ -175,6 +175,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: goggles
+  annotations:
+    kubernetes.io/description: Point a phone at the machines on your shelf and see each one's pods as a lava lamp, standing on the real box.
 spec:
   selector:
     app: goggles

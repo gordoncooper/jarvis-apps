@@ -169,7 +169,7 @@ spec:
               sha256: aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223
       # The voices Qwen has from the app: src/src/voices/ at this version's tag, since they're too big for a Helm release.
       clips:
-        from: https://raw.githubusercontent.com/gordoncooper/jarvis-apps/refs/tags/localai/v0.2.1/localai/src/src/voices
+        from: https://raw.githubusercontent.com/gordoncooper/jarvis-apps/refs/tags/localai/v0.2.2/localai/src/src/voices
         sha256:
           edmund: 853e856e82e8c26151db47266d7ddbd6d738bf8b8bb11d027da1686e9182a029
           june: c33a5af8a1a6b1799288a930f302e470a4cfaecf1ed8723f28aa29d911d56ac7
@@ -433,6 +433,8 @@ spec:
                   memory: 8Gi
       service:
         localai:
+          annotations:
+            kubernetes.io/description: Speech, pictures and embeddings on your own hardware, for your other apps to use.
           ports:
             api:
               port: 8080
