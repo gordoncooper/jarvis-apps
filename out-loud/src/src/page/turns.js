@@ -62,7 +62,8 @@ export const TUNING = {
   tail: 160,                  // sound still taken in after the button is let go
 };
 
-export function createTurns(tuning = {}) {
+/** chosen.pause: how much longer a pause of theirs may be, in ms, for whoever thinks while they talk. */
+export function createTurns(tuning = {}, chosen = { pause: 0 }) {
   const T = { ...TUNING, ...tuning };
   let ids = 0, now = 0;
   let floor = 'free';                  // free; asked: a turn is over and no answer heard yet; sounding: Jarvis speaks
@@ -85,6 +86,9 @@ export function createTurns(tuning = {}) {
   // One thing that wasn't for Jarvis may be how somebody begins, or the model's mistake. Two within a minute are company.
   const maybe = () => now - hinted < T.company, hint = () => { if (maybe()) company = now; hinted = now; }, sure = () => { company = hinted = now; };
   const notAlone = () => now - company < T.company, most = () => (notAlone() ? T.others : T.enough);
+
+  // Among others a longer pause would never come.
+  const paused = ms => turn.quiet >= ms + (notAlone() || maybe() ? 0 : chosen.pause);
 
   // By name, a turn that nobody called it for is a follow-up, and only if all of it was meant for Jarvis.
   const loose = it => mode === 'name' && !it.named;
@@ -159,7 +163,7 @@ export function createTurns(tuning = {}) {
     if (turn?.stage !== 'paused') return;
     const { quiet, words } = turn;
     if (!words) {
-      if (turn.asleep || (turn.over && !turn.cut)) { if (quiet > (turn.over && turn.voiced >= T.certain ? T.never : T.forgotten)) drop(); } else if (quiet >= T.noWords) commit();
+      if (turn.asleep || (turn.over && !turn.cut)) { if (quiet > (turn.over && turn.voiced >= T.certain ? T.never : T.forgotten)) drop(); } else if (paused(T.noWords)) commit();
       return;
     }
     // Of a short word said into an answer little may be left, and "But…" is how one begins: it's given time.
@@ -175,7 +179,7 @@ export function createTurns(tuning = {}) {
       act('drop', { id: turn.id }); turn = null; stop();
     } else {
       if (turn.asleep) { turn.asleep = asleep = false; act('wake'); weigh(words); }
-      if (quiet >= words.wait && (!turn.over || turn.cut)) commit();
+      if (paused(words.wait) && (!turn.over || turn.cut)) commit();
     }
   }
   const pardon = () => { if (!sorry) { sorry = true; act('again'); } };

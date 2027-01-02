@@ -47,6 +47,11 @@ describe("right after its answer", () => {
     for (const gap of [7000, 10_500]) { const it = await waiting({ reply: asks }); await it.say("Jarvis, how do I make eggs?"); await it.speaks(); await it.quiet(); await it.say(gap, "Tell me the time in Tokyo."); await it.speaks(); await it.quiet(); expect([gap, answers(it)]).toEqual([gap, ["For how many?", "Ten to six."]]); await pass(7000); expect(it.talk.now.asleep).toBe(true); }
     const late = await waiting({ reply: asks }); await late.say("Jarvis, how do I make eggs?"); await late.speaks(); await late.quiet(); await pass(13_000); expect(late.talk.now.asleep).toBe(true); late.talk.wake(); await pass(7000); expect(late.talk.now.asleep).toBe(true);
   });
+  test("how long that is, is chosen, and holds at once", async () => {
+    for (const [asked, later, listens] of [[6000, 6000, false], [12_000, 30_000, true], [30_000, 30_000, true], [30_000, 6000, false]] as const) {
+      const it = await waiting({ reply: (said: string) => (/eggs/.test(said) ? "For how many?" : reply(said)), chosen: { asked } }); await it.say("Jarvis, how do I make eggs?"); await it.speaks(); await it.quiet(); await pass(4000); it.chosen.asked = later; await it.say(listens ? 20_000 : 4000, "Tell me the time in Tokyo."); await pass(4000); expect([asked, later, answers(it).at(-1)]).toEqual([asked, later, listens ? "Ten to six." : "For how many?"]);
+    }
+  });
   test("other people talking are asked about once, not answered, and don't keep it up", async () => {
     for (const model of [wise, eager]) for (const gap of [100, 600, 2000, 5000]) for (const between of [250, 700, 1500]) {
       const it = await waiting({ reply: model }); await it.say("Jarvis, what time is it?"); await it.speaks(); await it.quiet(); const spoken = it.audio.sounds.length;

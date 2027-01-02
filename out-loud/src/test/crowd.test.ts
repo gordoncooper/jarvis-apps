@@ -154,7 +154,7 @@ test("a family that talks between its questions gets them all answered", async (
   for (let round = 1; round <= rounds; round++) {
     const { random, pick } = chance(round * 7919 + 13);
     const reply = (said: string) => { if (said.startsWith("[Go on")) return "And that's all."; const all = said.replace(/^\[.*?\] /, "").split(/(?<=[.?!])\s+/), mine = all.filter((each) => /best \w+ there is|buy a \w+ these|mend a broken/.test(each)); return !mine.length ? "[pass]" : (mine.length < all.length ? "[part] " : "") + pick(["Yes.", "That one's easy, and it won't take long.", "First you do the one, then you do the other, and after that it's only a matter of waiting."]); };
-    const it = await room({ reply, doze: 600_000, pace: { hear: pick([80, 200, 400]), first: pick([150, 400, 900]), speak: pick([0.15, 0.45]), stream: pick([0, 0.32]), delay: pick([3, 30, 100]) } }); const asked: string[] = [];
+    const it = await room({ reply, chosen: { doze: 600_000 }, pace: { hear: pick([80, 200, 400]), first: pick([150, 400, 900]), speak: pick([0.15, 0.45]), stream: pick([0, 0.32]), delay: pick([3, 30, 100]) } }); const asked: string[] = [];
     for (let turn = 0; turn < 10; turn++) {
       if (random() < 0.55) { asked.push(THINGS[asked.length]); const ask = pick(ASKS)(asked.at(-1)!); await it.say(it.talk.now.asleep ? `Jarvis, ${ask}` : ask); } else await it.say(pick(REMARKS));
       if (random() < 0.5) { await it.quiet(30_000); await pass(pick([300, 1000, 2500])); } else await pass(pick([260, 400, 600, 900, 1500, 2500]));

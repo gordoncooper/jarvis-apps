@@ -45,6 +45,9 @@ describe("a turn", () => {
     expect(it.did()).toBe("open pause resume pause commit");
     expect(new Set(it.acts.map((act) => act.id)).size).toBe(1);
   });
+  test("a longer pause is waited out only while nothing shows that others are there", () => {
+    for (const [signs, words, least] of [[0, { wait: 480 }, 1980], [1, { wait: 480 }, 480], [2, { wait: 480 }, 480], [0, null, 2396], [1, null, 896]] as const) { const it = play(createTurns({}, { pause: 1500 }), [words]); for (let i = 0; i < signs; i++) it.take(it.turns.company()); it.run(1000); const quiet = it.now; it.run(-3000); expect(it.acts.find((act) => act.do === "commit")!.at - quiet).toBeWithin(least, least + 33); }
+  });
   test("goes on after it seemed over: while its words are being found it's the same turn, and then they join it", () => {
     const unheard = play(undefined, [null, {}]); unheard.run(1200); unheard.run(-1000); unheard.run(700); unheard.run(-700);
     expect(unheard.did()).toBe("open pause commit resume pause commit"); expect(new Set(unheard.acts.map((act) => act.id)).size).toBe(1);

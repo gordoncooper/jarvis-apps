@@ -51,10 +51,12 @@ export function speaker(sampleRate = 16000) {
 
 // stream: the seconds of speech its voice sends at a time. 0: a whole piece at once.
 // takes: what's said while its speaker sounds is heard by nobody, as with an echo canceller that takes both. least: how long the shortest word is, in ms.
+// chosen: what the device's page offers, and may change at any time.
+export interface Chosen { asked: number; doze: number; pause: number }
 export interface Pace { delay: number; hear: number; first: number; words: number; speak: number; stream: number }
-export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, doze = 60_000, waits = undefined as undefined | { still: number; late: number }, beside = null as any, house = null as any, takes = false, least = 160 } = {}) {
+export async function room({ reply = (_said: string): string => "Right you are. I don't know much more about that one, but ask me something else and I'll try.", pace: given = {} as Partial<Pace>, chosen = {} as Partial<Chosen>, waits = undefined as undefined | { still: number; late: number }, beside = null as any, house = null as any, takes = false, least = 160 } = {}) {
   if (!beside) { now += 1000; timers = []; }
-  const { createConversation } = await import("../src/server/conversation.ts"), { createTalk } = await import("../src/page/talk.js"), { createLink } = await import("../src/page/link.js"), { LINES } = await import("../src/page/lines.js"), { createAloud } = await import("../src/server/aloud.ts");
+  const { createConversation } = await import("../src/server/conversation.ts"), { createTalk, USUAL } = await import("../src/page/talk.js"), { createLink } = await import("../src/page/link.js"), { LINES } = await import("../src/page/lines.js"), { createAloud } = await import("../src/server/aloud.ts");
   // `beside`: another device in the same room, on the same server. Each hears the person, and the other.
   const shared = beside?.shared ?? { words: [""], lengths: [0], whole: [], theirs: new Set(), script: [], speakers: [], aloud: createAloud(), texts: [""] };
   const pace: Pace = { delay: 10, hear: 120, first: 250, words: 45, speak: 0.35, stream: 0, ...given }, { words, lengths, whole, theirs, texts, aloud } = shared as { words: string[]; lengths: number[]; whole: number[]; theirs: Set<number>; texts: string[]; aloud: any }, asked: string[][] = [], voice = { off: false }, busy = { model: 0, voice: 0 }, line = { up: true, frozen: false };
@@ -96,7 +98,7 @@ export async function room({ reply = (_said: string): string => "Right you are. 
   };
   const audio = speaker(), clips = Object.fromEntries(Object.entries(LINES).map(([name, text]) => [name, { duration: Math.max(0.4, text.length / 15), name }]));
   const link = createLink((message: any) => talk.receive(message), (up: boolean) => talk.line(up));
-  const talk = createTalk({ audio, link, clips, doze } as any);
+  const talk = createTalk({ audio, link, clips, chosen: chosen = { ...USUAL, ...chosen } } as any);
   talk.deafen(false); link.start(talk.greeting); setInterval(() => talk.tick(), 100);
   type Script = { until: number; word: number; p: number }[];
   // A television, which talks whenever nobody else does.
@@ -122,7 +124,7 @@ export async function room({ reply = (_said: string): string => "Right you are. 
   const until = async (what: () => unknown, most = 30_000) => { for (const end = now + most; now < end; ) { if (what()) return true; await pass(16); } return false; };
   await pass(200);
   return {
-    talk, audio, asked, pace, voice, busy, until, shared,
+    talk, audio, asked, pace, voice, busy, until, shared, chosen: chosen as Chosen,
     // Words at about the speed people say them; a number is that many ms of quiet, a negative one of noise.
     async say(...bits: (string | number)[]) {
       let at = now; const script: Script = (shared.script = []);

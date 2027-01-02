@@ -214,6 +214,14 @@ await scene('a menu of voices', { paces: { voices: VOICES, speak: 0.22, stream: 
   // The voice is gone from the server: its own answers, and the choice stays.
   await h.pace({ voices: VOICES, speak: 0.22, stream: 0.25, mute: ['zoe'] }); await v.say('time'); await v.quiet(); assert.match(answers(await v.log()).at(-1)[1], /^It's \d+:\d\d\.$/); assert.deepEqual((await spoke()).filter(({ text }) => /^It's/.test(text)).map(({ who }) => who).slice(-2), ['speak-one zoe', '']);
 });
+await scene('the settings', { clips: ['time'] }, async (v, h, m) => {
+  const on = async page => page.locator('#choices fieldset :checked').evaluateAll(all => all.map(({ name, value }) => `${name} ${value}`)), usual = ['pause 0', 'doze 60000', 'asked 12000'];
+  m.before = await gapAfter(v, 'time'); await v.quiet(); await v.page.click('#sound'); assert.deepEqual([await on(v.page), await v.page.locator('#speakers').isVisible()], [usual, false]);
+  // What's chosen holds at once, on this device alone, and is remembered.
+  for (const label of ['longer', '30 s', '20 s']) await v.page.getByLabel(label, { exact: true }).first().click(); await v.page.keyboard.press('Escape'); m.after = await gapAfter(v, 'time'); await v.quiet(); assert.ok(m.after > m.before + 400);
+  await v.page.reload(); await v.start(); await v.quiet(); assert.deepEqual(await on(v.page), ['pause 1500', 'doze 30000', 'asked 20000']); await sleep(400); m.again = await gapAfter(v, 'time'); assert.ok(m.again > m.before + 400);
+  const other = await visit(browser, h.url); assert.deepEqual(await on(other.page), usual); await other.close();
+});
 await scene('the voice breaks', { paces: { off: ['speak'] }, expect: /./ }, async (v, h, m) => {
   await v.say('time'); await v.talks(); await v.quiet(); assert.match(answers(await v.log())[0][1], /My voice is out, so I\u2019ll write instead\. It's/);
 });
@@ -291,10 +299,10 @@ await scene('the line drops while they speak', { expect: /WebSocket/ }, async (v
 await scene('the button that says to hold it, and nothing to hear or read', { clips: ['time'] }, async (v, h, m) => {
   await v.page.click('#mic'); await v.page.click('#mic'); assert.equal((await v.now()).mode, 'hold'); const { x, y, width, height } = await v.page.locator('#mic').boundingBox(); await v.page.mouse.move(x + width / 2, y + height / 2); await v.page.mouse.down(); await sleep(200); await v.say('time'); await v.page.mouse.up(); await v.talks(); await v.quiet();
   assert.match(answers(await v.log())[0][1], /It's/); assert.equal((await v.now()).mode, 'hold'); await v.page.click('#mic'); assert.equal((await v.now()).mode, 'open');
-  await v.page.click('#sound'); await v.page.click('#read'); await v.page.click('#caption'); await v.page.click('#close'); await v.say('time'); await v.talks(); await sleep(700); assert.equal(await v.page.evaluate(() => getComputedStyle(document.getElementById('answer')).opacity), '1');
+  await v.page.click('#sound'); await v.page.click('#speaks'); await v.page.click('#enough'); await v.page.click('#read'); await v.page.click('#caption'); await v.page.click('#close'); await v.say('time'); await v.talks(); await sleep(700); assert.equal(await v.page.evaluate(() => getComputedStyle(document.getElementById('answer')).opacity), '1');
 });
 await scene('typing over it, with the sound off', {}, async (v, h, m) => {
-  await v.page.click('#sound'); await v.page.click('#typing'); await v.page.keyboard.type('What can I cook for friends?'); await v.page.keyboard.press('Enter'); await v.talks();
+  await v.page.click('#sound'); await v.page.click('#speaks'); await v.page.keyboard.press('Escape'); await v.page.click('#typing'); await v.page.keyboard.type('What can I cook for friends?'); await v.page.keyboard.press('Enter'); await v.talks();
   await v.page.waitForFunction(() => document.getElementById('aloud').textContent.length > 0); await sleep(1500);
   { const outs = await v.outs(); assert.equal(outs.filter(([t]) => t > outs.at(-1)[0] - 1200).every(([, loud]) => loud < 0.003), true); } assert.equal((await h.log()).some(({ what }) => what === 'speak'), false);
   await v.page.click('#line'); await v.page.keyboard.type('Never mind, what time is it?'); await v.page.keyboard.press('Enter'); await v.quiet();

@@ -27,7 +27,7 @@
 </section>
 <nav id="tools" aria-label="Ways to talk">
   <button id="mic" type="button"></button>
-  <button id="sound" type="button">Voice</button>
+  <button id="sound" type="button" aria-haspopup="dialog">Settings</button>
   <button id="typing" type="button" aria-expanded="false" aria-controls="type">Type</button>
   <button id="read" type="button">Read back</button>
 </nav>
@@ -43,10 +43,31 @@
   <ol id="lines"></ol>
   <p id="kept">Kept only on this page, until you close it.</p>
 </dialog>
-<dialog id="voices" aria-labelledby="voices-title">
-  <header><h1 id="voices-title">Voice <small>on this device</small></h1><button id="enough" type="button">Close</button></header>
-  <label><input id="speaks" type="checkbox" checked> Speak out loud</label>
-  <ol id="speakers"></ol>
+<dialog id="settings" aria-labelledby="settings-title">
+  <header><h1 id="settings-title">Settings <small>on this device</small></h1><button id="enough" type="button">Close</button></header>
+  <div id="choices">
+    <fieldset>
+      <legend>When I pause while I speak, it waits</legend>
+      <label><input type="radio" name="pause" value="0"> as usual</label>
+      <label><input type="radio" name="pause" value="1500"> longer</label>
+    </fieldset>
+    <fieldset>
+      <legend>Listening, it falls asleep after a quiet of</legend>
+      <label><input type="radio" name="doze" value="30000"> 30 s</label>
+      <label><input type="radio" name="doze" value="60000"> 1 min</label>
+      <label><input type="radio" name="doze" value="120000"> 2 min</label>
+      <label><input type="radio" name="doze" value="300000"> 5 min</label>
+    </fieldset>
+    <fieldset>
+      <legend>By name, after it asks me something, it listens for</legend>
+      <label><input type="radio" name="asked" value="6000"> 6 s</label>
+      <label><input type="radio" name="asked" value="12000"> 12 s</label>
+      <label><input type="radio" name="asked" value="20000"> 20 s</label>
+      <label><input type="radio" name="asked" value="30000"> 30 s</label>
+    </fieldset>
+    <label><input id="speaks" type="checkbox" checked> Speak out loud</label>
+    <ol id="speakers"></ol>
+  </div>
 </dialog>
 <pre id="timings" hidden></pre>
 </body>

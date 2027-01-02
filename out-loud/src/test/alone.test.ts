@@ -23,6 +23,11 @@ describe("someone who explains what they need", () => {
     const said = ["What can I make for dinner?", "I've got some chicken.", "And it has to be quick.", "There'll be four of us.", "Oh, and no nuts."];
     for (const gap of [450, 600, 700]) { const it = await room({ reply: (text) => (/nuts/.test(text) ? "A stir fry." : "Roast it.") }); await it.say(...said.flatMap((each) => [each, gap])); await it.quiet(); expect([gap, it.log]).toEqual([gap, [[said.join(" "), "A stir fry."]]]); }
   });
+  test("whoever thinks while they talk can have it wait longer, from one sentence to the next", async () => {
+    const said = ["What can I make for dinner?", "I've got some chicken.", "And it has to be quick."], reply = (text: string) => (/quick/.test(text) ? "A stir fry." : "Roast it.");
+    for (const gap of [1300, 1900]) for (const pause of [0, 1500]) { const it = await room({ reply, chosen: { pause } }), from = at(); await it.say(said[0], gap, said[1]); const spoke = it.audio.sounds.some(({ at: start, until }) => until > start + 0.001 && start * 1000 > from); await it.say(gap, said[2]); await it.quiet(); expect([gap, pause, spoke, it.log]).toEqual([gap, pause, !pause, pause ? [[said.join(" "), "A stir fry."]] : expect.any(Array)]); }
+    const it = await room({ reply }); await it.say(said[0], 700); it.chosen.pause = 1500; await it.quiet(); await it.say(said[0], 1900, said[2]); await it.quiet(); expect(it.log.at(-1)).toEqual([`${said[0]} ${said[2]}`, "A stir fry."]);
+  });
   test("isn't answered early because the model takes their opening words for somebody else's", async () => {
     const OPENING = "My sister said it's too hot to cook.", said = [OPENING, "So we've got friends coming over on Saturday,", "there'll be six of us,", "one of them doesn't eat meat,", "and I was thinking of doing something in the oven,", "but the oven is small,", "and I'd like to have it ready before they come.", "What would you make?"];
     for (const gap of [200, 300, 400, 600]) for (const first of [150, 400, 900, 2000]) {
@@ -69,7 +74,7 @@ test("nothing they say is lost, and they're never talked over", async () => {
   const { random, pick } = chance(29);
   for (let round = 0; round < Number(process.env.ROUNDS ?? 80); round++) {
     const reply = (text: string) => (text.startsWith("[Go on") ? "And that's all." : pick(["Yes.", "That sounds fine to me, and there's no hurry about it.", "First you do the one, then you do the other, and after that it's only a matter of waiting. Do you want the rest?"]));
-    const it = await room({ reply, doze: 600_000, pace: { hear: pick([80, 200, 400, 1400]), first: pick([150, 400, 900, 2500]), words: pick([20, 45]), speak: pick([0.15, 0.45, 0.8]), delay: pick([3, 30, 100]) } });
+    const it = await room({ reply, chosen: { doze: 600_000 }, pace: { hear: pick([80, 200, 400, 1400]), first: pick([150, 400, 900, 2500]), words: pick([20, 45]), speak: pick([0.15, 0.45, 0.8]), delay: pick([3, 30, 100]) } });
     const said: string[] = [], replaced = new Set<string>(); let k = 0, waiting = 0, talking = false, over = 0, worst = 0;
     setInterval(() => { const t = at() / 1000; over = talking && it.audio.sounds.some((sound) => sound.at <= t && t < sound.until) ? over + 32 : 0; worst = Math.max(worst, over); }, 32);
     const thing = () => { said.push(THINGS[k++ % THINGS.length]); return said.at(-1)!; }, speak = async (text: string) => { talking = true; await it.say(text); talking = false; };
