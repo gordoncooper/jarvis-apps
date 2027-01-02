@@ -26,6 +26,7 @@ export function h(name, ...inside) {
 export const put = (el, ...inside) => el.replaceChildren(...h("div", inside).childNodes);
 
 const PATHS = {
+  label: "M4 4.5h7.5l8.5 8.5-7 7-8.5-8.5zM8.2 8.7h.01", past: "M4.5 12a7.5 7.5 0 112.2 5.3M4.5 19.5v-5h5",
   all: "M12 4l8.5 4.5L12 13 3.5 8.5zM3.5 12.5L12 17l8.5-4.5M3.5 16.5L12 21l8.5-4.5", mine: "M12 12a4 4 0 100-8 4 4 0 000 8zM4.5 20.5c.5-4 3.5-6 7.5-6s7 2 7.5 6",
   apps: "M4.5 4.5h6v6h-6zM13.5 4.5h6v6h-6zM4.5 13.5h6v6h-6zM13.5 13.5h6v6h-6z", house: "M3.5 11.5L12 4l8.5 7.5M6 9.5V20h12V9.5M10 20v-5.5h4V20",
   notes: "M5 4h14v11l-5 5H5zM14 20v-5h5M8.5 8.5h7M8.5 12h4", files: "M6 3.5h8l4.5 4.5v12.5H6zM14 3.5V8h4.5", page: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM3.5 12h17M12 3.5c5 5.5 5 11.5 0 17M12 3.5c-5 5.5-5 11.5 0 17", repo: "M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5",
@@ -96,9 +97,9 @@ export const sure = (title, yes, inside, danger = false) => new Promise((done) =
 /** From the one only you read to the one everybody does, by their numbers. */
 export const SHELVES = ["Mine", "My apps", "The house"], MARKS = ["mine", "apps", "house"], HOUSE = 2;
 /** Who reads it. Until there's a password that's more people than its name says, and that's said too. */
-export const who = (shelf) => ["Only you", "You and apps that work only for you", "Everyone at home, and Jarvis"][shelf] + (shelf < HOUSE && !state?.locked ? ", but there's no password yet" : "");
+export const who = (shelf) => ["Only you", "You and apps that work only for you", "Everyone at home, and the apps that talk to them"][shelf] + (shelf < HOUSE && !state?.locked ? ", but there's no password yet" : "");
 /** What it's for, which says who reads it as well. */
-export const FOR = ["For what only you should read.", "For you, and for apps that work only for you, such as an assistant of your own. Jarvis, who talks to everyone, can't read it.", "For what everyone at home may read, and Jarvis may say aloud."];
+export const FOR = ["For what only you should read.", "For you, and for apps that work only for you, such as an assistant of your own. Apps that talk to everyone at home can't read it.", "For what everyone at home may read, and an app may say aloud."];
 export const onShelf = (shelf) => h("span.on", icon(MARKS[shelf]), SHELVES[shelf]);
 
 // --- Words -----------------------------------------------------------------------------------------------------------
@@ -164,6 +165,8 @@ export async function poke(since = "") {
     const s = await api.state(since, signal);
     if (mine !== turn) return;
     state = s;
+    // The shelf of lines is called another way where an app asks for it by that name.
+    for (const each of s.sources) if (each.told) each.title = "Remembered";
     if (lost) { lost = false; tell(""); for (const fn of returned) fn(); }
     for (const fn of listeners) fn(s);
   } catch { if (mine !== turn) return; gone(); }

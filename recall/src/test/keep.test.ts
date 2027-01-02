@@ -63,16 +63,17 @@ test("a repository that didn't change costs one small request; one that did cost
   rmSync(copy, { recursive: true });
 }, 60_000);
 
-test("each source is due again within a day and a half, at a minute of its own", async () => {
-  const stand = also(web());
+test("each source is due again within a day and a half, and they don't all come at once", async () => {
+  const stand = also(web()), pages = Array.from({ length: 6 }, (_, i) => `howto-bleed-radiators.html?${i}`);
   const recall = also(await start({ RECALL_TEST_HOSTS: stand.host }));
-  for (const page of ["howto-bleed-radiators.html", "howto-bleed-radiators.html?again"]) await recall.ask("/api/add", { address: `${stand.url}/${page}` });
+  for (const page of pages) await recall.ask("/api/add", { address: `${stand.url}/${page}` });
   await recall.settle();
   const db = new Database(join(recall.data, "recall.db"), { readonly: true });
-  const due = (db.query("SELECT next FROM sources WHERE kind = 'page'").all() as { next: number }[]).map((s) => s.next - Date.now());
+  const due = (db.query("SELECT next FROM sources WHERE kind = 'page'").all() as { next: number }[]).map((s) => s.next);
   db.close();
-  expect(due.map((ms) => ms > 11.9 * 3600_000 && ms < 36.1 * 3600_000)).toEqual([true, true]);
-  expect(Math.abs(due[0]! - due[1]!)).toBeGreaterThan(60_000);
+  expect(due.map((at) => at - Date.now()).filter((ms) => ms > 11.9 * 3600_000 && ms < 36.1 * 3600_000)).toHaveLength(pages.length);
+  // Each has its own minute of the day, by its number, so two may share one now and then, but not all of them.
+  expect(new Set(due.map((at) => Math.floor(at / 60_000))).size).toBeGreaterThan(1);
 }, 30_000);
 
 test("a changed note learns only what changed in it", async () => {
@@ -159,6 +160,18 @@ test("stopped in the middle, it carries on where it was and ends up the same", a
   expect((await recall.ask(`/api/doc/${(await recall.find("quokka59999")).results[0].doc}`)).note).toBe("");
 }, 120_000);
 
+test("asked to stop while it reads and copies, it has nothing to say, and nor has the copy when Recall is gone", async () => {
+  const SAYS = join(mkdtempSync(join(tmpdir(), "recall-says-")), "stderr"), long = Array.from({ length: 60_000 }, (_, i) => `# Part ${i}\n\nThe quokka said ${i} things about the weather.\n`).join("\n");
+  for (const [i, signal] of (["SIGTERM", "SIGTERM", "SIGKILL", "SIGTERM", "SIGTERM", "SIGKILL"] as const).entries()) {
+    const recall = also(await start({ SAYS, RECALL_COPY_MS: "200" }));
+    await file(recall, "long.md", long); await Bun.sleep(600 + i * 120);
+    const began = Date.now(); await recall.stop(signal); rmSync(recall.data, { recursive: true, force: true });
+    expect(Date.now() - began).toBeLessThan(2500);
+    await Bun.sleep(600);
+    expect(readFileSync(SAYS, "utf8")).toBe("");
+  }
+}, 60_000);
+
 test("the same file twice is one, two files of one name are two, and an original comes back as it was", async () => {
   const recall = also(await start());
   const first = await file(recall, "manual.txt", "The quokka manual."), same = await file(recall, "manual.txt", "The quokka manual."), other = await file(recall, "manual.txt", "The wallaby manual.");
@@ -166,7 +179,7 @@ test("the same file twice is one, two files of one name are two, and an original
   await recall.settle();
   const res = await fetch(`${recall.url}/api/doc/${other.id}/original`);
   expect([await res.text(), res.headers.get("content-disposition"), res.headers.get("content-security-policy")]).toEqual(["The wallaby manual.", "attachment; filename*=UTF-8''manual%20(2).txt", "sandbox; default-src 'none'"]);
-  await recall.ask(`/api/doc/${other.id}`, undefined, "DELETE");
+  await recall.ask(`/api/doc/${other.id}`, undefined, "DELETE"); await recall.ask(`/api/removed/${other.id}`, undefined, "DELETE");
   for (let i = 0; i < 40 && readdirSync(join(recall.data, "files")).length > 1; i++) await Bun.sleep(50);
   expect(readdirSync(join(recall.data, "files"))).toHaveLength(1);
 }, 30_000);
@@ -229,14 +242,14 @@ test("a database that's empty where it wasn't, or gone, goes back to a copy too"
   expect((await recall.ask("/api/state")).said).toStartWith("The library was gone, so this is the copy made");
 }, 30_000);
 
-test("what's removed is out of every copy too, and a copy from a wrong clock stands in nobody's way", async () => {
+test("what's removed for good is out of every copy too, and a copy from a wrong clock stands in nobody's way", async () => {
   const recall = also(await start({ RECALL_COPY_MS: "200" })), folder = join(recall.data, "copies");
   const holding = () => readdirSync(folder).filter((f) => f.endsWith(".db") && readFileSync(join(folder, f)).includes("quokka")).length;
   const { id } = await recall.ask("/api/note", { text: "The quokka is nobody's business." });
   const until = async (done: () => boolean) => { for (let i = 0; i < 150 && !done(); i++) await Bun.sleep(100); return done(); };
   expect(await until(() => holding() === 3)).toBe(true);
   writeFileSync(join(folder, "recall-2099-01-01T00-00-00.db"), "quokka");
-  await recall.ask(`/api/doc/${id}`, undefined, "DELETE");
+  await recall.ask(`/api/doc/${id}`, undefined, "DELETE"); await recall.ask(`/api/removed/${id}`, undefined, "DELETE");
   expect(await until(() => holding() === 0)).toBe(true);
   expect(readdirSync(folder).filter((f) => f.endsWith(".db"))).toHaveLength(3);
 }, 40_000);
