@@ -89,11 +89,12 @@ function hushRoll() { if (!rolling || !ready()) return; try { rolling.g.gain.can
 
 /* ---------- the narrator ---------- */
 var clips = {}, order = [];
+function lose(url) { var i = order.indexOf(url); if (i >= 0) order.splice(i, 1); delete clips[url]; }
 /* A clip is asked for as soon as its address is known, so that it's here when its turn comes. */
 function fetchClip(url) {
   if (!url || !ready()) return Promise.resolve(null);
   if (!clips[url]) {
-    clips[url] = fetch(url).then(function (x) { if (!x.ok) throw 0; return x.arrayBuffer(); }).then(function (b) { return new Promise(function (yes, no) { ac.decodeAudioData(b, yes, no); }); }).catch(function () { delete clips[url]; return null; });
+    clips[url] = fetch(url).then(function (x) { if (!x.ok) throw 0; return x.arrayBuffer(); }).then(function (b) { return new Promise(function (yes, no) { ac.decodeAudioData(b, yes, no); }); }).catch(function () { lose(url); return null; });
     order.push(url); if (order.length > 12) delete clips[order.shift()];
   }
   return clips[url];
