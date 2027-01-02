@@ -9,14 +9,14 @@ const META = "io.modelcontextprotocol/";
 
 /** What a tool says to a model, and the same as data for a program that wants to look through it itself. */
 export type Said = string | { text: string; data: object };
-export type Tool = { name: string; title: string; description: string; inputSchema: object; annotations: object; run: (args: Record<string, unknown>) => Promise<Said> };
+export type Tool = { name: string; title: string; description: string; inputSchema: object; annotations: object; /** `from` is the address the connection comes from. */ run: (args: Record<string, unknown>, from: string) => Promise<Said> };
 export type Door = { instructions: string; tools: Tool[]; /** Why nobody gets in just now, or "". */ shut: () => string };
 /** Something wrong with what was asked, told to the program that asked. */
 export class Asked extends Error {}
 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: { name?: string; arguments?: Record<string, unknown>; protocolVersion?: string; _meta?: Record<string, unknown> } };
 
-export async function mcp(req: Request, door: Door): Promise<Response> {
+export async function mcp(req: Request, door: Door, from: string): Promise<Response> {
   // No page in a browser has business here, and one that tries may be somebody else's.
   if (req.headers.has("origin")) return new Response("This door isn't for web pages.", { status: 403 });
   if (req.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
@@ -25,14 +25,14 @@ export async function mcp(req: Request, door: Door): Promise<Response> {
   if (Array.isArray(body)) {
     if (body.length > 20) return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "At most 20 requests at once." } }, { status: 400 });
     const all: object[] = [];
-    for (const one of body) { const { body: said } = await answer(one, req.headers, door); if (said) all.push(said); }
+    for (const one of body) { const { body: said } = await answer(one, req.headers, door, from); if (said) all.push(said); }
     return all.length ? Response.json(all) : new Response(null, { status: 202 });
   }
-  const { status, body: out } = await answer(body, req.headers, door);
+  const { status, body: out } = await answer(body, req.headers, door, from);
   return out ? Response.json(out, { status }) : new Response(null, { status });
 }
 
-async function answer(rpc: Rpc, headers: Headers, { instructions, tools, shut }: Door): Promise<{ status: number; body?: object }> {
+async function answer(rpc: Rpc, headers: Headers, { instructions, tools, shut }: Door, from: string): Promise<{ status: number; body?: object }> {
   const { id, method, params } = rpc ?? {};
   const fail = (status: number, code: number, message: string, data?: object) => ({ status, body: { jsonrpc: "2.0", id: id ?? null, error: { code, message, ...(data && { data }) } } });
   if (rpc?.jsonrpc !== "2.0" || typeof method !== "string") return fail(400, -32600, "That isn't a JSON-RPC request.");
@@ -61,7 +61,7 @@ async function answer(rpc: Rpc, headers: Headers, { instructions, tools, shut }:
     try {
       const why = shut();
       if (why) throw new Asked(why);
-      const said = await tool.run(params?.arguments ?? {});
+      const said = await tool.run(params?.arguments ?? {}, from);
       return typeof said === "string" ? says(said) : says(said.text, { structuredContent: said.data });
     } catch (error) {
       if (!(error instanceof Asked)) console.error("mcp:", error);

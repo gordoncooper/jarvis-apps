@@ -8,21 +8,26 @@ spec:
     web:
       - service: recall
         port: 80
-    # Two doors for other apps, over the Model Context Protocol. The env picks an app's door by the one it provides, so no
+    # Three doors for other apps, over the Model Context Protocol. The env picks an app's door by the one it provides, so no
     # app says who it is: provide knowledge recall:apps reads the shelves My apps and The house, for an app that works for
-    # its owner alone; provide knowledge recall:house reads The house, for one that speaks to everyone at home, and writes
-    # down what it's told to remember.
+    # its owner alone; recall:apps-write also saves notes there, and changes those that have the app's label;
+    # recall:house reads The house, for one that speaks to everyone at home, and writes down what it's told to remember.
     ports:
       - name: apps
         service: recall
         port: 8081
         protocol: TCP
+      - name: apps-write
+        service: recall
+        port: 8083
+        protocol: TCP
       - name: house
         service: recall
         port: 8082
         protocol: TCP
-    # Both are extras. Without embeddings it finds by words alone; without model it answers no questions.
-    needs: [embeddings, model]
+    # All are extras. Without embeddings it finds by words alone; without model it answers no questions; without cluster,
+    # core's feature cluster-read, it can't tell which app calls, so none can save.
+    needs: [embeddings, model, cluster]
     egress:
       # For the repositories and web pages someone adds, once a day each. Notes and files need none.
       internet: true

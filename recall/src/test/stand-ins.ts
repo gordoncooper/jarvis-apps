@@ -1,4 +1,4 @@
-// Stand-ins for the env's `embeddings` and `model`, for tests that need an answer and not a good one.
+// Stand-ins for the env's `embeddings`, `model` and `cluster`, for tests that need an answer and not a good one.
 
 const seedOf = (word: string) => { let h = 2166136261; for (let i = 0; i < word.length; i++) h = Math.imul(h ^ word.charCodeAt(i), 16777619); return h >>> 0; };
 
@@ -57,6 +57,27 @@ export function model(reply: (prompt: string, body: any) => Reply[] | string, { 
           to.close();
         },
       }), { headers: { "content-type": "text/event-stream" } });
+    },
+  });
+  return Object.assign(seen, { host: `127.0.0.1:${server.port}`, stop: () => server.stop(true) });
+}
+
+export type Pod = { ns: string; ip: string; phase?: string; hostNetwork?: boolean };
+/** What the cluster says of its pods, and of the folder each app runs. `fresh` are those it has only once it's told to look again, `up` whether it answers, and `asked` what was asked for. */
+export function cluster(pods: Pod[], folders: Record<string, string> = {}) {
+  const seen = { pods, folders, fresh: null as Pod[] | null, up: true, asked: [] as string[] };
+  const server = Bun.serve({
+    port: 0, hostname: "127.0.0.1",
+    fetch(req) {
+      const { pathname, search } = new URL(req.url);
+      seen.asked.push(pathname + search);
+      if (!seen.up) return new Response('{"error":"initial poll pending"}', { status: 503 });
+      if (search === "?refresh=1" && seen.fresh) { seen.pods = seen.fresh; seen.fresh = null; }
+      const body = JSON.stringify({ ttlSeconds: 60, items: [
+        ...seen.pods.map(({ ns, ip, phase = "Running", hostNetwork }, i) => ({ apiVersion: "v1", kind: "Pod", metadata: { name: `pod-${i}`, namespace: ns }, spec: { hostNetwork }, status: { phase, podIP: ip, podIPs: [{ ip }] } })),
+        ...Object.entries(seen.folders).map(([app, folder]) => ({ apiVersion: "source.toolkit.fluxcd.io/v1", kind: "GitRepository", metadata: { name: `app-${app}-file`, namespace: "flux-system" }, spec: { ref: { name: `refs/tags/${folder}/v1.2.3`, commit: "a".repeat(40) } } })),
+      ] }), etag = `"${Bun.hash(body)}"`;
+      return req.headers.get("if-none-match") === etag ? new Response(null, { status: 304, headers: { etag } }) : new Response(body, { headers: { etag, "content-type": "application/json" } });
     },
   });
   return Object.assign(seen, { host: `127.0.0.1:${server.port}`, stop: () => server.stop(true) });
