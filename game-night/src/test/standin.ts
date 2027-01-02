@@ -60,16 +60,35 @@ const VOICES = [
 ]
 /** Lines spoken, by who spoke them. */
 const spoke: Record<string, number> = {}
-/** As a shared voice does it: a streamed answer doesn't say how long it is, and one in a voice the
- *  model hasn't got is a silence that says it went well. */
-function speech({ input, model, voice, stream }: Speech): Response {
+/** How long a line takes an engine on a card, in milliseconds: before it begins, for each letter, and from one piece of
+ *  its sound to the next. And how long a letter plays, which is five times as long. */
+export const TAKES = { first: 200, letter: 10, piece: 150, plays: 50 }
+/** It has one mouth, and hanging up doesn't stop it. */
+let mouth = Promise.resolve()
+/** As a shared voice does it: a streamed answer comes while it's spoken and doesn't say how long it is, and one in a
+ *  voice the model hasn't got is a silence that says it went well. */
+function speech({ input, model, voice, stream }: Speech, speed: number): Response {
   const its = VOICES.find(v => v.model === model)?.voices
   if (model !== 'speak' && !its) return new Response('no such model', { status: 500 })
   const who = voice ?? model
   spoke[who] = (spoke[who] ?? 0) + 1
-  const sound = wav(voice && !its?.some(v => v.name === voice) ? 0 : 0.4 + input.split(/\s+/).length * 0.28)
+  const sound = wav(voice && !its?.some(v => v.name === voice) ? 0 : input.length * TAKES.plays / 1000)
   if (stream) for (const at of [4, 40]) new DataView(sound.buffer).setUint32(at, 0xFFFFFFFF, true)
-  return new Response(sound as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'audio/wav' } })
+  const takes = input.length * TAKES.letter, pieces = Math.ceil(takes / TAKES.piece), size = Math.ceil(sound.length / pieces)
+  const turn = mouth, said = Promise.withResolvers<void>()
+  mouth = said.promise
+  return new Response(new ReadableStream({
+    async start(c) {
+      let gone = false
+      const send = (b: Uint8Array) => { if (!gone) try { c.enqueue(b) } catch { gone = true } }
+      await turn
+      await Bun.sleep(TAKES.first / speed)
+      for (let i = 0; i < pieces; i++) { await Bun.sleep(takes / pieces / speed); if (stream) send(sound.subarray(i * size, (i + 1) * size)) }
+      if (!stream) send(sound)
+      said.resolve()
+      if (!gone) try { c.close() } catch { /* hung up */ }
+    },
+  }), { headers: { 'content-type': 'audio/wav' } })
 }
 function wav(seconds: number): Uint8Array {
   const rate = 16_000, n = Math.floor(seconds * rate), b = new DataView(new ArrayBuffer(44 + n * 2))
@@ -99,7 +118,7 @@ export function standin(port = 0, speed = Number(process.env.SPEED ?? 1)) {
       if (pathname === '/seen') return Response.json({ seen, most, spoke })
       if (pathname === '/v1/models') return mode === 'off' ? Response.json({ error: { message: 'Loading model' } }, { status: 503 }) : Response.json({ object: 'list', data: [{ id: 'stand-in-35b' }] })
       if (pathname === '/v1/audio/voices') return Response.json({ data: VOICES })
-      if (pathname === '/v1/audio/speech') { return speech(await req.json() as Speech) }
+      if (pathname === '/v1/audio/speech') { return speech(await req.json() as Speech, speed) }
       if (pathname === '/v1/images/generations') { if ((await req.json() as { model: string }).model !== 'picture') return new Response('no such model', { status: 500 }); await Bun.sleep(400); return Response.json({ data: [{ b64_json: Buffer.from(png(896, 512, seen.length * 31)).toString('base64') }] }) }
       if (pathname !== '/v1/chat/completions') return new Response('no', { status: 404 })
       if (mode === 'off') return Response.json({ error: { message: 'Loading model' } }, { status: 503 })

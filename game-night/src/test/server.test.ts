@@ -6,6 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { TAKES } from './standin'
 
 const here = import.meta.dir, data = mkdtempSync(join(tmpdir(), 'game-night-server-'))
 const free = () => { const s = Bun.serve({ port: 0, fetch: () => new Response() }), p = s.port!; void s.stop(true); return p }
@@ -171,6 +172,19 @@ test('?source=sample plays by itself', async () => {
   phone.drop()
 }, 60_000)
 
+test('a line is sent to the TV while it’s spoken, as bare samples', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'game-night-aloud-')), port = free(), at = `http://localhost:${port}`
+  const other = run('fast.ts', { PORT: String(port), DATA_DIR: dir, MODEL: '', VOICE: `localhost:${STAND}`, STUDIO: '' })
+  try {
+    await up(`${at}/healthz`)
+    const table = new Line(() => ({ t: 'table', sample: true }), () => {}).open(at)
+    await until('a line to hear', () => !!table.v?.telling?.lines[0]?.audio)
+    const { text, audio } = table.v.telling.lines[0], r = await fetch(at + audio)
+    expect([r.status, r.headers.get('x-rate')]).toEqual([200, '16000'])
+    expect((await r.arrayBuffer()).byteLength).toBe(text.length * TAKES.plays * 32)
+    table.drop()
+  } finally { other.kill(); await other.exited; rmSync(dir, { recursive: true, force: true }) }
+})
 test('a line without a socket', async () => {
   const post = async (path: string, body: unknown, headers = {}) => { const r = await fetch(base + path, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers }); return { status: r.status, ...(await r.json().catch(() => ({})) as { id?: string; got?: [number, string][] }) } }
   /** Asks as a page does, until something like this has come. */
