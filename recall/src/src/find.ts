@@ -7,7 +7,7 @@ import { Meanings, dot } from "./meaning.ts";
 import { MINE, get, ofKey, open, type Database } from "./store.ts";
 
 /** `level` is the shelf at which whoever asks reads: they get what stands there and below, and nothing in the answer comes from what's above. */
-export type Ask = { q: string; level: number; typing?: boolean; near?: Float32Array | null; kind?: string; source?: number; most?: number };
+export type Ask = { q: string; level: number; typing?: boolean; near?: Float32Array | null; kind?: string; source?: number; label?: string; most?: number };
 export type Passage = {
   piece: number; doc: number; seq: number; loc: number; at: number; trail: string; text: string;
   title: string; key: string; type: string; source: number; kind: string; from: string; url: string; sha: string; changed: number; lines: number; outline: string; pieces: number; shelf: number; told: number;
@@ -46,8 +46,8 @@ export class Finder {
   private counted = 0;
   constructor(private db: Database) {}
 
-  /** What FTS5 finds, best first by its own ranking, with each term's weight worked out on the way. `apart` where there's more than the asker may know of. */
-  private words(q: Query, allowed: number[] | null, gone: number[], apart: boolean): number[] {
+  /** What FTS5 finds, best first by its own ranking, with each term's weight worked out on the way. `apart` where there's more than the asker may know of, and `only` the passages that count, where not all do. */
+  private words(q: Query, allowed: number[] | null, gone: number[], apart: boolean, only: string): number[] {
     const { db } = this;
     const terms = q.terms.filter((t) => t.weight > 0);
     if (!terms.length) return [];
@@ -55,17 +55,19 @@ export class Finder {
     const rare = terms.filter((t) => t.known && t.idf > 1);
     const looked = rare.length >= 2 || (rare.length && rare[0].w.length > 2) ? rare : terms;
     const ways = (t: Term) => [...new Set([quoted(t.w), quoted("~" + t.s), quoted(t.s), ...t.alts.map(quoted), ...(t.prefix && !/^[a-z0-9]$/.test(t.w) ? [quoted(t.w) + "*"] : [])])].join(" OR ");
+    // With the plus SQLite looks each match up among them. Without it, it asks FTS5 anew for every one of them.
+    const among = only && " AND +rowid IN (SELECT value FROM json_each(?2))", also = only ? [only] : [];
     const within = allowed ? ` AND src : (${allowed.map((id) => `"s${id}"`).join(" OR ") || '"none"'})` : "";
     if (apart) {
       // FTS5 ranks by how rare a word is in all there is, so its order would tell what the rest holds. Here only the passages
       // they may read count: those with the most of the words, a heading's twice, then the newest.
-      const worth = new Map<number, number>(), sql = db.query("SELECT rowid FROM words WHERE words MATCH ? ORDER BY rowid DESC LIMIT 20000");
-      for (const t of looked) for (const where of ["{title trail body}", "{title trail}"]) for (const [id] of sql.values(`${where} : (${ways(t)})${within}`) as [number][]) worth.set(id, (worth.get(id) ?? 0) + t.idf);
+      const worth = new Map<number, number>(), sql = db.query(`SELECT rowid FROM words WHERE words MATCH ?1${among} ORDER BY rowid DESC LIMIT 20000`);
+      for (const t of looked) for (const where of ["{title trail body}", "{title trail}"]) for (const [id] of sql.values(`${where} : (${ways(t)})${within}`, ...also) as [number][]) worth.set(id, (worth.get(id) ?? 0) + t.idf);
       return [...worth].sort((a, b) => b[1] - a[1] || b[0] - a[0]).slice(0, CANDIDATES * 3).map(([id]) => id);
     }
     let match = `{title trail body} : (${looked.map(ways).join(" OR ")})${within}`;
     if (gone.length) match += ` NOT src : (${gone.map((id) => `"s${id}"`).join(" OR ")})`;
-    return (db.query("SELECT rowid FROM words WHERE words MATCH ? ORDER BY bm25(words, 0, 2.5, 2, 1) LIMIT ?").all(match, CANDIDATES) as { rowid: number }[]).map((r) => r.rowid);
+    return (db.query(`SELECT rowid FROM words WHERE words MATCH ?1${among} ORDER BY bm25(words, 0, 2.5, 2, 1) LIMIT ${CANDIDATES}`).all(match, ...also) as { rowid: number }[]).map((r) => r.rowid);
   }
 
   /**
@@ -148,14 +150,17 @@ export class Finder {
     const some = Boolean(ask.level > MINE || ask.kind || ask.source);
     const allowed = sources.filter((s) => s.state !== "gone" && s.shared >= ask.level && (!ask.kind || s.kind === ask.kind) && (!ask.source || s.id === ask.source)).map((s) => s.id);
     const { instead, absent } = this.weigh(q, some ? allowed : null);
-    const ids = new Set(some && !allowed.length ? [] : this.words(q, some ? allowed : null, gone, ask.level > MINE));
+    // A label stands on single notes as well, so it's the passages themselves that are picked.
+    const only = ask.label ? (db.query("SELECT p.id FROM pieces p JOIN docs d ON d.id = p.doc WHERE d.id IN (SELECT doc FROM labelled WHERE name = ?1) OR d.source IN (SELECT source FROM labelled WHERE name = ?1)").values(ask.label) as [number][]).map(([id]) => id) : null;
+    const none = some && !allowed.length;
+    const ids = new Set(none ? [] : this.words(q, some ? allowed : null, gone, ask.level > MINE, only ? JSON.stringify(only) : ""));
     const W = WEIGHTS;
 
     // By meaning: the nearest by the small numbers, put in exact order by the full ones.
     const exact = new Map<number, number>();
     let near: ReturnType<Meanings["search"]> | null = null;
-    if (ask.near && ask.near.length === this.meanings.dims && this.meanings.size && (!some || allowed.length)) {
-      near = this.meanings.search(ask.near, NEAR, some || gone.length ? new Set(allowed) : null);
+    if (ask.near && ask.near.length === this.meanings.dims && this.meanings.size && !none) {
+      near = this.meanings.search(ask.near, NEAR, some || gone.length ? new Set(allowed) : null, only && new Set(only));
       if (!near.count) near = null;
     }
     if (near && ask.near) {

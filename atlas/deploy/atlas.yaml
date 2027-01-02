@@ -238,6 +238,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: atlas
+  annotations:
+    kubernetes.io/description: See your whole cluster in 3D, with every machine, every app and what passes between them.
 spec:
   selector:
     app: atlas

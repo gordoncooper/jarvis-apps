@@ -1,23 +1,24 @@
 // Finding, as you type, and asking: the same words, answered with sentences from the library itself.
 
-import { $, api, count, go, h, icon, marked, onReturn, onShelf, onState, put, sourceOf, state, stay, to, touch, when, wrong } from "./core.js";
+import { $, api, choosing as picking, count, go, h, icon, marked, onReturn, onShelf, onState, put, sourceOf, state, stay, to, touch, when, wrong } from "./core.js";
 import { KINDS, nameOf, tile, what } from "./things.js";
+import { filter } from "./labels.js";
 
 const box = $("q"), list = $("found"), answer = $("answer");
 /** The words the last search used for ones it didn't have: a document it opens marks those. */
 export const search = { instead: [] };
-let want = { q: "", kind: "", source: "" }, got = null, rows = [], kinds = {}, kindsOf = "", stop, choosing = false, waiting = false, typed = false, held = "", begun = false, entered = false, later, spoken;
+let want = { q: "", kind: "", source: "", label: "" }, got = null, rows = [], kinds = {}, kindsOf = "", stop, choosing = false, waiting = false, typed = false, held = "", begun = false, entered = false, later, spoken;
 let asked = "", asking, again = false;
 
 /** Whether this is where they are. The view follows the address a moment later. */
 const on = () => /^#(q|ask)\b/.test(location.hash);
-const library = () => `${state?.pieces} ${state?.moves} ${state?.all} ${touch.times}`;
+const library = () => `${state?.pieces} ${state?.edits} ${state?.moves} ${state?.all} ${touch.times}`;
 export async function show(p) {
   // More may have been typed while the first letter opened this.
   if (begun && !p.ask) { p = { q: box.value }; later = setTimeout(address, 400); }
   begun = false;
-  const next = { q: p.ask || p.q || "", kind: p.kind ?? "", source: p.source ?? "" };
-  const same = got && next.q === want.q && next.kind === want.kind && next.source === want.source;
+  const next = { q: p.ask || p.q || "", kind: p.kind ?? "", source: p.source ?? "", label: p.label ?? "" };
+  const same = got && next.q === want.q && next.kind === want.kind && next.source === want.source && next.label === want.label;
   want = next;
   if (box.value !== want.q) box.value = want.q;
   if (p.ask && p.ask !== asked) ask(p.ask); else if (!p.ask) forget();
@@ -67,7 +68,7 @@ function draw() {
   const words = want.q.trim(), none = got && !rows.length, fresh = kindsOf === want.q, all = Object.values(kinds).reduce((a, b) => a + b, 0), only = want.source && state && sourceOf(want.source), some = Object.keys(KINDS).filter((k) => kinds[k] || k === want.kind);
   const chip = (kind, name, n) => h("button.chip", { type: "button", "aria-pressed": String(want.kind === kind), onclick: () => narrow({ kind }) }, name, fresh && h("small", (n ?? 0).toLocaleString("en-GB")));
   const focused = [...$("kinds").children].indexOf(document.activeElement);
-  put($("kinds"), only && h("button.chip", { type: "button", "aria-pressed": "true", "aria-label": `Only in ${only.title}. Look everywhere`, onclick: () => narrow({ source: "" }) }, `Only in ${only.title}`, icon("x")), got && (some.length > 1 || want.kind) && [chip("", "All", all), some.map((k) => chip(k, nameOf(k), kinds[k]))]);
+  if (!picking($("kinds"))) put($("kinds"), only && h("button.chip", { type: "button", "aria-pressed": "true", "aria-label": `Only in ${only.title}. Look everywhere`, onclick: () => narrow({ source: "" }) }, `Only in ${only.title}`, icon("x")), got && (some.length > 1 || want.kind) && [chip("", "All", all), some.map((k) => chip(k, nameOf(k), kinds[k]))], got && filter(want.label, () => api.labels({ kind: want.kind }), (label) => narrow({ label })));
   if (focused >= 0) $("kinds").children[focused]?.focus();
   // A question can be put to the model as well, which picks the sentences that answer it.
   $("ask").hidden = !(words.split(/\s+/).length > 1 && state?.model && asked !== words);
@@ -76,8 +77,8 @@ function draw() {
     got?.last && rows.length > 0 && held !== library() && h("p", "Something new has come in. ", h("button.link", { type: "button", onclick: () => run(false) }, "Look again")));
   const found = got ? Object.values(got.kinds).reduce((a, b) => a + b, 0) : 0, reading = state?.sources.some((s) => s.state === "reading" || s.waiting);
   put($("tail"), !words ? h("p", state?.docs ? "Type any word you remember, or a question." : "There's nothing in here to find yet.")
-    : none ? [h("h2", `Nothing about “${words}”`), h("p", reading ? "Something is still being read. If it turns up there, it'll appear here by itself." : want.kind || want.source ? "That's only in part of what's here." : "Try another word for it, or fewer words."),
-        h("div.row", want.kind || want.source ? h("button.solid", { type: "button", onclick: () => narrow({ kind: "", source: "" }) }, "Look everywhere") : h("a.plain", { href: to({ add: words }) }, icon("notes"), h("span", "Write a note about it")))]
+    : none ? [h("h2", `Nothing about “${words}”`), h("p", reading ? "Something is still being read. If it turns up there, it'll appear here by itself." : want.kind || want.source || want.label ? "That's only in part of what's here." : "Try another word for it, or fewer words."),
+        h("div.row", want.kind || want.source || want.label ? h("button.solid", { type: "button", onclick: () => narrow({ kind: "", source: "", label: "" }) }, "Look everywhere") : h("a.plain", { href: to({ add: words }) }, icon("notes"), h("span", "Write a note about it")))]
       : got && h("p", found > rows.length ? `These are the best ${rows.length} of ${found.toLocaleString("en-GB")}. Another word would narrow it down.` : reading ? "That's all so far. Something is still being read." : ""));
   $("tail").classList.toggle("none", Boolean(none) || !words);
   clearTimeout(spoken);
@@ -156,7 +157,7 @@ const said = ({ lead, before, quote, after }, p, q) => h("li", h("p.say", lead &
 
 // --- Hands -------------------------------------------------------------------------------------------------------------
 
-const address = () => { clearTimeout(later); if (on()) { stay({ [asked ? "ask" : "q"]: want.q, kind: want.kind, source: want.source }); document.title = want.q ? `${want.q} | Recall` : "Recall"; } };
+const address = () => { clearTimeout(later); if (on()) { stay({ [asked ? "ask" : "q"]: want.q, kind: want.kind, source: want.source, label: want.label }); document.title = want.q ? `${want.q} | Recall` : "Recall"; } };
 /** What was typed before this was ready is looked for like anything else that's typed. */
 export function early(words) { box.value = words; box.dispatchEvent(new Event("input")); if (entered) $("search").requestSubmit(); }
 box.addEventListener("input", () => {
@@ -170,7 +171,7 @@ box.addEventListener("input", () => {
   run(true);
 });
 const QUESTION = /\?\s*$|^\s*(?:who|what|when|where|which|whose|why|how|is|are|do|does|did|can|could|should|will|was|were)\s+\S+\s+\S/i;
-const askIt = () => { clearTimeout(later); const q = box.value.replace(/\s+/g, " ").trim(); stay({ ask: q, kind: want.kind, source: want.source }); want.q = q; ask(q); };
+const askIt = () => { clearTimeout(later); const q = box.value.replace(/\s+/g, " ").trim(); stay({ ask: q, kind: want.kind, source: want.source, label: want.label }); want.q = q; ask(q); };
 $("ask").addEventListener("click", askIt);
 $("search").addEventListener("submit", (e) => {
   e.preventDefault();

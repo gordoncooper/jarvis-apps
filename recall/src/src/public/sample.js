@@ -4,6 +4,7 @@
 import { quoted } from "./quote.js";
 import { eachWord, parse } from "./words.js";
 import { excerpt, light, matcher, read } from "./rank.js";
+import { ticked, titled } from "./note.js";
 
 // --- What's in it ----------------------------------------------------------------------------------------------------
 
@@ -50,7 +51,7 @@ It's the small black box on the top shelf. If the house loses power it comes bac
 Backups run at 3 in the morning. Last time I tried a restore it took 40 minutes for the photos.`],
 ];
 const ABOUT = "Ada and Joe live here with Pip, who is six. Joe likes to be called Captain. The cat is Ottoline, and she has her pill at eight. Pip can't have nuts, not even a trace. Nobody rings the bell before nine.";
-const TOLD = [[2, "The bins go out on Wednesday evening.", "Jarvis remember that the bins go out on Wednesday evening now"], [6, "Ruth has the spare key for the car.", "Jarvis can you remember that Ruth has the spare key for the car"], [19, "The boiler man comes on Tuesday 9 December.", "remember the boiler man comes next Tuesday"]];
+const TOLD = [[2, "The bins go out on Wednesday evening.", "remember that the bins go out on Wednesday evening now"], [6, "Ruth has the spare key for the car.", "can you remember that Ruth has the spare key for the car"], [19, "The boiler man comes on Tuesday 9 December.", "remember the boiler man comes next Tuesday"]];
 const MANUAL = [[12, "3 Commissioning", `3.2 First fill
 
 Vent every radiator, lowest first, then the pump. Air left in the system shows as a kettling noise and a gauge that wanders.
@@ -172,7 +173,7 @@ const ANSWERS = [
 let ids = 0, version = 0, moves = 0, locked = true, all = true, heard = () => {};
 const news = () => { version++; heard(); };
 const docs = [], sources = [];
-const source = (kind, key, title, more) => { const s = { id: ++ids, kind, key, title, shelf: MINE, told: false, state: "ready", problem: "", note: "", added: now, checked: now - 4e6, changed: now, total: 0, done: 0, skipped: null, ...more }; sources.push(s); return s; };
+const source = (kind, key, title, more) => { const s = { id: ++ids, kind, key, title, shelf: MINE, told: false, state: "ready", problem: "", note: "", added: now, checked: now - 4e6, changed: now, total: 0, done: 0, skipped: null, labels: [], ...more }; sources.push(s); return s; };
 
 /** Pieces the way the server cuts them, near enough: at headings and blank lines, each knowing its line and how deep it lies. */
 function cut(text, type) {
@@ -188,15 +189,14 @@ function cut(text, type) {
   return pieces;
 }
 function keep(s, d, text, pieces = cut(text, d.type)) {
-  const doc = { id: ++ids, source: s.id, key: "", state: "ready", problem: "", note: "", original: 0, bytes: text.length, added: now, changed: now, ...d, all: pieces.map((p, seq) => ({ ...p, seq })) };
+  const doc = { labels: [], id: ++ids, source: s.id, key: "", state: "ready", problem: "", note: "", original: 0, bytes: text.length, added: now, changed: now, ...d, all: pieces.map((p, seq) => ({ ...p, seq })) };
   docs.push(doc);
   news();
   return doc;
 }
-const titled = (text) => (/^\s*(?:#+\s+)?(.+)$/m.exec(text)?.[1] ?? "Note").replace(/[*_`]+/g, "").trim().slice(0, 120);
 
 const notes = [MINE, APPS, HOUSE].map((shelf) => source("notes", "", "Notes", { shelf })), files = [MINE, APPS, HOUSE].map((shelf) => source("files", "", "Files", { shelf }));
-const told = source("notes", "", "Told to Jarvis", { shelf: HOUSE, told: true }), about = keep(notes[HOUSE], { title: "About this home", type: "markdown", about: 1, changed: now - 30 * DAY }, ABOUT);
+const told = source("notes", "", "Remembered", { shelf: HOUSE, told: true }), about = keep(notes[HOUSE], { title: "About this home", type: "markdown", about: 1, changed: now - 30 * DAY }, ABOUT);
 notes[HOUSE].about = about.id;
 for (const [days, text, heard] of TOLD) keep(told, { title: text, type: "markdown", told: 1, heard, added: now - days * DAY, changed: now - days * DAY }, text);
 for (const [shelf, days, text] of NOTES) keep(notes[shelf], { title: titled(text), type: "markdown", added: now - days * DAY, changed: now - days * DAY }, text);
@@ -212,6 +212,13 @@ const slip = source("repo", "example/slipway", "example/slipway", { shelf: APPS,
 for (const [key, text] of Object.entries(SLIPWAY)) keep(slip, { title: titled(text), key, type: "markdown" }, text);
 for (const [shelf, key, days, title, text] of PAGES) { const s = source("page", key, title, { shelf, added: now - days * DAY, changed: now - days * DAY }); keep(s, { title, type: "html", changed: now - days * DAY }, text); }
 source("page", "https://oldharbour.example/wiki", "Old Harbour wiki", { shelf: APPS, added: now - 120 * DAY, problem: "It hasn't answered since 9 December." });
+
+/** What a label is on: a whole repository or page, or else the document. */
+const holder = (d) => { const s = sources.find((s) => s.id === d.source); return /page|repo/.test(s.kind) ? s : d; }, known = new Set(), gone = [], past = new Map();
+for (const [what, ...names] of [[/^Boiler, what/, "heating"], [/^Why is my heating/, "heating"], [/^Harland/, "heating", "manuals"], [/^utility room/, "heating"], [/^Mooring fees/, "boat", "money"], [/^Cleaning a clinker/, "boat"], [/^Who has a key/, "keys"], [/^The server/, "computers"]]) for (const d of docs) if (what.test(d.title)) for (const name of names) { holder(d).labels.push(name); known.add(name); }
+watched.labels.push("computers", "heating");
+const reads = (d) => d.all.map((p) => p.text).join(""), says = (d, text) => Object.assign(d, { all: cut(text, "markdown").map((p, seq) => ({ ...p, seq })), changed: Date.now(), title: d === about ? d.title : titled(text) });
+const before = (d) => reads(d) && past.set(d.id, [{ id: ++ids, at: d.changed, text: reads(d) }, ...(past.get(d.id) ?? [])].slice(0, 10));
 
 // --- The same functions as live.js --------------------------------------------------------------------------------------
 
@@ -229,7 +236,7 @@ function near(word, all) {
   return word.length < 4 ? undefined : [...all.keys()].filter((w) => w[0] === word[0] && Math.abs(w.length - word.length) < 3 && slips(w, word) <= (word.length > 5 ? 2 : 1)).sort((a, b) => slips(a, word) - slips(b, word))[0];
 }
 
-function search({ q, typing, kind, source }, meaning) {
+function search({ q, typing, kind, source, label }, meaning) {
   const query = parse(q, Boolean(typing)), all = vocabulary(), instead = [];
   let match = matcher(query);
   for (const t of query.terms) {
@@ -241,7 +248,7 @@ function search({ q, typing, kind, source }, meaning) {
   const found = [];
   for (const d of seenDocs()) {
     const s = sourceOf(d);
-    if (kind && s.kind !== kind || source && s.id !== Number(source)) continue;
+    if (kind && s.kind !== kind || source && s.id !== Number(source) || label && !holder(d).labels.includes(label)) continue;
     for (const p of d.all) {
       const r = read({ title: d.title, trail: p.trail, text: p.text, path: d.key }, query, match), low = p.text.toLowerCase();
       const alike = query.terms.length > 0 && query.terms.every((t) => ALIKE.some((g) => g.includes(t.w) && g.some((w) => low.includes(w))));
@@ -266,7 +273,7 @@ export default {
   async state(since, signal) {
     if (since === String(version)) { await Promise.race([new Promise((go) => { heard = go; }), later(1500, signal)]); if (slip.state === "reading") { slip.done = Math.min(slip.total, slip.done + 7); if (slip.done === slip.total) slip.state = "ready"; version++; } }
     const counted = sources.filter(visible).map((s) => { const mine = docs.filter((d) => d.source === s.id); return { ...s, docs: mine.length, pieces: mine.reduce((n, d) => n + d.all.length, 0), failed: mine.filter((d) => d.state === "failed").length, waiting: mine.filter((d) => d.state === "waiting").length, noted: 0 }; });
-    return { version: String(version), docs: seenDocs().length, pieces: seenDocs().reduce((n, d) => n + d.all.length, 0), moves, unlearned: 0, embeddings: true, learning: true, model: true, said: "", locked, all, shut: false, about: { id: about.id, letters: about.all.map((p) => p.text).join("").length, changed: about.changed }, sources: counted };
+    return { version: String(version), docs: seenDocs().length, pieces: seenDocs().reduce((n, d) => n + d.all.length, 0), moves, edits: version, unlearned: 0, embeddings: true, learning: true, model: true, said: "", locked, all, shut: false, about: { id: about.id, letters: about.all.map((p) => p.text).join("").length, changed: about.changed }, sources: counted };
   },
   async find(ask, heard, signal) {
     if (!ask.q.trim()) return heard({ q: "", results: [], kinds: {}, instead: [], absent: [], meaning: false, ms: 0, last: true });
@@ -276,7 +283,7 @@ export default {
   },
   async doc(id, from = 0, n = 60) {
     const { all, ...d } = docOf(id), s = sourceOf(d);
-    return { ...d, pieces: all.length, kind: s.kind, url: s.key, from: s.title, commit: "", shelf: s.shelf, told: Number(s.told), text: all.slice(from, from + n) };
+    return { ...d, pieces: all.length, kind: s.kind, url: s.key, from: s.title, commit: "", shelf: s.shelf, told: Number(s.told), labels: holder(docOf(id)).labels, text: all.slice(from, from + n) };
   },
   async places(id, q) {
     const { found } = search({ q, typing: true }, false), mine = found.filter((f) => f.d.id === Number(id)), best = Math.max(0, ...mine.map((f) => f.score));
@@ -302,33 +309,47 @@ export default {
     const mine = seenDocs().filter((d) => d.source === Number(id) && `${d.title} ${d.key}`.toLowerCase().includes(name.toLowerCase())).sort((a, b) => (b.state === "failed") - (a.state === "failed") || b.changed - a.changed);
     return { docs: mine.slice((page - 1) * 100, page * 100).map(({ all, ...d }) => ({ ...d, pieces: all.length })), total: mine.length };
   },
-  async things({ shelf, kind, from = 0, n = 60 }) {
-    const whole = sources.filter((s) => s.kind === "repo" || s.kind === "page" && !docs.some((d) => d.source === s.id)).map((s) => ({ id: 0, source: s.id, kind: s.kind, shelf: s.shelf, title: s.title, type: "", state: s.state, problem: s.problem, note: s.note, url: s.key, time: s.added, text: null }));
-    const each = docs.map((d) => [d, sourceOf(d)]).filter(([d, s]) => s.kind !== "repo" && !s.told && d !== about).map(([d, s]) => ({ id: d.id, source: s.id, kind: s.kind, shelf: s.shelf, title: d.title, type: d.type, state: d.state, problem: d.problem, note: d.note, url: s.kind === "page" ? s.key : "", time: s.kind === "page" ? s.added : s.kind === "files" ? d.added : d.changed, text: d.all[0]?.text ?? null }));
-    return { things: [...each, ...whole].filter((t) => (all || t.shelf === HOUSE) && (shelf === "" || t.shelf === Number(shelf)) && (!kind || t.kind === kind)).sort((a, b) => b.time - a.time || b.id - a.id || b.source - a.source).slice(from, from + n) };
+  async things({ shelf, kind, label, from = 0, n = 60 }) {
+    const whole = sources.filter((s) => s.kind === "repo" || s.kind === "page" && !docs.some((d) => d.source === s.id)).map((s) => ({ id: 0, source: s.id, kind: s.kind, shelf: s.shelf, title: s.title, type: "", state: s.state, problem: s.problem, note: s.note, url: s.key, time: s.added, text: null, labels: s.labels }));
+    const each = docs.map((d) => [d, sourceOf(d)]).filter(([d, s]) => s.kind !== "repo" && !s.told && d !== about).map(([d, s]) => ({ id: d.id, source: s.id, kind: s.kind, shelf: s.shelf, title: d.title, type: d.type, state: d.state, problem: d.problem, note: d.note, url: s.kind === "page" ? s.key : "", time: s.kind === "page" ? s.added : s.kind === "files" ? d.added : d.changed, text: d.all[0]?.text ?? null, labels: holder(d).labels }));
+    const some = [...each, ...whole].filter((t) => (all || t.shelf === HOUSE) && (shelf === "" || t.shelf === Number(shelf)) && (!label || t.labels.includes(label))), kinds = {};
+    for (const t of some) kinds[t.kind] = (kinds[t.kind] ?? 0) + 1;
+    return { things: some.filter((t) => !kind || t.kind === kind).sort((a, b) => b.time - a.time || b.id - a.id || b.source - a.source).slice(from, from + n), kinds };
   },
   async these(ids) { return { docs: seenDocs().filter((d) => ids.includes(d.id)) }; },
-  async note(text, id, { shelf = MINE } = {}) { // nobody else is in here, so nothing can clash
-    if (Number(id) === about.id) { if (text.length > 1500) throw no("Jarvis has this in mind in every conversation, so it's at most 1,500 letters."); Object.assign(about, { all: cut(text, "markdown").filter((p) => p.text).map((p, seq) => ({ ...p, seq })), changed: Date.now() }); news(); return { id: about.id, title: about.title }; }
-    if (!text.trim()) throw no("There's nothing written yet.");
-    const old = id ? docOf(id) : null, s = old ? sourceOf(old) : notes[shelf];
-    if (old) docs.splice(docs.indexOf(old), 1);
-    const d = keep(s, { ...(old && { told: old.told, heard: old.heard }), title: titled(text), type: "markdown", changed: Date.now(), added: old?.added ?? Date.now() }, text.trim());
-    if (id) d.id = Number(id);
-    return { id: d.id, title: d.title };
+  async note(text, id, { shelf = MINE, labels = [] } = {}) { // nobody else is in here, so nothing can clash
+    if (Number(id) === about.id && text.length > 1500) throw no("Apps have this in mind in every conversation, so it's at most 1,500 letters.");
+    if (Number(id) !== about.id && !text.trim()) throw no("There's nothing written yet.");
+    for (const name of labels) known.add(name);
+    const old = id ? docOf(id) : null;
+    if (!old) { const d = keep(notes[shelf], { title: titled(text), type: "markdown", changed: Date.now(), added: Date.now(), labels }, text.trim()); return { id: d.id, title: d.title }; }
+    if (reads(old).trim() !== text.trim()) { if (!old.told) before(old); says(old, text.trim()); news(); }
+    return { id: old.id, title: old.title };
   },
-  async add(given, shelf) {
+  async tick(id, line, at, on) { const d = docOf(id), was = d.changed, text = ticked(reads(d), line, at, on); if (text === null) throw no("This note was changed somewhere else since you opened it."); says(d, text); news(); return { was, changed: d.changed, title: d.title }; },
+  async versions(id) { return { changed: docOf(id).changed, versions: past.get(Number(id)) ?? [] }; },
+  async bringBack(id, version) { const d = docOf(id), then = past.get(d.id).find((v) => v.id === version); before(d); past.set(d.id, past.get(d.id).filter((v) => v !== then)); says(d, then.text); news(); },
+  async labels({ shelf = "", kind = "" }) {
+    const n = new Map(all && shelf === "" && !kind ? [...known].map((name) => [name, 0]) : []), whole = new Set([...docs.filter((d) => d !== about).map(holder), ...sources.filter((s) => s.kind === "repo")]);
+    for (const it of whole) { const s = it.kind ? it : sourceOf(it); if (visible(s) && (shelf === "" || s.shelf === Number(shelf)) && (!kind || s.kind === kind)) for (const name of it.labels) n.set(name, (n.get(name) ?? 0) + 1); }
+    return { labels: [...n].sort(([a], [b]) => a.localeCompare(b)).map(([name, n]) => ({ name, n })) };
+  },
+  async label({ doc, source }, name, on) { const it = source ? sources.find((s) => s.id === Number(source)) : holder(docOf(doc)); it.labels = [...it.labels.filter((l) => l !== name), ...(on ? [name] : [])].sort(); if (on) known.add(name); news(); },
+  async forgetLabel(name) { known.delete(name); },
+  async add(given, shelf, labels) {
     const had = sources.find((s) => s.key === given && s.shelf === shelf), repo = !/^https?:|\.\w+\//.test(given) || /github\.com/.test(given);
     if (had) return { id: had.id, kind: had.kind, title: had.title, had: true };
-    const title = given.replace(/^https?:\/\/(?:github\.com\/)?/, ""), s = source(repo ? "repo" : "page", repo ? title : given, title, { shelf, state: "reading", total: repo ? 3 : 0, added: Date.now() });
+    const title = given.replace(/^https?:\/\/(?:github\.com\/)?/, ""), s = source(repo ? "repo" : "page", repo ? title : given, title, { shelf, state: "reading", total: repo ? 3 : 0, added: Date.now(), labels });
+    for (const name of labels) known.add(name);
     news();
     setTimeout(() => { keep(s, { title, key: repo ? "README.md" : "", type: "markdown", changed: Date.now() }, `# ${title}\n\nThis is the sample, so nothing was fetched. In your own Recall the text of ${title} would stand here, and you could find any word of it.`); Object.assign(s, { state: "ready", done: 1, checked: Date.now(), changed: Date.now() }); news(); }, 2500);
     return { id: s.id, kind: s.kind, title, had: false };
   },
-  async file(file, shelf, progress) {
+  async file(file, shelf, labels, progress) {
     for (let i = 1; i <= 5; i++) { await later(60); progress(i / 5); }
     const text = /\.(txt|md|markdown|csv|log|js|ts|py|sh|json|ya?ml|html?)$/i.test(file.name) ? await file.text() : null;
-    const d = keep(files[shelf], { title: file.name, key: file.name, type: /\.(md|markdown)$/i.test(file.name) ? "markdown" : "text", changed: Date.now(), added: Date.now(), ...(text === null ? { state: "failed", problem: "The sample reads plain text only. Your own Recall reads PDF and Word too." } : {}) }, text ?? "", text === null ? [] : undefined);
+    for (const name of labels) known.add(name);
+    const d = keep(files[shelf], { title: file.name, key: file.name, type: /\.(md|markdown)$/i.test(file.name) ? "markdown" : "text", changed: Date.now(), added: Date.now(), labels, ...(text === null ? { state: "failed", problem: "The sample reads plain text only. Your own Recall reads PDF and Word too." } : {}) }, text ?? "", text === null ? [] : undefined);
     return { id: d.id, title: d.title, had: false };
   },
   async moveDoc(id, shelf) { const d = docOf(id); d.source = (sourceOf(d).kind === "files" ? files : notes)[shelf].id; moves++; news(); return { id: d.id }; },
@@ -338,5 +359,8 @@ export default {
   async setPassword() { locked = all = true; moves++; news(); }, async signIn() { all = true; moves++; news(); }, async signOut() { all = false; moves++; news(); },
   async refresh(id) { const s = sources.find((s) => s.id === id); Object.assign(s, { state: "waiting" }); news(); setTimeout(() => { Object.assign(s, { state: "ready", checked: Date.now() }); news(); }, 1500); },
   async removeSource(id) { sources.splice(sources.findIndex((s) => s.id === id), 1); for (let i = docs.length; i--; ) if (docs[i].source === id) docs.splice(i, 1); moves++; news(); },
-  async removeDoc(id) { docs.splice(docs.indexOf(docOf(id)), 1); moves++; news(); },
+  async removeDoc(id) { const d = docOf(id); docs.splice(docs.indexOf(d), 1); gone.unshift({ d, at: Date.now() }); moves++; news(); },
+  async removed() { return { removed: all ? gone.map(({ d, at }) => ({ id: d.id, title: d.title, shelf: sourceOf(d).shelf, at })) : [] }; },
+  async restore(id) { const i = gone.findIndex(({ d }) => d.id === id); if (i >= 0) docs.push(gone.splice(i, 1)[0].d); moves++; news(); },
+  async forgetDoc(id) { gone.splice(gone.findIndex(({ d }) => d.id === id), 1); news(); },
 };

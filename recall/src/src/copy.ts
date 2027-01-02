@@ -9,6 +9,9 @@ import { COPIED, LIVE, PARTIAL, copies } from "./store.ts";
 
 const hasMeta = (db: Database) => Boolean(db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get());
 const name = `recall-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.db`;
+/** Recall, which began this, ended meanwhile. Then the copy ends too, and has nothing to say. */
+const parent = Number(process.argv[2]) || process.ppid, left = () => process.ppid !== parent;
+if (left()) process.exit(1);
 rmSync(PARTIAL, { force: true });
 const size = (path: string) => statSync(path).size;
 if (!size(LIVE)) process.exit(1);
@@ -25,6 +28,7 @@ try {
   db.query("VACUUM INTO ?").run(PARTIAL);
   db.close();
   db = undefined;
+  if (left()) throw new Error("left");
   const made = new Database(PARTIAL, { readonly: true });
   const whole = hasMeta(made);
   made.close();
@@ -34,6 +38,7 @@ try {
   db?.close();
   // Half a copy only takes the room the library needs.
   rmSync(PARTIAL, { force: true });
+  if (left()) process.exit(1);
   if (noRoom(error)) process.exit(3);
   throw error;
 }

@@ -16,7 +16,7 @@ const blob = (text: string) => new Blob([text]);
 /** Everything someone without a password can ask the page, and what each door answers, for one query. Numbers made up afresh each time are left out. */
 async function every(recall: Recall, q: string, docs: number[] = [], sources: number[] = []): Promise<Record<string, string>> {
   const guest = recall.device(), e = encodeURIComponent, out: Record<string, string> = {};
-  for (const path of [`find?q=${e(q)}`, `find?typing=1&q=${e(q)}`, `find?kind=notes&q=${e(q)}`, `find?kind=files&q=${e(q)}`, `ask?q=${e(q)}`, "state", "things", "things?shelf=0", "things?shelf=1&kind=files", "things?kind=repo", "things?from=2&n=1", ...docs.flatMap((id) => [`doc/${id}`, `doc/${id}/places?q=${e(q)}`, `doc/${id}/original`]), ...(docs.length ? [`docs?ids=${docs.join()}`] : []), ...sources.flatMap((id) => [`docs?source=${id}`, `docs?source=${id}&name=${e(q)}`, `find?source=${id}&q=${e(q)}`])])
+  for (const path of [`find?q=${e(q)}`, `find?typing=1&q=${e(q)}`, `find?kind=notes&q=${e(q)}`, `find?kind=files&q=${e(q)}`, `ask?q=${e(q)}`, "state", "things", "things?shelf=0", "things?shelf=1&kind=files", "things?kind=repo", "things?from=2&n=1", ...docs.flatMap((id) => [`doc/${id}`, `doc/${id}/places?q=${e(q)}`, `doc/${id}/original`]), ...(docs.length ? [`docs?ids=${docs.join()}`] : []), ...sources.flatMap((id) => [`docs?source=${id}`, `docs?source=${id}&name=${e(q)}`, `find?source=${id}&q=${e(q)}`]), "labels", "labels?kind=notes", "removed", `things?label=${e(q)}`, `find?label=house&q=${e(q)}`])
     out[`page ${path}`] = await (await guest.send(`/api/${path}`)).text();
   for (const [name, door] of [["apps", recall.apps], ["house", recall.house]] as const) for (const [tool, args] of [["search", { query: q }], ["search", { query: q, limit: 20 }], ["list", {}], ["list", { name: q }], ...docs.map((id) => ["read", { id: String(id) }] as const), ...sources.flatMap((source) => [["list", { source }], ["search", { query: q, source }]] as const)] as const)
     out[`${name} ${tool} ${JSON.stringify(args)}`] = JSON.stringify(await door.call(tool, args));
@@ -33,12 +33,14 @@ describe("nothing of a shelf comes out where it may not be read", () => {
     const stand = also(web()), meaning = also(embeddings({ dims: 128, groups: [["money", "salary"], ["ill", "diagnosis"], ["cat", "ottoline"]] })), env = { RECALL_EMBEDDINGS: meaning.host, RECALL_TEST_HOSTS: stand.host, RECALL_TEST_GITHUB: stand.url };
     const poor = also(await start(env)), rich = also(await start(env));
     const hidden = { docs: [] as number[], sources: [] as number[] };
+    /** It has said something else before, and there was another like it that's removed. */
+    const change = async (recall: Recall, id: number, text: string) => { await recall.ask(`/api/note/${id}`, { text: "Theodora's salary." }); await recall.ask(`/api/note/${id}`, { text }); const { id: other } = await recall.ask("/api/note", { text, shelf: MINE, labels: ["71200"] }); await recall.ask(`/api/doc/${other}`, undefined, "DELETE"); };
     for (const recall of [poor, rich]) {
       // What only one of them has comes in between, so nothing gives it away by its order either.
       for (const [i, text] of HOUSEHOLD.entries()) {
-        await recall.ask("/api/note", { text, shelf: HOUSE });
+        await recall.ask("/api/note", { text, shelf: HOUSE, labels: ["house"] });
         await Bun.sleep(2); // of two from the same millisecond a random number decides which is the newer
-        if (recall === rich) { hidden.docs.push((await recall.ask("/api/note", { text: SECRETS[i], shelf: i % 2 ? APPS : MINE })).id); hidden.docs.push((await recall.ask(`/api/file?shelf=${MINE}&name=${i}-marrakesh.md`, blob(`# Marrakesh ${i}\n\nThe salary of the boiler man.`))).id); }
+        if (recall === rich) { hidden.docs.push((await recall.ask("/api/note", { text: SECRETS[i], shelf: i % 2 ? APPS : MINE, labels: ["house", "marrakesh"] })).id); await change(recall, hidden.docs.at(-1)!, SECRETS[i]!); hidden.docs.push((await recall.ask(`/api/file?shelf=${MINE}&name=${i}-marrakesh.md`, blob(`# Marrakesh ${i}\n\nThe salary of the boiler man.`))).id); }
       }
       await recall.ask("/api/add", { address: `${stand.url}/howto-bleed-radiators.html`, shelf: HOUSE });
       if (recall === rich) hidden.sources.push((await recall.ask("/api/add", { address: "example/tidepool", shelf: MINE })).id, (await recall.ask("/api/add", { address: `${stand.url}/howto-condensation-and-mould.html`, shelf: APPS })).id, (await recall.source("notes", MINE)).id, (await recall.source("files", MINE)).id);
@@ -194,11 +196,13 @@ describe("the password", () => {
   });
 
   test("it's checked for every address there is", async () => {
-    const recall = also(await start()), { id } = await recall.ask("/api/file?shelf=0&name=salary.md", blob("# Salary\n\nThe salary."));
+    const recall = also(await start()), { id } = await recall.ask("/api/file?shelf=0&name=salary.md&label=the+salary", blob("# Salary\n\nThe salary."));
     await recall.settle(); await recall.ask("/api/password", { password: "eucalyptus" });
     const guest = recall.device(), source = (await recall.source("files")).id, server = readFileSync(join(import.meta.dir, "../src/server.ts"), "utf8"), cases = [...server.matchAll(/case "(GET|POST|DELETE) (\w+)":/g)].map((m) => `${m[1]} ${m[2]}`);
     // Every one the server has is tried here, so a new one has to be added to be let through.
-    const tried: Record<string, string[]> = { "GET state": ["state"], "GET find": ["find?q=salary"], "GET ask": ["ask?q=salary"], "GET docs": [`docs?source=${source}`, `docs?ids=${id}`], "GET things": ["things", "things?shelf=0", "things?shelf=0&kind=files"], "GET doc": [`doc/${id}`, `doc/${id}/places?q=salary`, `doc/${id}/original`], "POST note": [`note/${id}`], "POST add": ["add"], "POST file": ["file?name=salary.md&shelf=0"], "POST doc": [`doc/${id}`], "POST source": [`source/${source}`], "DELETE source": [`source/${source}`], "DELETE doc": [`doc/${id}`], "DELETE said": ["said"], "POST password": ["password"], "POST session": ["session"], "DELETE session": ["session"] };
+    const tried: Record<string, string[]> = { "GET state": ["state"], "GET find": ["find?q=salary"], "GET ask": ["ask?q=salary"], "GET docs": [`docs?source=${source}`, `docs?ids=${id}`], "GET things": ["things", "things?shelf=0", "things?shelf=0&kind=files", "things?label=salary"], "GET doc": [`doc/${id}`, `doc/${id}/places?q=salary`, `doc/${id}/original`, `doc/${id}/versions`], "GET labels": ["labels", "labels?shelf=0"], "GET removed": ["removed"],
+      "POST label": ["label"], "POST tick": [`tick/${id}`], "POST version": [`version/${id}`], "POST removed": [`removed/${id}`], "DELETE label": ["label?name=salary"], "DELETE removed": [`removed/${id}`],
+       "POST note": [`note/${id}`], "POST add": ["add"], "POST file": ["file?name=salary.md&shelf=0"], "POST doc": [`doc/${id}`], "POST source": [`source/${source}`], "DELETE source": [`source/${source}`], "DELETE doc": [`doc/${id}`], "DELETE said": ["said"], "POST password": ["password"], "POST session": ["session"], "DELETE session": ["session"] };
     expect(cases.sort()).toEqual(Object.keys(tried).sort());
     for (const [verb, paths] of Object.entries(tried)) for (const path of paths) {
       const [method] = verb.split(" "), res = await guest.send(`/api/${path}`, { method, body: method === "POST" ? JSON.stringify({ text: "x", address: "example.org", shelf: 0, password: "x" }) : undefined }), said = await res.text();

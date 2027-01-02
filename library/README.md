@@ -41,7 +41,7 @@ Turn on `cluster-read` under `features` in `values/switches.yaml`, then:
 ```yaml
 apps:
   library:
-    version: v0.2.1
+    version: v0.2.2
     grants:
       - provide cluster cluster-read:http
 ```

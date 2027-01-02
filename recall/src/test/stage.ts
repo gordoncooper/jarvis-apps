@@ -37,7 +37,7 @@ export function web(at: { pages?: string; repo?: string } = {}) {
 const free = () => { const s = Bun.serve({ port: 0, fetch: () => new Response() }); const { port } = s; s.stop(true); return port!; };
 
 export type Recall = Awaited<ReturnType<typeof start>>;
-/** The server, answering. `env` is added to what it's told, and `code` is where it is: another version's, to go there and back. */
+/** The server, answering. `env` is added to what it's told (with SAYS, a file, for what it complains of), and `code` is where it is: another version's, to go there and back. */
 export async function start(env: Record<string, string> = {}, data = mkdtempSync(join(tmpdir(), "recall-data-")), code = join(import.meta.dir, "../src")) {
   // A port that was free a moment ago may have been taken since, and then it ends at once.
   return (await tried(env, data, code)) ?? (await tried(env, data, code)) ?? Promise.reject(new Error("Recall didn't start"));
@@ -47,7 +47,7 @@ async function tried(env: Record<string, string>, data: string, code: string) {
   mkdirSync(data, { recursive: true });
   const child = Bun.spawn([process.execPath, "--no-install", join(code, "server.ts")], {
     // RECALL_PORT and the like are what a cluster puts in a pod beside a Service called recall.
-    env: { PATH: process.env.PATH, HOME: "/tmp", RECALL_SERVICE_HOST: "10.0.0.1", RECALL_SERVICE_PORT: "80", RECALL_PORT: "tcp://10.0.0.1:80", RECALL_DATA: data, RECALL_LISTEN: String(port), RECALL_LISTEN_APPS: String(appsPort), RECALL_LISTEN_HOUSE: String(housePort), RECALL_LISTEN_MCP: String(appsPort), ...env }, stdout: "ignore", stderr: process.env.QUIET ? "ignore" : "inherit",
+    env: { PATH: process.env.PATH, HOME: "/tmp", RECALL_SERVICE_HOST: "10.0.0.1", RECALL_SERVICE_PORT: "80", RECALL_PORT: "tcp://10.0.0.1:80", RECALL_DATA: data, RECALL_LISTEN: String(port), RECALL_LISTEN_APPS: String(appsPort), RECALL_LISTEN_HOUSE: String(housePort), RECALL_LISTEN_MCP: String(appsPort), ...env }, stdout: "ignore", stderr: env.SAYS ? Bun.file(env.SAYS) : process.env.QUIET ? "ignore" : "inherit",
   });
   const url = `http://127.0.0.1:${port}`;
   /** A device on the network, with the cookie it was given, if any. */

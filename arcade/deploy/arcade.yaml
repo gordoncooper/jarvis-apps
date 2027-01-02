@@ -124,6 +124,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: arcade
+  annotations:
+    kubernetes.io/description: Describe a game, play it a few minutes later, and beat each other's scores.
 spec:
   selector:
     app: arcade
