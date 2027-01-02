@@ -68,7 +68,7 @@ export type House = ReturnType<typeof createHouse>;
 
 const DAY = 864e5, parts = (date: number, zone: string) => Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "long", day: "numeric", month: "long", year: "numeric" }).formatToParts(date).map(({ type, value }) => [type, value]));
 const dayOf = (date: number, zone: string) => Math.floor(Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: zone }).format(date)}T00:00:00Z`) / DAY);
-/** "today", "on Tuesday", and "on 14 November" or "on November 14", by what English is written like where they are. */
+/** "today", "on Tuesday", and "on 14 November" or "on November 14", as English is written where they are. */
 export function when(date: number, now: number, zone: string, english: string): string {
   const days = dayOf(now, zone) - dayOf(date, zone), { weekday, year } = parts(date, zone);
   return days < 1 ? "today" : days === 1 ? "yesterday" : days < 7 ? `on ${weekday}` : `on ${new Intl.DateTimeFormat(english, { timeZone: zone, day: "numeric", month: "long", ...(year !== parts(now, zone).year && { year: "numeric" }) }).format(date)}`;
