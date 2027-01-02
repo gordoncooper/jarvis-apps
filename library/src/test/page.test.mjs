@@ -29,14 +29,14 @@ const words = (node) => (node.kids ? node.kids.map(words).join('') : String(node
 const page = (env, apps) => ({ env, shelf: { apps, at: 0, problem: null }, books: books(env, apps), kind: '', looked: '', isHere: (host) => host.startsWith('library.'), addressOf: (host) => `https://${host}`, linkTo: (name) => `#/${name}`, titleOf: (name) => name });
 
 test('every title stands at the top of its cover, and every app keeps the colours and the print it had in 0.1', () => {
-  const covers = ['darkroom', 'karaoke', 'llm', 'postbox', 'recipe-box', 'sketch', 'stargazer', 'town', 'turnstile', 'weather'].map((name) => cover({ name, title: name }));
+  const covers = ['darkroom', 'karaoke', 'llm', 'postbox', 'recipe-box', 'sketch', 'stargazer', 'jukebox', 'turnstile', 'weather'].map((name) => cover({ name, title: name }));
   for (const each of covers) {
     assert.equal(each.className, 'cover');
     assert.deepEqual(each.kids[0].kids.map((part) => part.className), ['cover-title', 'cover-pane']);
   }
   const print = (node) => [node.tag, node.said, node.kids.filter((kid) => kid.kids).map(print)];
   const looks = covers.map((each) => [each.style['--ground'], each.style['--letters'], print(each.querySelector('.cover-pane'))]);
-  assert.equal(createHash('sha1').update(JSON.stringify(looks)).digest('hex'), '73ae6f9431c887eeb65c7463cf4303031fd75cd7');
+  assert.equal(createHash('sha1').update(JSON.stringify(looks)).digest('hex'), '01e2c03c2208b2203b48450decb7fce5ff327bca');
 });
 
 test('Enter in the search opens the one app left, or shows its page where there\'s nothing to open at once', async () => {

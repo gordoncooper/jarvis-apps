@@ -1,5 +1,5 @@
 // Two runs side by side: the verdict in words, and everything the page draws. The server and the sample use the same code.
-import { changes, list, namesOf, valuesFor } from './names';
+import { changes, grouped, list, namesOf, valuesFor } from './names';
 import { coinToss, gapOver, quicker, quickerOver, mayBeBetter, share, usual, type Cell, type Gap, type Quicker } from './stats';
 import { KINDS, SIZES, type Kind, type ModelFacts, type Size, type Turn } from './types';
 
@@ -73,7 +73,7 @@ export const ENOUGH = 40;
 const mean = (x: number[]) => x.reduce((s, v) => s + v, 0) / x.length;
 const inHundred = (marks: boolean[][]) => (marks.length ? 100 * mean(marks.map((m) => mean(m.map(Number)))) : null);
 const round = Math.round;
-export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 /** A range rounded outwards, so that the words never claim more than the bubble. */
 export const outward = (g: { low: number; high: number }) => ({ low: Math.floor(g.low + 1e-9), high: Math.ceil(g.high - 1e-9) });
 /** The gap between the two scores as they're shown, so that a reader's subtraction comes out. */
@@ -187,7 +187,7 @@ function judge(c: Omit<Comparison, 'verdict'>, a: RunData, b: RunData): Verdict 
   if (c.taste.says !== 'close' && v.run && c.taste.says !== v.run)
     notes.push(`Your own picks went the other way: ${name[c.taste.says]}, ${c.taste[c.taste.says]} times out of ${c.taste.a + c.taste.b}.`);
   for (const [x, r] of [['a', a], ['b', b]] as const) {
-    if (r.tooLong) notes.push(`${plural(r.tooLong, 'question was', 'questions were')} too long for ${name[x]} as its server is set up${r.model.context ? `, with room for ${r.model.context} tokens` : ''}. Wrong, then.`);
+    if (r.tooLong) notes.push(`${plural(r.tooLong, 'question was', 'questions were')} too long for ${name[x]} as its server is set up${r.model.context ? `, with room for ${grouped(r.model.context)} tokens` : ''}. Wrong, then.`);
     if (r.refused) notes.push(`${name[x]}’s server refused ${plural(r.refused, 'question')}. Wrong, then.`);
     if (r.cutShort > 0.05 * Object.values(r.marks).flat().length) notes.push(`${name[x]} ran out of room ${plural(r.cutShort, 'time')}, mostly while thinking. Wrong, then.`);
   }

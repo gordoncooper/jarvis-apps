@@ -11,7 +11,7 @@ Six games made by hand ship with it, so there's something to play from the first
 ```yaml
 apps:
   arcade:
-    version: v0.2.3
+    version: v0.2.4
     grants:
       - provide model llama-cpp:api
 ```
@@ -24,7 +24,7 @@ It asks for no internet and has no login. Anyone who can open the page can make 
 
 1. **It waits its turn.** One game is made at a time, and the line survives a restart. Closing the page loses nothing.
 2. **It's planned:** a title, the controls, who's in it, how it ends. This takes the model a few seconds, and the page starts painting the cabinet from it. A model that gives no plan, asked twice, writes the game from your words alone.
-3. **It's written,** as one short JavaScript file on the house kit. If the model streams, you watch it arrive. If the answer is held until it's whole, as in Switchboard's background lane, the page says how long it has been and how long recent games took, and never guesses.
+3. **It's written,** as one short JavaScript file on the house kit. If the model streams, you watch it arrive. If the answer is held until it's whole, as a queue in front of the model may, the page says how long it has been and how long recent games took, and never guesses.
 4. **It's checked and tried.** The server reads the code without running it, finds slips such as a word that means nothing or a game that can't end, and puts a guard in every loop. Then a browser with the arcade open plays it hidden, minutes of play in a few seconds, with random input. The maker's own device is asked first; if it's gone, any other will do.
 5. **What fails goes back to the model,** with the line and the reason, up to three times. After that the page says what went wrong. An order the model server drops four times in a row is given up, since its words may be what brings the server down, and so is one that isn't done after twelve hours of asking.
 

@@ -64,7 +64,7 @@ const widthOf = (word) => [...word].reduce((sum, letter) => sum + (/[mwMW]/.test
 
 /** The cover as an element; its lettering is part of the picture, so the page names the app beside it too. */
 export function cover({ name, title, icon }, { copies = 1 } = {}) {
-  // This start gives the apps this repository began with covers unlike their neighbours'.
+  // Any number would do, but another would change every cover.
   const roll = dice(`6671 ${name}`);
   const [ground, a, b, letters] = PRINTS[Math.floor(roll() * PRINTS.length)];
   const cut = Object.values(CUTS)[Math.floor(roll() * Object.keys(CUTS).length)];

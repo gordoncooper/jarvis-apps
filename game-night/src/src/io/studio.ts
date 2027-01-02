@@ -1,4 +1,4 @@
-// Painted backcloths, from an OpenAI-style image endpoint (LocalAI's /v1/images/generations). An
+// Painted backcloths, from an OpenAI-style image endpoint (/v1/images/generations). An
 // extra: every scene is already drawn in the page, and a painting only hangs behind it. Each is
 // painted once and kept, so a second evening has them all from the start.
 import { existsSync, mkdirSync, renameSync } from 'node:fs'
@@ -73,7 +73,7 @@ export class Studio {
     let bytes: Uint8Array | undefined
     if (first?.b64_json) bytes = Uint8Array.from(Buffer.from(first.b64_json, 'base64'))
     else if (first?.url) {
-      // LocalAI may hand back a link instead. Only its path is used, on the server we already know.
+      // Some servers hand back a link instead. Only its path is used, on the server we already know.
       const got = await fetch(`${this.base}${new URL(first.url, this.base).pathname}`, { signal: AbortSignal.timeout(30_000) })
       if (got.ok) bytes = new Uint8Array(await got.arrayBuffer())
     }

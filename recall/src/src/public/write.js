@@ -1,6 +1,6 @@
 // Putting something in, and changing what's written: a note, an address, or files. The shelf stands beside Save, already chosen.
 
-import { $, HOUSE, MARKS, SHELVES, api, count, draft, focus, go, h, here, icon, leave, onReturn, onState, put, resend, sourceOf, state, stay, sure, tell, to, touch, uuid, who, wrong } from "./core.js";
+import { $, HOUSE, MARKS, SHELVES, api, count, draft, figure, focus, go, h, here, icon, leave, onReturn, onState, put, resend, sourceOf, state, stay, sure, tell, to, touch, uuid, who, wrong } from "./core.js";
 import { editor } from "./labels.js";
 import { HEAD, unreadable } from "./kinds.js";
 import { moveTo } from "./things.js";
@@ -120,7 +120,7 @@ async function add(box, save, shelf) {
 
 // --- Files ---------------------------------------------------------------------------------------------------------------
 
-const MOST = 256 * 2 ** 20, size = (n) => (n < 1e6 ? `${Math.max(1, Math.round(n / 1e3)).toLocaleString("en-GB")} kB` : `${(n / 1e6).toLocaleString("en-GB", { maximumFractionDigits: 1 })} MB`);
+const MOST = 256 * 2 ** 20, size = (n) => (n < 1e6 ? `${figure(Math.max(1, Math.round(n / 1e3)))} kB` : `${figure(n / 1e6, { maximumFractionDigits: 1 })} MB`);
 function pick(on, tabs) {
   const save = h("button.solid", { type: "button", disabled: !picked.length, onclick: () => upload(chosen()) }, picked.length > 1 ? `Save ${picked.length} files` : "Save");
   put(view, top(() => { picked = []; added = []; labels([]); cancel(); }, on, save, added.length && !picked.length ? "Done" : "Cancel"), h("h1.vh", "Add"), tabs,
@@ -191,7 +191,7 @@ async function within(entries) {
       const reader = entry.createReader(), inside = [];
       // It gives them a hundred at a time, and none when that was all.
       for (let some; (some = await new Promise((ok, no) => reader.readEntries(ok, no))).length; ) inside.push(...some);
-      all.push(...(await within(inside.filter(({ name }) => !/^\.|^(?:thumbs\.db|desktop\.ini)$/i.test(name)).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })))));
+      all.push(...(await within(inside.filter(({ name }) => !/^\.|^(?:thumbs\.db|desktop\.ini)$/i.test(name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })))));
     } catch { all.push(entry); }
   }
   return all;

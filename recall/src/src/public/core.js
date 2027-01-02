@@ -109,10 +109,14 @@ export const onShelf = (shelf) => h("span.on", icon(MARKS[shelf]), SHELVES[shelf
 
 // --- Words -----------------------------------------------------------------------------------------------------------
 
-export const count = (n, one, many = one + "s") => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
+/** The page's words are English. Its figures and dates are written as they are where the browser is set to. */
+const place = () => `en-${new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale).maximize().region}`;
+export const figure = (n, as) => n.toLocaleString(place(), as);
+export const dated = (ms, as) => new Date(ms).toLocaleString(place(), as);
+export const count = (n, one, many = one + "s") => `${figure(n)} ${n === 1 ? one : many}`;
 /** 20 minutes ago, yesterday, on Sunday, on 14 November. */
 export function when(ms) {
-  const minutes = (Date.now() - ms) / 6e4, days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5), said = (as) => `on ${new Date(ms).toLocaleDateString("en-GB", as)}`;
+  const minutes = (Date.now() - ms) / 6e4, days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 864e5), said = (as) => `on ${dated(ms, as)}`;
   if (minutes < 1.5) return "just now";
   if (minutes < 60) return `${Math.round(minutes)} minutes ago`;
   if (days < 1) return minutes < 90 ? "an hour ago" : `${Math.round(minutes / 60)} hours ago`;

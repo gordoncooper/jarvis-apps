@@ -1,4 +1,4 @@
-// Takes recall/picture.webp, the one picture of it, for the README and the Library: node recall/src/tools/picture.mjs
+// Takes recall/picture.webp, the one picture of it, for the README: node recall/src/tools/picture.mjs
 // It's the page with its sample library, so nothing in it is anyone's. Needs Playwright.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";

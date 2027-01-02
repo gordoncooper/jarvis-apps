@@ -303,7 +303,7 @@ const server = Bun.serve({
       return r ? file(req, r, "image/jpeg", { "content-security-policy": "default-src 'none'; sandbox" }) : no(404, "No picture.");
     }
     if (url.pathname === "/sprites.js") return file(req, sprites, TYPES.js);
-    if (url.pathname === "/icon.svg") return file(req, readFileSync(join(import.meta.dir, "icon.svg")), TYPES.svg); // where the Library looks for it too
+    if (url.pathname === "/icon.svg") return file(req, readFileSync(join(import.meta.dir, "icon.svg")), TYPES.svg);
     const path = normalize(url.pathname === "/" ? "/index.html" : url.pathname), // no file here has a name that needs decoding
       full = join(WEB, path);
     if (!full.startsWith(WEB + "/") || !existsSync(full) || !path.includes(".")) return no(404, "Nothing here.");

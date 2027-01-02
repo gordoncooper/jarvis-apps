@@ -1,7 +1,7 @@
 // Who is speaking to Jarvis (and whether they are taking back what was just written, or it says that it wasn't meant), plus date helpers and note-lookup
 // wording. The model itself decides when to call remember or forget — no list of save/forget phrases.
 import { NAME, named } from "./heard.ts";
-import { dated, telling } from "./house.ts";
+import { dated, names, telling } from "./house.ts";
 
 export interface Addressed { may: boolean; called: boolean }
 export type UndoKind = "undo" | "nothing" | "first";
@@ -106,9 +106,9 @@ const PART = "(?: (morning|afternoon|evening|night))?", NEAR: [RegExp, number][]
 export function byDate(text: string, now: number, zone: string): string {
   let out = text;
   for (const [word, days] of NEAR) out = out.replace(word, (_, part: string | undefined) => {
-    const date = dated(now, zone, days), [, day, month] = date.split(" ");
+    const date = dated(now, zone, days);
     // The date may stand beside it already: "tomorrow, Monday 28 December".
-    return new RegExp(`\\b${day}(?:st|nd|rd|th)? (?:of )?${month}\\b`, "i").test(out) ? "\u0000" : `on ${date}${!part ? "" : /night/i.test(part) ? " at night" : ` in the ${part.toLowerCase()}`}`;
+    return names(out, date) ? "\u0000" : `on ${date}${!part ? "" : /night/i.test(part) ? " at night" : ` in the ${part.toLowerCase()}`}`;
   });
   return out.replace(/\s*\u0000\s*[,(]?\s*/g, " ").replace(/\s+([,.)])/g, "$1").replace(/\b(on|from|until|till|by|since|for) on\b/gi, "$1").trim();
 }

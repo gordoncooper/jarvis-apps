@@ -2,7 +2,7 @@
 import type { ModelFacts } from './types';
 
 const QUANT = /[-_.](?:UD-|iMat-|i1-)?(?:I?Q\d+(?:_[A-Z0-9]+)*|BF16|F16|F32|MXFP4|NF4)$/i;
-/** "unsloth/Kestrel-30B-A3B-Instruct-GGUF:UD-Q4_K_XL" is Kestrel 30B A3B. */
+/** "someone/Kestrel-30B-A3B-Instruct-GGUF:UD-Q4_K_XL" is Kestrel 30B A3B. */
 export function shortName(id: string): string {
   const base = id.split('/').at(-1)!.split(':')[0]!.replace(/\.gguf$/i, '').replace(/[-_.]gguf$/i, '').replace(QUANT, '')
     .replace(/[-_](?:instruct|it|chat|qat)\b/gi, '').replace(/[-_]+/g, ' ').trim();
@@ -12,6 +12,8 @@ export const quantOf = (m: ModelFacts) => m.id.match(/:([\w-]+)$/)?.[1] ?? m.id.
 
 /** The server's name for a setting, as words. */
 const spoken = (k: string) => k.replaceAll('_', ' ');
+/** 32768 as 32 768. In some countries a comma there means a fraction, in others a point, and the server writes some of these without knowing where. */
+export const grouped = (n: number) => String(n).replace(/\B(?=(?:\d{3})+$)/g, '\u202f');
 export const list = (x: string[]) => (x.length < 2 ? x.join('') : `${x.slice(0, -1).join(', ')} and ${x.at(-1)}`);
 
 const WAYS = [(m: ModelFacts) => shortName(m.id), (m: ModelFacts) => `${shortName(m.id)} ${quantOf(m) ?? ''}`.trim(),
@@ -36,10 +38,9 @@ const near = (a: number, b: number) => Math.abs(a - b) <= 0.1 * Math.max(a, b);
 /** What is different about `to`, told from `from`. A fact that one look couldn't read says nothing. */
 export function changes(from: ModelFacts, to: ModelFacts): string[] {
   const other = (k: 'quant' | 'params' | 'bytes' | 'template') => !!from[k] && !!to[k] && from[k] !== to[k], { sampling: x = {} } = from, { sampling: y = {} } = to;
-  const tokens = (n: number) => n.toLocaleString('en-GB');
   return [
     ...(other('quant') ? [`${to.quant} instead of ${from.quant}`] : other('params') || other('bytes') ? ['another file'] : []),
-    ...(from.context && to.context && !near(from.context, to.context) ? [`room for ${tokens(to.context)} tokens instead of ${tokens(from.context)}`] : []),
+    ...(from.context && to.context && !near(from.context, to.context) ? [`room for ${grouped(to.context)} tokens instead of ${grouped(from.context)}`] : []),
     ...Object.keys(x).filter((k) => k in y && x[k] !== y[k]).map((k) => `${spoken(k)} ${y[k]} instead of ${x[k]}`),
     ...(other('template') ? ['another chat template'] : []),
   ];

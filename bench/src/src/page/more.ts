@@ -1,6 +1,6 @@
 // Every question with both answers, your own tasks, and the runs that are kept.
 import { plural, type Comparison } from '../shared/compare';
-import { quantOf } from '../shared/names';
+import { grouped, quantOf } from '../shared/names';
 import { ownCheck } from '../shared/own';
 import type { Api, Detail, Line, State } from '../shared/state';
 import { KIND_NAMES, KINDS } from '../shared/types';
@@ -95,7 +95,7 @@ export function own(api: Api, changed: (s: State) => void): { el: HTMLElement; u
 
 export function runs(s: State, pair: [number, number] | null, choosePair: (a: number, b: number) => void): HTMLElement | null {
   if (!s.runs.length) return null;
-  const about = (r: State['runs'][number]) => [r.model.params && `${size(r.model.params)} parameters`, quantOf(r.model), r.model.context && `room for ${r.model.context.toLocaleString('en-GB')} tokens`,
+  const about = (r: State['runs'][number]) => [r.model.params && `${size(r.model.params)} parameters`, quantOf(r.model), r.model.context && `room for ${grouped(r.model.context)} tokens`,
     r.model.vision ? 'can see pictures' : '', `${plural(r.answered, 'answer')} kept`].filter(Boolean).join(', ');
   const now = pair ? [...pair] : [];
   const select = (label: string, i: 0 | 1) => h('label', h('span.field', label), h('select', { onchange: (e: Event) => {

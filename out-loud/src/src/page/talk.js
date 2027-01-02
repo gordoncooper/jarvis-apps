@@ -222,7 +222,7 @@ export function createTalk({ audio, link, clips, chosen = USUAL }) {
       if (floor !== 'free') active(); else if (!asleep && mode !== 'hold' && !deaf && !turn && now - activeAt > patience()) this.sleep();
     },
     // What the server needs to know when the line comes back: it keeps nothing.
-    greeting: () => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone, quiet: talk.silent, voice: talk.voice, history: exchanges(log) }),
+    greeting: () => { const { timeZone: tz, locale } = Intl.DateTimeFormat().resolvedOptions(); return { tz, locale, quiet: talk.silent, voice: talk.voice, history: exchanges(log) }; },
     type(text, spoken = false) { if (!online) { again &&= Boolean(pending); pending += (pending && ' ') + text; return; } typed = text; again = spoken; perform(turns.typed()); },
     press() { if (!deaf && online) perform(turns.press()); }, release() { perform(turns.release()); },
     hush() { pending = ''; perform(turns.hush()); },

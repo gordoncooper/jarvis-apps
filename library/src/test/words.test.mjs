@@ -11,11 +11,11 @@ import { fit } from '../src/entry.js';
 import { app, cluster } from './made.mjs';
 
 test('an app without a catalog is titled by its folder and told by its README', () => {
-  const env = readCluster(cluster(app('gpu-demo'), app('gpu-demo-2', { folder: 'gpu-demo' })));
-  const readme = '# gpu-demo\n\n![badge](x)\n\nPrints the [card](y) it got (with `nvidia-smi`, v1.2). Then it\nsleeps.\n\nMore.';
-  const [book] = books(env, [{ name: 'gpu-demo', version: 'v1.0.0', spec: { network: { ports: [{ name: 'a' }] }, volumes: [] }, readme, title: '', tagline: '', category: '', icon: '' }]);
-  assert.deepEqual([book.title, book.tagline, book.about, book.category, book.copies.map((copy) => copy.name)], ['GPU demo', 'Prints the card it got.', 'Then it sleeps.', 'Serves other apps', ['gpu-demo', 'gpu-demo-2']]);
-  assert.deepEqual(['CARD got', 'demo-2', 'serves', 'sleeps card', 'chess'].map((looked) => matches(book, looked)), [true, true, true, false, false]);
+  const env = readCluster(cluster(app('gpu-meter'), app('gpu-meter-2', { folder: 'gpu-meter' })));
+  const readme = '# gpu-meter\n\n![badge](x)\n\nPrints the [card](y) it got (with `nvidia-smi`, v1.2). Then it\nsleeps.\n\nMore.';
+  const [book] = books(env, [{ name: 'gpu-meter', version: 'v1.0.0', spec: { network: { ports: [{ name: 'a' }] }, volumes: [] }, readme, title: '', tagline: '', category: '', icon: '' }]);
+  assert.deepEqual([book.title, book.tagline, book.about, book.category, book.copies.map((copy) => copy.name)], ['GPU meter', 'Prints the card it got.', 'Then it sleeps.', 'Serves other apps', ['gpu-meter', 'gpu-meter-2']]);
+  assert.deepEqual(['CARD got', 'meter-2', 'serves', 'sleeps card', 'chess'].map((looked) => matches(book, looked)), [true, true, true, false, false]);
   assert.ok(matches(book, 'sleeps card', book.about));
 });
 
@@ -52,9 +52,9 @@ test('no shape of README keeps the page from opening', () => {
 
 test('a name always rolls the same dice, and another name others', () => {
   const rolls = (name) => { const roll = dice(name); return [roll(), roll(), roll()]; };
-  assert.deepEqual(rolls('atlas'), rolls('atlas'));
-  assert.notDeepEqual(rolls('atlas'), rolls('atlat'));
-  assert.ok(rolls('atlas').every((roll) => roll >= 0 && roll < 1));
+  assert.deepEqual(rolls('chess'), rolls('chess'));
+  assert.notDeepEqual(rolls('chess'), rolls('chest'));
+  assert.ok(rolls('chess').every((roll) => roll >= 0 && roll < 1));
 });
 
 test('the sample shows every state the page has', async () => {

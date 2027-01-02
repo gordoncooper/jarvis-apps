@@ -30,3 +30,14 @@ test("what it says is what it takes to get past the next one up", () => {
   expect(says(3, "Leo")).toBe("10 more and you pass Ana.");
   expect(says(5, "Zoe", [])).toBe("The first mark on the frame.");
 });
+test("a number is written as the browser writes it", () => {
+  const write = Number.prototype.toLocaleString;
+  Number.prototype.toLocaleString = function (at = "de-DE", ...more) {
+    return write.call(this, at, ...more);
+  }; // a browser set to German
+  try {
+    expect(chase(withMe([{ name: "Mia", score: 4320 }], 1200, "Zoe"), "Zoe")).toBe("3.121 more and you pass Mia.");
+  } finally {
+    Number.prototype.toLocaleString = write;
+  }
+});

@@ -1,5 +1,5 @@
 // A text as the page draws it, on a stand-in for the browser's document that only knows what stands in what.
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 
 class Node {
   className = ""; children: (Node | string)[] = []; attributes: Record<string, string> = {};
@@ -15,7 +15,7 @@ class Node {
   }
 }
 Object.assign(globalThis, { Node, location: { search: "" }, matchMedia: () => ({ matches: false }), document: { createElement: (name: string) => new Node(name.toUpperCase()), getElementById: () => null } });
-const { blocks } = await import("../src/public/text.js");
+const { blocks } = await import("../src/public/text.js"), { count, when } = await import("../src/public/core.js");
 const drawn = (text: string, more: object = {}) => blocks(text, { type: "markdown", keep: true, ...more }).map((b: any) => String(b.el)).join("").replaceAll("<div></div>", "");
 
 test("numbers after a list of points stay numbers, and points after numbers points, however deep", () => {
@@ -34,4 +34,13 @@ test("a box knows its own line in the whole document, wherever that's cut, and o
   expect(drawn("- [ ] Milk", { keep: false })).toBe("<ul><li>[  off 0: - [ ] Milk]Milk</li></ul>");
   // From the middle of a long one, and with a passage lit that ends within the line.
   expect(drawn("- [ ] Milk, two bottles", { line: 40, cuts: [0, 12] })).toContain("[  40: - [ ] Milk, two bottles]");
+});
+
+test("figures and dates are written as they are where the browser is set to, in the page's English", () => {
+  const set = spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions");
+  const says = (locale: string) => { set.mockReturnValue({ locale } as Intl.ResolvedDateTimeFormatOptions); return [when(Date.UTC(2019, 10, 14, 12)), count(4120, "note")]; };
+  expect(says("en-US")).toEqual(["on November 14, 2019", "4,120 notes"]);
+  expect(says("en-GB")).toEqual(["on 14 November 2019", "4,120 notes"]);
+  expect(says("de-DE")).toEqual(["on 14 November 2019", "4.120 notes"]);
+  set.mockRestore();
 });

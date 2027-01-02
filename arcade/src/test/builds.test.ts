@@ -417,8 +417,8 @@ for (const how of ["cut", "error", 503] as const)
     expect(m.asked.length).toBe(3);
   });
 
-/** A model server that any request with `word` in it brings down before a word of an answer: the line goes dead, or Switchboard
- *  is in front and answers in its place, with a status of its own. */
+/** A model server that any request with `word` in it brings down before a word of an answer: the line goes dead, or a queue
+ *  in front answers in its place, with a status of its own. */
 const crashesOn = async (m: Mind, word: string, instead?: number) => {
   let sent = 0;
   const s = createServer(async (req, res) => {
@@ -445,8 +445,8 @@ const crashesOn = async (m: Mind, word: string, instead?: number) => {
 
 for (const [how, status] of [
   ["hangs up", undefined],
-  ["has Switchboard say 503", 503],
-  ["has Switchboard say 502", 502],
+  ["has the queue in front say 503", 503],
+  ["has the queue in front say 502", 502],
 ] as const)
   test(`an order that brings the model down is given up after four tries, and holds nobody up meanwhile: it ${how}`, async () => {
     const m = await crashesOn(mind(), "cursed", status),
@@ -477,7 +477,7 @@ test("starting the arcade again doesn't start that count again", async () => {
 
 test("a server that says 'not now' costs an order nothing, however often", async () => {
   let busy = 0;
-  const m = mind({ trick: () => (busy++ < 7 ? (busy % 2 ? 429 : { status: 503, headers: { "retry-after": "30" } }) : undefined) }), // as Switchboard does when it's full
+  const m = mind({ trick: () => (busy++ < 7 ? (busy % 2 ? 429 : { status: 503, headers: { "retry-after": "30" } }) : undefined) }), // as a queue does when it's full
     a = arcade(m),
     j = await a.tries(a.order("a goat"));
   expect(j).toMatchObject({ state: "ready", mends: 0, trouble: [] });
@@ -607,8 +607,8 @@ test("others don't see the id that lets a device stop its builds", () => {
 });
 
 test("a server with many models is asked for the one that talks", async () => {
-  const m = mind({ names: ["transcribe", "speak", "embeddings", "picture", "qwen-35b"] }),
+  const m = mind({ names: ["transcribe", "speak", "embeddings", "picture", "kestrel-30b"] }),
     model = openModel(m.url);
-  expect(await model.look()).toBe("qwen-35b");
+  expect(await model.look()).toBe("kestrel-30b");
   expect(model.room).toBe(32768);
 });

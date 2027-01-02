@@ -1,10 +1,11 @@
 // What the page says: names, values, verdicts, your own checks, and the sample.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { compare, outward, seconds, TYPICAL_WORDS, type RunData, type Tally } from '../src/shared/compare';
 import { changes, namesOf, onlyNamed, repoOf, sameModel, shortName, valuesFor } from '../src/shared/names';
 import { found, ownCheck, readOwn } from '../src/shared/own';
 import type { ModelFacts } from '../src/shared/types';
 import { TASKS } from '../src/tasks';
+import { day } from '../src/page/dom';
 import { SAID, TASTED } from '../src/page/sample-answers';
 import { REPLAY } from '../src/page/results';
 import { sample } from '../src/page/sample';
@@ -17,6 +18,11 @@ test('a model’s name as a person would say it', () => {
   expect(shortName('../models/Heron-9B-it-Q5_K_M.gguf')).toBe('Heron 9B');
   expect(shortName('heron')).toBe('heron');
   expect(shortName('/')).toBe('/');
+});
+test('a date is written as it is where the browser is set to, in the page’s English', () => {
+  const set = spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions'), says = (locale: string) => (set.mockReturnValue({ locale } as Intl.ResolvedDateTimeFormatOptions), day(Date.UTC(2019, 10, 14, 12)));
+  expect(['en-US', 'en-GB', 'de-DE'].map(says)).toEqual(['November 14, 2019', '14 November 2019', '14 November 2019']);
+  set.mockRestore();
 });
 test('two models never share a name, whatever they share', () => {
   const all = (...of: [string, Partial<ModelFacts>?][]) => [...namesOf(of.map(([id, more], i) => ({ id: i + 1, model: model(id, more) }))).values()];
@@ -32,7 +38,7 @@ test('what makes a model another one, and what doesn’t', () => {
   const was = model('x/A-9B', { quant: 'Q4_K_M', context: 32768, sampling: { temperature: 0.8, top_k: 40 }, template: 'a' }), is = (more: Partial<ModelFacts>) => changes(was, { ...was, ...more });
   expect(is({ context: 32512 })).toEqual([]); // fitted to the card's free memory, which is never quite the same
   expect(sameModel(was, { ...was, context: 32512 })).toBe(true);
-  expect(is({ context: 8192 })).toEqual(['room for 8,192 tokens instead of 32,768']);
+  expect(is({ context: 8192 })).toEqual(['room for 8\u202f192 tokens instead of 32\u202f768']);
   expect(is({ sampling: { temperature: 0.2, top_k: 20 } })).toEqual(['temperature 0.2 instead of 0.8', 'top k 20 instead of 40']);
   expect(is({ quant: 'Q8_0', bytes: 9, template: 'b' })).toEqual(['Q8_0 instead of Q4_K_M', 'another chat template']);
   expect(is({ quant: undefined, context: undefined, sampling: undefined, template: undefined })).toEqual([]);
@@ -45,7 +51,7 @@ test('a server that says nothing but the name', () => {
   expect(onlyNamed({ id: 'x/A-9B:Q4_K_M', router: true })).toBe(false); // it says more once it has loaded it
 });
 
-test('values that llama-cpp takes, from the id or from where the cache put the file', () => {
+test('values to paste, from the id or from where the cache put the file', () => {
   expect(repoOf(model('someone/Heron-9B-GGUF:Q4_K_M'))).toBe('someone/Heron-9B-GGUF:Q4_K_M');
   expect(repoOf(model('heron', { path: '/models/models--someone--Heron-9B-GGUF/snapshots/abc123/Heron-9B-Q4_K_M.gguf' }))).toBe('someone/Heron-9B-GGUF:Q4_K_M');
   // Named by its repository alone, the server would fetch its usual quant, not the file that was measured.
@@ -53,8 +59,8 @@ test('values that llama-cpp takes, from the id or from where the cache put the f
   expect(repoOf(model('someone/Heron-9B-GGUF', cached('Heron-9B-Q6_K.gguf')))).toBe('someone/Heron-9B-GGUF:Q6_K');
   expect(repoOf(model('someone/Heron-9B-GGUF', cached('Heron-9B-Q6_K-00001-of-00002.gguf')))).toBe('someone/Heron-9B-GGUF:Q6_K');
   // An alias may look like a repository and be over another one's file, or over a file from nowhere we know.
-  expect(repoOf(model('openai/gpt-oss-20b', cached('Heron-9B-Q6_K.gguf')))).toBe('someone/Heron-9B-GGUF:Q6_K');
-  expect(repoOf(model('openai/gpt-oss-20b', { build: 'v1', path: '/models/mine.gguf' }))).toBeNull();
+  expect(repoOf(model('maker/osprey-20b', cached('Heron-9B-Q6_K.gguf')))).toBe('someone/Heron-9B-GGUF:Q6_K');
+  expect(repoOf(model('maker/osprey-20b', { build: 'v1', path: '/models/mine.gguf' }))).toBeNull();
   expect(repoOf(model('someone/Heron-9B-GGUF:Q4_K_M', { build: 'v1', path: '/cache/llama.cpp/someone_Heron-9B-GGUF_heron-q4.gguf' }))).toBe('someone/Heron-9B-GGUF:Q4_K_M');
   expect(repoOf(model('heron.gguf', { path: '/models/heron.gguf' }))).toBeNull();
   expect(repoOf(model('someone/Heron-9B'))).toBeNull(); // as another server names it: not a repository llama.cpp reads

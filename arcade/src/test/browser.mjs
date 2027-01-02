@@ -174,7 +174,7 @@ try {
   const best = (await leo.api('game', made)).board[0];
   check(
     "the cabinet's sign and the frame agree on who is ahead",
-    (await leo.text('.board .through')).replace(/\s+/g, '').includes(`Top:${best.name}${best.score.toLocaleString('en-GB')}`),
+    (await leo.text('.board .through')).replace(/\s+/g, '').includes(`Top:${best.name}${await leo.p.evaluate((score) => score.toLocaleString(), best.score)}`),
     `${JSON.stringify(best)} ${(await leo.text('.board .through')).replace(/\s+/g, ' ')}`,
   );
   await leo.p.keyboard.press('Enter');

@@ -1,6 +1,6 @@
 // A thing in the library, wherever it's shown: what it is, what can be done with it, and the way back from it.
 
-import { MARKS, SHELVES, api, count, doing, go, h, host, icon, menu, read, state, sure, tell, to, touch, web, when, who, wrong } from "./core.js";
+import { MARKS, SHELVES, api, count, doing, figure, go, h, host, icon, menu, read, state, sure, tell, to, touch, web, when, who, wrong } from "./core.js";
 import { versions } from "./labels.js";
 
 export const KINDS = { notes: "Notes", files: "Files", page: "Web pages", repo: "Repositories" };
@@ -14,7 +14,7 @@ export const what = (d) => (d.told ? "Remembered" : d.kind === "page" ? host(d.u
 /** How a repository or a page is doing, as [words, what's wrong]. */
 export function doingWell(s) {
   if (s.state === "waiting") return [s.docs ? "Waiting to be looked at again" : "Waiting to be read"];
-  if (s.state === "reading") return [s.total ? `Reading, ${s.done.toLocaleString("en-GB")} of ${count(s.total, "file")}` : s.docs ? "Looking whether it has changed" : "Being fetched. What it says will show here by itself"];
+  if (s.state === "reading") return [s.total ? `Reading, ${figure(s.done)} of ${count(s.total, "file")}` : s.docs ? "Looking whether it has changed" : "Being fetched. What it says will show here by itself"];
   if (s.problem) return ["", s.problem];
   return [s.kind === "repo" ? `${count(s.docs - s.failed, "file")}, read ${when(s.checked)}` : `Read ${when(s.checked)}`];
 }

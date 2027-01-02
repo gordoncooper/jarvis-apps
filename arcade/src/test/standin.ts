@@ -21,8 +21,8 @@ export function standIn(
     /** Still loading: no list of models, as it was once, or "listed": the list is there and only /health says so, as in llama-server now. */
     loading?: () => boolean | "listed";
     names?: string[];
-    /** A small context the server says nothing about, as LocalAI does: a request that's longer is refused, and an answer stops where
-     *  the two together fill it. `late`: the refusal comes as an event on a line that's already open, as from Switchboard. */
+    /** A small context the server says nothing about: a request that's longer is refused, and an answer stops where
+     *  the two together fill it. `late`: the refusal comes as an event on a line that's already open, as from a queue. */
     room?: number;
     late?: boolean;
     trick?: (call: number, body: any) => Trick | undefined;

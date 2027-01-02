@@ -3,10 +3,10 @@
 
 import { standIn, type Temper } from "./stand-in.ts";
 
-export interface Desk { url: string; stop(): void; asked: number; atOnce: number; most: number; temper: Temper | "down" | "strict" | "loud" | "cut"; wait: number; bodies: unknown[]; /** Hung up on before the end. */ left: number; models: string[] }
+export interface Desk { url: string; stop(): void; asked: number; atOnce: number; most: number; temper: Temper | "down" | "strict" | "loud" | "cut"; wait: number; bodies: unknown[]; /** What it calls its thinking. */ thinking: string; /** Hung up on before the end. */ left: number; models: string[] }
 
 export function desk(port = 0, temper: Desk["temper"] = "good", wait = 0): Desk {
-  const it: Desk = { url: "", stop: () => server.stop(true), asked: 0, atOnce: 0, most: 0, temper, wait, bodies: [], left: 0, models: ["stand-in-35b"] };
+  const it: Desk = { url: "", stop: () => server.stop(true), asked: 0, atOnce: 0, most: 0, temper, wait, bodies: [], thinking: "reasoning_content", left: 0, models: ["stand-in-35b"] };
   const server = Bun.serve({
     port,
     async fetch(request) {
@@ -40,7 +40,7 @@ export function desk(port = 0, temper: Desk["temper"] = "good", wait = 0): Desk 
       let gone = false;
       const whole = (content: string, extra: object) => { it.atOnce--; return Response.json({ choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content, ...extra } }] }); };
       const choice = (content: string, extra = {}) => (body.stream && it.temper !== "strict" ? stream(content, extra) : whole(content, extra));
-      if (it.temper === "loud") return body.max_tokens < 2000 ? choice("", { reasoning_content: "Let me think about that at length" }) : choice(`<think>hmm {"a": 1}</think>${JSON.stringify({ say: "I'd have to think about that." })}`);
+      if (it.temper === "loud") return body.max_tokens < 2000 ? choice("", { [it.thinking]: "Let me think about that at length" }) : choice(`<think>hmm {"a": 1}</think>${JSON.stringify({ say: "I'd have to think about that." })}`);
       if (it.temper === "strict") return choice('{"say": "Plain words, then."}');
       return choice(JSON.stringify(standIn({ user: body.messages.at(-1)!.content, schema: body.response_format!.json_schema.schema }, (it.temper === "cut" ? "good" : it.temper) as Temper)));
     },

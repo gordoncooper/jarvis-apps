@@ -219,7 +219,7 @@ for (const [key, text] of Object.entries(WATCH)) keep(watched, { title: key.ends
 const slip = source("repo", "example/slipway", "example/slipway", { shelf: APPS, added: now - 5 * 6e4, state: "reading", total: 4120, done: 2310 });
 for (const [key, text] of Object.entries(SLIPWAY)) keep(slip, { title: titled(text), key, type: "markdown" }, text);
 for (const [shelf, key, days, title, text] of PAGES) { const s = source("page", key, title, { shelf, added: now - days * DAY, changed: now - days * DAY }); keep(s, { title, type: "html", changed: now - days * DAY }, text); }
-source("page", "https://oldharbour.example/wiki", "Old Harbour wiki", { shelf: APPS, added: now - 120 * DAY, problem: "It hasn't answered since 9 December." });
+source("page", "https://oldharbour.example/wiki", "Old Harbour wiki", { shelf: APPS, added: now - 120 * DAY, problem: "It hasn't answered for three weeks." });
 
 /** What a label is on: a whole repository or page, or else the document. */
 const holder = (d) => { const s = sources.find((s) => s.id === d.source); return /page|repo/.test(s.kind) ? s : d; }, known = new Set(), gone = [], past = new Map();

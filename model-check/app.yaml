@@ -5,6 +5,6 @@ metadata:
 spec:
   network:
     # No web: entry and no GPU: calls a model server's OpenAI-compatible API through the env's
-    # provide grant (e.g. provide model llama-cpp:api) and logs the responses.
+    # provide grant and logs the responses.
     needs: [model]
   volumes: []

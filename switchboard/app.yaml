@@ -23,7 +23,7 @@ spec:
         service: switchboard
         port: 8083
         protocol: TCP
-    # model: the model server behind the queue (provide model llama-cpp:api). second, an extra: another one, for
+    # model: the model server behind the queue. second, an extra: another one, for
     # chats while the first is away, and for a lane of its own. cluster, an extra: core's cluster-read, with which
     # the page calls each caller by its app's name.
     needs: [model, second, cluster]
