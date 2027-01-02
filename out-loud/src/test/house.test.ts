@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createConversation } from "../src/server/conversation.ts";
 import { createHouse, drawn, type House, type Passage, shown, when, written } from "../src/server/house.ts";
 import type { Delta, Message } from "../src/server/model.ts";
-import { addressed, ahead, byDate, goesOn, lasting, lookup, recites, undoWish, unrelated } from "../src/server/told.ts";
+import { addressed, ahead, byDate, goesOn, lasting, lookup, mayBeUnmeant, recites, undoWish, unmeant, unrelated } from "../src/server/told.ts";
 import { createTools } from "../src/server/tools.ts";
 import { ABOUT, TOLD } from "./house.ts";
 import { home } from "./library.ts";
@@ -177,6 +177,12 @@ describe("telling", () => {
   test("what have I told you?", async () => {
     const it = talk(); await it.hear("What have I told you?"); const { content } = it.asked.at(-1)!.messages.at(-1)!;
     expect(content!.match(/^- They told you today: .*$/gm)!.map((line) => line.slice(23).replace(/\)$/, ""))).toEqual((at.library.lines()).slice(0, 8));
+  });
+  test("right after an answer the model is warned that it may be a television, and into one it isn't", async () => {
+    for (const over of [false, true]) {
+      const it = talk({ brain: () => "It's dry today, and it will stay so for the rest of the week." }); await it.hear("Jarvis, how's the weather?"); const last = it.id, heard = it.hear("In Celsius.", { over, after: true }); await Bun.sleep(15); if (over) it.say({ t: "cut", id: last, by: it.id, text: "It's dry" }); await heard;
+      expect([over, it.asked.at(-1)!.messages.at(-1)!.content!.includes("Nobody said your name with this.")]).toEqual([over, !over]);
+    }
   });
   test("said into an answer without its name, it asks first, and a yes will do", async () => {
     for (const [said, call, asks, done] of [["Remember that the skylight leaks.", { remember: { line: "The skylight leaks." } }, "Shall I write that down?", "Okay, I’ll remember: The skylight leaks."], ["Write down that the skylight leaks.", "I've written that down.", "Shall I write that down?", ""], ["Forget what I said about the drill.", { forget: { about: "drill", number: 0 } }, "Shall I take that out?", "Okay, I’ve forgotten this: The drill is lent to Mrs Albright."]] as const) {
@@ -406,6 +412,14 @@ test("[passthrough] never reaches the voice and I'll pass becomes silence", asyn
   expect(await realPass.hear("Would you like some cake?")).toBe("I'll pass on the cake, thanks.");
 });
 
+test("what only says that Jarvis wasn't meant, and what's an answer", () => {
+  const WASNT = ["This is people talking to each other about lunch on the counter — not directed at me.", "This sounds like someone talking to another person about eating, not directed at me. I should pass.", "The user is talking to someone else about putting something by the door.", "This is a commercial, so I'll pass.", "That wasn't meant for me.", "I'm not sure that was meant for me.", "It sounds like you're talking to someone else.", "They're talking to each other, so I'll stay quiet.", "This is a TV news broadcast, not a question for me.", "This seems to be a conversation between two people.", "This sounds like a television in the background."];
+  const ANSWERS = ["This sounds like something directed at me, but fixing a physical tap is beyond what I can do.", "That's one I can't answer — nobody's told me your passport expiry date.", "They're talking to each other, mostly.", "It's people talking to each other about somebody who isn't there.", "The user manual says to hold the button.", "Sounds like someone had a long day.", "It sounds like your dad is talking to you again.", "That sounds delicious, but I'll pass.", "That isn't meant for me to decide.", "I'm not sure that was meant for me, but it's ten past nine.", "This is a radio telescope.", "That sounds like a conversation worth having.", "It's ten past nine."];
+  expect([WASNT.filter((text) => !unmeant(text)), ANSWERS.filter(unmeant)]).toEqual([[], []]);
+  // Word by word, as it's written, none of the first is let go before it's known. An answer may be by its sixth word.
+  const held = (text: string) => { let so = "", n = 0; for (const word of text.match(/\S+\s*/g)!) { so += word; n++; if (!mayBeUnmeant(so)) return unmeant(so) ? Infinity : n; } return n; };
+  expect(WASNT.filter((text) => held(text) !== Infinity)).toEqual([]); expect([held("That's a lovely name for a cat, and it suits her."), held("Yes, and it's an easy one to remember.")]).toEqual([6, 1]);
+});
 test("who is speaking to Jarvis, undo, reciting and lookup", () => {
   expect([
     addressed("Jarvis, take a note."),

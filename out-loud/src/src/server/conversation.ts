@@ -9,7 +9,7 @@ import { dated, drawn, type House, type Line as Told, NOWHERE, type Passage, sho
 import { type Call, type Message, type Model, ModelError } from "./model.ts";
 import { createPieces } from "./pieces.ts";
 import { plain, say } from "./say.ts";
-import { addressed, type Addressed, goesOn, lookup, nameless, recites, unattributed, undoWish, unrelated } from "./told.ts";
+import { addressed, type Addressed, goesOn, lookup, mayBeUnmeant, nameless, recites, unattributed, undoWish, unmeant, unrelated } from "./told.ts";
 import { type Tool, writes } from "./tools.ts";
 import { gather, type Sound } from "./sound.ts";
 import type { Voice } from "./voice.ts";
@@ -30,9 +30,7 @@ const JUST_WROTE = (lines: string, library: string) => `(You just saved this in 
 const JUST_FORGOT = (lines: string, library: string) => `(You just deleted this from ${library}: ${lines}. If they say you forgot the wrong one and mean another note instead, call forget with the words for the one they actually meant — the first one will be restored automatically. If they are just chatting, answer normally.)`;
 const AWAITING = `(You just asked them what to write down. They are answering you now — call remember immediately with their note as one whole self-contained sentence. Do not ask them again what to save, and never just say "Got it" without calling remember. If they changed their mind or asked an unrelated question, answer normally.)`;
 const STILL_SAYS = (line: string) => `(It still says: \u201c${line}\u201d If they're putting that right, call remember with the whole sentence as it should be now. If not, just answer them.)`;
-// Cut in with, where nothing shows that others are there. Of "In Celsius." nobody could tell whom it's for.
-const INTO = "(They said this into your answer, and nothing shows that anyone else is there. Take it as meant for you, however short it is, and do what it asks. If that isn't clear, ask what they mean. Answer [pass] only to what's plainly said to somebody else, or by a television.)";
-// Said right after an answer, and it may have been the television's turn.
+// Said right after an answer, and it may have been the television's turn. Not into one: of "In Celsius." it couldn't tell.
 const PERHAPS = "(Nobody said your name with this. If it may be a television, or people talking to each other, answer only [pass].)";
 const NOT_YET = "(Nothing has been done yet: that takes a call of the tool. Call remember or forget now, or ask them what you need to know first.)";
 const NEUTRAL_NUDGE = "(Nothing was saved or changed yet. If they asked you to save, update, or forget a note, call the remember or forget tool now instead of replying in words. Otherwise, answer naturally without saying you saved anything.)";
@@ -67,8 +65,8 @@ const isBareDone = (text: string, heard: string) => {
 const TAG_MARK = /^[\W_]*[[(]\s*(pass(?:through|\s*through)?|part(?:ial)?|silent|silence|ignore)\s*[\])][\s:,.-]*/i;
 const TAG_STRIP = /\[\s*(?:pass(?:through|\s*through)?|part(?:ial)?|silent|silence|ignore)\s*\]/gi;
 const STRAY_TAG = /^\[[^\]\d]{1,40}\][\s:,.-]*/i;
-const PASS_PHRASE = /^[\W_]*(?:(?:pass|part|passthrough|pass\s*through|partial|silent|silence|ignore)|(?:i(?:['\u2019]ll| will)\s+pass(?:\s+on\s+(?:that|this))?))[\W_]*$/i;
-const PASS_PREFIX = /^[\W_]*(?:i(?:['\u2019]ll| will)?(?:\s+(?:p|pa|pas|pass(?:\s+(?:o|on)(?:\s+(?:t|th|tha|that|thi|this))?)?))?|p|pa|pas|pass|par|part)?[\W_]*$/i;
+const PASS_PHRASE = /^[\W_]*(?:(?:pass|part|passthrough|pass\s*through|partial|silent|silence|ignore)|(?:i(?:['\u2019]ll| will| should)\s+pass(?:\s+on\s+(?:that|this))?))[\W_]*$/i;
+const PASS_PREFIX = /^[\W_]*(?:i(?:['\u2019]ll| will| should)?(?:\s+(?:p|pa|pas|pass(?:\s+(?:o|on)(?:\s+(?:t|th|tha|that|thi|this))?)?))?|p|pa|pas|pass|par|part)?[\W_]*$/i;
 
 // It says where it has something from. That has to stand beside the question, or it isn't said. "Look in the manual" is advice.
 const TOLD_ME = /\byou(?:['\u2019]ve| have)?(?: \w+)? (?:told|asked) me\b/i, ON = /\b(?:on \w+day|yesterday|last \w+|ago)\b/i, ADVICE = /\b(?:check|look|see|read|find|ask|write|put|leave|send)\b[^.?!]*\b(?:notes?|manual)\b/i;
@@ -439,6 +437,8 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       mine.pieces.push(piece);
       utter(mine, piece, { late: () => late, sent: () => { if (n) return; if (!writing) clearTimeout(still); send({ t: "timing", id, ...timing, sound: since() }); } });
     }
+    // Asked again, whoever said its name hears whatever it says.
+    const explains = (text: string) => unmeant(text) && !(again && addr.called);
     // The answer may be that this wasn't for it. That is one word, so look before anything is said.
     const write = (text: string) => {
       if (passed === null) {
@@ -458,8 +458,9 @@ export function createConversation({ voice, model, tools, house = null, send, wa
             if (stray[0] === lead) return;
             lead = lead.slice(stray[0].length);
           }
+          if (!meant && mayBeUnmeant(lead)) return;
         }
-        passed = isPass && !meant; mine.decided = true;
+        passed = !meant && (mark ? isPass : explains(lead)); mine.decided = true;
         text = passed || !mark ? lead : lead.slice(mark[0].length);
         // Others are talking, so what was meant for it has been said, and this is the answer to that.
         if (mark && isPart && !passed && !meant) { mine.judging = false; send({ t: "part", id }); }
@@ -503,7 +504,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       const stands = [
         all.length ? FOUND(written(all, now, zone, wishes ? LINES_READ + 4 : undefined), all[0]!.kind === "told", libraryName()) : !near ? "" : wishes ? "(Nobody has told you anything to remember yet.)" : "",
         !canWrite || !near || taken ? "" : justWrote ? JUST_WROTE(recentNumbered, libraryName()) : justForgot ? JUST_FORGOT(recentKept.map(({ old }) => old).join("; "), libraryName()) : awaitingNote ? AWAITING : "",
-        addr.called || meant ? "" : mine.into ? INTO : canWrite && !awaitingNote && !justWrote && !justForgot ? PERHAPS : "",
+        canWrite && !addr.called && !meant && !awaitingNote && !justWrote && !justForgot ? PERHAPS : "",
       ].filter(Boolean).join("\n\n");
       found.push(...all);
       const able: Tool[] = may ? [...tools, ...writes(libraryName())] : tools;
@@ -544,7 +545,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
         }
         // A word or two, "I'll pass.", or nothing but the time.
         if (!calls.length && passed === null && (lead ||= copied.replace(/^\[|\]\s*$/g, ""))) {
-          passed = !meant && PASS_PHRASE.test(lead);
+          passed = !meant && (PASS_PHRASE.test(lead) || explains(lead));
           if (!passed) {
             const cleaned = lead.replace(TAG_MARK, "").replace(STRAY_TAG, "").trim();
             if (cleaned) { if (bufferAll) held = cleaned; else pieces.push(cleaned); }

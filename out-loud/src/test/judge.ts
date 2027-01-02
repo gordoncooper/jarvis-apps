@@ -1,5 +1,6 @@
 // Can this model tell what's meant for Jarvis? Sixty-four fixed sentences go to the real model, through the app's own
-// code and prompt, one after another. A wrong [pass] is silence for someone who was talking to Jarvis; one that's missing
+// code and prompt, one after another, and each twice: on its own, as in a room full of talk, and right after an answer
+// to someone who said its name, where the app warns the model that it may be a television. A wrong [pass] is silence for someone who was talking to Jarvis; one that's missing
 // keeps it awake beside a television. In the running pod, which has the code but not this file:
 //
 //   kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-out-loud exec -i deploy/out-loud -- bun run - < out-loud/src/test/judge.ts
@@ -25,41 +26,48 @@ if (!process.env.MODEL || /\.invalid/.test(process.env.MODEL)) { console.error("
 const real = createModel(`http://${process.env.MODEL}`), firsts: number[] = [], lengths: number[] = [];
 const model = { ...real, async *think(...given: any[]) { const began = performance.now(); let first = true; for await (const delta of real.think(...given)) { if (first) firsts.push(performance.now() - began); first = false; yield delta; } } };
 
-async function ask(said: string, before: typeof EGGS = []): Promise<{ did: string; answer: string }> {
-  let answer = "", part = false; const { promise, resolve } = Promise.withResolvers<string>();
+// What comes before, where nothing else does, and a library with nothing in it: without one there's no warning.
+const SPELL: typeof EGGS = [{ user: "How do you spell rhubarb?", assistant: "R, H, U, B, A, R, B." }];
+const house = { title: "", away: false, about: async () => "", find: async () => [], told: async () => [], remember: async (text: string) => ({ id: 1, text, instead: "" }), forget: async () => ({ text: "" }) } as any;
+
+async function ask(said: string, before: typeof EGGS = [], after = false): Promise<{ did: string; answer: string }> {
+  const [first] = before.length ? before : SPELL, id = after ? 2 : 1; let answer = "", part = false, scripted = after; const { promise, resolve } = Promise.withResolvers<string>(), { promise: ready, resolve: go } = Promise.withResolvers<void>();
   const talk = createConversation({
-    model, tools: createTools({ cluster: async () => "5 machines, all up. node3 processor 61%, memory 38%; node1 processor 12%, memory 40%. Nothing is failing." }),
+    model: { ...model, async *think(...given: any[]) { if (scripted) yield { text: first!.assistant }; else yield* model.think(...given); } }, house, tools: createTools({ cluster: async () => "5 machines, all up. node3 processor 61%, memory 38%; node1 processor 12%, memory 40%. Nothing is failing." }),
     voice: { pace: () => ({}), up: async () => true, listen: async () => said, async *speak() { throw new Error("nobody listens"); } } as any,
     send(message: any) {
+      if (scripted) { if (message.t === "end") { scripted = false; go(); } return; }
       if (message.t === "piece") answer += `${answer && " "}${message.text}`;
       if (message.t === "part") part = true;
-      if (message.t === "heard") { if (message.kind !== "words") resolve(`heard as ${message.kind}`); else talk.message({ t: "commit", id: 1 }); }
+      if (message.t === "heard") { if (message.kind !== "words") resolve(`heard as ${message.kind}`); else talk.message({ t: "commit", id }); }
       if (message.t === "pass") resolve("pass"); if (message.t === "end") resolve(part ? "part" : "answer");
       if (message.t === "line" && ["nomodel", "waking"].includes(message.name)) resolve("no model");
     },
   });
-  talk.message({ t: "hello", tz: "Europe/London", quiet: true, history: before });
-  talk.message({ t: "open", id: 1 }); talk.sound(new Int16Array(16_000)); talk.message({ t: "pause", id: 1 });
+  talk.message({ t: "hello", tz: "Europe/London", quiet: true, history: after ? [] : before });
+  if (after) { talk.message({ t: "say", id: 1, text: first!.user }); await ready; }
+  talk.message({ t: "open", id, after }); talk.sound(new Int16Array(16_000)); talk.message({ t: "pause", id });
   const did = await Promise.race([promise, Bun.sleep(60_000).then(() => "nothing in a minute")]); talk.close();
   return { did, answer };
 }
 
-const rows = new Map<string, { asked: number; right: number; wrong: string[] }>(), count = { theirs: 0, silent: 0, others: 0, awake: 0, both: 0, lost: 0, unmarked: 0 };
-for (const { what, right, said, before } of CASES) for (const sentence of said) for (let n = 0; n < times; n++) {
-  const { did, answer } = await ask(sentence, before), row = rows.get(what) ?? { asked: 0, right: 0, wrong: [] };
-  if (did === "no model") { console.error("The model doesn't answer."); process.exit(1); }
-  if (answer) lengths.push(answer.split(" ").length);
-  row.asked++; if (did === right) row.right++; else row.wrong.push(`${did.padEnd(6)} "${sentence}"${answer ? `  ->  ${answer}` : ""}`);
-  rows.set(what, row);
-  if (right === "answer") { count.theirs++; if (did === "pass") count.silent++; } else if (right === "pass") { count.others++; if (did !== "pass") count.awake++; } else { count.both++; if (did === "pass") count.lost++; else if (did !== "part") count.unmarked++; }
+const middle = (list: number[]) => list.sort((a, b) => a - b)[list.length >> 1] ?? 0, result: Record<string, number> = {};
+for (const after of [false, true]) {
+  const rows = new Map<string, { asked: number; right: number; wrong: string[] }>(), count: Record<string, number> = { "silence for someone who meant it": 0, "meant for it": 0, "answered what wasn't meant for it": 0, "not meant for it": 0, "a question lost among other talk": 0, "answered, but not said that others were talking": 0, "both at once": 0 };
+  for (const { what, right, said, before } of CASES) for (const sentence of said) for (let n = 0; n < times; n++) {
+    const { did, answer } = await ask(sentence, before, after), row = rows.get(what) ?? { asked: 0, right: 0, wrong: [] };
+    if (did === "no model") { console.error("The model doesn't answer."); process.exit(1); }
+    if (answer) lengths.push(answer.split(" ").length);
+    row.asked++; if (did === right) row.right++; else row.wrong.push(`${did.padEnd(6)} "${sentence}"${answer ? `  ->  ${answer}` : ""}`);
+    rows.set(what, row); count[right === "answer" ? "meant for it" : right === "pass" ? "not meant for it" : "both at once"]!++;
+    if (right === "answer") count["silence for someone who meant it"]! += Number(did === "pass"); else if (right === "pass") count["answered what wasn't meant for it"]! += Number(did !== "pass"); else if (did !== "part") count[did === "pass" ? "a question lost among other talk" : "answered, but not said that others were talking"]!++;
+  }
+  console.log(`---- ${after ? "right after an answer" : "on its own"}\n`);
+  for (const [what, { asked, right, wrong }] of rows) { console.log(`${what}: ${right} of ${asked} right`); for (const each of wrong) console.log(`    ${each}`); }
+  const line = (what: string, of: string) => console.log(`${what[0]!.toUpperCase()}${what.slice(1)}`.padEnd(50) + `${count[what]} of ${count[of]}`);
+  console.log(""); line("silence for someone who meant it", "meant for it"); line("answered what wasn't meant for it", "not meant for it"); line("a question lost among other talk", "both at once"); line("answered, but not said that others were talking", "both at once"); console.log("");
+  for (const [what, n] of Object.entries(count)) result[`judge${after ? ", right after an answer" : ""}: ${what}`] = n;
 }
-for (const [what, { asked, right, wrong }] of rows) { console.log(`${what}: ${right} of ${asked} right`); for (const each of wrong) console.log(`    ${each}`); }
-const middle = (list: number[]) => list.sort((a, b) => a - b)[list.length >> 1] ?? 0;
-console.log(`
-Silence for someone who was talking to Jarvis   ${count.silent} of ${count.theirs}
-An answer nobody asked for                      ${count.awake} of ${count.others}
-A question lost among other talk                ${count.lost} of ${count.both}
-Answered, but not said that others were talking ${count.unmarked} of ${count.both}
-First word: ${(middle(firsts) / 1000).toFixed(2)} s usually, ${(Math.max(0, ...firsts) / 1000).toFixed(2)} s at most. Answers: ${middle(lengths)} words usually, ${Math.max(0, ...lengths)} at most.`);
-console.log(`RESULT ${JSON.stringify({ "judge: silence for someone who meant it": count.silent, "judge: meant for it": count.theirs, "judge: answered what wasn't meant for it": count.awake, "judge: not meant for it": count.others, "judge: a question lost among other talk": count.lost, "judge: both at once": count.both, "judge: first word, ms": Math.round(middle(firsts)) })}`);
+console.log(`First word: ${(middle(firsts) / 1000).toFixed(2)} s usually, ${(Math.max(0, ...firsts) / 1000).toFixed(2)} s at most. Answers: ${middle(lengths)} words usually, ${Math.max(0, ...lengths)} at most.`);
+console.log(`RESULT ${JSON.stringify({ ...result, "judge: first word, ms": Math.round(middle(firsts)) })}`);
 process.exit(0);

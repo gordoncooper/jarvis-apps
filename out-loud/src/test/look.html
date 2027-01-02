@@ -46,8 +46,8 @@ body[data-state="asleep"] #hint { opacity: .75; }
 #tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 .2rem; transition: opacity .8s; }
 #tools button { pointer-events: auto; touch-action: none; min-height: 2.9rem; padding: 0 clamp(.5rem, 2.2vw, .9rem); border-radius: 1.5rem; color: var(--dim); font-size: .95rem; white-space: nowrap; }
 #tools button::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .5em; border-radius: 50%; border: .1em solid currentColor; }
-#tools #typing::before, #tools #read::before { display: none; }
-#tools button[aria-pressed="true"]::before, #tools [data-on]::before { background: var(--persimmon); border-color: var(--persimmon); }
+#tools #choose::before, #tools #typing::before, #tools #read::before { display: none; }
+#tools button[aria-pressed="true"]::before { background: var(--persimmon); border-color: var(--persimmon); }
 #tools button:hover { color: var(--paper); }
 body.still #tools:not(:focus-within) { opacity: .7; }
 body[data-started="no"] #tools { visibility: hidden; }

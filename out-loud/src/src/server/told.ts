@@ -1,4 +1,4 @@
-// Who is speaking to Jarvis (and whether they are taking back what was just written), plus date helpers and note-lookup
+// Who is speaking to Jarvis (and whether they are taking back what was just written, or it says that it wasn't meant), plus date helpers and note-lookup
 // wording. The model itself decides when to call remember or forget — no list of save/forget phrases.
 import { NAME, named } from "./heard.ts";
 import { dated, telling } from "./house.ts";
@@ -51,6 +51,26 @@ export function undoWish(text: string, { wrote = false } = {}): { kind: UndoKind
   }
   return null;
 }
+
+// ---- an answer that only says that Jarvis wasn't meant
+
+const OPENS = /^\W*(?:this|that|it|the user|some(?:one|body)|people|they|sounds|seems|i think|i(?:['’]m| am) not|not)\b/i, HINTS = /\b(?:some(?:one|body)|people|user|others?|talking|speaking|directed|addressed|aimed|meant|intended|tv|television|radio|commercial|ad|advert\w*|news|conversation|pass)\b/i;
+const LIKE = "(?:(?:sounds|seems|looks|appears)(?: just| more)? (?:like|to be|as if))", WHO = "(?:some(?:one|body)|(?:two |some |other )?people|others|(?:a |the )?family|a (?:person|parent|couple)|parents)", ELSE = "(?:some(?:one|body) else|another (?:person|family member)|other people|others)";
+const TALKS = "(?:(?: (?:is|are|was|were)|['’](?:s|re))?(?: just)? (?:talking|speaking|chatting) (?:to|with) )";
+const NOT_MEANT = [
+  /(?:\bnot|n['’]t|\bnever)(?: [\w'’]+){0,3} (?:directed|addressed|aimed|meant|intended) (?:at|for|to|towards?) me\b(?! to\b)/i,
+  /^\W*this\b.*\bnot (?:a question |something )?for me\b(?! to\b)/i,
+  /\bso i(?:['’]ll| will| should) (?:just )?(?:pass|stay (?:quiet|silent))\W*$/i,
+  new RegExp(`^\\W*the user(?: (?:is|was|seems to be|appears to be))(?: just)? (?:talking|speaking|chatting) (?:to|with) (?!me\\b|you\\b|jarvis\\b)`, "i"),
+  new RegExp(`^\\W*(?:i think )?(?:(?:(?:this|that|it) )?${LIKE}|th(?:is|at)(?: is| was|['’]s))(?: just)? (?:${WHO}${TALKS}(?:each other|one another|${ELSE})|you${TALKS}${ELSE})\\b`, "i"),
+  new RegExp(`^\\W*(?:this (?:is|was)|(?:(?:this|that|it) )?${LIKE})(?: just)? (?:an?|the) (?:\\w+ )?(?:conversation|exchange|chat) between\\b`, "i"),
+  new RegExp(`^\\W*this (?:is|was|${LIKE})(?: (?:just|probably|likely|clearly))*(?: from)? (?:an?|the) (?:tv|television|radio|commercial|ad|advert|advertisement|news)(?: (?:ad|advert|commercial|show|program(?:me)?|broadcast|report|bulletin))?(?= (?:talking|playing|speaking|in the background)\\b|\\W*$|\\s*[,;:—–-])`, "i"),
+];
+const first = (text: string) => /^[^]*?[.!?…]["'”’)]*(?=\s|$)/.exec(text)?.[0];
+/** "This is people talking to each other, not directed at me.": that should only have been a [pass]. */
+export const unmeant = (text: string) => { const said = first(text) ?? text; return OPENS.test(said) && !/\bbut\b(?! (?:if|let|just|i['’]m)\b)/i.test(said) && NOT_MEANT.some((each) => each.test(said)); };
+/** It may become one yet, as far as it's written. */
+export const mayBeUnmeant = (text: string) => !first(text) && text.length < 240 && (/^\W*[\w'’]*(?:\s+[\w'’]*)?$/.test(text) || (OPENS.test(text) && (text.trim().split(/\s+/).length < 6 || HINTS.test(text))));
 
 const SPECIFIC = /\b(?:about|for|on|regarding|concerning|with|from)\s+(?!(?:me|us|you|now|today|yesterday|earlier|recently|yet|here|there|my|our|your|the\s+(?:list|notes?|reminders?))\b)\w/i;
 /** "What have I told you?", "What notes do I have?", "Read my notes." (but not topic-specific lookups like "What notes do I have about the boiler?"). */

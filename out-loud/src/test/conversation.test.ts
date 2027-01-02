@@ -68,12 +68,6 @@ test("cut off, it remembers what was heard, and says so to the model", async () 
   it.say({ t: "commit", id: 2 }); await tick(30);
   expect(it.talk.history.map(({ assistant }) => assistant)[0]).toBe("First this, then —");
 });
-test("cut in with while nothing shows that others are there, it's told that this is for it; else, or by its name, it isn't", async () => {
-  for (const [after, said, told] of [[true, "In Celsius.", true], [false, "In Celsius.", false], [true, "Jarvis, in Celsius.", false]] as const) {
-    const it = made({ says: ["Seventy-two degrees, and it will get warmer."], hears: ["How warm is it?", said] }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(20);
-    await it.turn(2, { over: true, after }); it.say({ t: "cut", id: 1, by: 2, text: "Seventy-two" }); await tick(); expect([after, said, /They said this into your answer/.test(it.asked[1].messages.at(-1)!.content!)]).toEqual([after, said, told]);
-  }
-});
 test("a nod leaves the answer alone; a turn that comes to nothing leaves no trace", async () => {
   const it = made({ hears: ["What do I do?", "Mm-hmm."], slow: 3, says: ["One. Two. Three. Four. Five. Six."] });
   await it.turn(1); it.say({ t: "commit", id: 1 });
@@ -276,6 +270,17 @@ test("words meant for someone else get no answer and no place in what's remember
   }
   for (const says of ["Pass me the other one.", "Pa. It's short for father."]) { const other = made({ says: [says] }); await other.turn(1); await tick(20); expect([says, other.answer()]).toEqual([says, says]); }
   const it = made({ says: ["[Laughs] Not a chance."] }); await it.turn(1); await tick(20); expect(it.does("pass")).toEqual([]); expect(it.answer()).toContain("Not a chance.");
+});
+test("if it only says that it wasn't meant, that's a pass, and nobody hears it", async () => {
+  const says = "This is people talking to each other about lunch on the counter — not directed at me. I'll stay quiet.";
+  for (const each of [says, "This isn't directed at me", "I should pass."]) { const it = made({ says: [each], hears: ["Have you got your lunch? It's on the counter."] }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(20); expect([it.does("pass").length, it.does("piece"), it.talk.history]).toEqual([1, [], []]); }
+  // Whoever said its name is asked about again, and then hears whatever it says. Typed, nobody else can have been meant.
+  for (const [again, hears] of [["It is.", "It is."], ["This isn't directed at me.", "This isn't directed at me."]] as const) { const named = made({ says: [says, again], hears: ["Jarvis, it's on the counter."] }); await named.turn(1); named.say({ t: "commit", id: 1 }); await tick(20); expect([named.asked.length, named.answer(), named.does("pass").length]).toEqual([2, hears, 0]); }
+  const typed = made({ says: ["This isn't directed at me."] }); typed.say({ t: "say", id: 1, text: "It's on the counter." }); await tick(20); expect(typed.answer()).toBe("This isn't directed at me.");
+});
+test("an answer that opens like that is said as soon as it can't be one", async () => {
+  const it = made({ says: ["That's a question people have asked for a very long time, and nobody has found an answer that everyone likes."], slow: 8 }); await it.turn(1); it.say({ t: "commit", id: 1 }); await tick(110); expect(it.does("piece").length).toBe(0);
+  const other = made({ says: ["That's a lovely thing to do on a day as long and as warm as this one, and it costs nothing."], slow: 8 }); await other.turn(1); other.say({ t: "commit", id: 1 }); await tick(90); expect(other.does("piece").length).toBeGreaterThan(0);
 });
 test("the prompt stays small however long they talk, and starts the same each time", async () => {
   const it = made({ says: ["This is a sentence of about the usual length, and here is one more to go with it, for good measure."] });

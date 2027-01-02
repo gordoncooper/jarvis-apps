@@ -59,7 +59,7 @@ It speaks English. Its fixed lines ("Let me look", "My voice is out") sound like
 
 A chosen voice that fails is answered by the server's own for half a minute. When an engine breaks off in the middle of a sentence, the rest of it is asked for again, and whichever engine the server has left says it. Each request says how much sound it's worth at most, in `params.max_new_tokens`, 12.5 to a second, for an engine that would miss the end of a sentence.
 
-Whether a model can tell what's meant for Jarvis decides how **Listening** works in a full room. To find out, this asks the one you granted sixty-four sentences, and says which it got wrong:
+Whether a model can tell what's meant for Jarvis decides how **Listening** works in a full room. To find out, this asks the one you granted sixty-four sentences, each on its own and right after an answer, and says which it got wrong:
 
 ```sh
 kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-out-loud exec -i deploy/out-loud -- bun run - < out-loud/src/test/judge.ts

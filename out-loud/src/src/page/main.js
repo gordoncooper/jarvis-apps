@@ -171,7 +171,7 @@ function setMode(how, remember = true) {
 }
 function setSound(off, remember = true) {
   silent = off; talk?.quieten(off); if (remember) keep.set('sound', off ? 'off' : 'on');
-  $('sound').toggleAttribute('data-on', !off); $('speaks').checked = !off;
+  $('speaks').checked = !off;
 }
 
 // ---- whose voice it is
@@ -201,7 +201,7 @@ $('mic').addEventListener('pointerdown', event => { heldAt = 0; if (mode !== 'ho
 for (const end of ['pointerup', 'pointercancel']) $('mic').addEventListener(end, () => { if (heldAt) talk.release(); });
 $('mic').addEventListener('contextmenu', event => event.preventDefault());
 $('mic').addEventListener('click', () => { if (heldAt && performance.now() - heldAt > 240) return; const ways = Object.keys(MODES); setMode(ways[(ways.indexOf(mode) + 1) % ways.length]); $('touch').focus({ preventScroll: true }); });
-$('sound').addEventListener('click', () => $('settings').showModal());
+$('choose').addEventListener('click', () => $('settings').showModal());
 setMode(mode, false); setSound(silent, false);
 
 $('read').addEventListener('click', () => { list(); $('log').showModal(); $('lines').scrollTop = 1e6; });
