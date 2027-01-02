@@ -90,9 +90,11 @@ export class Voice {
   }
   clip(id: string) { return this.clips.get(id)?.sound }
 
-  /** Lines nobody is waiting for any more, though somebody may again. */
+  /** Lines nobody is waiting for any more, though somebody may again. A page that has asked for one holds a request
+   *  open for it, and a browser has only six for everything. */
   private letGo() { for (const [id, c] of this.clips) if (c.state === 'waiting' && Date.now() - c.wanted > 2000) { this.clips.delete(id); c.done() } }
   private async speakOn() {
+    this.letGo()
     if (this.busy) return
     this.busy = true
     for (let c; (c = this.next());) {

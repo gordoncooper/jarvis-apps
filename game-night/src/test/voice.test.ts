@@ -266,3 +266,13 @@ test('a line that was told long ago is still there when it’s told again', asyn
   v.say('Something new.')
   expect(await v.clip(id(again))).toBeDefined()
 })
+test('a page that has gone on isn’t left waiting for a line, whatever the voice is at', async () => {
+  const v = await known()
+  answer = () => ({ ms: 5000, bytes: 64_000 })
+  void v.say(LONG)
+  let free = false
+  void v.clip(id(v.say('You may sit down.')))!.then(() => { free = true })
+  const asking = setInterval(() => v.say('And so you sit.'), 100)
+  await until(() => free)
+  clearInterval(asking)
+})
