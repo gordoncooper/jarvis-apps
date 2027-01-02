@@ -9,6 +9,9 @@ import { Voice } from '../src/io/voice'
 import { standin } from './standin'
 import { EASY, play } from './players'
 
+// Every test file shares these, so they go back as they were.
+const usual = { ...WAITS }
+afterAll(() => void Object.assign(WAITS, usual))
 Object.assign(WAITS, { judge: 700, first: 900, gap: 250 })
 const server = standin(0, 10), base = `http://localhost:${server.port}`
 afterAll(() => void server.stop(true))

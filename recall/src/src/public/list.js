@@ -1,6 +1,6 @@
 // The things themselves, the newest first: all of them, or a shelf's. And what one repository holds, or what's remembered.
 
-import { $, FOR, HOUSE, SHELVES, api, choosing, count, go, h, icon, menu, onShelf, onState, put, sourceOf, state, to, when, wrong } from "./core.js";
+import { $, FOR, HOUSE, SHELVES, api, choosing, count, go, h, icon, menu, onShelf, onState, put, sourceOf, state, to, when, word, wrong } from "./core.js";
 import { KINDS, acts, bar, doingWell, follow, github, nameOf, tile, what } from "./things.js";
 import { plainly } from "./rank.js";
 import { editor, filter, tags } from "./labels.js";
@@ -73,7 +73,7 @@ function draw() {
   if (home) house(home);
   const keep = new Set(), { shelf } = want;
   got.forEach((t, i) => {
-    const s = sourceOf(t.source), id = `${t.id} ${t.source}`, key = JSON.stringify([t, want.label, shelf < 0, when(t.time), state.all, s && [s.state, s.problem, s.docs, s.done, s.total, when(s.checked)]]);
+    const s = sourceOf(t.source), id = `${t.id} ${t.source}`, key = JSON.stringify([t, t.labels.map(word), want.label, shelf < 0, when(t.time), state.all, s && [s.state, s.problem, s.docs, s.done, s.total, when(s.checked)]]);
     if (cards.get(id)?.key !== key && !choosing(cards.get(id)?.el)) { const el = card(t, s); cards.get(id)?.el.replaceWith(el); cards.set(id, { key, el }); }
     keep.add(id);
     const { el } = cards.get(id);
@@ -113,7 +113,7 @@ function house({ about, told }) {
 const add = (words, name, as, shelf) => h(`a.${name}`, { href: to({ add: true, as, on: shelf < 0 ? "" : shelf }) }, icon({ link: "page", files: "files" }[as] ?? "notes"), h("span", words));
 function none(shelf) {
   if (shut()) return put($("none"), h("p", "Recall went back to an older copy of itself. Someone who's signed in has to look it over before The house can be read here again."));
-  if (want.label) return put($("none"), h("h2", `Nothing here has the label “${want.label}”`), h("div.row", h("button.solid", { type: "button", onclick: () => go({ shelf: shelf < 0 ? "" : shelf, kind: want.kind }, true) }, "Any label")));
+  if (want.label) return put($("none"), h("h2", `Nothing here has the label “${word(want.label)}”`), h("div.row", h("button.solid", { type: "button", onclick: () => go({ shelf: shelf < 0 ? "" : shelf, kind: want.kind }, true) }, "Any label")));
   put($("none"), h("h2", shelf < 0 ? "Nothing in here yet" : home ? "Nothing else in here yet" : "Nothing here yet"),
     h("p", ["A present you're planning, what the doctor said.", "Projects, work, things to look up.", "The Wi-Fi password, a recipe, who has the spare key."][shelf] ?? "Put in what you'd like to find again, and later any word you remember brings it back."),
     h("div.row", add("Write a note", "solid", "", shelf), add("Add a web page", "plain", "link", shelf), add("Add files", "plain", "files", shelf)));

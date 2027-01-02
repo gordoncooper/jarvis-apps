@@ -15,7 +15,7 @@ async function reads(name, client, transport) {
   try {
     await client.connect(transport);
     const { tools } = await client.listTools(), { content } = await client.callTool({ name: "search", arguments: { query: "nylon tucks" } });
-    if (tools.map((t) => t.name).sort().join() !== "list,read,search") throw new Error(`its tools: ${tools.map((t) => t.name)}`);
+    if (tools.map((t) => t.name).sort().join() !== "about,list,read,search") throw new Error(`its tools: ${tools.map((t) => t.name)}`);
     if (!content[0].text.includes("Nylon and polyester are slippery")) throw new Error(content[0].text.slice(0, 300));
     console.log(`ok    ${name}`, client.getNegotiatedProtocolVersion?.() ?? "");
     await client.close();

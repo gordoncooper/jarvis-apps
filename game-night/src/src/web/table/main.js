@@ -81,6 +81,7 @@ var show = { id: -1, opened: 0 }, waitTimer = 0, reader = Reader({
   },
   line: function (i, secs) { play(i, secs); },
   heard: function (id, n) { Net.heard(id, n); },
+  quick: function () { return v.extras.voice === 'quick'; },
   out: function (t) { if (t.waiting && !waitTimer && !Wait.on()) waitTimer = setTimeout(function () { waitTimer = 0; if (v && v.telling && v.telling.waiting) beginWait(); }, 1000); }
 });
 /* Whose idea it is and what they said goes up; under it, what the shadows are up to. */
@@ -118,7 +119,7 @@ function choosing() {
     H.light(false); H.actor('lead', null); H.actor('friend', null); var left = a.waiting, here = v.cast.length;
     playbill({ who: a.kind === 'vote' ? 'A secret vote' : a.kind === 'all' ? 'Everybody at once' : 'On your phones', ask: a.question, foot: !left.length ? 'That’s everybody.' : left.length === here ? noticed(a.whispered) : left.length < 3 && and(left).length < 24 ? 'Still thinking: ' + and(left) : NUM[left.length] ? NUM[left.length][0].toUpperCase() + NUM[left.length].slice(1) + ' still thinking' : '' });
   }
-  if (asked !== k) { asked = k; if (a.audio && !a.thinking) setTimeout(function () { if (v && v.at === 'choosing' && asked === k && v.ask.audio) reader.once(v.ask.audio); }, 450); }
+  if (asked !== k) { asked = k; if (a.audio && !a.thinking) setTimeout(function () { if (v && v.at === 'choosing' && asked === k && v.ask.audio) reader.once(v.ask.audio, v.ask.question); }, 450); }
 }
 function helping() {
   var h = v.helping, p = lit(v.cast) || v.ask.who, friend = h.helper && byName(h.helper); reader.stop(); H.bills(null);
@@ -136,7 +137,7 @@ function confessing() {
   var c = v.confessing, p = byName(c.name); if (!c.question || night.text !== c.question) reader.stop(); H.bills(null); playbill(null); speak(null);
   if (!night.el) { night.el = true; el('pool', L.night); night.soul = el('soul', L.night); night.tell = el('tell print', L.night); night.p = el('', night.tell, '', 'p'); }
   if (night.who !== p.id) { night.who = p.id; H.clear(night.soul); Sound.play('hush'); H.later(function () { if (night.who !== p.id) return; var s = H.puppet(p.role, 960, 720, 1.9, new T.Rig({ candles: [{ x: 960, on: 1 }], y: 760 }), { look: .1, light: { ambient: '#9a8890', back: 'rgba(255,214,160,.4)', shadow: null } }); night.soul.appendChild(s.el); }, true); }
-  var text = c.question || c.name + ' has something to tell you.'; if (night.text !== text) { night.text = text; night.p.textContent = text; H.fit(night.p, 76, 44, 1600, 230); H.move(night.p, [{ opacity: 0 }, { opacity: 1 }], 700); if (c.question) { asked = text; setTimeout(function () { if (v && v.confessing && v.confessing.audio && asked === text) reader.once(v.confessing.audio); }, 500); } }
+  var text = c.question || c.name + ' has something to tell you.'; if (night.text !== text) { night.text = text; night.p.textContent = text; H.fit(night.p, 76, 44, 1600, 230); H.move(night.p, [{ opacity: 0 }, { opacity: 1 }], 700); if (c.question) { asked = text; setTimeout(function () { if (v && v.confessing && v.confessing.audio && asked === text) reader.once(v.confessing.audio, text); }, 500); } }
   L.night.classList.add('up'); H.curtain('bows', true);
 }
 

@@ -96,7 +96,7 @@ function head() {
   follow(title);
   put($("doc-head"), title,
     h("p.meta", h("span", what(d)), onShelf(d.shelf), date && h("span", date), d.kind === "repo" && h("span", d.from)),
-    !d.told && !d.about && d.kind !== "repo" && editor(d.labels, async (name, on, all) => { await api.label({ doc: d.id }, name, on); d.labels = all; }),
+    !d.told && !d.about && d.kind !== "repo" && editor(d.labels, async (name, on, all) => { await api.label({ doc: d.id }, name, on); d.labels = all; }, d.kind === "notes" ? d.shelf : undefined),
     d.heard && h("p.sub", `${d.changed - d.added > 1000 ? "Apps go by the line above. What was heard" : "What was heard"}: “${d.heard}”`), d.state === "failed" && h("p.bad", d.problem), d.note && h("p.sub", d.note));
 }
 

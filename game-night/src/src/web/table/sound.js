@@ -10,12 +10,15 @@ var AC = root.AudioContext || root.webkitAudioContext, ac = null, out, bus, voic
 
 function make() {
   if (ac || !AC) return;
-  try { ac = new AC(); } catch (e) { AC = null; return; }
+  /* Left to itself a browser keeps next to nothing ready, and while the stage moves a slow one doesn't keep up. */
+  try { ac = new AC({ latencyHint: .1 }); } catch (e) { AC = null; return; }
   out = ac.createDynamicsCompressor(); out.threshold.value = -14; out.ratio.value = 5; out.connect(ac.destination);
   bus = ac.createGain(); bus.gain.value = .8; bus.connect(out);
   voice = ac.createGain(); voice.gain.value = 1; voice.connect(out);
   var n = ac.sampleRate * 2, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0); for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; hiss = b;
 }
+/* Seconds from here to the room. */
+function lag() { return ac.outputLatency || ac.baseLatency || 0; }
 function ready() { return !!ac && ac.state === 'running'; }
 function wake() {
   make(); if (!ac) return;
@@ -84,30 +87,82 @@ var FX = {
   step: function (t) { FX.thud(t, .12); FX.thud(t + .3, .10); }
 };
 var rolling = null;
-function play(name, delay, a, b) { if (!ready() || !FX[name]) return; try { FX[name](ac.currentTime + .01 + (delay || 0), a, b); } catch (e) { /* a sound isn't worth a stage */ } }
+/* One that's to fall together with something on the stage starts sooner, by as long as it takes to reach the room. */
+function play(name, delay, a, b) { if (!ready() || !FX[name]) return; try { FX[name](ac.currentTime + .01 + (delay > 0 ? Math.max(0, delay - lag()) : delay || 0), a, b); } catch (e) { /* a sound isn't worth a stage */ } }
 function hushRoll() { if (!rolling || !ready()) return; try { rolling.g.gain.cancelScheduledValues(ac.currentTime); rolling.g.gain.setValueAtTime(.0001, ac.currentTime); } catch (e) { /* over already */ } rolling = null; }
 
 /* ---------- the narrator ---------- */
 var clips = {}, order = [];
-/* A clip is asked for as soon as its address is known, so that it's here when its turn comes. */
+/* A clip is asked for as soon as its address is known, so that it's here when its turn comes. It's here
+   once its first sound is, and grows while the rest of it comes: the server lets go of a line when it
+   won't run dry. */
 function fetchClip(url) {
   if (!url || !ready()) return Promise.resolve(null);
   if (!clips[url]) {
-    clips[url] = fetch(url).then(function (x) { if (!x.ok) throw 0; return x.arrayBuffer(); }).then(function (b) { return new Promise(function (yes, no) { ac.decodeAudioData(b, yes, no); }); }).catch(function () { delete clips[url]; return null; });
+    clips[url] = fetch(url).then(function (x) { if (!x.ok) throw 0; return pour(x, url); }).catch(function () { lose(url); return null; });
     order.push(url); if (order.length > 12) delete clips[order.shift()];
   }
   return clips[url];
 }
-function duck(on) { if (!bus) return; var t = ac.currentTime; bus.gain.cancelScheduledValues(t); bus.gain.setTargetAtTime(on ? .22 : .8, t, on ? .06 : .35); }
-/* says it, and calls back when it's said. Returns how long it is, in seconds. */
-function speak(buffer, done) {
-  hushVoice(); if (!ready()) { return 0; }
-  var s = ac.createBufferSource(), me = { s: s }; s.buffer = buffer; s.connect(voice); s.onended = function () { if (speaking !== me) return; speaking = null; duck(false); done && done(); };
-  speaking = me; duck(true); s.start(); return buffer.duration;
+function lose(url) { var i = order.indexOf(url); if (i >= 0) order.splice(i, 1); delete clips[url]; }
+/* bits: stretches of sound that belong end to end. whole: no more of them will come. pauses: where the voice
+   takes a breath, from and to, in seconds. */
+function pour(x, url) {
+  var clip = { bits: [], secs: 0, whole: false, pauses: [] }, still = null, rate = Number(x.headers.get('x-rate')), turn = resampler(rate, ac.sampleRate), rest = new Uint8Array(0);
+  function add(bytes, last) {
+    var all = new Uint8Array(rest.length + bytes.length); all.set(rest); all.set(bytes, rest.length); rest = all;
+    if (!last && rest.length < rate * .3) return;                 /* not a source for every crumb */
+    var n = rest.length >> 1, v = new DataView(rest.buffer), pcm = new Float32Array(n), i; for (i = 0; i < n; i++) pcm[i] = v.getInt16(i * 2, true) / 32768;
+    rest = rest.slice(n * 2); pcm = turn(pcm, last);
+    if (pcm.length) { listen(pcm); var b = ac.createBuffer(1, pcm.length, ac.sampleRate); b.getChannelData(0).set(pcm); clip.bits.push(b); clip.secs += b.duration; }
+    clip.whole = last; lay();
+  }
+  function listen(pcm) {
+    var hop = Math.round(ac.sampleRate / 100), i, n, t, loud;
+    for (i = 0; i < pcm.length; i += hop) { for (loud = false, n = i; !loud && n < pcm.length && n < i + hop; n++) loud = Math.abs(pcm[n]) > .01; t = clip.secs + i / ac.sampleRate; if (!loud) still = still === null ? t : still; else { if (still !== null && t - still > .12) clip.pauses.push([still, t]); still = null; } }
+  }
+  if (!x.body || !x.body.getReader) return x.arrayBuffer().then(function (b) { add(new Uint8Array(b), true); return clip; });
+  var from = x.body.getReader();
+  return new Promise(function (yes, no) {
+    /* one that breaks off is never whole, and is asked for again the next time */
+    (function next() { from.read().then(function (r) { add(r.value || new Uint8Array(0), r.done); if (clip.bits.length) yes(clip); if (!r.done) next(); }).catch(function () { lose(url); no(); }); })();
+  });
 }
-function hushVoice() { if (!speaking) return; var s = speaking.s; speaking = null; try { s.stop(); } catch (e) { /* not begun */ } duck(false); }
+/* Turns speech into the rate of this page's sound, going on where the last stretch ended: a browser does
+   that for each by itself, and every seam would click. A windowed sinc, for each place between two
+   samples that comes up. */
+function resampler(from, to) {
+  var HALF = 16, a = from, b = to, t; while (b) { t = a % b; a = b; b = t; }
+  var up = to / a, down = from / a, cut = Math.min(1, to / from) * .94, kernels = [], kept = new Float32Array(HALF - 1), at = 0;
+  function kernel(k) { var w = new Float32Array(2 * HALF), sum = 0, n, x; for (n = 0; n < w.length; n++) { x = n - HALF + 1 - k / up; sum += w[n] = (x ? Math.sin(Math.PI * x * cut) / (Math.PI * x) : cut) * (.5 + .5 * Math.cos(Math.PI * x / HALF)); } for (n = 0; n < w.length; n++) w[n] /= sum; return w; }
+  return function (pcm, last) {
+    var all = new Float32Array(kept.length + pcm.length + (last ? HALF : 0)); all.set(kept); all.set(pcm, kept.length);
+    var out = new Float32Array(Math.max(0, Math.ceil(((all.length - 2 * HALF + 1) * up - at) / down))), i, n, k, first, sum;
+    for (i = 0; i < out.length; i++, at += down) { first = Math.floor(at / up); k = at % up; k = kernels[k] || (kernels[k] = kernel(k)); sum = 0; for (n = 0; n < 2 * HALF; n++) sum += all[first + n] * k[n]; out[i] = sum; }
+    i = Math.min(all.length, Math.floor(at / up)); kept = all.slice(i); at -= i * up;
+    return out;
+  };
+}
+function duck(on) { if (!bus) return; var t = ac.currentTime; bus.gain.cancelScheduledValues(t); bus.gain.setTargetAtTime(on ? .22 : .8, t, on ? .06 : .35); }
+/* Says it, from its first sound on, until somebody hushes it. */
+function speak(clip) {
+  hushVoice(); if (!ready()) return;
+  speaking = { clip: clip, next: 0, from: 0, ends: 0, said: [] }; duck(true); lay();
+}
+/* Lays down all that has come of it, each stretch on the sample where the last one ends. */
+function lay() {
+  var me = speaking, soon, b, s; if (!me) return;
+  while (b = me.clip.bits[me.next]) {
+    soon = Math.ceil((ac.currentTime + .03) * ac.sampleRate);
+    if (!me.next) me.from = me.ends = soon; else if (me.ends < soon - .03 * ac.sampleRate) { me.from += soon - me.ends; me.ends = soon; }      /* it ran dry */
+    s = ac.createBufferSource(); s.buffer = b; s.connect(voice); s.start(me.ends / ac.sampleRate); me.said.push(s); me.ends += b.length; me.next++;
+  }
+}
+/* How many seconds of it have been heard. */
+function said() { return speaking ? Math.max(0, Math.min(ac.currentTime - lag(), speaking.ends / ac.sampleRate) - speaking.from / ac.sampleRate) : 0; }
+function hushVoice() { if (!speaking) return; var list = speaking.said; speaking = null; list.forEach(function (s) { try { s.stop(); } catch (e) { /* over already */ } }); duck(false); }
 
 make();
 if (ac) { ac.onstatechange = woke; woke(); }      /* some TVs allow sound from the start */
-root.Sound = { ready: ready, able: function () { return !!AC; }, wake: wake, whenReady: function (f) { if (ready()) f(); else waiting.push(f); }, play: play, hushRoll: hushRoll, clip: fetchClip, speak: speak, hushVoice: hushVoice };
+root.Sound = { ready: ready, able: function () { return !!AC; }, wake: wake, whenReady: function (f) { if (ready()) f(); else waiting.push(f); }, play: play, hushRoll: hushRoll, clip: fetchClip, speak: speak, said: said, hushVoice: hushVoice };
 })(window);
