@@ -16,10 +16,13 @@ An app stands alone. Its code, its tests and its comments know no other app. The
 | The name of another app, or of its engines and voices | The README alone: its table of needs and its example entry |
 | A made-up home | `src/test/`, or `src/src/` for a sample that ships. Its apps, machines, people and voices are invented |
 
-Two kinds of name may stand anywhere:
+Which folder a file goes in stands in the README, under [Layout](README.md#layout), and `ci/pack --check` names what's in the wrong one.
+
+Three kinds of name may stand anywhere:
 
 - **What every cluster with these apps has,** such as `kube-system` or `platform-backups`.
 - **A server's own way of answering,** where the code has to know it, such as `llama-server`'s `/health`.
+- **What a server calls its models,** where the code has to tell them apart, such as `embeddings` from one that chats.
 
 For example, an app wants to read a story aloud:
 
@@ -39,7 +42,8 @@ For example, an app wants to read a story aloud:
 
 Read the whole change, and answer each with a file and a line:
 
-1. Does everything stand [where it belongs](#what-goes-where), in tests, samples and comments too?
-2. Is something fixed in the code that a home would want to choose?
-3. Could a comment, a line of docs, a setting or a file go?
-4. Does each new test fail without the change?
+1. Does anything in it come from a real home or cluster: a name, an address, a machine, a habit? ([What never goes in](CONTRIBUTING.md#what-never-goes-in))
+2. Does everything stand [where it belongs](#what-goes-where), in tests, samples and comments too?
+3. Is something fixed in the code that a home would want to choose?
+4. Could a comment, a line of docs, a setting or a file go?
+5. Does each new test fail without the change?
