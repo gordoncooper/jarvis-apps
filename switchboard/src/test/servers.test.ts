@@ -27,7 +27,7 @@ describe("a model's name", () => {
   test("a form gets it too, and its file arrives whole", async () => {
     await start(ROUTER);
     const form = new FormData();
-    form.set("model", "whisper-1");
+    form.set("model", "a-name-of-its-own");
     form.set("file", new Blob([new Uint8Array([0, 255, 13, 10, 45, 45])]), "a.wav");
     expect((await fetch(`http://127.0.0.1:${lanes.chat}/v1/audio/transcriptions`, { method: "POST", body: form })).status).toBe(200);
     const { headers, body } = model.requests[0]!;
@@ -401,7 +401,7 @@ describe("holding background work", () => {
 
 test("a caller has its app's name, once cluster-read knows the pod", async () => {
   const pod = (namespace: string, podIP: string, more = {}) => ({ kind: "Pod", metadata: { namespace }, spec: {}, status: { phase: "Running", podIP }, ...more });
-  let items: object[] = [pod("app-notes", "10.0.0.9"), pod("app-old", "127.0.0.1", { status: { phase: "Succeeded", podIP: "127.0.0.1" } }), pod("app-host", "127.0.0.1", { spec: { hostNetwork: true } }), pod("kube-system", "127.0.0.1")];
+  let items: object[] = [pod("app-diary", "10.0.0.9"), pod("app-old", "127.0.0.1", { status: { phase: "Succeeded", podIP: "127.0.0.1" } }), pod("app-host", "127.0.0.1", { spec: { hostNetwork: true } }), pod("kube-system", "127.0.0.1")];
   const cluster = Bun.serve({ port: 0, fetch: () => Response.json({ items }) });
   await start({ cluster: cluster.port });
   const busy = chat({ say: "c", tokens: 60 });

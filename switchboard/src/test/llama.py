@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Does the real llama-server still do what Switchboard rests on? Run it when llama-cpp's pin moves, at that version.
+"""Does the real llama-server still do what Switchboard rests on? Run it at each new version of it.
 
   python3 switchboard/src/test/llama.py <llama.cpp's source> -- <command that runs its llama-server>
 
 with, for example, this command (the folder holds the model this script makes):
 
-  docker run --rm --network host -v /tmp/switchboard-llama:/tmp/switchboard-llama ghcr.io/ggml-org/llama.cpp:server-v1.2.0
+  docker run --rm --network host -v /tmp/switchboard-llama:/tmp/switchboard-llama ghcr.io/ggml-org/llama.cpp:server-<version>
 
 The models are small and random, built on a vocabulary file from the source, so no download and no GPU. The times are
 this machine's; what has to hold is each line's OK. Needs numpy, and Bun as `bun` or in $BUN. It stops llama-server's
