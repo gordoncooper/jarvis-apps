@@ -1532,7 +1532,7 @@ K.main = (meta, factory, lock) => {
     marks.bump = Math.max(0, marks.bump - 0.08);
     if (state === 'ready') return;
     if (usedAdd || sc || state !== 'play')
-      text(Math.round(sc).toLocaleString('en'), W / 2, top + 22, 38 * (1 + marks.bump * 0.16), 'paper');
+      text(Math.round(sc).toLocaleString(), W / 2, top + 22, 38 * (1 + marks.bump * 0.16), 'paper');
     const said = [...stats];
     let x = W / 2 - said.reduce((n, [l, v]) => n + chip(l, v), -8) / 2;
     for (const [l, v] of said) x += chip(l, v, x, top + 58);

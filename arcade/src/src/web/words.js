@@ -1,7 +1,7 @@
 // The page's own words for what the server says in codes.
 
 export const clock = (secs) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
-export const number = (n) => Number(n).toLocaleString('en-GB');
+export const number = (n) => Number(n).toLocaleString();
 export const maker = (g) => (g.house ? 'the house' : g.maker);
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
