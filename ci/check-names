@@ -16,7 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ADVICE = """
 Say what kind of app it is, such as "a model server", or make a name up: AGENTS.md, "What goes where".
-Where a name has to stay, ALLOWED in ci/check-names says why."""
+Where a name has to stay, ALLOWED in ci/check-names says why.
+Is the app's name a plain word, so that it's found where nobody means the app? Add it to WORDS there."""
 # Plain words too: they count only as app-<name> or <name>:<port>.
 WORDS = {"arcade", "bench", "library", "notes", "town"}
 # Where a file may name another app all the same, and why. A line that isn't needed any more fails the check.
