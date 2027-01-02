@@ -210,7 +210,8 @@ await step("two people change one note, and nobody's words go in silence", async
 const act = async (page, name) => { await press(page, /^More for/); await page.locator(".menu .list:not([hidden])").getByRole("button", { name, exact: true }).click(); };
 const label = async (page, name) => { await press(page, "Add a label"); await page.locator(".labels:not([hidden]) input").fill(name); await page.keyboard.press("Enter"); await page.locator("section:not([hidden]) .onit .tag", { hasText: name }).waitFor(); };
 const only = async (page, name) => { await page.getByRole("button", { name: /^Label/ }).filter({ visible: true }).click(); await page.locator(".labels:not([hidden]) .item", { hasText: name }).first().click(); };
-for (const [where, size] of [["a desk", WIDE], ["a phone", PHONE], ["a small phone", { ...PHONE, viewport: { width: 320, height: 640 }, colorScheme: "dark" }]]) await step(`on ${where}, a label: made by typing it, chosen beside the kinds and in the search, taken off, and removed once nothing has it`, async () => {
+const SIZES = [["a desk", WIDE], ["a phone", PHONE], ["a small phone", { ...PHONE, viewport: { width: 320, height: 640 }, colorScheme: "dark" }]];
+for (const [where, size] of SIZES) await step(`on ${where}, a label: made by typing it, chosen beside the kinds and in the search, taken off, and removed once nothing has it`, async () => {
   const page = await open(`${empty.url}/#add`, size), name = `garden ${where.length}`, said = where.replaceAll(" ", "-");
   await page.locator("#note").fill(`Compost ${where}\n\nThe compost wants turning.`); await label(page, name); await onto(page, 2); await shot(page, `labels-add-${said}`); await press(page, "Save");
   await page.locator("#v-doc .onit .tag", { hasText: name }).waitFor(); await label(page, "worms and soil");  await shot(page, `labels-on-a-note-${said}`);
@@ -238,13 +239,13 @@ await step("a box is ticked where it's read, and whoever else has the note open 
   await box(two, 40).waitFor(); await box(two, 40).scrollIntoViewIfNeeded(); await box(two, 41).focus(); const at = await two.evaluate(() => scrollY);
   await box(one, 2).check(); const from = Date.now(); await two.waitForFunction(() => document.querySelectorAll(".todo.done").length === 1); if (Date.now() - from > 1000) wrong(`it took ${Date.now() - from} ms`);
   if ((await two.evaluate(() => scrollY)) !== at || (await two.evaluate(() => document.activeElement.dataset.line)) !== "- [ ] Thing 41") wrong("they're somewhere else in it");
-  await two.keyboard.press("Space"); await one.waitForFunction(() => document.querySelectorAll(".todo.done").length === 2); await box(one, 2).uncheck(); await shot(one, "ticked");
+  await two.keyboard.press("Space"); await one.waitForFunction(() => document.querySelectorAll(".todo.done").length === 2); await box(one, 2).uncheck(); await two.waitForFunction(() => document.querySelectorAll(".todo.done").length === 1); await shot(one, "ticked");
   // Someone else writes in it too: what they wrote shows, and no tick is lost.
   const text = (await ask(empty, `doc/${id}`)).text.map((p) => p.text).join(""); if (!text.includes("- [x] Thing 41") || !text.includes("- [ ] Thing 2\n")) wrong(text);
   await ask(empty, `note/${id}`, { text: text.replace("- [ ] Thing 0\n", "- [ ] Sunscreen\n- [ ] Thing 0\n") }); await one.locator(".todo", { hasText: "Sunscreen" }).waitFor(); await box(one, 59).check(); await two.waitForFunction(() => document.querySelectorAll(".todo.done").length === 2);
   if ((await ask(empty, `doc/${id}/versions`)).versions.length !== 1) wrong("a tick makes a version");
-  // And a line that's gone by the time it's ticked says so.
-  await one.route("**/api/state**", (route) => route.abort()); expected.push(/409|ERR_FAILED/); await ask(empty, `note/${id}`, { text: text.replace("- [ ] Thing 7\n", "") }); await box(one, 7).click(); await sees(one, "This note was changed somewhere else since you opened it."); await box(one, 7).waitFor({ state: "detached" });
+  // And a line that goes while its tick is on the way says so.
+  await one.route("**/api/tick/**", async (route) => { await ask(empty, `note/${id}`, { text: text.replace("- [ ] Thing 7\n", "") }); await route.continue(); }); expected.push(/409/); await box(one, 7).click(); await sees(one, "This note was changed somewhere else since you opened it."); await box(one, 7).waitFor({ state: "detached" });
 });
 await step("a list without a title is named for what's on it, and all of it shows", async () => {
   const page = await open(`${empty.url}/#add`); await page.locator("#note").fill("- Milk\n- Eggs\n- Bread\n- Tea"); await press(page, "Save");
@@ -261,10 +262,11 @@ await step("an earlier version is looked at and brought back, and what stood the
   if (!(await ask(empty, `doc/${id}/versions`)).versions.some((v) => v.text.includes("2222"))) wrong("what it said is lost");
 });
 expected.push(/404/); // an open note asks for itself as it's removed
-for (const [where, size] of [["a desk", WIDE], ["a phone", PHONE]]) await step(`on ${where}, what's removed comes back with Undo or from Settings, and goes for good with the cross`, async () => {
+for (const [where, size] of SIZES) await step(`on ${where}, what's removed comes back with Undo or from Settings, and goes for good with the cross`, async () => {
   const { id } = await ask(empty, "note", { text: `Shed ${where}\n\nThe padlock is 0000.`, shelf: 2 }), page = await open(`${empty.url}/#shelf=2`, size), card = page.locator(".card", { hasText: `Shed ${where}` });
   const opened = async () => { await card.locator("> a").click(); await page.locator("#v-doc:not([hidden]) h1", { hasText: `Shed ${where}` }).waitFor(); };
   await opened(); await act(page, "Remove"); await sees(page, "Removed. It's in Settings for 30 days."); await card.waitFor({ state: "detached" }); await shot(page, `removed-${where.replaceAll(" ", "-")}`);
+  if (await page.locator("#word button").evaluate((b) => { const all = document.createRange(); all.selectNodeContents(b); return all.getClientRects().length; }) !== 1) wrong("Undo is broken in two");
   await press(page, "Undo"); await sees(page, "It's back."); await card.waitFor();
   await opened(); await act(page, "Remove"); await sees(page, "Removed. It's in Settings for 30 days."); await page.goto(`${empty.url}/#settings`);
   const row = page.locator("#removed li", { hasText: `Shed ${where}` }); await row.waitFor(); await shot(page, `recently-removed-${where.replaceAll(" ", "-")}`); await row.getByRole("button", { name: "Bring it back" }).click(); await sees(page, "It's back."); await row.waitFor({ state: "detached" });
