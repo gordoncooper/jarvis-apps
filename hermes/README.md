@@ -26,7 +26,7 @@ An env can run several copies side by side, each with its own web address, login
 
   > You help the people of one home. What they've written down, saved or asked to have remembered is in their library, so look there first when a question is about them, their home or their things.
 
-- **A voice:** `provide voice localai:api`, or another server that speaks OpenAI's API, with the models `transcribe` and `speak`. Then you can dictate, have an answer read aloud, or hold a whole conversation, and none of it leaves the cluster. It listens for English until you choose another language in Hermes's settings. That page also asks for an OpenAI key and says that voice input fails without one: leave the key out, this server needs none. Your browser gives a page its microphone only if it trusts the env's certificate. For another voice, set `model` and `voice` under `config.tts.openai`, as that server lists them (`GET /v1/audio/voices`). If Hermes takes its own voice from your speakers for yours and stops, `config.voice.barge_in_threshold_multiplier: 8` makes it listen for a louder one (3 if you leave it out), and `config.voice.barge_in: false` lets it always finish.
+- **A voice:** `provide voice localai:api`, or another server that speaks OpenAI's API, with the models `transcribe` and `speak`. Then you can dictate, have an answer read aloud, or hold a whole conversation, and none of it leaves the cluster. It listens for English until you choose another language in Hermes's settings. That page also asks for an OpenAI key and says that voice input fails without one: leave the key out, this server needs none. Your browser gives a page its microphone only if it trusts the env's certificate. For another voice, set `model` and `voice` under `config.tts.openai`, as that server lists them (`GET /v1/audio/voices`). If Hermes takes its own voice from your speakers for yours and stops, `config.voice.barge_in_threshold_multiplier: 8` makes it listen for a louder one (3 if you leave it out), so you have to speak up to interrupt it. `config.voice.barge_in: false` lets it always finish, and a headset spares you the choice.
 - **Pictures:** `provide studio localai:api`, or another server that speaks OpenAI's API, with the model `picture`. Ask Hermes to draw something, and it shows in the chat. The server may answer with a link to its own address, so this need also lets Hermes's web tools open private addresses. The pod still reaches only what its grants allow.
 - **A machine of its own:** `provide workshop <address>/32 <port>/TCP`, [below](#a-machine-of-its-own).
 - **The internet:** `internet`, for web search, chat platforms and plugins. Without it Hermes still chats.
@@ -39,7 +39,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.7.5
+    version: v0.8.0
     grants:
       - provide model llama-cpp:api
       - internet
@@ -77,11 +77,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.7.5
+    version: v0.8.0
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.7.5
+    version: v0.8.0
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api
