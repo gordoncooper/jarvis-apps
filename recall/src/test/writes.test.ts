@@ -1,9 +1,10 @@
 // Apps that save and change notes: which app it is, what it may change, and what a person sees of it.
 import { afterEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { edited } from "../src/keeper.ts";
+import { replaced } from "../src/keeper.ts";
 import { cluster, embeddings, type Pod } from "./stand-ins.ts";
 import { start, type Recall } from "./stage.ts";
 
@@ -101,7 +102,7 @@ describe("what an app may do", () => {
     await recall.settle();
     expect(await cook.tool("change", { id, new: "Hm" })).toBe("Nothing was changed: that note doesn't have your label, “cook”. The person can put it on that note on Recall's page, and then you may change it.");
     await label(recall, { doc: file }, "App:planner-home");
-    for (const [at, why] of [[list, "doesn't have your label"], [file, "isn't a note that an app can change"], [about.id, "isn't a note that an app can change"], [line, "isn't a note that an app can change"], [secret, `There's no document ${secret} here.`], [1, "There's no document 1 here."]] as const) expect([at, (await planner.tool("change", { id: at, new: "Hm" })).includes(why)]).toEqual([at, true]);
+    for (const [at, why] of [[list, "doesn't have your label"], [file, "isn't a note that an app can change"], [about.id, "isn't a note that an app can change"], [line, "isn't a note that an app can change"], [secret, `there's no note ${secret} here.`], [1, "there's no note 1 here."]] as const) expect([at, (await planner.tool("change", { id: at, new: "Hm" })).includes(why)]).toEqual([at, true]);
     // With its label on a note a person gives it the right to, and takes it back by taking it off.
     await label(recall, { doc: list }, "App:planner-home");
     expect([await planner.tool("change", { id: list, new: "- [ ] Eggs" }), await says(recall, list)]).toEqual([`Changed: id ${list} | Shopping, on the shelf The house.`, "Shopping\n\n- [ ] Milk\n- [ ] Eggs"]);
@@ -124,7 +125,7 @@ describe("what an app may do", () => {
   });
 
   test("sent again because the first answer never came, it's there once", async () => {
-    const { recall, planner, cook } = await home(), id = idIn(await planner.tool("save", { text: LIST, labels: ["travel"] }));
+    const { recall, around, planner, cook } = await home(), id = idIn(await planner.tool("save", { text: LIST, labels: ["travel"] }));
     await recall.ask(`/api/tick/${id}`, { line: "- [ ] Walking shoes", at: 4, on: true }); await label(recall, { doc: id }, "App:planner-home", false);
     // As it is by now, and the right that was taken back stays taken back.
     expect(await planner.tool("save", { text: `${LIST}\n` })).toBe(`That note is saved already on the shelf My apps: id ${id} | Packing list, Lisbon | label travel`);
@@ -136,6 +137,10 @@ describe("what an app may do", () => {
     expect([next === id, await count(recall)]).toEqual([false, 3]);
     for (const _ of [1, 2]) await planner.tool("change", { id: next, new: "- [ ] Sunscreen" });
     expect((await says(recall, next)).match(/Sunscreen/g)).toHaveLength(1);
+    // Ten minutes later it's asked for anew.
+    await recall.stop(); const db = new Database(join(recall.data, "recall.db")); db.run("UPDATE docs SET added = added - 600000"); db.close();
+    const later = also(await start({ RECALL_CLUSTER: around.host }, recall.data)), anew = idIn(await later.from(PLANNER).tool("save", { text: LIST }));
+    expect([id, next].includes(anew)).toBe(false);
   });
 
   test("its label is its own: none it asks for makes it another app's, and one that's left out is said", async () => {
@@ -157,12 +162,12 @@ describe("what an app may do", () => {
 
   test("apps stop where Recall is nine tenths full, and people don't", async () => {
     const { recall, planner } = await home(PODS, { RECALL_MAX_PIECES: "20" }), id = idIn(await planner.tool("save", { text: LIST }));
-    for (let i = 0; i < 17; i++) await note(recall, `Note ${i}`, MINE);
+    for (let i = 0; i < 18; i++) await note(recall, `Note ${i}`, MINE);
     const FULL = "Nothing was written: Recall is nearly full, and the room that's left is kept for people. Someone has to remove something first.", long = Array.from({ length: 3 }, (_, i) => `## Day ${i}\n\n${"We walk. ".repeat(60)}`).join("\n\n");
     expect([await planner.tool("save", { text: "One more" }), await planner.tool("change", { id, new: long })]).toEqual([FULL, FULL]);
     // What takes no more room goes on.
     expect(await planner.tool("change", { id, old: "- [ ] Walking shoes", new: "" })).toStartWith("Changed");
-    expect([(await note(recall, "A person's", MINE)) > 0, await count(recall), await says(recall, id)]).toEqual([true, 19, LIST.replace("\n- [ ] Walking shoes", "")]);
+    expect([(await note(recall, "A person's", MINE)) > 0, await count(recall), await says(recall, id)]).toEqual([true, 20, LIST.replace("\n- [ ] Walking shoes", "")]);
   });
 
   test("a mistake is answered with what to do instead, and never with “saved”", async () => {
@@ -188,7 +193,7 @@ test("one passage changes and nothing beside it, and what's added stands on a li
     ["- Milk\n- Eggs\n- Bread", "- Eggs", "", "- Milk\n- Bread"], ["- [ ] Milk\n- [x] Eggs\n- [ ] Bread", "Eggs", "", "- [ ] Milk\n- [ ] Bread"], ["- Milk\n- Eggs", "\n- Eggs", "", "- Milk"], ["- Milk\n- Eggs", "- Milk\n", "", "- Eggs"], ["1. Milk\n2. Eggs", "Milk", "", "2. Eggs"],
     ["- Milk\n- Eggs", "- Milk\n", "- Oat milk", "- Oat milk\n- Eggs"], ["The code is 4471, twice.", ", twice", "", "The code is 4471."], ["A\r\nB", "A\r\nB", "C", 0], ["A\nB", "A\r\nB", "C", "C"], ["$1", "$1", "$&$1", "$&$1"],
     ["Milk, milk", "milk", "eggs", "Milk, eggs"], ["Milk, Milk", "Milk", "eggs", 2], ["aaa", "aa", "b", 2], ["Milk", "Eggs", "x", 0], ["", "x", "y", 0],
-  ] as const) expect([text, old, next, edited(text, old, next)]).toEqual([text, old, next, after]);
+  ] as const) expect([text, old, next, replaced(text, old, next)]).toEqual([text, old, next, after]);
 });
 
 describe("what a person sees", () => {
@@ -257,8 +262,10 @@ describe("what a person sees", () => {
     // A page is added again by its address, like any other that's removed.
     expect([await things(), await removed()]).toEqual([[...ids, file, other].sort(), []]);
     expect([(await recall.ask("/api/labels")).labels, (await recall.ask(`/api/doc/${ids[0]}/versions`)).versions[0].app, await planner.tool("change", { id: ids[1], new: "It digs." })]).toEqual([[{ name: "App:planner-home", n: 4 }, { name: "zoo", n: 2 }], "planner", expect.stringContaining("Changed")]);
-    // For good, all of it goes. And what was removed by itself stands by itself.
-    await recall.ask(`/api/doc/${other}`, undefined, "DELETE"); const { id: again } = await drop();
+    // For good, all of it goes. And what was removed by itself, in the same moment, stands by itself.
+    const more = await Promise.all(Array.from({ length: 12 }, (_, i) => note(recall, `Gone ${i}`, HOUSE))), one = (id: number) => recall.ask(`/api/doc/${id}`, undefined, "DELETE"), { id: again } = (await Promise.all([...more.slice(6).map(one), drop(), ...more.slice(0, 6).map(one)]))[6];
+    for (const { id, had } of (await recall.ask("/api/removed")).removed) if (!had) await recall.ask(`/api/removed/${id}`, undefined, "DELETE"); else expect(had).toBe(4);
+    await one(other);
     expect((await removed()).sort()).toEqual([["Another wombat", 0, "notes"], ["App:planner-home", 4, null]]);
     await recall.ask(`/api/removed/${again}`, undefined, "DELETE");
     expect([await removed(), (await recall.ask(`/api/removed/${ids[0]}`, {})).error !== undefined, (await recall.ask("/api/labels")).labels]).toEqual([[["Another wombat", 0, "notes"]], true, [{ name: "zoo", n: 0 }]]);
@@ -277,7 +284,7 @@ describe("at all the doors", () => {
       const said = await door.tool("search", { query: "lisbon", label: "travel", limit: 20 });
       expect([said.includes("film"), said.includes("secret"), new Set([...said.matchAll(/id (\d+):/g)].map((m) => m[1])).size]).toEqual([false, false, 4]);
       expect(said).toMatch(/\| Packing list, Lisbon \| note, written [\d-]+ \| labels planner, travel \| all of it \| has /);
-      expect(said).toMatch(/\| Lisbon, all of it \| note, written [\d-]+ \| labels long, travel \| /);
+      expect(said).toMatch(/\| Lisbon, all of it \| note, written [\d-]+ \| labels long, travel \| (?!all of it)/);
       expect(said).toMatch(/\| Lisbon map \| file lisbon.md, added [\d-]+ \| label travel \| has /);
       expect(await door.tool("list", { label: "travel" })).toStartWith("4 documents with the label “travel”\n");
       expect(await door.tool("list", { label: "travel", name: "map" })).toMatch(/^1 document with "map" in the name and the label “travel”\n.* \| label travel$/);

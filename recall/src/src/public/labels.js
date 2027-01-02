@@ -43,8 +43,8 @@ export const filter = (now, counted, choose) => drop(now ? `Label: ${word(now)}`
   const all = sorted((await counted()).labels.filter((l) => l.n)), pick = (name) => () => { close(); choose(name); };
   if (now && !all.some((l) => l.name === now)) all.push({ name: now, n: 0 });
   if (!all.length) return h("p.empty", "Nothing here has a label yet. Open anything and give it one.");
-  return [now && h("button.item", { type: "button", onclick: pick("") }, icon("x"), h("span", "Any label")), ...all.map((l) => h("button.item", { type: "button", "aria-pressed": String(l.name === now), onclick: pick(l.name === now ? "" : l.name) }, h("span", reads(l.name)), h("small", l.n.toLocaleString("en-GB")))),
-    now && state.all && h("button.item.danger", { type: "button", onclick: () => { close(); removeAll(now, choose); } }, icon("remove"), h("span", "Remove it and all that has it"))].filter(Boolean);
+  return [now && h("button.item", { type: "button", onclick: pick("") }, icon("x"), h("span", "Any label")), now && state.all && h("button.item.danger", { type: "button", onclick: () => { close(); removeAll(now, choose); } }, icon("remove"), h("span", "Remove it and all that has it")),
+    ...all.map((l) => h("button.item", { type: "button", "aria-pressed": String(l.name === now), onclick: pick(l.name === now ? "" : l.name) }, h("span", reads(l.name)), h("small", l.n.toLocaleString("en-GB"))))].filter(Boolean);
 }, now ? "button.chip.chosen" : "button.chip");
 
 /** A label with everything that has it, on every shelf. Each kind is said, since only notes and files come back. */

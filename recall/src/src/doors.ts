@@ -1,7 +1,6 @@
-// The doors for other apps. The env gives an app one of them by the port it grants, so no app says who it is and none
-// can ask for more. `apps` reads My apps and The house, and `apps-write` saves and changes notes there as well. `house`
-// reads The house alone, and can write what someone asks an app to remember; what it says is said aloud in a room, so
-// nothing in it hints that there is more elsewhere.
+// The doors for other apps, one by the port the env grants, so no app can ask for more. `apps` reads My apps and The house,
+// `apps-write` writes there too. `house` reads The house alone and writes down what someone asks an app to remember; what
+// it says is said aloud in a room, so nothing in it hints that there is more elsewhere.
 
 import { EMBEDDINGS, MAX_LINE, Unreadable } from "./config.ts";
 import type { Found } from "./find.ts";
@@ -78,7 +77,6 @@ export function door(level: number, library: Library, keep: Keep, write?: Write)
     if (!m || /^\s*\[\d+\]\s*$/.test(given)) throw new Asked("`id` is what stands after \"id\" in an answer of `search` or `list`: 214 for a document, 214:7 for its passage 7. A number in square brackets is only a place in the results.");
     return m;
   };
-  const there = (id: string): Known => { const doc = library.doc(Number(id)); if (!doc) throw new Asked(`There's no document ${id} here. It may have been removed: search for it.`); return doc; };
 
   async function search(args: Record<string, unknown>): Promise<Said> {
     known(args, "search", "query", "limit", "source", "label");
@@ -106,7 +104,8 @@ export function door(level: number, library: Library, keep: Keep, write?: Write)
 
   async function read(args: Record<string, unknown>): Promise<string> {
     known(args, "read", "id");
-    const m = numbered(args.id), doc = there(m[1]), at = Number(m[2] ?? 0);
+    const m = numbered(args.id), doc = library.doc(Number(m[1])), at = Number(m[2] ?? 0);
+    if (!doc) throw new Asked(`There's no document ${m[1]} here. It may have been removed: search for it.`);
     if (doc.state === "failed") return `${name(doc.title)}: Recall couldn't read this. ${problem(doc.problem)}`;
     if (at >= doc.pieces) throw new Asked(doc.pieces ? `Document ${doc.id} has passages 0 to ${doc.pieces - 1}.` : doc.state === "ready" ? `There's nothing written in ${name(doc.title)} yet.` : `Document ${doc.id} is still being read. Try again in a moment.`);
     // A passage out of the middle gets what stands before it too; reading on starts just where it says.
@@ -240,9 +239,9 @@ export function door(level: number, library: Library, keep: Keep, write?: Write)
         const [, id] = numbered(args.id), { old = "", new: text } = args;
         if (typeof text !== "string" || typeof (old ?? "") !== "string") throw new Asked("`old` and `new` have to be text. Nothing was changed.");
         if (!String(old ?? "").trim() && !text.trim()) throw new Asked("`new` has to be what's added to the note. Nothing was changed.");
-        const app = await write.who(from, "Nothing was changed."), { title } = there(id), did = await told(write.change({ ...app, id: Number(id), old: String(old ?? ""), text }));
+        const did = await told(write.change({ ...(await write.who(from, "Nothing was changed.")), id: Number(id), old: String(old ?? ""), text }));
         if ("times" in did) throw new Asked(`Nothing was changed: what you gave as \`old\` ${did.times ? "is in the note more than once, so give more of what stands around it" : "isn't in the note"}. This is the note now:\n\n${await read({ id })}`);
-        return did.same ? `Nothing had to change: id ${id} | ${name(title)} says that already.` : `Changed: id ${id} | ${name(did.title)}, on the shelf ${shelf(did.shelf)}.`;
+        return `${did.same ? "It says that already, so nothing had to change" : "Changed"}: id ${id} | ${name(did.title)}, on the shelf ${shelf(did.shelf)}.`;
       },
     },
   );

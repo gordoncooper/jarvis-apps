@@ -26,7 +26,7 @@ kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-recall exec deploy/recall 
 
 - **Shows** what you have, the newest first: everything, or one shelf, one kind or one label of it. The shelves, Add and the search are there wherever you are.
 - **Labels** are your own words on anything: type one on what's open, or on what you're adding, thirty files at once too. One that nothing has any more stays until you remove it, and you can remove one with all that has it. Nobody who can't read Mine sees the name of one that stands only there.
-- **Lets an app write** where you ask it to. Its notes stand among yours with the app's own label, and the small plug on that says that Recall itself recognised the app: typing a name never makes one. Put that label on a note of your own, and the app may change it; take it off, and it can't any more.
+- **Lets an app write,** if your env allows it. Its notes stand among yours with the app's own label, and the plug on that says that Recall itself recognised the app. Put that label on a note of yours and the app may change it. Take it off and it can't any more.
 - **Takes in** notes you write there; files you drop in, one by one or a whole folder (text, Markdown, HTML, PDF, Word; anything else is turned away at once, and nothing of it is kept); public GitHub repositories, or one folder of one; web pages by address. It looks at each repository and page again once a day, and one that didn't change costs a single request. A page that suddenly gives much less, such as a sign-in form, keeps the text it had.
 - **Finds** as you type. A new text is found by its words at once, and by its meaning soon after, once the env's `embeddings` has read it. Each result shows the passage and where it's from, says what it lacks of what you typed, and opens at the spot.
 - **Answers:** ask a question in the same box and it picks the sentences that answer it, word for word, each with what stands over and around it, or says that it isn't in here.
@@ -40,7 +40,7 @@ kubectl --kubeconfig ~/.kube/jarvis-<env>.yaml -n app-recall exec deploy/recall 
 | --- | --- |
 | `embeddings`: an OpenAI-compatible server with a model named `embeddings` | It finds by words alone, and forgives slips |
 | `model`: an OpenAI-compatible server; the model's name is read from it | No answers to questions; everything else works |
-| `cluster`: core's feature `cluster-read` | No app can save or change a note |
+| `cluster`: core's feature `cluster-read`. It shows Recall what runs on your cluster, by names and addresses | No app can save or change a note, since Recall can't tell which one calls |
 | `internet` | Notes and files work; repositories and pages can't be added |
 
 ```yaml
@@ -52,9 +52,9 @@ apps:
       memory: 1Gi
     grants:
       - internet
+      - provide cluster cluster-read:http      # only to let an app save notes
       - provide embeddings localai-voice:api
       - provide model llama-cpp:api
-      - provide cluster cluster-read:http      # only where an app saves notes here
 ```
 
 Where Switchboard runs, make the last one `provide model switchboard:chat`: someone is waiting for the answer, so it goes ahead of background jobs.
@@ -72,10 +72,9 @@ Three doors, each a named port that speaks the Model Context Protocol at any pat
 | `provide knowledge recall:house`, for one that talks to everyone at home | The house | `search`, `read`, `list`, `about`, `remember`, `forget` |
 
 - **Nothing from a shelf above comes out of a door,** nor of the page of someone who isn't signed in: no passage, no count, no hint. At `house` nothing even says that there are other shelves.
-- **`save` makes a note on My apps, and `change` changes one that has the app's own label,** one passage at a time. Neither removes a note. To let an app save, give it `recall:apps-write`, and Recall `provide cluster cluster-read:http`: by the address a call comes from, the cluster says which app it is. That shows Recall the names and addresses of all that runs on your cluster.
-- **Apps can't write any more once Recall is nine tenths full,** and say so, so there's always room for you.
+- **`save` makes a note on My apps, and `change` changes one that has the app's own label,** a passage at a time. No app removes a note, and none writes any more once Recall is nine tenths full, so there's always room for you.
 - **`house` writes to "Told to Jarvis", as the page's "Remembered" is called there, and nowhere else.** `apps` only reads.
-- **`search` and `list` can keep to one `label`,** and say which labels a note has.
+- **`search` and `list` take a `label`,** and say which a note has.
 - **At `house` a search also comes as data:** each passage with its kind, its date and `fit`, from 0 to 1. At 0.5 or more it's a match and less a guess.
 
 ## Good to know

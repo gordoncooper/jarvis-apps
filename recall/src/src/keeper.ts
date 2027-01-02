@@ -207,14 +207,15 @@ export class Keeper {
   /** One passage of a note becomes another, or without `old` something is added at its end. Where that passage isn't there just once nothing changes, and `times` says how often it is. */
   change({ app, folder, id, old, text }: App & { id: number; old: string; text: string }): { title: string; shelf: number; same: boolean } | { times: number } {
     const { db } = this, doc = this.own(id, APPS);
-    if (doc?.kind !== "notes" || doc.home === TOLD || doc.key === ABOUT) throw new Unreadable("Nothing was changed: that isn't a note that an app can change.");
+    if (!doc) throw new Unreadable(`Nothing was changed: there's no note ${id} here. It may have been removed: search for it.`);
+    if (doc.kind !== "notes" || doc.home === TOLD || doc.key === ABOUT) throw new Unreadable("Nothing was changed: that isn't a note that an app can change.");
     if (!db.query("SELECT 1 FROM labelled WHERE name = ? AND doc = ?").get(APP + app, id)) {
       // It has to be there to be put on.
       const word = this.sign({ app, folder });
       this.edited(MINE);
       throw new Unreadable(`Nothing was changed: that note doesn't have your label, “${word}”. The person can put it on that note on Recall's page, and then you may change it.`);
     }
-    const said = this.textOf(id), next = edited(said, old, text);
+    const said = this.textOf(id), next = replaced(said, old, text);
     if (typeof next === "number") return { times: next };
     if (!/\S/.test(next)) throw new Unreadable("Nothing was changed: that would leave nothing in the note, and only a person can remove one.");
     if (next.length > MAX_NOTE) throw new Unreadable("Nothing was changed: the note would be too long.");
@@ -341,11 +342,10 @@ export class Keeper {
 
   /** What was removed comes back, with its labels and its versions, where it was, for whoever reads every shelf or could undo it. A file is read anew. */
   restore({ id, by }: { id: number; by: number }): { id: number } {
-    const { db } = this, label = db.query("SELECT key, at FROM removed WHERE id = ? AND source = 0 AND by >= ?").get(id, by) as { key: string; at: number } | null;
+    const { db } = this, label = db.query("SELECT at FROM removed WHERE id = ? AND source = 0 AND by >= ?").get(id, by) as { at: number } | null;
     if (label) {
       // One whose file is gone doesn't keep the others from coming back.
       for (const { id } of this.binned(label.at)) try { this.restore({ id, by }); } catch (error) { if (!(error instanceof Unreadable)) throw error; }
-      db.query("INSERT OR IGNORE INTO labels VALUES (?)").run(label.key);
       db.query("DELETE FROM removed WHERE id = ?").run(id);
       this.edited(MINE);
       return { id };
@@ -922,7 +922,7 @@ export class Keeper {
 
 const BARE = /^[\s>]*(?:(?:[-*+]|\d{1,9}[.)])(?:\s+\[[ xX]?\])?)?\s*$/;
 /** A note's text with `old` changed to `next`, or with `next` at its end. Where `old` isn't there just once: 0, or 2 for more often. */
-export function edited(text: string, old: string, next: string): string | number {
+export function replaced(text: string, old: string, next: string): string | number {
   [old, next] = [old, next].map((t) => clean(t).replace(/^\n+/, "").trimEnd());
   if (!old) {
     const all = text.trimEnd();
