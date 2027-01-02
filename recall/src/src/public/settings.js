@@ -1,6 +1,6 @@
 // The password, who's signed in on this device, and how Recall is getting on.
 
-import { $, SHELVES, api, count, focus, go, h, icon, onShelf, put, state, sure, tell, to, touch, when, wrong } from "./core.js";
+import { $, SHELVES, api, count, focus, go, h, icon, onShelf, put, reads, state, sure, tell, to, touch, when, word, wrong } from "./core.js";
 import { discard, unsaved } from "./write.js";
 
 const view = $("v-settings");
@@ -39,7 +39,7 @@ function ask(asking, did, button) {
     h("div.row", h("button.solid", asking === "in" ? "Sign in" : "Set password"), asking !== "in" && button("plain", "Cancel", () => { draw(""); going(); go({ settings: true }, true); })));
 }
 
-/** Notes and files that were removed: back where they were, or gone for good. */
+/** Notes and files that were removed, and labels with theirs: back where they were, or gone for good. */
 async function removed() {
   const at = $("removed"), act = (work, words) => () => work().then(touch).then(() => tell(words), wrong);
   if (!at) return;
@@ -48,8 +48,8 @@ async function removed() {
     if (now === gone || at !== $("removed")) return;
     gone = now;
     at.hidden = !all.length;
-    put(at, h("h2", "Recently removed"), h("p.sub", "Notes and files stay here for 30 days, or less when Recall's disk is nearly full."), h("ul.queue", all.map((d) => h("li", h("div", h("b", d.title), h("p.meta", onShelf(d.shelf), h("span", `removed ${when(d.at)}`))),
-      h("div.row", h("button.plain", { type: "button", onclick: act(() => api.restore(d.id), "It's back.") }, "Bring it back"), h("button.icon", { type: "button", "aria-label": `Remove ${d.title} for good`, title: "Remove for good", onclick: act(() => api.forgetDoc(d.id), "Gone for good.") }, icon("x")))))));
+    put(at, h("h2", "Recently removed"), h("p.sub", "Notes and files stay here for 30 days, or less when Recall's disk is nearly full."), h("ul.queue", all.map((d) => h("li", h("div", h("b", d.had ? [icon("label"), reads(d.title)] : d.title), h("p.meta", d.had ? h("span", `with ${count(d.had, "thing")} that had it`) : onShelf(d.shelf), h("span", `removed ${when(d.at)}`))),
+      h("div.row", h("button.plain", { type: "button", onclick: act(() => api.restore(d.id), "It's back.") }, "Bring it back"), h("button.icon", { type: "button", "aria-label": `Remove ${word(d.title)} for good`, title: "Remove for good", onclick: act(() => api.forgetDoc(d.id), "Gone for good.") }, icon("x")))))));
   } catch (error) { wrong(error); }
 }
 /** What's still to be done, and what this Recall can't do. */

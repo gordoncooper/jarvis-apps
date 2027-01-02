@@ -1,6 +1,6 @@
 // Labels, the words someone puts on anything that's saved: which to show, which are on it, and one more. And what a note said before.
 
-import { api, count, h, icon, tell, touch, when, wrong } from "./core.js";
+import { api, count, h, icon, plug, reads, state, sure, tell, touch, when, word, wrong } from "./core.js";
 
 /** The list that's open, and the way to close it: there's one at a time. */
 let shut = null;
@@ -37,41 +37,55 @@ function drop(name, face, fill, as) {
   return el;
 }
 
+const sorted = (labels) => [...labels].sort((a, b) => word(a.name).localeCompare(word(b.name)));
 /** Beside the kinds: which label, with how much has it here. `counted` asks for them, and `choose` gets the one that's wanted, or "". */
-export const filter = (now, counted, choose) => drop(now ? `Label: ${now}` : "Label", [icon("label"), now ? h("span", "label: ", h("b", now)) : h("span", "Label"), icon("down")], async (close) => {
-  const { labels } = await counted(), all = labels.filter((l) => l.n), pick = (name) => () => { close(); choose(name); };
+export const filter = (now, counted, choose) => drop(now ? `Label: ${word(now)}` : "Label", [icon("label"), now ? h("span", "label: ", h("b", reads(now))) : h("span", "Label"), icon("down")], async (close) => {
+  const all = sorted((await counted()).labels.filter((l) => l.n)), pick = (name) => () => { close(); choose(name); };
   if (now && !all.some((l) => l.name === now)) all.push({ name: now, n: 0 });
   if (!all.length) return h("p.empty", "Nothing here has a label yet. Open anything and give it one.");
-  return [now && h("button.item", { type: "button", onclick: pick("") }, icon("x"), h("span", "Any label")), ...all.map((l) => h("button.item", { type: "button", "aria-pressed": String(l.name === now), onclick: pick(l.name === now ? "" : l.name) }, h("span", l.name), h("small", l.n.toLocaleString("en-GB"))))].filter(Boolean);
+  return [now && h("button.item", { type: "button", onclick: pick("") }, icon("x"), h("span", "Any label")), ...all.map((l) => h("button.item", { type: "button", "aria-pressed": String(l.name === now), onclick: pick(l.name === now ? "" : l.name) }, h("span", reads(l.name)), h("small", l.n.toLocaleString("en-GB")))),
+    now && state.all && h("button.item.danger", { type: "button", onclick: () => { close(); removeAll(now, choose); } }, icon("remove"), h("span", "Remove it and all that has it"))].filter(Boolean);
 }, now ? "button.chip.chosen" : "button.chip");
+
+/** A label with everything that has it, on every shelf. Each kind is said, since only notes and files come back. */
+async function removeAll(label, choose) {
+  try {
+    const { kinds } = await api.things({ label, shelf: "", n: 1 }), { notes = 0, files = 0, page = 0, repo = 0 } = kinds, some = (...all) => all.filter(([n]) => n).map(([n, ...words]) => count(n, ...words)).join(" and "), back = some([notes, "note"], [files, "file"]), not = some([page, "web page"], [repo, "repository", "repositories"]);
+    if (!(await sure(`Remove “${word(label)}” and all that has it?`, `Remove ${count(notes + files + page + repo, "thing")}`, [back && `${back}: back in one step, from Settings, for 30 days.`, not && `${not}: only added again by address.`].filter(Boolean).join(" "), true))) return;
+    const { id } = await api.removeLabel(label);
+    choose("");
+    await touch();
+    tell(back ? "Removed. It's in Settings for 30 days." : "Removed.", 8000, back && ["Undo", () => api.restore(id).then(touch).then(() => tell("It's back."), wrong)]);
+  } catch (error) { wrong(error); }
+}
 
 /** On a card: two of them at most, the one that's looked for first, and how many more there are. */
 export function tags(labels, now) {
-  const all = [...labels].sort((a, b) => Number(b === now) - Number(a === now)), most = all.length > 2 && all[0].length + all[1].length > 16 ? 1 : 2, more = all.slice(most);
-  return all.length > 0 && h("span.tags", { title: all.join(", ") }, all.slice(0, most).map((l) => h("span.tag", l)), more.length > 0 && h("span.tag", `+${more.length}`));
+  const all = [...labels].sort((a, b) => Number(b === now) - Number(a === now)), most = all.length > 2 && word(all[0]).length + word(all[1]).length > 16 ? 1 : 2, more = all.slice(most);
+  return all.length > 0 && h("span.tags", { title: all.map(word).join(", ") }, all.slice(0, most).map((l) => h("span.tag", reads(l))), more.length > 0 && h("span.tag", `+${more.length}`));
 }
 
 const LONGEST = 40; // letters, as the server has them
-/** What's on a thing, or will be on what's being added: take one off, put one on, or make a new one. `set` is told each change by itself, so nobody else's is undone. */
-export function editor(had, set) {
+/** What's on a thing, or will be on what's being added: take one off, put one on, or make a new one. `set` is told each change by itself, so nobody else's is undone. `shelf` is where a note is: there an app's label lets the app change it. */
+export function editor(had, set, shelf = -1) {
   let on = [...had];
   const row = h("div.onit");
   const change = async (name, yes) => {
     const was = on;
     on = yes ? [...on, name] : on.filter((l) => l !== name);
     draw(); row.querySelector(".addl").focus({ preventScroll: true });
-    try { await set(name, yes, on); } catch (error) { on = was; draw(); wrong(error); }
+    try { await set(name, yes, on); if (shelf >= 0 && name in state.apps) tell(word(name) + (!shelf ? " can't read what's on Mine, so it can't change this while it's here." : yes ? " may change this from now on." : " can't change this any more.")); } catch (error) { on = was; draw(); wrong(error); }
   };
-  const draw = () => row.replaceChildren(...on.map((l) => h("span.tag.big", icon("label"), l, h("button", { type: "button", "aria-label": `Take off ${l}`, onclick: () => change(l, false) }, icon("x")))),
+  const draw = () => row.replaceChildren(...on.map((l) => h("span.tag.big", icon("label"), reads(l), h("button", { type: "button", "aria-label": `Take off ${word(l)}`, onclick: () => change(l, false) }, icon("x")))),
     drop("Add a label", [icon("add"), h("span", on.length ? "Label" : "Add a label")], async (close) => {
-      let all = (await api.labels({})).labels.filter((l) => !on.includes(l.name));
+      let all = sorted((await api.labels({})).labels.filter((l) => !on.includes(l.name)));
       const box = h("input", { type: "text", maxlength: LONGEST, autocapitalize: "off", autocomplete: "off", placeholder: all.length ? "Find, or make a new one" : "Name it", "aria-label": "Label" }), some = h("div");
       const add = (name) => () => { close(); change(name, true); }, forget = (l) => async () => { try { await api.forgetLabel(l.name); } catch (error) { return wrong(error); } all = all.filter((o) => o !== l); show(); box.focus(); };
       const show = () => {
-        const typed = box.value.trim().toLowerCase().replace(/\s+/g, " "), fit = all.filter((l) => l.name.includes(typed)).sort((a, b) => Number(b.name === typed) - Number(a.name === typed));
-        some.replaceChildren(...fit.map((l) => h("div.lrow", h("button.item", { type: "button", onclick: add(l.name) }, h("span", l.name), h("small", l.n ? l.n.toLocaleString("en-GB") : "no association")),
-          !l.n && h("button.icon", { type: "button", "aria-label": `Remove the label ${l.name}`, title: "Remove this label", onclick: forget(l) }, icon("x")))),
-          ...(typed && !all.some((l) => l.name === typed) && !on.includes(typed) ? [h("button.item", { type: "button", onclick: add(typed) }, icon("add"), h("span", `Make “${typed}”`))] : []), on.includes(typed) ? h("p.empty", "It has that one already.") : "");
+        const typed = box.value.trim().toLowerCase().replace(/\s+/g, " "), is = (l) => word(l.name) === typed, fit = all.filter((l) => word(l.name).includes(typed)).sort((a, b) => Number(is(b)) - Number(is(a)));
+        some.replaceChildren(...fit.map((l) => h("div.lrow", h("button.item", { type: "button", onclick: add(l.name) }, h("span", reads(l.name)), h("small", shelf > 0 && l.name in state.apps ? "an app, it may change this" : l.n ? l.n.toLocaleString("en-GB") : "no association")),
+          !l.n && h("button.icon", { type: "button", "aria-label": `Remove the label ${word(l.name)}`, title: "Remove this label", onclick: forget(l) }, icon("x")))),
+          ...(typed && !all.some(is) && !on.some((l) => word(l) === typed) ? [h("button.item", { type: "button", onclick: add(typed) }, icon("add"), h("span", `Make “${typed}”`))] : []), !all.some(is) && on.some((l) => word(l) === typed) ? h("p.empty", "It has that one already.") : "");
       };
       box.addEventListener("input", show);
       box.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); e.stopPropagation(); if (box.value.trim()) some.querySelector("button")?.click(); } });
@@ -82,14 +96,14 @@ export function editor(had, set) {
   return row;
 }
 
-/** What a note said before, whoever changed it, and the way back to it. */
+/** What a note said before, who wrote that, and the way back to it. */
 export async function versions(d) {
   let all, was, chosen;
   const pane = h("pre.old", { tabindex: 0 }), list = h("ul.vers"), box = h("div");
   const pick = (v) => { chosen = v; pane.textContent = v.text; [...list.children].forEach((li, i) => li.firstChild.setAttribute("aria-pressed", String(all[i] === v))); };
   const draw = async () => {
     ({ versions: all, changed: was } = await api.versions(d.id));
-    list.replaceChildren(...all.map((v) => h("li", h("button.item", { type: "button", onclick: () => pick(v) }, h("span", new Date(v.at).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })), h("small", when(v.at).replace(/^on /, ""))))));
+    list.replaceChildren(...all.map((v) => h("li", h("button.item", { type: "button", onclick: () => pick(v) }, h("span", new Date(v.at).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })), h("small", "by ", v.app ? [v.app, plug()] : "a person", ` · ${when(v.at).replace(/^on /, "")}`)))));
     box.replaceChildren(...h("div", h("h2", "Earlier versions"), h("p", all.length ? `${count(all.length, "version")} of “${d.title}”, kept for 30 days.` : "Nothing yet. Once this note changes, what it said before stands here."), all.length > 0 && h("div.both", list, pane),
       h("div.end", h("button.plain", { type: "button", onclick: () => el.close() }, "Close"), all.length > 0 && h("button.solid", { type: "button", onclick: back }, "Bring it back"))).childNodes);
     if (all.length) pick(all[0]);
