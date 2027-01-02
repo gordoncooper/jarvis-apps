@@ -8,7 +8,7 @@ const SOON = 1500;                                // quiet after which a small s
 const ECHO = 650;                                 // an echo is no longer than Jarvis took to go quiet, and a little
 // This long with nothing said to it, or since something wasn't, or since several things weren't, and only its name wakes it.
 const DOZE = 60_000, LINGER = 8000, MOMENT = 1500;
-const FOLLOW = 6000, ASKED = 20_000;              // by name, how long after an answer or a touch one can begin without it; and after a question of its own
+const FOLLOW = 6000, ASKED = 12_000;              // by name, how long after an answer or a touch one can begin without it; and after a question of its own
 const HINT = 4000;
 
 export function createTalk({ audio, link, clips, doze = DOZE }) {

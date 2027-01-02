@@ -44,8 +44,8 @@ describe("right after its answer", () => {
   });
   test("it listens for longer when it has just asked something, and then no longer either", async () => {
     const asks = (said: string) => (/eggs/.test(said) ? "For how many?" : reply(said));
-    for (const gap of [7000, 18_000]) { const it = await waiting({ reply: asks }); await it.say("Jarvis, how do I make eggs?"); await it.speaks(); await it.quiet(); await it.say(gap, "Tell me the time in Tokyo."); await it.speaks(); await it.quiet(); expect([gap, answers(it)]).toEqual([gap, ["For how many?", "Ten to six."]]); await pass(7000); expect(it.talk.now.asleep).toBe(true); }
-    const late = await waiting({ reply: asks }); await late.say("Jarvis, how do I make eggs?"); await late.speaks(); await late.quiet(); await pass(21_000); expect(late.talk.now.asleep).toBe(true); late.talk.wake(); await pass(7000); expect(late.talk.now.asleep).toBe(true);
+    for (const gap of [7000, 10_500]) { const it = await waiting({ reply: asks }); await it.say("Jarvis, how do I make eggs?"); await it.speaks(); await it.quiet(); await it.say(gap, "Tell me the time in Tokyo."); await it.speaks(); await it.quiet(); expect([gap, answers(it)]).toEqual([gap, ["For how many?", "Ten to six."]]); await pass(7000); expect(it.talk.now.asleep).toBe(true); }
+    const late = await waiting({ reply: asks }); await late.say("Jarvis, how do I make eggs?"); await late.speaks(); await late.quiet(); await pass(13_000); expect(late.talk.now.asleep).toBe(true); late.talk.wake(); await pass(7000); expect(late.talk.now.asleep).toBe(true);
   });
   test("other people talking are asked about once, not answered, and don't keep it up", async () => {
     for (const model of [wise, eager]) for (const gap of [100, 600, 2000, 5000]) for (const between of [250, 700, 1500]) {
