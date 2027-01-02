@@ -65,7 +65,7 @@ const UNITS: Record<string, string[]> = plural(
     "kg:kilo g:gram mg:milligram ml:millilitre mL:millilitre l:litre L:litre qt:quart gal:gallon fl_oz:fluid_ounce lb:pound lbs:pound oz:ounce kcal:calorie tbsp:tablespoon tsp:teaspoon W:watt kW:kilowatt kWh:kilowatt_hour V:volt Hz:hertz:hertz GHz:gigahertz:gigahertz MHz:megahertz:megahertz",
 );
 // What differs for an American, to whom degrees are Fahrenheit unless it's said.
-const AMERICAN: Record<string, string[]> = { ...UNITS, ...plural("°C:degree_Celsius:degrees_Celsius °F:degree kg:kilogram pt:pint") };
+const AMERICAN: Record<string, string[]> = { ...UNITS, ...plural("°C:degree_Celsius:degrees_Celsius °F:degree kg:kilogram") };
 const anyOf = (units: object) => Object.keys(units).sort((a, b) => b.length - a.length).map((u) => u.replace(/[/°%]/g, "\\$&")).join("|");
 const BY = { "en-GB": { units: UNITS, unit: anyOf(UNITS) }, "en-US": { units: AMERICAN, unit: anyOf(AMERICAN) } };
 const MONEY: Record<string, [string, string, string]> = { $: ["dollar", "dollars", "cents"], "£": ["pound", "pounds", "pence"], "€": ["euro", "euros", "cents"] };
@@ -79,9 +79,11 @@ const PHRASES: [RegExp, string][] = [
   [/\b24\/7\b/g, "twenty-four seven"], [/\b50\/50\b/g, "fifty-fifty"], [/\b9\/11\b/g, "nine eleven"],
   [/(?:<|≤)\s?(?=[\d$£€])/g, "less than "], [/(?:>|≥)\s?(?=[\d$£€])/g, "more than "], [/²/g, " squared"], [/\s?±\s?/g, " plus or minus "],
 ];
+const an = (word: string) => (/^(?:[aeiou]|hour)/.test(word) ? "an" : "a");
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"];
 const NUM = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
 const re = (source: string, flags = "g") => new RegExp(source, flags);
+const IN = /(?<![\w:$£€.,])((?:\d+ )?\d{1,3}(?:[./]\d+)?[½¼¾⅓⅔⅛⅜⅝⅞]?|[½¼¾⅓⅔⅛⅜⅝⅞])(?:-in\b(?!-)(?:\.(?= [a-z]|,))?| ?in(?:\.(?= [a-z]|,)|\b(?=\s*(?:$|[.,;:!?)]|[x×] ?\d|by \d|(?:(?:wide|long|tall|high|deep|thick|across)(?=$|[.,;:!?)]| (?:and|or|by|x|at|on|in|to)\b)|of (?:rain|snow)\b)))))/g;
 
 // Marks a voice would stumble on or read out. What a reader sees goes through this too.
 export function plain(text: string): string {
@@ -103,11 +105,11 @@ export function say(text: string, english: English = "en-GB"): string {
   let t = plain(text).replace(/[’‘]/g, "'").replace(/[“”]/g, "").replace(/−/g, "-");
   t = t.replace(/\bhttps?:\/\/(?:www\.)?([^\s/),]+)\S*/gi, (_, host: string) => host.replace(/\./g, " dot "));
   t = t.replace(/(\d+)'(\d+)"/g, "$1 foot $2");
-  // 12" and 6', where nothing in the text is in such quotes.
-  if (!/(?:^|[\s(])"\w/.test(t)) t = t.replace(/(\d)"(?!\w)/g, "$1 ″");
-  if (!/(?:^|[\s(])'\w/.test(t)) t = t.replace(/(\d)'(?!\w)/g, "$1 ft");
-  // So is "12 in", but not in "12 in the morning".
-  if (american) t = t.replace(/(?<=[\d½¼¾⅓⅔⅛⅜⅝⅞])(?:-in\b(?!-)| ?in\b(?:\.(?= [a-z]|,))?(?=\s*(?:$|[.,;:!?)x×]|(?:by|wide|long|tall|high|deep|thick|across|of (?:rain|snow))\b)))/g, " ″");
+  // 12" and 6', where no quotes are open.
+  if (!/(?:^|[^\d½¼¾⅓⅔⅛⅜⅝⅞])"/.test(t)) t = t.replace(/(?<!\d{3})([\d½¼¾⅓⅔⅛⅜⅝⅞])"(?!\w)/g, "$1 ″");
+  if (!/(?:^|[^\w°])'/.test(t)) t = t.replace(/(?<!\d{3}|°\s?\d?)(\d)'(?!\w)/g, "$1 ft");
+  // "12 in" is one too, but not in "12 in the morning", nor after a time or a price.
+  if (american) t = t.replace(IN, "$1 ″");
   t = t.replace(/"/g, "");
   for (const [from, to] of PHRASES) t = t.replace(from, to);
   t = t.replace(/\b(World War|Part|Chapter|Act|Type|Phase|Class|Super Bowl) ([IVX]+)\b/g, (all, what, roman) => (ROMAN.includes(roman) ? `${what} ${words(ROMAN.indexOf(roman))}` : all));
@@ -123,10 +125,10 @@ export function say(text: string, english: English = "en-GB"): string {
 
   // ---- dates and years
   t = t.replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (all, y, m, d) => (!MONTHS[m - 1] || d < 1 || d > 31 ? all : `${american ? `${MONTHS[m - 1]} ${nth(d)}` : `the ${nth(d)} of ${MONTHS[m - 1]}`}, ${year(y)}`));
-  const month = `(${MONTHS.join("|")}|${MONTHS.map((m) => m.slice(0, 3)).join("|")})\\b(?:\\.(?=,| \\d| [a-z]))?`, full = (m: string) => MONTHS.find((each) => each.startsWith(m.slice(0, 3)))!;
+  const month = `(${MONTHS.join("|")}|Sept|${MONTHS.map((m) => m.slice(0, 3)).join("|")})\\b(?:\\.(?=,| \\d| [a-z]))?`, full = (m: string) => MONTHS.find((each) => each.startsWith(m.slice(0, 3)))!;
   // "Monday 4 July 2026" is "Monday, July fourth, twenty twenty-six" to an American. "The 4th of July" stays that.
   if (american) {
-    t = t.replace(re(`\\b(\\d{1,2})(?:st|nd|rd|th)?( to | and | or | ?[-–] ?)(\\d{1,2})(?:st|nd|rd|th)? ${month}`), (_, from, joint, to, m) => `${full(m)} ${nth(from)}${/[-–]/.test(joint) ? " to " : joint}${nth(to)}`);
+    t = t.replace(re(`\\b(?:[Tt]he )?(\\d{1,2})(?:st|nd|rd|th)?( to | and | or | ?[-–] ?)(?:the )?(\\d{1,2})(?:st|nd|rd|th)? ${month}`), (_, from, joint, to, m) => `${full(m)} ${nth(from)}${/[-–]/.test(joint) ? " to " : joint}${nth(to)}`);
     t = t.replace(re(`(day,? )?\\b([Tt]he )?(\\d{1,2})(st|nd|rd|th)? ${month}(?= (\\d{4})\\b|)`), (_, day, its, d, end, m, y) => `${day ? "day, " : its && !end ? its : ""}${full(m)} ${nth(d)}${y ? "," : ""}`);
   }
   const the = american ? "" : "the ";
@@ -148,7 +150,7 @@ export function say(text: string, english: English = "en-GB"): string {
   // ---- sums, then ranges, which use the same dash
   t = t.replace(/(?<=[\d)] ?)[-–](?= ?\d[^.?!]*=)/g, " minus ").replace(/(\d) ?[x×*] ?(?=\d[^.?!]*=)/g, "$1 times ").replace(/(\d) ?[/÷] ?(?=\d[^.?!]*=)/g, "$1 divided by ").replace(/\s?=\s?/g, " is ");
   t = t.replace(/(?<=\s)\+(?=\s?\d)/g, "plus").replace(/(?<=\d)\s?\+(?=\s|$|[.,])/g, " or more").replace(/(\d(?: ″| ft)?)\s?[x×]\s?(?=\d)/g, "$1 by ").replace(/(\d+)x\b/g, "$1 times");
-  t = t.replace(re(`([$£€])(${NUM})\\s?[-–]\\s?[$£€]?(?=\\d)`), "$2 to $1").replace(re(`(${NUM})\\s?[-–—]\\s?(?=\\d)`), "$1 to ");
+  t = t.replace(re(`([$£€])(${NUM})\\s?[-–]\\s?[$£€]?(?=\\d)`), "$2 to $1").replace(re(`((?:${NUM})(?: ″| ft)?)\\s?[-–—]\\s?(?=\\d)`), "$1 to ");
   t = t.replace(/(?<![\w.])-(?=\d)/g, "minus ").replace(/\s*[≈~]\s*(?=\d)/g, " about ");
 
   // ---- fractions, money and units
@@ -156,11 +158,11 @@ export function say(text: string, english: English = "en-GB"): string {
   t = t.replace(re(`\\b(?:(\\d+) )?([1-7])/([23458])(?!\\w)(?:[ -](cup|glass|pint|pound|inch|hour|mile|${unit})(?!\\w))?`), (all, whole, n, d, of, at) => {
     // "3/5 are up" and "2/3 nodes" are counts, "2/3 of them" isn't.
     if (Number(n) >= Number(d) || (d === "5" && !whole) || (!whole && !of && /^ (?:are|is|were|up|nodes|pods|machines|apps|running|ready)\b/.test(t.slice(at + all.length)))) return all;
-    const part = n === "1" ? (d === "2" ? "half" : `a ${PARTS[d][0]}`) : `${ONES[Number(n)]} ${PARTS[d][1]}`, one = units[of]?.[0] ?? of, an = /^(?:[aeiou]|hour)/.test(one ?? "") ? "an" : "a";
+    const part = n === "1" ? (d === "2" ? "half" : `a ${PARTS[d][0]}`) : `${ONES[Number(n)]} ${PARTS[d][1]}`, one = units[of]?.[0] ?? of, a = an(one ?? "");
     if (whole) return `${words(whole)} and ${part === "half" ? "a half" : part}${of ? ` ${units[of]?.[1] ?? `${of}${of === "inch" ? "es" : "s"}`}` : ""}`;
-    return of ? (part === "half" ? `half ${an} ${one}` : `${part} of ${an} ${one}`) : part;
+    return of ? (part === "half" ? `half ${a} ${one}` : `${part} of ${a} ${one}`) : part;
   });
-  t = t.replace(/\b(\d{3})\/(\d{2,3})\b/g, "$1 over $2").replace(/(\d+)\/(\d+)/g, "$1 out of $2").replace(/\/(?=(?:day|week|month|year|hour|minute|second|night|person|kilo|kg|litre)\b)/g, " a ");
+  t = t.replace(/\b(\d{3})\/(\d{2,3})\b/g, "$1 over $2").replace(/(\d+)\/(\d+)/g, "$1 out of $2").replace(/\/(?=(?:day|week|month|year|hour|minute|second|night|person|kilo|kg|litre)\b)/g, " a ").replace(/\/(gal|qt|lb|oz|yd|sq ft)\b/g, (_, of) => ` ${an(units[of]![0]!)} ${units[of]![0]}`);
   t = t.replace(re(`([$£€])\\s?(${NUM})(?: ?(thousand|million|billion|k|K|M|m|bn|B)\\b)?`), (_, sign, n: string, size) => {
     const [one, many, small] = MONEY[sign], [whole, part] = n.replace(/,/g, "").split(".");
     if (size) return `${much(n)} ${SIZES[size] ?? size} ${many}`;
@@ -173,7 +175,8 @@ export function say(text: string, english: English = "en-GB"): string {
   t = t.replace(re(`\\b([Aa]n? )?(${NUM})([ -]?)(${unit})(?![\\w/])(?= (\\w+)|)`), (_, a = "", n: string, gap, of, next = "by") => {
     // "A 12 oz can" is a twelve ounce can, and "the 55″ screen" a fifty-five inch one.
     const one = a || [1, 0.5].includes(Number(n.replace(/,/g, ""))) || (of === "″" && !/^(?:by|wide|long|tall|high|deep|thick|across|apart|of|from|for|with|and|or|on|in|at|is|to)$/.test(next));
-    return `${a}${much(n)} ${units[of]![one ? 0 : 1]}`;
+    const unit = units[of]![one ? 0 : 1]!;
+    return `${a}${much(n).replace(/^half a$/, `half ${an(unit)}`)} ${unit}`;
   });
   t = t.replace(/\b(\d{1,3})(?:st|nd|rd|th)\b/g, (_, n) => nth(n));
 

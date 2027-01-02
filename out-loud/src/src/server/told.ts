@@ -114,7 +114,7 @@ export function byDate(text: string, now: number, zone: string, english: English
   return out.replace(/\s*\u0000\s*[,(]?\s*/g, " ").replace(/\s+([,.)])/g, "$1").replace(/\b(on|from|until|till|by|since|for) on\b/gi, "$1").trim();
 }
 /** A line that still makes sense in a year. What only a calendar can tell is `vague`. */
-const HAS_DATE = /\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}\b/i;
+const HAS_DATE = /\b\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+(?:the\s+)?\d{1,2}(?:st|nd|rd|th)?\b/i;
 export function lasting(line: string, now: number, zone: string, english: English): { line: string; vague: string } {
   const out = byDate(line.replace(/\s+/g, " ").trim(), now, zone, english);
   return { line: out && `${out[0]!.toUpperCase()}${out.slice(1)}${/[.!?]$/.test(out) ? "" : "."}`, vague: HAS_DATE.test(out) ? "" : (VAGUE.exec(out)?.[0] ?? "") };
