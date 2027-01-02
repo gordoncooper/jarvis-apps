@@ -198,7 +198,9 @@ describe("what a person sees", () => {
     expect([(await recall.ask("/api/state")).apps, (await recall.ask("/api/labels")).labels]).toEqual([{ "App:planner-home": "planner" }, [{ name: "App:planner-home", n: 1 }, { name: "planner", n: 1 }]]);
     expect(await planner.tool("change", { id: own, new: "Hm" })).toContain("doesn't have your label");
     // Typed in any way it's a label of their own.
-    for (const name of ["planner", "Planner", "APP:planner-home", "app:planner-home"]) await label(recall, { doc: own }, name);
+    for (const name of ["planner", "Planner", "APP:planner-home", "app:planner-home", "constructor"]) await label(recall, { doc: own }, name);
+    expect(await planner.tool("read", { id: own })).toContain("| labels app:planner-home, constructor, planner | all of it");
+    await label(recall, { doc: own }, "constructor", false);
     expect([(await recall.ask(`/api/doc/${own}`)).labels, await planner.tool("change", { id: own, new: "Hm" })]).toEqual([["app:planner-home", "planner"], expect.stringContaining("doesn't have your label")]);
     expect((await label(recall, { doc: own }, "App:cook")).error).toBe("That label isn't here any more.");
     // For an app the two go by the same name.

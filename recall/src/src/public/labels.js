@@ -1,6 +1,6 @@
 // Labels, the words someone puts on anything that's saved: which to show, which are on it, and one more. And what a note said before.
 
-import { api, count, h, icon, plug, reads, state, sure, tell, touch, when, word, wrong } from "./core.js";
+import { api, count, h, icon, isApp, plug, reads, state, sure, tell, touch, when, word, wrong } from "./core.js";
 
 /** The list that's open, and the way to close it: there's one at a time. */
 let shut = null;
@@ -74,7 +74,7 @@ export function editor(had, set, shelf = -1) {
     const was = on;
     on = yes ? [...on, name] : on.filter((l) => l !== name);
     draw(); row.querySelector(".addl").focus({ preventScroll: true });
-    try { await set(name, yes, on); if (shelf >= 0 && name in state.apps) tell(word(name) + (!shelf ? " can't read what's on Mine, so it can't change this while it's here." : yes ? " may change this from now on." : " can't change this any more.")); } catch (error) { on = was; draw(); wrong(error); }
+    try { await set(name, yes, on); if (shelf >= 0 && isApp(name)) tell(word(name) + (!shelf ? " can't read what's on Mine, so it can't change this while it's here." : yes ? " may change this from now on." : " can't change this any more.")); } catch (error) { on = was; draw(); wrong(error); }
   };
   const draw = () => row.replaceChildren(...on.map((l) => h("span.tag.big", icon("label"), reads(l), h("button", { type: "button", "aria-label": `Take off ${word(l)}`, onclick: () => change(l, false) }, icon("x")))),
     drop("Add a label", [icon("add"), h("span", on.length ? "Label" : "Add a label")], async (close) => {
@@ -83,7 +83,7 @@ export function editor(had, set, shelf = -1) {
       const add = (name) => () => { close(); change(name, true); }, forget = (l) => async () => { try { await api.forgetLabel(l.name); } catch (error) { return wrong(error); } all = all.filter((o) => o !== l); show(); box.focus(); };
       const show = () => {
         const typed = box.value.trim().toLowerCase().replace(/\s+/g, " "), is = (l) => word(l.name) === typed, fit = all.filter((l) => word(l.name).includes(typed)).sort((a, b) => Number(is(b)) - Number(is(a)));
-        some.replaceChildren(...fit.map((l) => h("div.lrow", h("button.item", { type: "button", onclick: add(l.name) }, h("span", reads(l.name)), h("small", shelf > 0 && l.name in state.apps ? "an app, it may change this" : l.n ? l.n.toLocaleString("en-GB") : "no association")),
+        some.replaceChildren(...fit.map((l) => h("div.lrow", h("button.item", { type: "button", onclick: add(l.name) }, h("span", reads(l.name)), h("small", shelf > 0 && isApp(l.name) ? "an app, it may change this" : l.n ? l.n.toLocaleString("en-GB") : "no association")),
           !l.n && h("button.icon", { type: "button", "aria-label": `Remove the label ${word(l.name)}`, title: "Remove this label", onclick: forget(l) }, icon("x")))),
           ...(typed && !all.some(is) && !on.some((l) => word(l) === typed) ? [h("button.item", { type: "button", onclick: add(typed) }, icon("add"), h("span", `Make “${typed}”`))] : []), !all.some(is) && on.some((l) => word(l) === typed) ? h("p.empty", "It has that one already.") : "");
       };

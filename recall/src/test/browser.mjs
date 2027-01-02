@@ -276,7 +276,7 @@ for (const [where, size] of [["a desk", WIDE], ["a phone", PHONE]]) await step(`
 // --- An app that writes ------------------------------------------------------------------------------------------------------
 
 for (const [where, size] of [["a desk", WIDE], ["a phone", PHONE], ["a small phone", { ...PHONE, viewport: { width: 320, height: 640 }, colorScheme: "dark" }]]) await step(`on ${where}, an app's note beside a person's: its label with the plug, put on and taken off, and what it changed brought back`, async () => {
-  const said = where.replaceAll(" ", "-"), name = `Packing ${where}`, id = /id (\d+)/.exec(await planner(empty, "save", { text: `# ${name}\n\n- [ ] Passports\n- [ ] Walking shoes` }))[1], own = (await ask(empty, "note", { text: `Shopping ${where}\n\n- [ ] Milk`, shelf: 2, labels: ["planner"] })).id;
+  const said = where.replaceAll(" ", "-"), name = `Packing ${where}`, id = /id (\d+)/.exec(await planner(empty, "save", { text: `# ${name}\n\n- [ ] Passports\n- [ ] Walking shoes` }))[1], own = (await ask(empty, "note", { text: `Shopping ${where}\n\n- [ ] Milk`, shelf: 2, labels: ["planner", "constructor"] })).id;
   const page = await open(`${empty.url}/#all`, size), card = (title) => page.locator(".card", { hasText: title }), tag = (plug) => page.locator("#v-doc .onit .tag", { hasText: "planner", [plug ? "has" : "hasNot"]: page.locator(".plug") });
   await card(name).locator(".tag", { hasText: "planner" }).locator(".plug").waitFor(); await card(`Shopping ${where}`).locator(".tag", { hasText: "planner" }).waitFor();
   if (await card(`Shopping ${where}`).locator(".plug").count()) wrong("a name that was typed has a plug"); await shot(page, `app-cards-${said}`);

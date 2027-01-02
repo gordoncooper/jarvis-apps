@@ -101,9 +101,10 @@ export const who = (shelf) => ["Only you", "You and apps that work only for you"
 /** What it's for, which says who reads it as well. */
 export const FOR = ["For what only you should read.", "For you, and for apps that work only for you, such as an assistant of your own. Apps that talk to everyone at home can't read it.", "For what everyone at home may read, and an app may say aloud."];
 /** What's read on a label. Beside an app's stands a plug, which says that Recall itself recognised the app: no name that's typed gets one. */
-export const word = (label) => state?.apps[label] ?? label;
+export const isApp = (label) => Object.hasOwn(state?.apps ?? {}, label);
+export const word = (label) => (isApp(label) ? state.apps[label] : label);
 export const plug = () => h("span.plug", { role: "img", "aria-label": "an app", title: "Recall recognised this app by itself" }, icon("plug"));
-export const reads = (label) => [word(label), label in (state?.apps ?? {}) && plug()];
+export const reads = (label) => [word(label), isApp(label) && plug()];
 export const onShelf = (shelf) => h("span.on", icon(MARKS[shelf]), SHELVES[shelf]);
 
 // --- Words -----------------------------------------------------------------------------------------------------------

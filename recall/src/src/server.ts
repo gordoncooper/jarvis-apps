@@ -202,7 +202,7 @@ function view(level: number): View {
     pieces: sources.reduce((sum, s) => sum + s.pieces, 0), docs: sources.reduce((sum, s) => sum + s.docs, 0), unlearned, moves: moves[level], edits: edits[level],
     embeddings: Boolean(EMBEDDINGS), learning: learning && unlearned > 0, model: Boolean(MODEL), said: level === MINE ? get<string>(db, "said") || trouble : "",
     /** Whether there's a password, whether this device may read every shelf, and whether the others wait to be let in again. */
-    locked: locked(), all: level === MINE, shut: shut(), apps: apps(level), about: about && { id: about.id, letters: about.bytes, changed: about.changed },
+    locked: locked(), all: level === MINE, shut: shut(), apps: Object.fromEntries(words(level)), about: about && { id: about.id, letters: about.bytes, changed: about.changed },
     sources: sources.map(({ id, kind, key, title, shared, state, problem, note, added, checked, changed, total, done, skipped, docs, pieces, failed, waiting, noted }): Shelved & { refused: number } => ({ id, kind, key: kind === "repo" || kind === "page" ? key : "", title, shelf: shared, told: key === TOLD, about: about?.source === id ? about.id : 0, state, problem, note, added, checked, changed, total, done, skipped: skipped ? JSON.parse(skipped) : null, docs, pieces, failed, waiting, noted, refused: refused.get(id) ?? 0, labels: labels.get(id)?.map((l) => l.name) ?? [] } as never)),
   };
   const now = { state, version: Bun.hash(JSON.stringify(state)).toString(36), fresh: true, made: performance.now(), cost: performance.now() - start };
@@ -281,7 +281,7 @@ function labels(level: number, shelf: number, kind: string): unknown[] {
     UNION ALL SELECT name, 0 FROM labels WHERE ?1 = ${MINE} AND ?2 < 0 AND ?3 = '') GROUP BY name ORDER BY name`).all(level, shelf, kind);
 }
 /** The word on each app's label, for whoever sees one of its labels somewhere. */
-const apps = (level: number) => Object.fromEntries((db.query(`SELECT label, word FROM ${WORDS} WHERE ?1 = ${MINE} OR label IN (SELECT name FROM ${CARRIED} WHERE shelf >= ?1)`).all(level) as { label: string; word: string }[]).map((a) => [a.label, a.word]));
+const words = (level: number) => new Map(db.query(`SELECT label, word FROM ${WORDS} w WHERE ?1 = ${MINE} OR EXISTS (SELECT 1 FROM ${CARRIED} c WHERE c.name = w.label AND c.shelf >= ?1)`).values(level) as [string, string][]);
 /** What a note said before, and which app wrote it if one did, where the shelf those words were written on can be read. */
 const versions = (doc: number, level: number) => db.query(`SELECT v.id, v.at, v.text, coalesce(a.word, w.app) AS app FROM versions v LEFT JOIN written w ON w.doc = v.doc AND w.at = v.at LEFT JOIN ${WORDS} a ON a.label = '${APP}' || w.app WHERE v.doc = ? AND v.shelf >= ? AND v.until > ? ORDER BY v.at DESC LIMIT ?`).all(doc, level, Date.now() - KEPT_MS, VERSIONS);
 /** Notes and files, and a label with the notes and files that went with it as one. */
@@ -292,8 +292,8 @@ const removed = () => db.query(`SELECT r.id, r.title, r.at, s.kind, s.shared AS 
 const inTime = (q: string, level: number) => (level === HOUSE ? Promise.race([meaning(q, level, 3000), Bun.sleep(400).then(() => null)]) : meaning(q, level, 3000));
 /** What's found or listed, each with the words on its labels. */
 function labelled<T extends { source: number }>(all: T[], id: (one: T) => number, level: number): (T & { labels: string[] })[] {
-  const words = apps(level), of = labelsOf(all.map(id), all.map((one) => one.source));
-  return all.map((one) => ({ ...one, labels: [...new Set(of(id(one), one.source).map((l) => words[l] ?? l))] }));
+  const word = words(level), of = labelsOf(all.map(id), all.map((one) => one.source));
+  return all.map((one) => ({ ...one, labels: [...new Set(of(id(one), one.source).map((l) => word.get(l) ?? l))] }));
 }
 const library = (level: number): Library => ({
   search: async (q, most, source, labels) => {
@@ -302,7 +302,7 @@ const library = (level: number): Library => ({
   },
   doc: (id) => { const doc = docOf(id, level); return doc && labelled([doc], (d) => d.id, level)[0]!; }, text: textOf, shut,
   docs: (source, name, page, size, labels) => { const { docs, total } = documents(source, name, page, size, level, labels); return { docs: labelled(docs, (d) => d.id, level), total }; },
-  labels: () => { const words = apps(level); return (labels(level, -1, "") as { name: string; n: number }[]).filter((l) => l.n).map(({ name }) => ({ name, word: words[name] ?? name })); },
+  labels: () => { const word = words(level); return (labels(level, -1, "") as { name: string; n: number }[]).filter((l) => l.n).map(({ name }) => ({ name, word: word.get(name) ?? name })); },
   sources: () => (view(level).state as unknown as { sources: Shelved[] }).sources,
   behind: () => (db.query("SELECT count(*) AS n FROM (SELECT 1 FROM unlearned u JOIN pieces p ON p.id = u.piece JOIN docs d ON d.id = p.doc JOIN sources s ON s.id = d.source WHERE s.shared >= ? LIMIT 21)").get(level) as { n: number }).n,
 });
