@@ -192,7 +192,7 @@ export class Keeper {
     if (!/\S/.test(text)) throw new Unreadable("Nothing was saved: there's nothing written in it.");
     if (text.length > MAX_NOTE) throw new Unreadable("Nothing was saved: that's too long for a note.");
     const { db } = this, word = this.sign({ app, folder }), others = new Set((db.query(`SELECT word FROM ${WORDS} WHERE label <> ?`).all(APP + app) as { word: string }[]).map((w) => w.word));
-    const wanted = labels.map(named).filter((l) => l && l !== word), left = wanted.filter((l) => others.has(l)), hash = new Bun.CryptoHasher("sha256").update(`${app}\n${text}`).digest("hex");
+    const wanted = [...new Set(labels.map(named))].filter((l) => l && l !== word), left = wanted.filter((l) => others.has(l)), hash = new Bun.CryptoHasher("sha256").update(`${app}\n${text}`).digest("hex");
     const had = db.query("SELECT id FROM docs WHERE state <> 'gone' AND source IN (SELECT id FROM sources WHERE kind = 'notes' AND shared >= ?) AND hash = ? AND added > ?").get(APPS, hash, now() - AGAIN_MS) as Doc | null;
     const id = had?.id ?? db.transaction(() => {
       const id = this.keep(null, this.source("notes", APPS).id, crypto.randomUUID(), titled(text), text, { writer: app, most: FOR_APPS });
@@ -921,6 +921,10 @@ export class Keeper {
 }
 
 const BARE = /^[\s>]*(?:(?:[-*+]|\d{1,9}[.)])(?:\s+\[[ xX]?\])?)?\s*$/;
+/** Nothing but a point or a box. No such line is long, and on one that is the pattern would take minutes. */
+const bare = (line: string) => line.length < 100 && BARE.test(line);
+/** So often a passage is looked for in one note. One that's there more often is told apart by what stands around it. */
+const MANY = 1000;
 /** A note's text with `old` changed to `next`, or with `next` at its end. Where `old` isn't there just once: 0, or 2 for more often. */
 export function replaced(text: string, old: string, next: string): string | number {
   [old, next] = [old, next].map((t) => clean(t).replace(/^\n+/, "").trimEnd());
@@ -930,12 +934,15 @@ export function replaced(text: string, old: string, next: string): string | numb
     if (`\n${all}`.endsWith(`\n${next}`)) return text;
     return all + (listed(all.slice(all.lastIndexOf("\n") + 1)) && !listed(next.split("\n", 1)[0]) ? "\n\n" : "\n") + next;
   }
-  const at = text.indexOf(old), end = at + old.length;
-  if (at < 0) return 0;
-  if (text.indexOf(old, at + 1) >= 0) return 2;
+  const all: number[] = [];
+  for (let i = text.indexOf(old); i >= 0 && all.length < MANY; i = text.indexOf(old, i + 1)) all.push(i);
+  // "Milk" is in "Milk chocolate" too: what's meant is the one that's all its line says.
+  const [at, more] = all.length > 1 ? all.filter((i) => bare(text.slice(text.lastIndexOf("\n", i - 1) + 1, i)) && /^[ \t]*(?:\n|$)/.test(text.slice(i + old.length))) : all;
+  if (at === undefined || more !== undefined || all.length === MANY) return all.length && 2;
+  const end = at + old.length;
   // A line that's left with nothing but its point or its box goes too.
   const from = text.lastIndexOf("\n", at - 1) + 1, to = `${text}\n`.indexOf("\n", end);
-  return (!next && BARE.test(text.slice(from, at) + text.slice(end, to)) ? text.slice(0, from) + text.slice(to + 1) : text.slice(0, at) + next + text.slice(end)).trimEnd();
+  return (!next && bare(text.slice(from, at) + text.slice(end, to)) ? text.slice(0, from) + text.slice(to + 1) : text.slice(0, at) + next + text.slice(end)).trimEnd();
 }
 
 /** JSON lines as they come. A last line that was cut off is dropped. */

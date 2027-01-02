@@ -145,7 +145,7 @@ describe("what an app may do", () => {
 
   test("its label is its own: none it asks for makes it another app's, and one that's left out is said", async () => {
     const { recall, planner, cook } = await home(); await cook.tool("save", { text: "Soup" });
-    const said = await planner.tool("save", { text: LIST, labels: ["Travel", "planner", "cook", "App:cook", " "] });
+    const said = await planner.tool("save", { text: LIST, labels: ["Travel", "planner", "cook", "Cook", "App:cook", " "] });
     expect(said).toEndWith("| labels planner, app:cook, travel\nWithout “cook”: that's another app's label, which only the person can put on a note, on Recall's page.");
     const id = idIn(said);
     expect((await recall.ask(`/api/doc/${id}`)).labels).toEqual(["App:planner-home", "app:cook", "travel"]);
@@ -193,7 +193,16 @@ test("one passage changes and nothing beside it, and what's added stands on a li
     ["- Milk\n- Eggs\n- Bread", "- Eggs", "", "- Milk\n- Bread"], ["- [ ] Milk\n- [x] Eggs\n- [ ] Bread", "Eggs", "", "- [ ] Milk\n- [ ] Bread"], ["- Milk\n- Eggs", "\n- Eggs", "", "- Milk"], ["- Milk\n- Eggs", "- Milk\n", "", "- Eggs"], ["1. Milk\n2. Eggs", "Milk", "", "2. Eggs"],
     ["- Milk\n- Eggs", "- Milk\n", "- Oat milk", "- Oat milk\n- Eggs"], ["The code is 4471, twice.", ", twice", "", "The code is 4471."], ["A\r\nB", "A\r\nB", "C", 0], ["A\nB", "A\r\nB", "C", "C"], ["$1", "$1", "$&$1", "$&$1"],
     ["Milk, milk", "milk", "eggs", "Milk, eggs"], ["Milk, Milk", "Milk", "eggs", 2], ["aaa", "aa", "b", 2], ["Milk", "Eggs", "x", 0], ["", "x", "y", 0],
+    // One that's all its line says is meant, and not the same words in a longer one.
+    ["- [ ] Milk chocolate\n- [ ] Milk\n- [ ] Oat milk", "- [ ] Milk", "- [x] Milk", "- [ ] Milk chocolate\n- [x] Milk\n- [ ] Oat milk"], ["- [ ] Milk  \n- [ ] Milk chocolate", "Milk", "", "- [ ] Milk chocolate"], ["Milk chocolate\nMilk", "Milk", "Eggs", "Milk chocolate\nEggs"], ["- A\n- B\n- A\n- B, too", "- A\n- B", "- C", "- C\n- A\n- B, too"],
+    ["- Milk\n- Eggs\n- Milk", "- Milk", "x", 2], ["- Milk chocolate\n- Milk shake", "Milk", "x", 2], [`- Milk\n${"- Milk, once more\n".repeat(1000)}- Milk`, "- Milk", "x", 2],
   ] as const) expect([text, old, next, replaced(text, old, next)]).toEqual([text, old, next, after]);
+});
+
+test("one long line takes no longer than it has to, whatever it's made of", () => {
+  const from = performance.now(), n = 1_000_000, k = 200_000;
+  for (const [text, old, next] of [[`${" ".repeat(k)}ab`, "b", ""], [`- ${" ".repeat(k)}b`, "b", ""], ["> ".repeat(k), ">", ""], [`- a${" ".repeat(k)}b`, "", "- c"], [`x${"a".repeat(n)}`, "a", "b"], ["a\n".repeat(k), "a\n".repeat(k / 2), "b"]] as const) replaced(text, old, next);
+  expect(performance.now() - from).toBeLessThan(2000);
 });
 
 describe("what a person sees", () => {
