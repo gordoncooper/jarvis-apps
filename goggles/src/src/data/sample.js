@@ -18,7 +18,7 @@ const PODS = [
   [0, 'kube-system', 'metrics-server-5985cbc9d7-hx2lw', 'metrics-server', 0.03, 72 * MB, 1],
   [0, 'flux-system', 'source-controller-7c9f6d4b8-q2z8m', 'source-controller', 0.04, 210 * MB, 0],
   [0, 'flux-system', 'kustomize-controller-6bd4f8c9d-x7k4p', 'kustomize-controller', 0.09, 160 * MB, 0],
-  [0, 'app-notes', 'notes-0', 'notes', 0.01, 640 * MB, 0],
+  [0, 'app-diary', 'diary-0', 'diary', 0.01, 640 * MB, 0],
   [0, 'app-dashboard', 'dashboard-5f7d9c8b6-w2x4t', 'dashboard', 0.3, 1250 * MB, 2],
   [0, 'app-postgres', 'postgres-0', 'postgres', 0.16, 2600 * MB, 0],
   [1, 'app-forge', 'forge-0', 'forge', 0.5, 2900 * MB, 0],
@@ -35,7 +35,7 @@ const PODS = [
   [3, 'app-chat', 'chat-0', 'chat', 0.35, 1900 * MB, 0],
   [3, 'app-voice', 'voice-84d6c5b7f-s6t8v', 'voice', 0.02, 5200 * MB, 7],
   [3, 'platform-gpu', 'device-plugin-x4z7c', 'device-plugin', 0.002, 38 * MB, 0],
-  [4, 'app-library', 'library-0', 'library', 0.03, 900 * MB, 0],
+  [4, 'app-recipes', 'recipes-0', 'recipes', 0.03, 900 * MB, 0],
   [4, 'app-feeds', 'feeds-7d5b9c6f4-n8q2w', 'feeds', 0.05, 450 * MB, 3],
 ];
 const SILENT = 4, SINCE = 252;
