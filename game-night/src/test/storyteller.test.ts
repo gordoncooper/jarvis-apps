@@ -41,7 +41,7 @@ test('every question it’s asked, in whole evenings, is short and spoils nothin
     if (j.kind === 'judge') g.judged(j.id, { say: 'You try it.', way: 'warm' }); else if (j.kind === 'outcome') g.storyDone(j.id, {})
   })
   expect([...kinds].sort()).toEqual(['attempt', 'judge', 'legends', 'outcome'])
-  // About a thousand tokens, so an eight-billion-parameter model on a small card answers in seconds.
+  // About a thousand tokens, so that a small model answers in seconds.
   expect(longest).toBeLessThan(4200)
 })
 
