@@ -100,7 +100,15 @@ describe("tools", () => {
     expect(it.asked).toHaveLength(6); expect(it.asked[5].tools).toEqual([]); expect(it.does("line").at(-1).name).toBe("again"); expect(it.does("end")).toHaveLength(1);
   });
   test("the cluster is offered only where there is one", () => { expect(createTools({ cluster: null }).map(({ name }) => name)).toEqual(["time_elsewhere"]); });
-  test("the time somewhere else", async () => { expect(await tools[0].run({ zone: "Asia/Tokyo" }, { now: new Date("2026-06-01T12:00:00Z"), signal: AbortSignal.timeout(100) })).toBe("Monday, nine at night"); });
+  test("the time somewhere else", async () => { expect(await tools[0].run({ zone: "Asia/Tokyo" }, { now: new Date("2026-06-01T12:00:00Z"), english: "en-GB", signal: AbortSignal.timeout(100) })).toBe("Monday, nine at night"); });
+  test("where the page is decides how a time is told to the model, and how it's said", async () => {
+    const where: Tool = { name: "where", description: "", parameters: {}, run: async (_, { english }) => english };
+    for (const [locale, said] of [["en-US", "It's two thirty, and twenty degrees Celsius."], ["en-GB", "It's half past two, and twenty degrees."]]) {
+      const it = made({ tools: [where], says: [call("where", "{}"), "It's 2:30, and 20°C."] }); it.say({ t: "hello", tz: "UTC", locale }); await it.turn(1); await tick(20);
+      expect([it.asked[1].messages.at(-1)!.content, it.spoken.join(" ")]).toEqual([locale, said]);
+    }
+    expect(await tools[0].run({ zone: "Asia/Tokyo" }, { now: new Date("2026-06-01T05:30:00Z"), english: "en-US", signal: AbortSignal.timeout(100) })).toBe("Monday, two thirty in the afternoon");
+  });
   test("recent read-tool calls stay in conversation history for follow-up turns", async () => {
     const it = made({ tools, says: [call("look_at_machines", '{"about":"node3"}'), "Node three is fine.", "All good."] });
     it.say({ t: "say", id: 1, text: "How is node 3?" }); await tick(20);

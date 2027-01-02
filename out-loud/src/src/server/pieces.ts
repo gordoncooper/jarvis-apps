@@ -13,10 +13,13 @@ function sentenceEnd(text: string): number {
   return 0;
 }
 
+// The comma of "December 28, 2026" ends nothing. Whether it's that one shows in what comes after it.
+const MONTH = "(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)(?:uary|ruary|ch|il|ust|ember|ober)?\\.?", DATE = new RegExp(`\\b${MONTH} \\d{1,2}(?:st|nd|rd|th)?,(?=\\s+(?:\\d{4}\\b|\\d*$))`, "g");
 function clauseEnd(text: string, least: number): number {
+  const dates = [...text.matchAll(DATE)].map((match) => match.index! + match[0].length);
   for (const match of text.matchAll(/(?:[,;:]|\s[—–-])(?=\s)/g)) {
     const end = match.index! + match[0].length;
-    if (text.slice(0, end).trim().length >= least && /\S\s+\S/.test(text.slice(0, end).trim())) return end;
+    if (!dates.includes(end) && text.slice(0, end).trim().length >= least && /\S\s+\S/.test(text.slice(0, end).trim())) return end;
   }
   return 0;
 }
@@ -26,7 +29,7 @@ function clauseEnd(text: string, least: number): number {
 const FRESH = /^(?:and|but|so|or|because|which|when|if|while)$/i, JOINT = /^(?:that|with|from|for|to|in|at|on|as|than)$/i;
 const OPENS = /^\s+(?:the|an?|my|your|his|her|our|their|its|this|these|those|it|you|we|they|he|she|there|\d+)\s/i;
 const NUMBER = /(?:\d\S*|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty(?:-\w+)?|hundred|thousand|half))\s+$/i;
-const LEANS = /\b(?:the|an?|my|your|his|her|our|their|its|this|these|of|to|for|with|from|in|at|on|as|by|and|or|very|about|node|machine|version|part|step|line|number)$/i;
+const LEANS = new RegExp(`\\b(?:the|an?|my|your|his|her|our|their|its|this|these|of|to|for|with|from|in|at|on|as|by|and|or|very|about|node|machine|version|part|step|line|number|${MONTH})$`, "i");
 function wordEnd(text: string, words: number, most: number): number {
   let count = 0, end = 0;
   for (const match of text.matchAll(/\S+(?=\s)/g)) {

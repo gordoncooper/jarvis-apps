@@ -26,11 +26,12 @@ export function createAloud() {
     stop(by: object) { busy.delete(by); },
     // Is this what another page was saying? A recogniser gets a word wrong now and then.
     was(text: string, me: object) {
-      const now = performance.now(), heard = bare(say(text)).split(" ").filter(Boolean), stays = heard.length < 3 ? SHORT : STAYS;
-      const others = said.filter(({ by, until }) => by !== me && now - until < stays).flatMap(({ words }) => words);
-      if (!heard.length || !others.length) return false;
-      for (let at = 0; at < others.length; at++) if (inOrder(heard, others.slice(at, at + heard.length + 2)) >= heard.length * 0.75) return true;
-      return false;
+      // That page may say "two thirty" where this one says "half past two".
+      return (["en-GB", "en-US"] as const).some((english) => {
+        const now = performance.now(), heard = bare(say(text, english)).split(" ").filter(Boolean), stays = heard.length < 3 ? SHORT : STAYS;
+        const others = said.filter(({ by, until }) => by !== me && now - until < stays).flatMap(({ words }) => words);
+        return heard.length > 0 && others.some((_, at) => inOrder(heard, others.slice(at, at + heard.length + 2)) >= heard.length * 0.75);
+      });
     },
   };
 }

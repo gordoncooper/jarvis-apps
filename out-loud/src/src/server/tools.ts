@@ -1,5 +1,6 @@
 // Everything Jarvis can do besides talk. A tool is one entry in this list: the model is told of it, and picks it.
 import type { Cluster } from "./cluster.ts";
+import type { English } from "./english.ts";
 import { clock } from "./say.ts";
 
 export interface Tool {
@@ -9,7 +10,7 @@ export interface Tool {
   aside?: "look";                       // a recorded line that fills the wait, if nothing has been said yet
   asks?: RegExp;                        // what's plainly asked of this tool isn't looked for in the home's library
   why?(question: string, signal: AbortSignal): Promise<string>;   // what it says of its own trouble, for when the model is what's out
-  run(args: Record<string, unknown>, about: { now: Date; signal: AbortSignal }): Promise<string>;
+  run(args: Record<string, unknown>, about: { now: Date; english: English; signal: AbortSignal }): Promise<string>;
 }
 
 export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
@@ -18,11 +19,11 @@ export function createTools({ cluster }: { cluster: Cluster | null }): Tool[] {
       name: "time_elsewhere",
       description: "The time and day now in another place.",
       parameters: { type: "object", properties: { zone: { type: "string", description: "IANA time zone, like Asia/Tokyo" } }, required: ["zone"] },
-      async run({ zone }, { now }) {
+      async run({ zone }, { now, english }) {
         try {
           const parts = new Intl.DateTimeFormat("en-GB", { timeZone: String(zone), weekday: "long", hour: "numeric", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
           const part = (type: string) => parts.find((each) => each.type === type)!.value, hour = Number(part("hour"));
-          return `${part("weekday")}, ${clock(hour, Number(part("minute")), hour < 12 ? "am" : "pm")}`;
+          return `${part("weekday")}, ${clock(hour, Number(part("minute")), hour < 12 ? "am" : "pm", english)}`;
         } catch {
           return `There is no time zone ${zone}.`;
         }
@@ -84,7 +85,7 @@ export const writes = (library: string): Tool[] => [
       properties: {
         about: {
           type: "string",
-          description: "Key words from the note they want forgotten, such as 'the drill' or 'the wellies'.",
+          description: "Key words from the note they want forgotten, such as 'the suitcase' or 'the locksmith'.",
         },
         number: {
           type: "integer",

@@ -2,11 +2,12 @@
 // library (library.ts). The model is a stand-in that does as it's told, or, where that's the point, doesn't.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createConversation } from "../src/server/conversation.ts";
-import { createHouse, drawn, type House, type Passage, shown, when, written } from "../src/server/house.ts";
+import type { English } from "../src/server/english.ts";
+import { createHouse, drawn, type House, names, type Passage, shown, when, written } from "../src/server/house.ts";
 import type { Delta, Message } from "../src/server/model.ts";
 import { addressed, ahead, byDate, goesOn, lasting, lookup, mayBeUnmeant, recites, undoWish, unmeant, unrelated } from "../src/server/told.ts";
-import { createTools } from "../src/server/tools.ts";
-import { ABOUT, TOLD } from "./house.ts";
+import { createTools, writes } from "../src/server/tools.ts";
+import { ABOUT, NOTES, QUESTIONS, TOLD } from "./house.ts";
 import { home } from "./library.ts";
 
 let at: Awaited<ReturnType<typeof home>>;
@@ -154,6 +155,13 @@ describe("telling", () => {
     const beforeUndo = it.asked.length;
     expect(await it.hear("Forget that.", { after: true })).toBe(`Okay, it’s back to this: ${before}`); expect((at.library.lines())[0]).toBe(before);
     expect(it.asked).toHaveLength(beforeUndo);      // nobody has to think about that
+  });
+  test("for an American the day it tells the model and the date it writes down are American, and what's there already is still found", async () => {
+    const it = talk({ tools: createTools({ cluster: null }) }), on = (days: number) => new Date(Date.now() + days * 864e5).toLocaleDateString("en-US", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    await talk().hear("Jarvis, remember that the chimney sweep comes tomorrow."); it.say({ t: "hello", tz: "Europe/London", locale: "en-US" });
+    expect(await it.hear("Jarvis, remember that the piano tuner comes tomorrow.")).toBe(`Okay, I’ll remember: The piano tuner comes on ${on(1)}.`); expect(it.asked[0]!.messages[0]!.content).toContain(`today is ${on(0)}.`);
+    expect(await it.hear("No, forget that.", { after: true })).toBe(`Okay, I’ve forgotten this: The piano tuner comes on ${on(1)}.`);
+    expect(await it.hear("Jarvis, forget the one about the chimney sweep.")).toStartWith("Okay, I’ve forgotten this: The chimney sweep comes on ");
   });
   test("tomorrow is a date, and next Tuesday has to be one", async () => {
     const it = talk(); await it.hear("Jarvis, remember that the chimney sweep comes tomorrow.");
@@ -459,14 +467,18 @@ test("who is speaking to Jarvis, undo, reciting and lookup", () => {
   expect([lookup("Check what I saved about the blue bowl."), lookup("Do I have any note or reminder about the boiler?"), lookup("What did I tell you about the drill?"), lookup("Where's the spare car key?")]).toEqual(["the blue bowl", "the boiler", "the drill", "Where's the spare car key?"]);
 });
 test("days in words", () => {
-  const now = Date.parse("2026-12-27T21:00:00Z"), zone = "Europe/London", days = (n: number, english = "en-GB") => when(now - n * 864e5, now, zone, english);
+  const now = Date.parse("2026-12-27T21:00:00Z"), zone = "Europe/London", days = (n: number, english: English = "en-GB") => when(now - n * 864e5, now, zone, english);
   expect([days(0), days(1), days(3), days(9), days(400)]).toEqual(["today", "yesterday", "on Thursday", "on 18 December", "on 22 November 2025"]); expect(when(now, now + 4 * 36e5, "Asia/Tokyo", "en-GB")).toBe("today");
   expect([days(3, "en-US"), days(9, "en-US"), days(400, "en-US")]).toEqual(["on Thursday", "on December 18", "on November 22, 2025"]);
-  expect(["the plumber comes tomorrow morning", "Milo was sick yesterday.", "Odile leaves on tomorrow", "The plumber comes tomorrow, Monday 28 December.", "The plumber comes tomorrow, December 28th."].map((line) => lasting(line, now, zone).line)).toEqual(["The plumber comes on Monday 28 December 2026 in the morning.", "Milo was sick on Saturday 26 December 2026.", "Odile leaves on Monday 28 December 2026.", "The plumber comes Monday 28 December.", "The plumber comes December 28th."]);
-  expect(["The plumber comes tomorrow and the course starts on 28 January", "The sweep comes the day after tomorrow."].map((line) => lasting(line, now, zone).line)).toEqual(["The plumber comes on Monday 28 December 2026 and the course starts on 28 January.", "The sweep comes on Tuesday 29 December 2026."]); expect(lasting("He comes tomorrow", Date.parse("2026-10-24T23:30:00Z"), zone).line).toBe("He comes on Monday 26 October 2026.");
-  expect(["next Tuesday", "in two weeks", "last month"].map((time) => lasting(`It's ${time}.`, now, zone).vague)).toEqual(["next Tuesday", "in two weeks", "last month"]);
-  expect(lasting("We need potting soil this weekend, Saturday 2 January 2027.", now, zone).vague).toBe("");
-  expect(byDate("[9:10 am] The sweep comes the day after tomorrow in the morning, and Odile tonight.", now, zone)).toBe("[9:10 am] The sweep comes on Tuesday 29 December 2026 in the morning, and Odile on Sunday 27 December 2026 at night."); expect(ahead("The sweep comes tomorrow, and on Friday.", now, zone)).toBe(""); expect(ahead("Juna comes next Friday.", now, zone)).toStartWith(" Today is Sunday 27 December 2026. The days ahead: Monday 28 December 2026, Tuesday 29");
+  expect(["the plumber comes tomorrow morning", "Milo was sick yesterday.", "Odile leaves on tomorrow", "The plumber comes tomorrow, Monday 28 December.", "The plumber comes tomorrow, December 28th."].map((line) => lasting(line, now, zone, "en-GB").line)).toEqual(["The plumber comes on Monday 28 December 2026 in the morning.", "Milo was sick on Saturday 26 December 2026.", "Odile leaves on Monday 28 December 2026.", "The plumber comes Monday 28 December.", "The plumber comes December 28th."]);
+  expect(["The plumber comes tomorrow and the course starts on 28 January", "The sweep comes the day after tomorrow."].map((line) => lasting(line, now, zone, "en-GB").line)).toEqual(["The plumber comes on Monday 28 December 2026 and the course starts on 28 January.", "The sweep comes on Tuesday 29 December 2026."]); expect(lasting("He comes tomorrow", Date.parse("2026-10-24T23:30:00Z"), zone, "en-GB").line).toBe("He comes on Monday 26 October 2026.");
+  expect(["next Tuesday", "in two weeks", "last month"].map((time) => lasting(`It's ${time}.`, now, zone, "en-GB").vague)).toEqual(["next Tuesday", "in two weeks", "last month"]);
+  expect(lasting("We need potting soil this weekend, Saturday 2 January 2027.", now, zone, "en-GB").vague).toBe("");
+  expect(byDate("[9:10 am] The sweep comes the day after tomorrow in the morning, and Odile tonight.", now, zone, "en-GB")).toBe("[9:10 am] The sweep comes on Tuesday 29 December 2026 in the morning, and Odile on Sunday 27 December 2026 at night."); expect(ahead("The sweep comes tomorrow, and on Friday.", now, zone, "en-GB")).toBe(""); expect(ahead("Juna comes next Friday.", now, zone, "en-GB")).toStartWith(" Today is Sunday 27 December 2026. The days ahead: Monday 28 December 2026, Tuesday 29");
+  // The same for an American, who may still say or find a date the other way round.
+  expect(["the plumber comes tomorrow morning", "Milo was sick yesterday.", "The plumber comes tomorrow, Monday 28 December.", "The plumber comes tomorrow, Monday, December 28th."].map((line) => lasting(line, now, zone, "en-US").line)).toEqual(["The plumber comes on Monday, December 28, 2026 in the morning.", "Milo was sick on Saturday, December 26, 2026.", "The plumber comes Monday 28 December.", "The plumber comes Monday, December 28th."]);
+  expect(ahead("Juna comes next Friday.", now, zone, "en-US")).toStartWith(" Today is Sunday, December 27, 2026. The days ahead: Monday, December 28, 2026; Tuesday, December 29, 2026; ");
+  for (const date of ["Monday 28 December 2026", "Monday, December 28, 2026"]) expect(["on 28 December", "the 28th of December", "on December 28", "December the 28th", "on 27 December", "on December 2", "in 2026"].map((text) => names(text, date))).toEqual([true, true, true, true, false, false, false]);
 });
 test("code isn't looked up for what's said aloud, and is for what's typed", async () => {
   const passage = (title: string, kind: string) => ({ id: title, title, kind, page: 0, date: 0, text: "The kettle boils in three minutes.", fit: 1 }), all = [...Array.from({ length: 12 }, (_, n) => passage(`kettle-${n}.ts`, "repository")), passage("Kettle", "note"), passage("How the kettle is built", "repository"), passage("KETTLE.md", "repository")];
@@ -482,6 +494,10 @@ test("the page reads a date the way it's written where its browser is set to", a
     await it.hear("Where's the stopcock?"); expect([locale, it.from, it.asked.at(-1)!.messages.at(-1)!.content!.includes(`- They told you on ${date}: `)]).toEqual([locale, `You told me on ${date}`, true]);
   }
   void server.stop(true);
+});
+test("a word the model is given as an example is none that it's tested with here", () => {
+  const given = JSON.stringify(writes("")).match(/such as '([^']+)' or '([^']+)'/)!.slice(1); expect(given).toHaveLength(2);
+  for (const word of given) expect([word, [ABOUT, ...NOTES.flat(), ...TOLD.flat(), ...QUESTIONS.map(({ q }) => q)].filter((text) => String(text).toLowerCase().includes(word.replace("the ", "")))]).toEqual([word, []]);
 });
 test("which passage an answer rests on", () => {
   const of = (title: string, text: string, kind = "note"): Passage => ({ id: title, title, kind: kind as "note", page: kind === "file" ? 3 : 0, date: 0, text, fit: 1 }), bins = of("Bins", "Recycling goes out on Tuesday evening, the blue one."), manual = of("Boiler [x] \"manual\"", "The pressure should read between 1.0 and 1.5 bar.", "file");

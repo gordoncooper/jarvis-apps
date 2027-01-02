@@ -144,6 +144,7 @@ test("what another page said is known again, in figures or with a word misheard,
   aloud.add(one, "This one comes slowly, bit by bit.", 1); await pass(25_000); expect(aloud.left(one)).toBeCloseTo(-24, 0); aloud.more(one, 1); expect(aloud.left(one)).toBeCloseTo(1, 1); await pass(25_000); expect(aloud.was("comes slowly, bit by bit", two)).toBe(true); await pass(8000); expect(aloud.was("comes slowly, bit by bit", two)).toBe(false);
   // What it never got to say doesn't put off what it says next.
   aloud.add(one, "This one is long.", 60); aloud.stop(one); aloud.add(one, "Yes, it's late.", 1); expect(aloud.was("Yes, it's late.", two)).toBe(true); await pass(35_000); expect(aloud.was("Yes, it's late.", two)).toBe(false);
+  aloud.add(one, "It starts at two thirty, and ends at five forty-five.", 2); expect(aloud.was("It starts at 2:30, and ends at 5:45.", two)).toBe(true);
 });
 
 // Two or three people at home, at random, for hours: one of them asks Jarvis something, and in between they talk to each

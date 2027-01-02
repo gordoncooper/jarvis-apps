@@ -9,19 +9,22 @@ beforeAll(() => { for (const name of NAMES) kept[name] = world[name]; });
 afterAll(() => { for (const name of NAMES) if (kept[name] === undefined) delete world[name]; else world[name] = kept[name]; });
 
 function run({ every, cost, tells = false, soft = false }: Device, unit = 560) {
-  let next: ((at: number) => void) | null = null, busy = 0, at = 1000, drawn = 0, chip = 0, moves = 0;
-  const canvas = { style: {}, width: 0, height: 0, clientWidth: 1000, clientHeight: 800, addEventListener() {}, remove() {} }, shown: string[] = [], state = { state: "hearing", user: 0, voice: 0 };
-  Object.assign(world, { matchMedia: () => ({ matches: false }), ResizeObserver: class { observe() {} disconnect() {} }, requestAnimationFrame: (f: any) => { next = f; }, addEventListener() {}, innerWidth: 1000, innerHeight: 800, devicePixelRatio: 1,
+  let next: ((at: number) => void) | null = null, busy = 0, at = 1000, drawn = 0, chip = 0, moves = 0, resized = () => {};
+  const canvas = { style: {}, width: 0, height: 0, clientWidth: 1000, clientHeight: 800, addEventListener() {}, remove() {} }, shown: string[] = [], lights: { lean: boolean; at: number }[] = [], state = { state: "hearing", user: 0, voice: 0 };
+  Object.assign(world, { matchMedia: () => ({ matches: false }), ResizeObserver: class { constructor(f: any) { resized = () => f([{}]); } observe() {} disconnect() {} }, requestAnimationFrame: (f: any) => { next = f; }, addEventListener() {}, innerWidth: 1000, innerHeight: 800, devicePixelRatio: 1,
     document: { createElement: () => canvas, addEventListener() {}, documentElement: { addEventListener() {} } } });
   const stage: any = (createStage as any)({ appendChild: () => canvas, getBoundingClientRect: () => ({ left: 0, width: 1000 }) }, () => state, () => ({
     unit, soft, get chip() { return tells ? chip : null; }, resize() {}, drawn: () => 1, destroy() {},
-    frame(_: number, dt: number, input: any) { if (input.draw === false) { moves += dt; return 0; } drawn++; shown.push(input.state); chip = cost(input.scale, input.lean, drawn); busy = at + chip; return 5; },
+    frame(_: number, dt: number, input: any) { if (input.draw === false) { moves += dt; return 0; } drawn++; shown.push(input.state); if (input.lean !== lights.at(-1)?.lean) lights.push({ lean: input.lean, at: (at - 1000) / 1000 }); chip = cost(input.scale, input.lean, drawn); busy = at + chip; return 5; },
   }));
-  return { stage, state, shown, get moves() { return moves; },
+  // lights: each change from one light to the other, and how many seconds after the page opened.
+  return { stage, state, shown, lights, resize: () => resized(), get moves() { return moves; },
     // Seconds go by. The screen's next frame waits for the chip.
     pass(seconds: number) { const from = drawn, end = at + seconds * 1000; while (at < end) { at += every; if (at < busy) at += Math.ceil((busy - at) / every) * every; next!(at); } return (drawn - from) / seconds; } };
 }
-const LIGHT = (points: number, all: number) => (scale: number, lean: boolean) => (lean ? 1 : 2) * all + points * scale * scale;
+// The full light takes 2.2 times as long as the lean one where the processor draws both (Chromium with SwiftShader). A chip
+// draws corners quickly and minds looking things up in textures, and that it does about four times as often.
+const LIGHT = (points: number, all: number, times = 4) => (scale: number, lean: boolean) => (lean ? 1 : times) * all + points * scale * scale;
 
 test("a quick chip draws everything within seconds, and at 60 frames a second", () => {
   for (const tells of [false, true]) { const it = run({ every: 1000 / 60, cost: LIGHT(3, 1), tells }); it.pass(8); expect(it.stage.scale).toBe(1); expect(it.stage.lean).toBe(false); expect(it.pass(5)).toBeGreaterThan(58); }
@@ -34,6 +37,17 @@ test("a hiccup as the page opens, or later, costs it nothing", () => {
 });
 test("a chip that can't keep up gets fewer points, not fewer frames", () => {
   for (const tells of [false, true]) { const it = run({ every: 1000 / 60, cost: LIGHT(30, 2), tells }); it.pass(60); const before = it.stage.scale; expect(it.pass(30)).toBeGreaterThan(55); expect(before).toBeGreaterThan(0.4); expect(before).toBeLessThan(0.8); expect(Math.abs(it.stage.scale - before)).toBeLessThan(0.12); }
+});
+for (const tells of [true, false]) test(`the light settles within seconds and stays, whatever it costs${tells ? ", where the browser tells" : ""}`, () => {
+  for (const state of ["hearing", "asleep"]) for (const all of [0.5, 2, 3.5, 5, 7, 12]) for (const times of [2.2, 4, 6]) {
+    const it = run({ every: 1000 / 60, cost: LIGHT(2, all, times), tells }), what = `${state}, ${all} ms, times ${times}`; it.state.state = state; it.pass(120);
+    it.state.state = "hearing"; const rate = it.pass(20); expect([what, it.lights.length < 4, it.lights.at(-1)!.at < 13, rate > 55]).toEqual([what, true, true, true]);
+  }
+});
+test("a light that was too much is tried again when the window changes, or long after while nobody talks", () => {
+  const it = run({ every: 1000 / 60, cost: LIGHT(2, 5) }); it.pass(1800); expect(it.lights.map(({ lean }) => lean)).toEqual([true, false, true]);
+  it.state.state = "ready"; it.pass(600); expect(it.lights).toHaveLength(5); expect(it.lights[4]!.at - it.lights[3]!.at).toBeLessThan(1); it.pass(6 * 3600); expect(it.lights.length).toBeLessThan(16);
+  it.state.state = "hearing"; it.pass(1); const before = it.lights.length; it.resize(); it.pass(60); expect(it.lights).toHaveLength(before + 2);
 });
 test("a phone that saves its battery shows 30 a second, and still draws all of them finely", () => {
   const it = run({ every: 1000 / 30, cost: LIGHT(6, 1) }); it.pass(12); expect(it.stage.scale).toBe(1); expect(it.pass(4)).toBeGreaterThan(28);

@@ -3,6 +3,7 @@
 // and drops each the moment it isn't wanted.
 import { invites, LINES } from "../page/lines.js";
 import { type Aloud, createAloud } from "./aloud.ts";
+import { type English, englishOf } from "./english.ts";
 import { bare, called, type Heard, understand } from "./heard.ts";
 import { createDesk, SAYS } from "./desk.ts";
 import { dated, drawn, type House, type Line as Told, NOWHERE, type Passage, shown, telling, written } from "./house.ts";
@@ -148,7 +149,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   let hushed = -Infinity;                         // when somebody last said "never mind"
   let chosen = "";                                // the voice they want, or the server's own
   let old = false;                                // a page of 0.3.1, open since before the update, takes a piece only whole
-  let zone = "UTC", english = "en-GB", quiet = false, voiceFailed = false, trying = false, closed = false;
+  let zone = "UTC", english: English = "en-GB", quiet = false, voiceFailed = false, trying = false, closed = false;
   // What the home's library is called, in what the model reads. In what's looked at for its words, that's only "the library".
   const libraryName = () => house?.title || "this home's library";
   const plainly = (text: string) => (house?.title ? text.replace(new RegExp(`\\b${house.title.replace(/\W/g, "\\$&")}\\b`, "gi"), "the library") : text), hollowClaim = (text: string) => isHollowClaim(plainly(text));
@@ -429,7 +430,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
         hollow = true;
         cut = canWrite ? (near ? SORRY : SAYS.away) : may ? SHALL_I.remember! : ASK_BY_NAME;
       }
-      const text = plain(cut).replace(TAG_STRIP, "").trim(), spoken = say(text);
+      const text = plain(cut).replace(TAG_STRIP, "").trim(), spoken = say(text, english);
       if (!spoken) return;
       const n = count++, piece: Piece = { text, spoken, begun: false, sent: false };
       wary = false; timing.piece ??= since();
@@ -510,7 +511,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       const able: Tool[] = may ? [...tools, ...writes(libraryName())] : tools;
       const offeredNames = new Set(able.map(({ name }) => name));
       const userTurn = taken ? `[${stamp()}] ${writeHeard}` : exchange.user;
-      const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone)) + (near ? HOME(near.about) : "") }, ...earlier(id, offeredNames), { role: "user", content: userTurn + (stands && `\n\n${stands}`) }];
+      const messages: Message[] = [{ role: "system", content: PERSON.replace("DAY", dated(now, zone, english)) + (near ? HOME(near.about) : "") }, ...earlier(id, offeredNames), { role: "user", content: userTurn + (stands && `\n\n${stands}`) }];
       if (before) messages.push({ role: "assistant", content: before }, { role: "user", content: GO_ON });
       const offered = able.map(({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }));
       let retriedCall = false;
@@ -617,7 +618,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
             writeLines = merged.filter(({ id: lineId }, n) => merged.findIndex((each) => each.id === lineId) === n);
           }
           const { say: said, tell: more, listed: nowListed } = await desk!.write(id, writeLines, writeCalls, {
-            heard: writeHeard, about: near.about, zone, again: advised, listed, recent: recentKept,
+            heard: writeHeard, about: near.about, zone, english, again: advised, listed, recent: recentKept,
             restoreFirst: justForgot && writeCalls.some((call) => call.name === "forget") && /^(?:no|nope|actually|sorry|wait|not that|wrong|i meant)\b/i.test(nameless(mine.said)),
             sure: mine.sure, signal,
           });
@@ -640,7 +641,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
           if (tool?.aside && !count && !looked) { looked = true; line(id, tool.aside); }
           let result: string;
           try {
-            result = tool ? await tool.run(call.args ? JSON.parse(call.args) : {}, { now: new Date(), signal }) : "There is no such tool.";
+            result = tool ? await tool.run(call.args ? JSON.parse(call.args) : {}, { now: new Date(), english, signal }) : "There is no such tool.";
           } catch {
             result = "That can't be read right now.";
           }
@@ -720,7 +721,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   const does: Record<string, (message: any) => void> = {
     hello({ tz, locale, history: before, quiet: silent, voice: who }) {
       try { new Intl.DateTimeFormat("en", { timeZone: tz }); zone = tz; } catch { zone = "UTC"; }
-      try { english = Intl.getCanonicalLocales(`en-${new Intl.Locale(locale).maximize().region}`)[0]!; } catch { /* a page from before it said so */ }
+      english = englishOf(locale);
       quiet = Boolean(silent); chosen = String(who ?? ""); old = who === undefined;
       if (Array.isArray(before)) history = before.slice(-TURNS_KEPT).map((each, n) => ({ id: -1 - n, user: String(each.user).slice(0, 1000), assistant: String(each.assistant).slice(0, 1000) }));
     },
