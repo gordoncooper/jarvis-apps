@@ -5,7 +5,7 @@
 //   BUN=path/to/bun node test/old-browsers.mjs [folder for screenshots] [68|80|85 ...]
 //
 // It looks at the foyer, and at a sample evening with every socket refused. What it checks: the page
-// starts, no script fails, the story moves, and the letters are as wide as they should be. In these
+// starts, no script fails, the story is told and moves, and the letters are as wide as they should be. In these
 // browsers a variable font's letters pile up on top of each other, which is why ours aren't.
 import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -65,11 +65,11 @@ const REAL = [643, 395, 405]
 const REFUSE = `window.WebSocket = function () { var me = this, on = {}; me.readyState = 0; me.addEventListener = function (t, f) { on[t] = f }; me.close = me.send = function () {}; setTimeout(function () { me.readyState = 3; if (on.close) on.close({}); if (me.onclose) me.onclose({}) }, 40) }`
 
 const run = (file, env) => spawn(bun, [join(root, file)], { env: { ...process.env, QUIET: '1', ...env }, stdio: ['ignore', 'ignore', 'inherit'] })
-const mine = [run('test/standin.ts', { PORT: String(STAND) }), run('src/server.ts', { PORT: String(PORT), DATA_DIR: mkdtempSync(join(tmpdir(), 'game-night-data-')), MODEL: `localhost:${STAND}`, VOICE: '', STUDIO: '' })]
+const mine = [run('test/standin.ts', { PORT: String(STAND) }), run('src/server.ts', { PORT: String(PORT), DATA_DIR: mkdtempSync(join(tmpdir(), 'game-night-data-')), MODEL: `localhost:${STAND}`, VOICE: `localhost:${STAND}`, STUDIO: '' })]
 try {
   await up(`http://localhost:${STAND}/v1/models`); await up(`${base}/healthz`)
   for (const [i, old] of (which.length ? which : Object.keys(BUILDS)).entries()) {
-    const port = PORT + 10 + i, b = spawn(browser(BUILDS[old]), ['--headless', '--no-sandbox', '--disable-gpu', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'old-'))}`, 'about:blank'], { stdio: 'ignore' })
+    const port = PORT + 10 + i, b = spawn(browser(BUILDS[old]), ['--headless', '--no-sandbox', '--disable-gpu', '--autoplay-policy=no-user-gesture-required', `--remote-debugging-port=${port}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), 'old-'))}`, 'about:blank'], { stdio: 'ignore' })
     mine.push(b)
     await up(`http://127.0.0.1:${port}/json/version`)
     console.log((await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).Browser)
@@ -82,6 +82,7 @@ try {
     await p.send('Page.addScriptToEvaluateOnNewDocument', { source: REFUSE })
     await p.send('Page.navigate', { url: `${base}/?source=sample&adventure=dragon` })
     check(await until(p, `!!document.querySelector('.tale') && /[a-z]{3}/.test(document.querySelector('.tale').textContent)`, 40_000), 'a story starts without a socket')
+    check(await until(p, `(function () { var t = document.querySelector('.tale p'); return Sound.said() > 2 && /[a-z]{3}/.test(t.textContent) })()`), 'somebody tells it')
     await sleep(15_000); await p.shot(`${old}-story`)
     const was = await p.ask(`document.querySelector('.tale').textContent`)
     check(await until(p, `document.querySelector('.tale').textContent !== ${JSON.stringify(was)}`, 40_000), 'and goes on')

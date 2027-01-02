@@ -71,6 +71,8 @@ spec:
           enabled: true
       service:
         enabled: true
+        annotations:
+          kubernetes.io/description: An assistant that remembers, uses tools and gets on with jobs, thinking with a model you give it.
       # The chart's default is a placeholder OpenAI key, which Hermes would take for a real one.
       env:
         OPENAI_API_KEY: ""
@@ -330,7 +332,7 @@ spec:
               echo "[setup] GitHub can't be reached. What's there stays."
           env:
             - name: VERSION
-              value: hermes/v0.7.3
+              value: hermes/v0.7.4
             - name: HERMES_HOME
               value: /opt/data
             - name: HERMES_MANAGED_DIR

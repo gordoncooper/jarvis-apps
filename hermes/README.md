@@ -38,7 +38,7 @@ An env can run several copies side by side, each with its own web address, login
 ```yaml
 apps:
   hermes:
-    version: v0.7.3
+    version: v0.7.4
     grants:
       - provide model llama-cpp:api
       - internet
@@ -76,11 +76,11 @@ That work always asks for the model in `config.model.default`, whatever you pick
 apps:
   hermes-chat:
     app: hermes
-    version: v0.7.3
+    version: v0.7.4
     # grants and values as above
   hermes-factory:
     app: hermes
-    version: v0.7.3
+    version: v0.7.4
     resources: {cpu: "2", memory: 7Gi}
     grants:
       - provide model llama-cpp:api

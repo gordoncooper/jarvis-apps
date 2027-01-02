@@ -3,6 +3,7 @@
 //
 //   node test/browser.mjs [folder for screenshots] [dragon|house|duchess] [seed]
 //   STUDIO= node test/browser.mjs ...     with the scenes as they're cut, and no pictures
+//   SKIP=0 node test/browser.mjs ...      nobody skips, so every line is told: half an hour of it
 //
 // What it does on purpose: two people tapping at once, a phone locked in the middle of its moment
 // and one that never comes back, somebody late, somebody leaving, the TV reloaded in the middle of
@@ -11,7 +12,7 @@
 // Bea's phones and that last TV refuse every socket, as an iPhone does that hasn't been told to trust
 // the house's certificate, so they play in ordinary requests. What it
 // checks: nobody gets stuck, no page has an error, nothing a phone was told in private ever reaches
-// the TV or another phone, and the evening ends in a curtain call.
+// the TV or another phone, every line is said aloud and soon, and the evening ends in a curtain call.
 import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -22,7 +23,7 @@ import { fileURLToPath } from 'node:url'
 const { chromium } = createRequire(import.meta.url)('playwright')
 const [shots = mkdtempSync(join(tmpdir(), 'game-night-')), adventure = 'dragon', seed = '7'] = process.argv.slice(2)
 const root = fileURLToPath(new URL('..', import.meta.url))
-const bun = process.env.BUN ?? 'bun'
+const bun = process.env.BUN ?? 'bun', skip = Number(process.env.SKIP ?? .8)
 const PORT = Number(process.env.PORT ?? 18080), STAND = PORT + 1, base = `http://localhost:${PORT}`
 mkdirSync(shots, { recursive: true })
 
@@ -59,6 +60,22 @@ const refuse = context => context.addInitScript(() => {
     send() {} close() {}
   }
 })
+/** Notes each line as the TV begins it: how long after it was wanted, in ms, and whether there's a voice in it. */
+const told = []
+const listen = context => context.addInitScript(() => {
+  let made
+  Object.defineProperty(window, 'Reader', { get: () => made, set: Real => { made = o => {
+    const { speak } = Sound, came = [], now = performance.now.bind(performance)
+    let line, free = 0, telling
+    Sound.speak = (...a) => { if (line) line.said = true; return speak(...a) }
+    const reader = Real({
+      ...o,
+      show: (parts, i, l) => { const mine = line = { text: l.text, wait: Math.round(now() - Math.max(free, came[i])), said: false }; setTimeout(() => { console.debug(`told ${JSON.stringify(mine)}`); if (line === mine) line = undefined }, 20); return o.show(parts, i, l) },
+      heard: (...a) => { free = now() + 280; o.heard(...a) },
+    })
+    return { ...reader, tell: t => { if (t.id !== telling) { telling = t.id; came.length = free = 0 } t.lines.forEach((_, i) => { came[i] ??= now() }); reader.tell(t) }, hold: yes => { if (!yes) free = Math.max(free, now()); reader.hold(yes) } }
+  } } })
+})
 const taken = new Map()
 async function shot(page, name, wait = 0) {
   if (taken.has(name)) return
@@ -75,7 +92,9 @@ let tv
 async function switchOn(old) {
   const context = await browser.newContext({ viewport: { width: 1920, height: 1080 } })
   if (old) await refuse(context)
+  await listen(context)
   tv = await context.newPage()
+  tv.on('console', m => { const [, line] = /^told (.*)/.exec(m.text()) ?? []; if (line) told.push(JSON.parse(line)) })
   watch(tv, 'TV', tvFrames)
   await tv.goto(base)
 }
@@ -130,7 +149,7 @@ class Phone {
       return
     }
     if (kind) await shot(this.page, `phone-${kind}`, 350)
-    if (v.at === 'telling') { if (r() < .8) await this.tap('button:has-text("Skip this bit")'); if (r() < .1) await this.tap('.lob'); return }
+    if (v.at === 'telling') { if (r() < skip) await this.tap('button:has-text("Skip this bit")'); if (r() < .1) await this.tap('.lob'); return }
     if (kind === 'moment') {
       if (await this.page.locator('.own').count() && r() < .4) {
         await this.tap('.own'); await this.page.locator('textarea').fill(IDEAS[Math.floor(r() * IDEAS.length)]).catch(() => {})
@@ -281,9 +300,11 @@ const { seen, most, spoke } = await (await fetch(`http://localhost:${STAND}/seen
 check(Object.keys(spoke).join() === '/clips/captain_bartholomew_the_third.wav', `all of it was told by the voice that was chosen: ${JSON.stringify(spoke)}`)
 check(most <= 1, `the storyteller was asked one thing at a time (${most})`)
 for (const who of ['Ana', 'Bea', 'TV']) check(plain[who] > 20, `${who} played in ordinary requests`)
+const waits = told.filter(l => l.said).map(l => l.wait).sort((a, b) => a - b), silent = told.filter(l => !l.said)
+check(!silent.length, `every line was said: ${silent.map(l => l.text.slice(0, 40)).join(' | ')}`)
 const longest = Math.max(...seen.map(s => s.system.length + s.user.length))
 check(errors.length === 0, `no page had an error: ${[...new Set(errors)].join(' | ')}`)
-const report = { adventure, minutes: Number(((Date.now() - began) / 60_000).toFixed(1)), happened: [...done], asked: seen.length, longestPrompt: longest, linesFromTheStoryteller: heard.length, spoke, inOrdinaryRequests: plain, private: [...mine.values()].reduce((a, s) => a + s.size, 0), wrong }
+const report = { adventure, minutes: Number(((Date.now() - began) / 60_000).toFixed(1)), happened: [...done], asked: seen.length, longestPrompt: longest, linesFromTheStoryteller: heard.length, lines: { told: told.length, silent: silent.length, beganAfter: { median: waits[waits.length >> 1], nineOfTen: waits[Math.floor(waits.length * .9)], most: waits.at(-1) } }, spoke, inOrdinaryRequests: plain, private: [...mine.values()].reduce((a, s) => a + s.size, 0), wrong }
 writeFileSync(join(shots, 'report.json'), JSON.stringify(report, null, 2))
 console.log(JSON.stringify(report, null, 2))
 await browser.close()

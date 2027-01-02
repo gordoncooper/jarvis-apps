@@ -86,6 +86,22 @@ test('the state is plain JSON: an evening saved and opened after every step goes
   expect(b.told).toEqual(a.told)
 })
 
+test('what a voice makes ready is what’s said next, and nothing of the evening moves for it', () => {
+  let right = 0, all = 0
+  for (const id of ids) for (const seed of [3, 4]) {
+    let guess: string | undefined, turn = -1
+    evening(id, 4, seed, 'family', EASY, g => {
+      const s = g.stage, begins = (x: Engine) => x.stage?.at === 'telling' ? x.stage.lines[0]?.text : undefined
+      if (g.e.turn !== turn) { turn = g.e.turn; if (guess && s?.at === 'telling') { all++; right += Number(begins(g) === guess) } guess = undefined }
+      const was = JSON.stringify(g.c), next = g.onward()
+      if (JSON.stringify(g.c) !== was) throw new Error(`something moved at ${was.slice(-200)}`)
+      if (next) guess = begins(next)
+    })
+  }
+  expect(all).toBeGreaterThan(200)
+  expect(right / all).toBeGreaterThan(0.9)
+})
+
 test('what one evening kept, the next one knows', () => {
   const { g } = evening('dragon', 3, 2)
   const kept = adventures.dragon!.endings.find(x => x.id === g.e.ending)!.keep ?? []

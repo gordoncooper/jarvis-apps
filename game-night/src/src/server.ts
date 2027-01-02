@@ -168,9 +168,13 @@ const server = Bun.serve<{ seat?: Seat }>({
     if (req.method !== 'GET' && req.method !== 'HEAD') return new Response('no', { status: 405 })
     if (pathname === '/healthz') return new Response('ok\n')
     if (pathname === '/api/status') return Response.json({ storyteller: world.model.status(), voice: world.voice.status(), studio: world.studio.status(), tables: rooms.size })
-    if (pathname.startsWith('/audio/') || pathname === '/voice') {
-      const clip = await (pathname === '/voice' ? world.voice.sample(searchParams.get('id') ?? '') : world.voice.clip(pathname.slice(7).replace(/\.wav$/, '')))
-      return clip ? new Response(clip as Uint8Array<ArrayBuffer>, { headers: { ...SAFE, 'content-type': 'audio/wav', 'cache-control': 'private, max-age=3600' } }) : new Response('gone', { status: 404 })
+    if (pathname.startsWith('/audio/')) {
+      const sound = await world.voice.clip(pathname.slice(7))
+      return sound ? new Response(sound.stream(), { headers: { ...SAFE, 'content-type': 'application/octet-stream', 'x-rate': String(sound.rate), 'cache-control': 'private, max-age=3600' } }) : new Response('gone', { status: 404 })
+    }
+    if (pathname === '/voice') {
+      const clip = await world.voice.sample(searchParams.get('id') ?? '')
+      return clip ? new Response(clip, { headers: { ...SAFE, 'content-type': 'audio/wav', 'cache-control': 'private, max-age=3600' } }) : new Response('gone', { status: 404 })
     }
     if (pathname.startsWith('/picture/')) {
       const f = world.studio.read(pathname.slice(9))
