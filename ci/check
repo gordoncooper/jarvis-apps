@@ -26,7 +26,7 @@ PYTHON_PACKAGES = ("pytest==9.2.0", "PyYAML==6.0.3")
 BUN = "1.5.0"
 # A change here runs every app's checks, but for the files no app's checks use.
 SHARED = ("ci/*", ".github/*")
-NO_APP_USES = ("ci/check-versions", "ci/look*", "ci/test_*.py")
+NO_APP_USES = ("ci/check-names", "ci/check-versions", "ci/look*", "ci/test_*.py")
 
 
 def git(*args: str) -> str:
@@ -99,6 +99,7 @@ def main() -> int:
 
     if not asked.app:
         run("versions", sys.executable, "ci/check-versions", *([asked.since] if asked.since else []))
+        run("names", sys.executable, "ci/check-names")
         run("this repository's own tests", pytest(), "-q", "ci")
     for app in asked.app or (touched(changed(asked.since)) if asked.since else apps()):
         run(f"{app}: its layout", sys.executable, "ci/pack", "--check", app)

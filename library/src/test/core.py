@@ -173,7 +173,7 @@ def follow(env: Env, name: str, told: dict, version: str) -> None:
 
 
 def made_up_env(dice: random.Random, root: Path, count: dict[str, int]) -> None:
-    names = dice.sample(["atlas", "atlas-lab", "notes", "llm", "on", "chess", "db", "chat", "queue", "tv", "123", "photo-frame"], 8)
+    names = dice.sample(["harbor", "harbor-lab", "diary", "llm", "on", "chess", "db", "chat", "queue", "tv", "123", "photo-frame"], 8)
     # Each app at two releases: what it asks for now, and what it might next.
     releases = {version: {name: made_up(dice, name, [*[each for each in names if each != name], "cluster-read"]) for name in names} for version in ("v0.1.0", "v0.2.0")}
     shelves = {version: [{"name": name, "version": version, "spec": spec, "readme": readme} for name, (spec, readme) in apps.items()] for version, apps in releases.items()}

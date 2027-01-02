@@ -148,7 +148,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   let hushed = -Infinity;                         // when somebody last said "never mind"
   let chosen = "";                                // the voice they want, or the server's own
   let old = false;                                // a page of 0.3.1, open since before the update, takes a piece only whole
-  let zone = "UTC", quiet = false, voiceFailed = false, trying = false, closed = false;
+  let zone = "UTC", english = "en-GB", quiet = false, voiceFailed = false, trying = false, closed = false;
   // What the home's library is called, in what the model reads. In what's looked at for its words, that's only "the library".
   const libraryName = () => house?.title || "this home's library";
   const plainly = (text: string) => (house?.title ? text.replace(new RegExp(`\\b${house.title.replace(/\W/g, "\\$&")}\\b`, "gi"), "the library") : text), hollowClaim = (text: string) => isHollowClaim(plainly(text));
@@ -502,7 +502,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
       const wishes = recites(plainly(mine.said));
       const recentNumbered = recentWritten.map(({ line }, n) => `${n + 1}. ${line}`).join("\n");
       const stands = [
-        all.length ? FOUND(written(all, now, zone, wishes ? LINES_READ + 4 : undefined), all[0]!.kind === "told", libraryName()) : !near ? "" : wishes ? "(Nobody has told you anything to remember yet.)" : "",
+        all.length ? FOUND(written(all, now, zone, english, wishes ? LINES_READ + 4 : undefined), all[0]!.kind === "told", libraryName()) : !near ? "" : wishes ? "(Nobody has told you anything to remember yet.)" : "",
         !canWrite || !near || taken ? "" : justWrote ? JUST_WROTE(recentNumbered, libraryName()) : justForgot ? JUST_FORGOT(recentKept.map(({ old }) => old).join("; "), libraryName()) : awaitingNote ? AWAITING : "",
         canWrite && !addr.called && !meant && !awaitingNote && !justWrote && !justForgot ? PERHAPS : "",
       ].filter(Boolean).join("\n\n");
@@ -680,7 +680,7 @@ export function createConversation({ voice, model, tools, house = null, send, wa
     if (left && !count && !late && !ending) tell(UNSURE);
     if (late) ending = "late"; else if (!count && !before && !ending) ending = "again";
     const from = wroteNote || exchange.steps?.length ? null : drawn(exchange.assistant, mine.said, found);
-    if (from) { exchange.asked = near!.more.includes(from) ? history.findLast((each) => each.id !== id)?.asked : lookup(plainly(mine.said)); send({ t: "from", id, text: shown(from, Date.now(), zone) }); }
+    if (from) { exchange.asked = near!.more.includes(from) ? history.findLast((each) => each.id !== id)?.asked : lookup(plainly(mine.said)); send({ t: "from", id, text: shown(from, Date.now(), zone, english) }); }
     await mine.speaking;
     clearTimeout(still);
     if (signal.aborted && !late) return;
@@ -718,8 +718,9 @@ export function createConversation({ voice, model, tools, house = null, send, wa
   }
 
   const does: Record<string, (message: any) => void> = {
-    hello({ tz, history: before, quiet: silent, voice: who }) {
+    hello({ tz, locale, history: before, quiet: silent, voice: who }) {
       try { new Intl.DateTimeFormat("en", { timeZone: tz }); zone = tz; } catch { zone = "UTC"; }
+      try { english = Intl.getCanonicalLocales(`en-${new Intl.Locale(locale).maximize().region}`)[0]!; } catch { /* a page from before it said so */ }
       quiet = Boolean(silent); chosen = String(who ?? ""); old = who === undefined;
       if (Array.isArray(before)) history = before.slice(-TURNS_KEPT).map((each, n) => ({ id: -1 - n, user: String(each.user).slice(0, 1000), assistant: String(each.assistant).slice(0, 1000) }));
     },

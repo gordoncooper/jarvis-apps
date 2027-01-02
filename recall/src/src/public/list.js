@@ -1,6 +1,6 @@
 // The things themselves, the newest first: all of them, or a shelf's. And what one repository holds, or what's remembered.
 
-import { $, FOR, HOUSE, SHELVES, api, choosing, count, go, h, icon, menu, onShelf, onState, put, sourceOf, state, to, when, word, wrong } from "./core.js";
+import { $, FOR, HOUSE, SHELVES, api, choosing, count, figure, go, h, icon, menu, onShelf, onState, put, sourceOf, state, to, when, word, wrong } from "./core.js";
 import { KINDS, acts, bar, doingWell, follow, github, nameOf, tile, what } from "./things.js";
 import { plainly } from "./rank.js";
 import { editor, filter, tags } from "./labels.js";
@@ -60,7 +60,7 @@ function top() {
   const { shelf, kind, label } = want, n = label ? of ?? {} : numbers(shelf), kinds = Object.keys(KINDS).filter((k) => n[k] || label && k === kind), all = kinds.reduce((sum, k) => sum + (n[k] ?? 0), 0);
   put($("list-head"), h("h1", SHELVES[shelf] ?? "Everything"), shelf >= 0 && !shut() && h("p.sub", FOR[shelf]));
   const on = { shelf: shelf < 0 ? "" : shelf, kind, label };
-  if (!choosing($("list-kinds"))) put($("list-kinds"), (kinds.length > 1 || label && kind) && ["", ...kinds].map((k) => h("button.chip", { type: "button", "aria-pressed": String(k === kind), onclick: () => go({ ...on, kind: k }, true) }, nameOf(k), h("small", (k ? n[k] ?? 0 : all).toLocaleString("en-GB")))),
+  if (!choosing($("list-kinds"))) put($("list-kinds"), (kinds.length > 1 || label && kind) && ["", ...kinds].map((k) => h("button.chip", { type: "button", "aria-pressed": String(k === kind), onclick: () => go({ ...on, kind: k }, true) }, nameOf(k), h("small", figure(k ? n[k] ?? 0 : all)))),
     (all > 0 || label) && filter(label, () => api.labels(on), (name) => go({ ...on, label: name }, true)));
   $("open").hidden = state.locked || shelf === HOUSE;
   $("house").hidden = !home; $("rest").hidden = !home || !got.length;
@@ -150,7 +150,7 @@ function head(s) {
   put($("docs-head"), title,
     s.told ? h("p.sub", "What people here asked an app to remember. It may be said aloud, so put right what's wrong.")
       : [h("p.meta", h("span", what({ ...s, url: s.key, key: "" })), onShelf(s.shelf), words && h("span", words)), !own && editor(s.labels, (name, on) => api.label({ source: s.id }, name, on)), bad && h("p.bad", bad), s.note && h("p.sub", s.note),
-        out.length > 0 && h("details", h("summary", `${count(out.reduce((sum, [, n]) => sum + n, 0), "file")} left out`), h("ul", out.map(([why, n]) => h("li", `${n.toLocaleString("en-GB")}: ${why}`, s.skipped.examples?.[why]?.length > 0 && h("small", `Such as ${s.skipped.examples[why].slice(0, 3).join(", ")}`))))),
+        out.length > 0 && h("details", h("summary", `${count(out.reduce((sum, [, n]) => sum + n, 0), "file")} left out`), h("ul", out.map(([why, n]) => h("li", `${figure(n)}: ${why}`, s.skipped.examples?.[why]?.length > 0 && h("small", `Such as ${s.skipped.examples[why].slice(0, 3).join(", ")}`))))),
         s.docs > 0 && h("a.plain", { href: to({ q: "", source: s.id }) }, icon("search"), h("span", "Search in it"))]);
 }
 async function fill(more = false) {

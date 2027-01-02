@@ -371,7 +371,7 @@ test("a page that gives a sign-in form in place of its text keeps the text, unti
   const stand = also(web({ pages })), recall = also(await start({ RECALL_TEST_HOSTS: stand.host }));
   const { id } = await recall.ask("/api/add", { address: `${stand.url}/a.html` });
   await recall.settle();
-  const again = async () => { await recall.ask(`/api/source/${id}`, { refresh: true }); const s = (await recall.settle()).sources.find((x: any) => x.id === id); const [found] = (await recall.find("stopcock")).results; return [s.state, s.title, s.note.replace(/Since .*? the/, "Since … the"), Boolean(found)]; };
+  const again = async () => { await recall.ask(`/api/source/${id}`, { refresh: true }); const s = (await recall.settle()).sources.find((x: any) => x.id === id); const [found] = (await recall.find("stopcock")).results; return [s.state, s.title, s.note.replace(/Since \d{4}-\d\d-\d\d the/, "Since … the"), Boolean(found)]; };
   write("<p>Sign in to go on.</p>", "Sign in");
   const kept = ["ready", "Guide", "Since … the page gives something much shorter, so the text from before is kept. To have the new one, remove the page and add it again.", true];
   expect(await again()).toEqual(kept);

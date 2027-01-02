@@ -1,6 +1,6 @@
 // Labels, the words someone puts on anything that's saved: which to show, which are on it, and one more. And what a note said before.
 
-import { api, count, h, icon, isApp, plug, reads, state, sure, tell, touch, when, word, wrong } from "./core.js";
+import { api, count, dated, figure, h, icon, isApp, plug, reads, state, sure, tell, touch, when, word, wrong } from "./core.js";
 
 /** The list that's open, and the way to close it: there's one at a time. */
 let shut = null;
@@ -44,7 +44,7 @@ export const filter = (now, counted, choose) => drop(now ? `Label: ${word(now)}`
   if (now && !all.some((l) => l.name === now)) all.push({ name: now, n: 0 });
   if (!all.length) return h("p.empty", "Nothing here has a label yet. Open anything and give it one.");
   return [now && h("button.item", { type: "button", onclick: pick("") }, icon("x"), h("span", "Any label")), now && state.all && h("button.item.danger", { type: "button", onclick: () => { close(); removeAll(now, choose); } }, icon("remove"), h("span", "Remove it and all that has it")),
-    ...all.map((l) => h("button.item", { type: "button", "aria-pressed": String(l.name === now), onclick: pick(l.name === now ? "" : l.name) }, h("span", reads(l.name)), h("small", l.n.toLocaleString("en-GB"))))].filter(Boolean);
+    ...all.map((l) => h("button.item", { type: "button", "aria-pressed": String(l.name === now), onclick: pick(l.name === now ? "" : l.name) }, h("span", reads(l.name)), h("small", figure(l.n))))].filter(Boolean);
 }, now ? "button.chip.chosen" : "button.chip");
 
 /** A label with everything that has it, on every shelf. Each kind is said, since only notes and files come back. */
@@ -84,7 +84,7 @@ export function editor(had, set, shelf = -1) {
       const add = (name) => () => { close(); change(name, true); }, forget = (l) => async () => { try { await api.forgetLabel(l.name); } catch (error) { return wrong(error); } all = all.filter((o) => o !== l); show(); box.focus(); };
       const show = () => {
         const typed = box.value.trim().toLowerCase().replace(/\s+/g, " "), is = (l) => word(l.name) === typed, fit = all.filter((l) => word(l.name).includes(typed)).sort((a, b) => Number(is(b)) - Number(is(a)));
-        some.replaceChildren(...fit.map((l) => h("div.lrow", h("button.item", { type: "button", onclick: add(l.name) }, h("span", reads(l.name)), h("small", shelf > 0 && isApp(l.name) ? "an app, it may change this" : l.n ? l.n.toLocaleString("en-GB") : "no association")),
+        some.replaceChildren(...fit.map((l) => h("div.lrow", h("button.item", { type: "button", onclick: add(l.name) }, h("span", reads(l.name)), h("small", shelf > 0 && isApp(l.name) ? "an app, it may change this" : l.n ? figure(l.n) : "no association")),
           !l.n && h("button.icon", { type: "button", "aria-label": `Remove the label ${word(l.name)}`, title: "Remove this label", onclick: forget(l) }, icon("x")))),
           ...(typed && !all.some(is) && !on.some((l) => word(l) === typed) ? [h("button.item", { type: "button", onclick: add(typed) }, icon("add"), h("span", `Make “${typed}”`))] : []), !all.some(is) && on.some((l) => word(l) === typed) ? h("p.empty", "It has that one already.") : "");
       };
@@ -104,7 +104,7 @@ export async function versions(d) {
   const pick = (v) => { chosen = v; pane.textContent = v.text; [...list.children].forEach((li, i) => li.firstChild.setAttribute("aria-pressed", String(all[i] === v))); };
   const draw = async () => {
     ({ versions: all, changed: was } = await api.versions(d.id));
-    list.replaceChildren(...all.map((v) => h("li", h("button.item", { type: "button", onclick: () => pick(v) }, h("span", new Date(v.at).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })), h("small", "by ", v.app ? [v.app, plug()] : "a person", ` · ${when(v.at).replace(/^on /, "")}`)))));
+    list.replaceChildren(...all.map((v) => h("li", h("button.item", { type: "button", onclick: () => pick(v) }, h("span", dated(v.at, { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })), h("small", "by ", v.app ? [v.app, plug()] : "a person", ` · ${when(v.at).replace(/^on /, "")}`)))));
     box.replaceChildren(...h("div", h("h2", "Earlier versions"), h("p", all.length ? `${count(all.length, "version")} of “${d.title}”, kept for 30 days.` : "Nothing yet. Once this note changes, what it said before stands here."), all.length > 0 && h("div.both", list, pane),
       h("div.end", h("button.plain", { type: "button", onclick: () => el.close() }, "Close"), all.length > 0 && h("button.solid", { type: "button", onclick: back }, "Bring it back"))).childNodes);
     if (all.length) pick(all[0]);

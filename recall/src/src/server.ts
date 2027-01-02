@@ -313,7 +313,7 @@ const write: Write = { who: caller, save: (args) => keeper.call("save", args), c
 
 const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", svg: "image/svg+xml", woff2: "font/woff2", txt: "text/plain; charset=utf-8", webmanifest: "application/manifest+json", png: "image/png" };
 const pages = new Map<string, { body: Uint8Array; packed: Uint8Array | null; type: string; tag: string }>();
-// The icon stands beside the code, where the Library looks for it too.
+// The icon stands beside the code, not in public/.
 for (const path of [...new Bun.Glob("**/*").scanSync(join(import.meta.dir, "public")), "../icon.svg"]) {
   const body = await Bun.file(join(import.meta.dir, "public", path)).bytes(), type = TYPES[path.slice(path.lastIndexOf(".") + 1)];
   if (type) pages.set("/" + path.replace("../", ""), { body, packed: /woff2|png/.test(type) ? null : Bun.gzipSync(body as Uint8Array<ArrayBuffer>), type, tag: `"${Bun.hash(body).toString(36)}"` });

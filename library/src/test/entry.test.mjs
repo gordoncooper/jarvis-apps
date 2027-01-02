@@ -46,7 +46,7 @@ test('a need is filled from what the app\'s own README, then this env, then the 
   assert.deepEqual(first(made('llm', {}, 'provide model llm:api'), env()), ['box:model']);
 });
 
-// A model, and a queue in front of it with a way in for people and one for jobs, as Switchboard stands in front of llama-cpp.
+// A model, and a queue in front of it with a way in for people and one for jobs.
 const QUEUE = [serves('llm', port('api', 8080)), app('queue', { spec: { network: { needs: ['model'], ports: [port('chat', 1), port('jobs', 2)] }, volumes: [] }, more: [policy('env-need-model', {}, 'app-llm/api:8080/TCP')] })];
 const queue = made('queue', { network: { needs: ['model'] } }, 'Takes `provide model llm:api`. An app gets `provide model queue:chat` or `provide model queue:jobs`.');
 
@@ -66,8 +66,8 @@ test('an app goes through what stands in front of the model, by the way its READ
   // A queue that has no model itself stands in front of nothing, and one that only happens to use the model isn't a queue.
   const idle = [serves('llm', port('api', 8080)), app('queue', { spec: { network: { needs: ['model'], ports: [port('chat', 1)] }, volumes: [] } })];
   assert.deepEqual(grants('provide model llm:api, provide model queue:chat', readCluster(cluster(...idle))), ['provide model llm:api']);
-  const notes = app('notes', { spec: { network: { needs: ['model'], ports: [port('search', 1)] }, volumes: [] }, more: [policy('env-need-model', {}, 'app-llm/api:8080/TCP')] });
-  assert.deepEqual(grants('provide model llm:api', readCluster(cluster(serves('llm', port('api', 8080)), notes))), ['provide model llm:api']);
+  const diary = app('diary', { spec: { network: { needs: ['model'], ports: [port('search', 1)] }, volumes: [] }, more: [policy('env-need-model', {}, 'app-llm/api:8080/TCP')] });
+  assert.deepEqual(grants('provide model llm:api', readCluster(cluster(serves('llm', port('api', 8080)), diary))), ['provide model llm:api']);
   assert.deepEqual(entry(queue, readCluster(cluster(serves('llm', port('api', 8080)))), [queue]).queue.grants, ['provide model llm:api']);
 });
 
@@ -98,7 +98,7 @@ test('a need nothing provides leaves no line, and names the app that would', () 
 
 test('a port is on the network only where its maker\'s README puts it there', () => {
   const ports = { ports: [port('api', 8080)] };
-  assert.deepEqual(entry(made('localai', { network: ports }, 'The API has no key.'), NONE), { localai: { version: 'v1.0.0' } });
+  assert.deepEqual(entry(made('speaker', { network: ports }, 'The API has no key.'), NONE), { speaker: { version: 'v1.0.0' } });
   assert.deepEqual(entry(made('echo', { network: ports }, 'Try `lan-port api 9000`.'), NONE), { echo: { version: 'v1.0.0', grants: ['lan-port api 9000'] } });
   assert.deepEqual(entry(made('odd', { network: { ports: [port('constructor', 8080)] } }), NONE), { odd: { version: 'v1.0.0' } });
 });

@@ -35,7 +35,7 @@ async function readSome(reply: Response): Promise<string> {
   return new TextDecoder().decode(Buffer.concat(parts));
 }
 
-interface Said { content?: unknown; reasoning_content?: unknown }
+interface Said { content?: unknown; reasoning_content?: unknown; reasoning?: unknown }
 interface Chunk { choices?: { message?: Said; delta?: Said; finish_reason?: string | null }[]; error?: { message?: unknown } }
 
 /** What the model said, and whether it thought aloud first: from a stream of events, or from a server that answers whole all the same. */
@@ -47,7 +47,7 @@ async function readAnswer(reply: Response): Promise<{ content: string; thought: 
     const one = got.choices?.[0];
     const said = one?.delta ?? one?.message;
     if (typeof said?.content === "string") content += said.content;
-    if (said?.reasoning_content) thought = true;
+    if (said?.reasoning_content || said?.reasoning) thought = true;
     if (content.length > MOST_BYTES) throw new Error("the reply went on too long");
     return Boolean(one?.finish_reason);
   };

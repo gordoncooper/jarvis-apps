@@ -30,7 +30,7 @@ Without them, the title comes from the folder's name, the tagline from the READM
 
 The README's words count as the maker's:
 
-- `provide model llm:api` says who fills a need: a copy of that very name, or any copy of the app by it. Where an app stands in front of another and passes things on, as Switchboard does for a model server, name your way into it as well, spelled like the grant (`provide model switchboard:chat`): the page then prefers that where it runs. Without such a line it fills in nothing and shows both.
+- `provide model llm:api` says who fills a need: a copy of that very name, or any copy of the app by it. Where an app stands in front of another and passes things on, as a queue does for a model server, name your way into it as well, spelled like the grant (`provide model queue:chat`): the page then prefers that where it runs. Without such a line it fills in nothing and shows both.
 - `lan-port mqtt 1883` puts that port on the network to begin with; without such a line it starts off it.
 - A YAML block that starts with `apps:` and holds an entry for the app, by its folder or with `app: <folder>`, is an example to start from: its name, `resources`, a card's size and, for a chart, `values`. Leave a part for the reader as `<owner>`.
 
@@ -41,7 +41,7 @@ Turn on `cluster-read` under `features` in `values/switches.yaml`, then:
 ```yaml
 apps:
   library:
-    version: v0.2.2
+    version: v0.2.3
     grants:
       - provide cluster cluster-read:http
 ```
@@ -66,4 +66,4 @@ ci/pack library                                    # then commit deploy/
 
 `src/test/core.py` has a jarvis checkout judge the entries and updates the page writes, for made-up apps and for all of these; its first lines say how to run it. After a change to what an entry holds, run it too.
 
-What ships but isn't ours is js-yaml and the typefaces Besley, Libre Franklin and Courier Prime, each beside its license: `src/tools/vendor.sh` fetches them. `src/tools/covers.mjs` found the number that starts the covers' dice.
+What ships but isn't ours is js-yaml and the typefaces Besley, Libre Franklin and Courier Prime, each beside its license: `src/tools/vendor.sh` fetches them.

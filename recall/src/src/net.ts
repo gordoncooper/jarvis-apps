@@ -40,7 +40,7 @@ async function addressesOf(url: URL): Promise<string[]> {
 /** Asks the very address that was checked, by the site's name: asked again, a name may answer with another. */
 async function ask(url: URL, init: RequestInit): Promise<Response> {
   const ips = await addressesOf(url);
-  // A proxy looks names up by itself; there's one where Recall is developed, and none in a cluster.
+  // A proxy looks names up by itself.
   if (PROXY && url.protocol === "https:" && !TEST_HOSTS.includes(url.host)) return fetch(url, init);
   return firstOf(ips.slice(0, 4).map((ip) => (signal) => {
     const to = new URL(url);

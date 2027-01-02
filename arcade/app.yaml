@@ -8,8 +8,8 @@ spec:
     web:
       - service: arcade
         port: 80
-    # An OpenAI-compatible model server (provide model llama-cpp:api). Without one nobody can make
-    # a game, and everything on the shelf still plays.
+    # An OpenAI-compatible model server. Without one nobody can make a game, and everything on the
+    # shelf still plays.
     needs: [model]
   # Games, scores and builds, and a safe copy of them each hour.
   volumes:

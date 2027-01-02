@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Makes a model of random numbers with a real vocabulary, for test/llama.ts.
 
-  pip download --no-deps --no-binary :all: llama-cpp-python     its sdist holds llama.cpp whole
-  python3 test/tiny-model.py <llama.cpp> tiny.gguf              needs numpy; writes 74 MB
+  git clone --depth 1 https://github.com/ggml-org/llama.cpp
+  python3 test/tiny-model.py llama.cpp tiny.gguf                needs numpy; writes 74 MB
 """
 
 import sys

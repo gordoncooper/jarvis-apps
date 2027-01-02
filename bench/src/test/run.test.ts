@@ -279,7 +279,7 @@ describe('manners', () => {
     await until(() => r.store.answered(1).length > had + 5);
     s.is.context = 8192;
     await until(() => r.runner.now.waiting === 'changed', 5000);
-    expect((await r.b.state()).job!.instead).toEqual({ name: 'Mine 9B', changes: 'room for 8,192 tokens instead of 32,768' });
+    expect((await r.b.state()).job!.instead).toEqual({ name: 'Mine 9B', changes: 'room for 8\u202f192 tokens instead of 32\u202f768' });
   }, 30_000);
 
   for (const [name, more] of [['refuses any answer over 2,048 tokens', { mostAsked: 2048 }], ['answers a hello and fails every real question', { fails: 'all' }]] as [string, Partial<Nature>][])

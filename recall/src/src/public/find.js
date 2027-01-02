@@ -1,6 +1,6 @@
 // Finding, as you type, and asking: the same words, answered with sentences from the library itself.
 
-import { $, api, choosing as picking, count, go, h, icon, marked, onReturn, onShelf, onState, put, sourceOf, state, stay, to, touch, when, wrong } from "./core.js";
+import { $, api, choosing as picking, count, figure, go, h, icon, marked, onReturn, onShelf, onState, put, sourceOf, state, stay, to, touch, when, wrong } from "./core.js";
 import { KINDS, nameOf, tile, what } from "./things.js";
 import { filter } from "./labels.js";
 
@@ -66,7 +66,7 @@ function take(a, first) {
 const narrow = (change) => { Object.assign(want, change); address(); run(false); };
 function draw() {
   const words = want.q.trim(), none = got && !rows.length, fresh = kindsOf === want.q, all = Object.values(kinds).reduce((a, b) => a + b, 0), only = want.source && state && sourceOf(want.source), some = Object.keys(KINDS).filter((k) => kinds[k] || k === want.kind);
-  const chip = (kind, name, n) => h("button.chip", { type: "button", "aria-pressed": String(want.kind === kind), onclick: () => narrow({ kind }) }, name, fresh && h("small", (n ?? 0).toLocaleString("en-GB")));
+  const chip = (kind, name, n) => h("button.chip", { type: "button", "aria-pressed": String(want.kind === kind), onclick: () => narrow({ kind }) }, name, fresh && h("small", figure(n ?? 0)));
   const focused = [...$("kinds").children].indexOf(document.activeElement);
   if (!picking($("kinds"))) put($("kinds"), only && h("button.chip", { type: "button", "aria-pressed": "true", "aria-label": `Only in ${only.title}. Look everywhere`, onclick: () => narrow({ source: "" }) }, `Only in ${only.title}`, icon("x")), got && (some.length > 1 || want.kind) && [chip("", "All", all), some.map((k) => chip(k, nameOf(k), kinds[k]))], got && filter(want.label, () => api.labels({ kind: want.kind }), (label) => narrow({ label })));
   if (focused >= 0) $("kinds").children[focused]?.focus();
@@ -79,7 +79,7 @@ function draw() {
   put($("tail"), !words ? h("p", state?.docs ? "Type any word you remember, or a question." : "There's nothing in here to find yet.")
     : none ? [h("h2", `Nothing about “${words}”`), h("p", reading ? "Something is still being read. If it turns up there, it'll appear here by itself." : want.kind || want.source || want.label ? "That's only in part of what's here." : "Try another word for it, or fewer words."),
         h("div.row", want.kind || want.source || want.label ? h("button.solid", { type: "button", onclick: () => narrow({ kind: "", source: "", label: "" }) }, "Look everywhere") : h("a.plain", { href: to({ add: words }) }, icon("notes"), h("span", "Write a note about it")))]
-      : got && h("p", found > rows.length ? `These are the best ${rows.length} of ${found.toLocaleString("en-GB")}. Another word would narrow it down.` : reading ? "That's all so far. Something is still being read." : ""));
+      : got && h("p", found > rows.length ? `These are the best ${rows.length} of ${figure(found)}. Another word would narrow it down.` : reading ? "That's all so far. Something is still being read." : ""));
   $("tail").classList.toggle("none", Boolean(none) || !words);
   clearTimeout(spoken);
   spoken = setTimeout(() => { $("live").textContent = !words || !got ? "" : none ? "Nothing found" : count(rows.length, "result"); }, 900);
