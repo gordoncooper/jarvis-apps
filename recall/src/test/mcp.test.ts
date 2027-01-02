@@ -26,7 +26,7 @@ test("a client of before gets its handshake, in the version it asked for", async
   expect([body.result.protocolVersion, body.result.serverInfo.name, Object.keys(body.result.capabilities)]).toEqual(["2025-06-18", "recall", ["tools"]]);
   expect(await post({ jsonrpc: "2.0", method: "notifications/initialized" })).toEqual({ status: 202, body: null });
   const { body: list } = await old("tools/list");
-  expect([list.result.tools.map((t: any) => t.name), list.result.resultType]).toEqual([["search", "read", "list"], undefined]);
+  expect([list.result.tools.map((t: any) => t.name), list.result.resultType]).toEqual([["search", "read", "list", "about"], undefined]);
   expect((await old("nonsense")).body.error.code).toBe(-32601);
 });
 
@@ -34,7 +34,7 @@ test("a client of now needs none", async () => {
   const { body } = await modern("server/discover");
   expect([body.result.resultType, body.result.supportedVersions, body.result.cacheScope, typeof body.result.ttlMs, body.result._meta[META + "serverInfo"].name]).toEqual(["complete", [NOW], "public", "number", "recall"]);
   const { body: list } = await modern("tools/list");
-  expect([list.result.resultType, list.result.tools.length, typeof list.result.ttlMs]).toEqual(["complete", 3, "number"]);
+  expect([list.result.resultType, list.result.tools.length, typeof list.result.ttlMs]).toEqual(["complete", 4, "number"]);
   expect((await modern("tools/call", { name: "search", arguments: { query: "quokka valve" } })).body.result.resultType).toBe("complete");
   expect((await modern("tools/call", { name: "search", arguments: { query: "quokka" } }, { "mcp-name": `=?base64?${btoa("search")}?=` })).status).toBe(200);
 });
@@ -81,7 +81,7 @@ test("a mistake is answered with what to do instead", async () => {
   for (const id of [`[${manual}:3]`, `id ${manual}:3`, ` ${manual}:3 `]) expect(await recall.apps.tool("read", { id })).toContain("quokka valve");
   expect(await recall.apps.tool("list", { source: "files" })).toContain("manual.md");
   expect(await recall.apps.tool("search", { query: "quokka", limit: 1000 })).toContain("[1] id");
-  expect((await old("tools/call", { name: "delete", arguments: {} })).body.error.message).toContain("There are search, read and list");
+  expect((await old("tools/call", { name: "delete", arguments: {} })).body.error.message).toContain("There are search, read, list and about");
 });
 
 test("no question tells what words the private part holds", async () => {

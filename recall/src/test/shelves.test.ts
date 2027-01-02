@@ -392,7 +392,7 @@ describe("the house's two pages", () => {
     expect((await at("list", { source: "told to jarvis" })).structuredContent).toEqual({ total: 1, docs: [{ id: first.id, title: "the bins go out on wednesday.", date: expect.any(Number) }] });
     // No other note, no other shelf, and no other tool.
     for (const [name, args] of [["remember", { text: "Hm.", instead: note }], ["forget", { id: note }], ["remember", { text: "" }], ["remember", { text: "…" }], ["remember", { text: "x".repeat(301) }], ["remember", { text: 5 }], ["remember", { text: "x", shelf: 0 }], ["forget", {}], ["forget", { id: 1 }], ["note", { text: "x" }], ["move", { id: note, shelf: 0 }]] as const) expect([name, args, (await at(name, args)).isError]).toEqual([name, args, true]);
-    for (const name of ["remember", "forget", "about"]) expect((await recall.apps.call(name, { text: "x", id: first.id })).content[0].text).toContain("There's no tool called");
+    for (const name of ["remember", "forget"]) expect((await recall.apps.call(name, { text: "x", id: first.id })).content[0].text).toContain("There's no tool called");
     expect([(await at("forget", { id: first.id })).structuredContent, (await at("search", { query: "wednesday" })).structuredContent.passages, (await recall.ask(`/api/doc/${note}`)).title]).toEqual([{ text: "the bins go out on wednesday." }, [], "Bins"]);
   });
 

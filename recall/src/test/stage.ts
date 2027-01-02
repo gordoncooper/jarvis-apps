@@ -2,6 +2,7 @@
 // it the way a person would: notes written, files dropped in, a repository and pages by address.
 
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
@@ -43,11 +44,11 @@ export async function start(env: Record<string, string> = {}, data = mkdtempSync
   return (await tried(env, data, code)) ?? (await tried(env, data, code)) ?? Promise.reject(new Error("Recall didn't start"));
 }
 async function tried(env: Record<string, string>, data: string, code: string) {
-  const port = free(), appsPort = free(), housePort = free();
+  const port = free(), appsPort = free(), housePort = free(), writePort = free();
   mkdirSync(data, { recursive: true });
   const child = Bun.spawn([process.execPath, "--no-install", join(code, "server.ts")], {
     // RECALL_PORT and the like are what a cluster puts in a pod beside a Service called recall.
-    env: { PATH: process.env.PATH, HOME: "/tmp", RECALL_SERVICE_HOST: "10.0.0.1", RECALL_SERVICE_PORT: "80", RECALL_PORT: "tcp://10.0.0.1:80", RECALL_DATA: data, RECALL_LISTEN: String(port), RECALL_LISTEN_APPS: String(appsPort), RECALL_LISTEN_HOUSE: String(housePort), RECALL_LISTEN_MCP: String(appsPort), ...env }, stdout: "ignore", stderr: env.SAYS ? Bun.file(env.SAYS) : process.env.QUIET ? "ignore" : "inherit",
+    env: { PATH: process.env.PATH, HOME: "/tmp", RECALL_SERVICE_HOST: "10.0.0.1", RECALL_SERVICE_PORT: "80", RECALL_PORT: "tcp://10.0.0.1:80", RECALL_DATA: data, RECALL_LISTEN: String(port), RECALL_LISTEN_APPS: String(appsPort), RECALL_LISTEN_HOUSE: String(housePort), RECALL_LISTEN_WRITE: String(writePort), RECALL_LISTEN_MCP: String(appsPort), ...env }, stdout: "ignore", stderr: env.SAYS ? Bun.file(env.SAYS) : process.env.QUIET ? "ignore" : "inherit",
   });
   const url = `http://127.0.0.1:${port}`;
   /** A device on the network, with the cookie it was given, if any. */
@@ -64,14 +65,15 @@ async function tried(env: Record<string, string>, data: string, code: string) {
     };
     return it;
   };
-  /** One of the doors for other apps. */
-  const way = (port: number) => {
-    const at = `http://127.0.0.1:${port}`, call = async (name: string, args: object = {}): Promise<any> => { const { result, error } = (await (await fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) })).json()) as any; return error ? { content: [{ text: `ERROR ${error.message}` }], isError: true } : result; };
+  /** One of the doors for other apps, for a caller at this address of the machine's own, which the connection comes from. */
+  const way = (port: number, localAddress = "127.0.0.1", more: Record<string, string> = {}) => {
+    const at = `http://127.0.0.1:${port}`, post = (body: string) => new Promise<string>((done, fail) => { const req = request(at, { method: "POST", localAddress, headers: { "content-type": "application/json", ...more } }, (res) => { let said = ""; res.setEncoding("utf8"); res.on("data", (part) => { said += part; }); res.on("end", () => done(said)); }); req.on("error", fail); req.end(body); });
+    const call = async (name: string, args: object = {}): Promise<any> => { const { result, error } = JSON.parse(await post(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }))); return error ? { content: [{ text: `ERROR ${error.message}` }], isError: true } : result; };
     return { at, call, tool: async (name: string, args: object = {}): Promise<string> => (await call(name, args)).content[0].text };
   };
   const me = device(), { ask } = me;
   const recall = {
-    url, data, child, ...me, get cookie() { return me.cookie; }, device, apps: way(appsPort), house: way(housePort),
+    url, data, child, ...me, get cookie() { return me.cookie; }, device, apps: way(appsPort), house: way(housePort), write: way(writePort), /** The one that writes, for the app at this address. */ from: (address: string, headers = {}) => way(writePort, address, headers),
     /** Until everything is read, and learned if `learned`. */
     async settle(learned = false, ms = 600_000): Promise<any> {
       for (const until = Date.now() + ms; Date.now() < until; await Bun.sleep(100)) {

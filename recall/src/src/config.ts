@@ -5,16 +5,18 @@ import { statfsSync } from "node:fs";
 const MB = 1024 * 1024;
 const need = (value: string | undefined) => (!value || /\.invalid(:|$)/.test(value) ? "" : `http://${value.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`);
 
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
 export const DATA = process.env.RECALL_DATA || "/data";
 /** Not RECALL_PORT: Kubernetes puts the address of the Service called recall in that one. */
 export const PORT = Number(process.env.RECALL_LISTEN || 8080);
-/** The two doors for other apps. Which one an app comes in by is the env's choice, so none has to say who it is. */
+/** The doors for other apps. Which one an app comes in by is the env's choice, so none has to say who it is. */
 export const APPS_PORT = Number(process.env.RECALL_LISTEN_APPS || 8081);
 export const HOUSE_PORT = Number(process.env.RECALL_LISTEN_HOUSE || 8082);
+export const WRITE_PORT = Number(process.env.RECALL_LISTEN_WRITE || 8083);
 /** Where the needs are, or "" where the env provides none. */
 export const EMBEDDINGS = need(process.env.RECALL_EMBEDDINGS);
 export const MODEL = need(process.env.RECALL_MODEL);
+export const CLUSTER = need(process.env.RECALL_CLUSTER);
 /** Tests only: hosts that may be fetched although they are not public addresses, such as 127.0.0.1:9000. */
 export const TEST_HOSTS = (process.env.RECALL_TEST_HOSTS || "").split(",").filter(Boolean);
 /** Tests only: where repositories come from. */
